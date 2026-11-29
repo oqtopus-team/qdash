@@ -93,7 +93,9 @@ supported operations rather than adding backend-name branches throughout the eng
 
 The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
 fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
-in `engine/backend/fake_qubex/simulation.py`, reusing Qubex analysis.
+in the matching `FakeExperiment` mixin under `engine/backend/fake_qubex/` (`calibration.py`,
+`two_qubit.py`, `measurement.py`, `benchmarking.py`, or `characterization.py`), reusing Qubex
+analysis.
 Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 `tests/qdash/workflow/engine/backend/test_fake_faults.py`.
 
