@@ -158,7 +158,17 @@ export class QDashConfig {
 
   /** The options this config was built from, as a plain object. */
   options(): QDashConfigOptions {
-    return Object.fromEntries(Object.entries(this).filter(([, value]) => value !== undefined)) as unknown as QDashConfigOptions;
+    const options: QDashConfigOptions = {
+      baseUrl: this.baseUrl,
+      timeoutSec: this.timeoutSec,
+      verifyTls: this.verifyTls,
+      readAttempts: this.readAttempts,
+    };
+    for (const key of STRING_OPTIONS) {
+      const value = this[key];
+      if (value !== undefined) options[key] = value;
+    }
+    return options;
   }
 
   /**
@@ -198,11 +208,9 @@ export class QDashConfig {
       if (parsed === undefined) invalid.push("QDASH_VERIFY_TLS");
       else options.verifyTls = parsed;
     }
-    if (invalid.length === 0) invalid.push(...configProblems(options as unknown as QDashConfigOptions).map(envName));
-    if (invalid.length > 0) {
-      throw new QDashConfigError(`Invalid config values loaded from environment: ${invalid.join(", ")}`);
-    }
-    return new QDashConfig(options as unknown as QDashConfigOptions);
+    if (invalid.length === 0 && isConfigOptions(options)) return new QDashConfig(options);
+    if (invalid.length === 0) invalid.push(...configProblems(options).map(envName));
+    throw new QDashConfigError(`Invalid config values loaded from environment: ${invalid.join(", ")}`);
   }
 
   /**
@@ -242,9 +250,9 @@ function envName(field: string): string {
 }
 
 /** Field names of `options` that are invalid; never their values. */
-function configProblems(options: QDashConfigOptions): string[] {
+function configProblems(options: unknown): string[] {
   if (options === null || typeof options !== "object") return ["options"];
-  const raw = options as unknown as Record<string, unknown>;
+  const raw = options as Record<string, unknown>;
   const problems = Object.keys(raw).filter((key) => !OPTION_KEYS.has(key) && raw[key] !== undefined);
   // Like the Python SDK, the URL is not parsed here; a malformed one fails on the first request.
   if (typeof raw.baseUrl !== "string" || !raw.baseUrl) problems.push("baseUrl");
@@ -261,6 +269,10 @@ function configProblems(options: QDashConfigOptions): string[] {
   }
   if (raw.verifyTls !== undefined && typeof raw.verifyTls !== "boolean") problems.push("verifyTls");
   return problems;
+}
+
+function isConfigOptions(options: unknown): options is QDashConfigOptions {
+  return configProblems(options).length === 0;
 }
 
 function parseBoolean(value: string): boolean | undefined {
@@ -383,8 +395,8 @@ function fromIni(text: string, profile: string | undefined): QDashConfig {
     options.verifyTls = parsed;
   }
   if (!options.baseUrl) invalid();
-  if (configProblems(options as unknown as QDashConfigOptions).length > 0) invalid();
-  return new QDashConfig(options as unknown as QDashConfigOptions);
+  if (!isConfigOptions(options)) return invalid();
+  return new QDashConfig(options);
 }
 
 function isTable(value: unknown): value is Record<string, unknown> {
@@ -483,11 +495,11 @@ function profileConfig(profile: string, table: Record<string, unknown>, env: Env
     const field = TOML_KEYS[key as keyof typeof TOML_KEYS];
     options[field] = typeof value === "bigint" ? Number(value) : value;
   }
-  const problems = configProblems(options as unknown as QDashConfigOptions);
-  if (problems.length > 0) {
+  if (!isConfigOptions(options)) {
+    const problems = configProblems(options);
     const snake = Object.fromEntries(Object.entries(TOML_KEYS).map(([key, field]) => [field, key]));
     const fields = [...new Set(problems.map((field) => snake[field] ?? field))].sort();
     throw new QDashConfigError(`Invalid config values in profile '${profile}': ${fields.join(", ")}`);
   }
-  return new QDashConfig(options as unknown as QDashConfigOptions);
+  return new QDashConfig(options);
 }

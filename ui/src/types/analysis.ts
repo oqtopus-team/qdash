@@ -35,9 +35,9 @@ export type ParameterKey =
   | "phase"
   | "fidelity"
   | "gate_duration"
-  | string; // Allow any string for backward compatibility
+  | (string & {});
 
-export type TagKey = "daily" | "weekly" | "monthly" | string; // Allow any string for backward compatibility
+export type TagKey = "daily" | "weekly" | "monthly" | (string & {});
 
 export interface CSVExportOptions {
   filename: string;
