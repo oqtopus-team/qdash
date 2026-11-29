@@ -35,15 +35,15 @@ PREVIEW: dict[str, Any] = {
 }
 
 
-def _ctx() -> SimpleNamespace:
+def _ctx() -> Any:
     return SimpleNamespace(project_id="project-1", user=SimpleNamespace(username="alice"))
 
 
-def _credentials() -> SimpleNamespace:
+def _credentials() -> Any:
     return SimpleNamespace(credentials="user-token")
 
 
-def _drafts(task_name: str = "CheckRabi") -> SimpleNamespace:
+def _drafts(task_name: str = "CheckRabi") -> Any:
     """A draft store holding one draft of `task_name`, recording what was asked for."""
     asked: list[tuple[str, str]] = []
 
@@ -63,9 +63,9 @@ async def test_the_preview_is_requested_as_the_user_and_mapped(
 
     response = await get_task_evaluation_prompts(
         task_name="CheckRabi",
-        ctx=_ctx(),  # type: ignore[arg-type]
-        credentials=_credentials(),  # type: ignore[arg-type]
-        drafts=_drafts(),  # type: ignore[arg-type]
+        ctx=_ctx(),
+        credentials=_credentials(),
+        drafts=_drafts(),
         with_examples=True,
         knowledge_draft_id=None,
     )
@@ -99,9 +99,9 @@ async def test_missing_fields_default(
 
     response = await get_task_evaluation_prompts(
         task_name="CheckRabi",
-        ctx=_ctx(),  # type: ignore[arg-type]
-        credentials=_credentials(),  # type: ignore[arg-type]
-        drafts=_drafts(),  # type: ignore[arg-type]
+        ctx=_ctx(),
+        credentials=_credentials(),
+        drafts=_drafts(),
         with_examples=False,
         knowledge_draft_id=None,
     )
@@ -124,9 +124,9 @@ async def test_runtime_errors_map_to_502_and_unreachable_to_503(
     with pytest.raises(HTTPException) as exc_info:
         await get_task_evaluation_prompts(
             task_name="CheckRabi",
-            ctx=_ctx(),  # type: ignore[arg-type]
-            credentials=_credentials(),  # type: ignore[arg-type]
-            drafts=_drafts(),  # type: ignore[arg-type]
+            ctx=_ctx(),
+            credentials=_credentials(),
+            drafts=_drafts(),
             with_examples=False,
             knowledge_draft_id=None,
         )
@@ -138,9 +138,9 @@ async def test_runtime_errors_map_to_502_and_unreachable_to_503(
     with pytest.raises(HTTPException) as exc_info:
         await get_task_evaluation_prompts(
             task_name="CheckRabi",
-            ctx=_ctx(),  # type: ignore[arg-type]
-            credentials=_credentials(),  # type: ignore[arg-type]
-            drafts=_drafts(),  # type: ignore[arg-type]
+            ctx=_ctx(),
+            credentials=_credentials(),
+            drafts=_drafts(),
             with_examples=False,
             knowledge_draft_id=None,
         )
@@ -157,9 +157,9 @@ async def test_a_draft_of_the_task_is_passed_on_and_another_tasks_is_rejected(
 
     await get_task_evaluation_prompts(
         task_name="CheckRabi",
-        ctx=_ctx(),  # type: ignore[arg-type]
-        credentials=_credentials(),  # type: ignore[arg-type]
-        drafts=drafts,  # type: ignore[arg-type]
+        ctx=_ctx(),
+        credentials=_credentials(),
+        drafts=drafts,
         with_examples=True,
         knowledge_draft_id="ab" * 32,
     )
@@ -173,9 +173,9 @@ async def test_a_draft_of_the_task_is_passed_on_and_another_tasks_is_rejected(
     with pytest.raises(HTTPException) as exc_info:
         await get_task_evaluation_prompts(
             task_name="CheckRabi",
-            ctx=_ctx(),  # type: ignore[arg-type]
-            credentials=_credentials(),  # type: ignore[arg-type]
-            drafts=_drafts("CheckT1"),  # type: ignore[arg-type]
+            ctx=_ctx(),
+            credentials=_credentials(),
+            drafts=_drafts("CheckT1"),
             with_examples=False,
             knowledge_draft_id="ab" * 32,
         )

@@ -13,7 +13,6 @@ from qdash.dbmodel.user import UserDocument
 @pytest.fixture
 def test_project(init_db):
     """Create a test project with owner membership."""
-    # Create user
     user = UserDocument(
         username="test_user",
         hashed_password="hashed",
@@ -23,7 +22,6 @@ def test_project(init_db):
     )
     user.insert()
 
-    # Create project
     project = ProjectDocument(
         project_id="test_project",
         name="Test Project",
@@ -32,7 +30,6 @@ def test_project(init_db):
     )
     project.insert()
 
-    # Create membership
     membership = ProjectMembershipDocument(
         project_id="test_project",
         user_id=user.user_id,
@@ -68,7 +65,6 @@ class TestBackendRouter:
 
     def test_list_backends_with_data(self, test_client, test_project, auth_headers):
         """Test listing backends when backends exist."""
-        # Arrange: Create a backend in the database
         backend = BackendDocument(
             name="qubex",
             username="test_user",
@@ -77,10 +73,8 @@ class TestBackendRouter:
         )
         backend.insert()
 
-        # Act
         response = test_client.get("/backends", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert len(data["backends"]) == 1
@@ -88,7 +82,6 @@ class TestBackendRouter:
 
     def test_list_backends_filters_by_project(self, test_client, test_project, auth_headers):
         """Test that listing backends only returns backends for the current project."""
-        # Arrange: Create backends for different projects
         backend1 = BackendDocument(
             name="backend_project1",
             username="test_user",
@@ -105,10 +98,8 @@ class TestBackendRouter:
         )
         backend2.insert()
 
-        # Act
         response = test_client.get("/backends", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert len(data["backends"]) == 1
@@ -116,20 +107,16 @@ class TestBackendRouter:
 
     def test_list_backends_requires_authentication(self, test_client, test_project):
         """Test that listing backends without auth returns 401."""
-        # Act: Request without Authorization header
         response = test_client.get("/backends")
 
-        # Assert
         assert response.status_code == 401
 
     def test_list_backends_invalid_token(self, test_client, test_project):
         """Test that listing backends with invalid token returns 401."""
-        # Act: Request with invalid token
         headers = {
             "Authorization": "Bearer invalid_token",
             "X-Project-Id": "test_project",
         }
         response = test_client.get("/backends", headers=headers)
 
-        # Assert
         assert response.status_code == 401

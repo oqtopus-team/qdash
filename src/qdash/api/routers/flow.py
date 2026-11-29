@@ -43,9 +43,7 @@ router = APIRouter()
 logger = getLogger("uvicorn.app")
 
 
-# ============================================================================
 # Static Path Endpoints (MUST be defined before /flow/{name} to avoid conflicts)
-# ============================================================================
 
 
 @router.post(
@@ -114,9 +112,7 @@ async def list_flows(
     return await service.list_flows(ctx.user.username, ctx.project_id)
 
 
-# ============================================================================
 # Flow Templates Endpoints (static paths - before /flow/{name})
-# ============================================================================
 
 
 @router.get(
@@ -150,9 +146,7 @@ async def get_flow_template(
     return await service.get_template(template_id)
 
 
-# ============================================================================
 # Flow Helper Files Endpoints (static paths - before /flow/{name})
-# ============================================================================
 
 
 @router.get(
@@ -182,9 +176,7 @@ async def get_flow_helper_file(
     return await service.get_helper_file(filename)
 
 
-# ============================================================================
 # Flow Schedules Endpoints (static paths - before /flow/{name})
-# ============================================================================
 
 
 @router.get(
@@ -238,9 +230,7 @@ async def update_flow_schedule(
     )
 
 
-# ============================================================================
 # Dynamic Path Endpoints (/flow/{name} - MUST be after static paths)
-# ============================================================================
 
 
 @router.get(

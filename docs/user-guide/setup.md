@@ -76,11 +76,8 @@ Open these addresses using your configured `UI_PORT`:
 
 Sign in with the administrator credentials. QDash creates a default project for that account.
 Only `UI_PORT` is exposed; use [Operations](./operations.md) for logs and database access.
-
-## Next Steps
-
-[Run your first calibration](./first-calibration.md). On hardware, confirm the chip's configuration
-before starting a task.
+Then [run your first calibration](./first-calibration.md); on hardware, confirm the chip's
+configuration before starting a task.
 
 ## Optional Settings
 
