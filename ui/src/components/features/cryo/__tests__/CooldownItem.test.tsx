@@ -84,9 +84,49 @@ describe("CooldownItem date form", () => {
 
     const error = await screen.findByText("Start date is required");
     const input = screen.getByLabelText("Started");
+    expect(input.getAttribute("aria-required")).toBe("true");
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe(error.id);
     expect(mocks.updateMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("re-syncs an open editor when the saved dates change", async () => {
+    mocks.updateMutateAsync.mockResolvedValue({});
+    const active = { ...cooldown, ended_at: null };
+    const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
+    const { rerender } = render(<CooldownItem cooldown={active} {...props} />);
+    fireEvent.click(screen.getByTitle("Edit dates"));
+    expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("");
+
+    // End now completes elsewhere and the parent refresh passes the ended cooldown.
+    rerender(<CooldownItem cooldown={cooldown} {...props} />);
+    await waitFor(() =>
+      expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20"),
+    );
+    save();
+
+    await waitFor(() =>
+      expect(mocks.updateMutateAsync).toHaveBeenCalledWith({
+        cooldownId: "CD-001",
+        data: {
+          started_at: "2026-01-10T12:00:00+09:00",
+          ended_at: "2026-01-20T23:59:00+09:00",
+        },
+      }),
+    );
+  });
+
+  it("keeps the draft when the cooldown re-renders with the same dates", () => {
+    const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
+    const { rerender } = render(<CooldownItem cooldown={cooldown} {...props} />);
+    fireEvent.click(screen.getByTitle("Edit dates"));
+    fireEvent.change(screen.getByLabelText("Started"), {
+      target: { value: "2026-01-12" },
+    });
+
+    rerender(<CooldownItem cooldown={{ ...cooldown, chip_ids: ["64Q"] }} {...props} />);
+
+    expect((screen.getByLabelText("Started") as HTMLInputElement).value).toBe("2026-01-12");
   });
 
   it("shows the date-order error next to the end date", async () => {

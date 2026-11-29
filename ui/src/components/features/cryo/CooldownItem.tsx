@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useId, useMemo, useState } from "react";
+import { forwardRef, useEffect, useId, useMemo, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
@@ -109,6 +109,17 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
     defaultValues: cooldownToDateValues(cooldown),
   });
   const draftStartedAt = watch("startedAt");
+
+  // Re-sync the draft when the saved dates change, such as after End now, so a
+  // save never sends stale dates. Edits without a saved-date change are kept.
+  const savedStartedAt = cooldown.started_at;
+  const savedEndedAt = cooldown.ended_at;
+  useEffect(() => {
+    reset({
+      startedAt: isoToDateInput(savedStartedAt),
+      endedAt: isoToDateInput(savedEndedAt),
+    });
+  }, [savedStartedAt, savedEndedAt, reset]);
 
   const availableChips = useMemo(
     () => allChips.filter((c) => !cooldown.chip_ids.includes(c)),
@@ -278,6 +289,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
                         errors.startedAt ? " input-error" : ""
                       }`}
                       {...register("startedAt")}
+                      aria-required="true"
                       aria-invalid={Boolean(errors.startedAt)}
                       aria-describedby={errors.startedAt ? startedAtErrorId : undefined}
                       disabled={updateMutation.isPending}
