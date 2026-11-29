@@ -298,6 +298,33 @@ async def test_register_deployment_continues_when_reading_old_deployment_fails(
     assert client.create_deployment_kwargs["parameters"] is None
 
 
+@pytest.mark.asyncio
+async def test_register_deployment_reports_missing_flow_file_as_404(tmp_path: Path) -> None:
+    """A missing flow file keeps its 404 instead of being rewrapped as a 500."""
+    request = deployment_service.RegisterDeploymentRequest(
+        file_path=str(tmp_path / "missing.py"),
+        flow_function_name="my_flow",
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await deployment_service.register_deployment(request)
+
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_run_rejects_malformed_time_with_400() -> None:
+    request = deployment_service.CreateScheduledRunRequest(
+        deployment_id="00000000-0000-0000-0000-000000000000",
+        scheduled_time="not-a-time",
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await deployment_service.create_scheduled_run(request)
+
+    assert exc_info.value.status_code == 400
+
+
 def _fake_schedule(
     schedule_id: uuid.UUID, cron: str, timezone: str, active: bool = True
 ) -> SimpleNamespace:
