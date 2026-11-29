@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Image } from "@earendil-works/pi-tui";
-import { mediaTypeForPath, type QDashConnection } from "./qdash-connection.js";
+import { mediaTypeForPath, type QDashConnection, type TaskResultResponse } from "./qdash-connection.js";
 import { plainBox, textComponent } from "./render.js";
 
 export { mediaTypeForPath };
@@ -18,6 +18,11 @@ export type FigureDetails = {
   figurePaths?: string[];
   jsonFigurePaths?: string[];
 };
+
+/** The first `maxFigures` image figure paths of a task result. */
+export function taskFigurePaths(task: Pick<TaskResultResponse, "figure_path">, maxFigures: number): string[] {
+  return task.figure_path.slice(0, maxFigures);
+}
 
 export async function fetchFigureDetails(client: QDashConnection, path: string): Promise<FigureDetails> {
   const file = await client.getExecutionFigure(path);
