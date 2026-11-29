@@ -144,6 +144,8 @@ test("in a guarded pi session every reviewed write reaches the approval dialog, 
   faux.setResponses([create({ confirmWrite: true }), create({}), create({}), fauxAssistantMessage([fauxText("done")])]);
   const model = faux.getModel();
   const agentDir = join(workDir, "guard-agent");
+  // Keep pi-qdash off the host's saved context (~/.pi/agent/qdash-context.json).
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   const loader = new DefaultResourceLoader({
     cwd: workDir,
     agentDir,
