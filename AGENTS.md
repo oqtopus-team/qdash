@@ -78,6 +78,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - Pi package tests and typecheck: `task ci-pi-packages`
 - Agent runtime tests and typecheck: `task ci-agent-runtime`
 - Python CI checks: `task ci`
+- Fast changed-files check during development: `task check-fast` (does not replace `task check`)
 - Required before every push: `task check` (`task check-all` is an alias)
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
@@ -85,7 +86,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - Docs dev server: `task docs`
 - Docs build: `task build-docs`
 
-Use focused tests during development. Before every push, run the full `task check`
+Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
 
 ## Python Conventions

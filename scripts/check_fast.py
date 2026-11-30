@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Run fast checks on the files changed on this branch: a development loop, not a gate.
+
+The changed files are the branch's commits since its merge base with ``--base``, plus staged,
+unstaged, and untracked (non-ignored) files. A deleted file still picks the checks of its area,
+but only existing files are passed to tools. Each kind of file gets only the checks it can
+affect: Ruff, mypy, and the matching pytest files for Python; typecheck, lint,
+format, and related Vitest tests for ui/; and the package task for a TypeScript package.
+``task check`` stays required before every push. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_BASE = "origin/develop"
+# The paths task ci-typecheck passes to mypy; test_check_fast keeps them in step.
+MYPY_ROOTS = (
+    "src/qdash/common",
+    "src/qdash/datamodel",
+    "src/qdash/dbmodel",
+    "src/qdash/repository",
+    "src/qdash/api",
+    "src/qdash/workflow",
+    "clients/python/src/qdash/client",
+    "sdks/python/src/qdash/sdk",
+    "sdks/python/src/qdash/calibration",
+    "clients/python/tests",
+    "sdks/python/tests",
+    "tests",
+)
+PYTEST_FLAGS = ("-q", "-p", "no:cov", "-p", "no:mypy", "-p", "no:typeguard", "--tb=short")
+# Up to this many test files run in one process; more start xdist workers, which take about
+# 5 s to start but share the work.
+XDIST_THRESHOLD = 3
+# Source mapped to tests: (source prefix, test directories to look in).
+TEST_LOCATIONS = (
+    ("src/qdash/", ("tests/qdash/", "tests/")),
+    ("scripts/", ("tests/scripts/",)),
+    ("clients/python/src/qdash/client/", ("clients/python/tests/",)),
+    ("sdks/python/src/qdash/sdk/", ("sdks/python/tests/",)),
+    ("sdks/python/src/qdash/calibration/", ("sdks/python/tests/",)),
+)
+# Changing one of these files runs the package's own checks.
+PACKAGE_TASKS = (
+    ("clients/typescript/", ("build-client-ts", "test-client-ts")),
+    ("sdks/typescript/", ("check-sdk-ts-package",)),
+    ("packages/pi-qdash/", ("ci-pi-packages",)),
+    ("packages/pi-qcaleval/", ("ci-pi-packages",)),
+    ("agent-runtime/", ("ci-agent-runtime",)),
+)
+# Files Vitest can trace imports of; others, such as package.json, make it run every test.
+VITEST_SOURCES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
+
+# A git run: (exit status, stdout, stderr).
+Git = Callable[[list[str]], tuple[int, str, str]]
+Exists = Callable[[str], bool]
+
+
+class GitError(RuntimeError):
+    """A git command needed to find the changed files failed."""
+
+
+@dataclass(frozen=True)
+class Step:
+    title: str
+    command: tuple[str, ...]
+    cwd: str = "."
+
+
+@dataclass(frozen=True)
+class Plan:
+    steps: tuple[Step, ...]
+    notes: tuple[str, ...]
+
+
+def _git(args: list[str]) -> tuple[int, str, str]:
+    result = subprocess.run(  # noqa: S603 - fixed git subcommands
+        [shutil.which("git") or "git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode, result.stdout, result.stderr
+
+
+def changed_files(base: str, git: Git) -> tuple[list[str], list[str]]:
+    """Return every changed path, deleted ones included, and notes on what was not compared.
+
+    Raises:
+        GitError: when a git command other than the lookup of ``base`` fails.
+    """
+    notes = []
+    # -z prints paths unquoted and NUL-separated, so any file name survives. --no-renames lists
+    # a rename as its deleted and its added path, so the area it left is checked too.
+    diff = ["diff", "--name-only", "-z", "--no-renames"]
+    commands = []
+    if git(["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"])[0] != 0:
+        notes.append(f"{base} not found; only staged, unstaged, and untracked files are checked.")
+    else:
+        commands.append([*diff, f"{base}...HEAD"])
+    commands += [[*diff, "--cached"], diff, ["ls-files", "-z", "--others", "--exclude-standard"]]
+    files: set[str] = set()
+    for command in commands:
+        status, out, err = git(command)
+        if status != 0:
+            raise GitError(f"git {' '.join(command)} failed ({status}): {err.strip()}")
+        files.update(path for path in out.split("\0") if path)
+    return sorted(files), notes
+
+
+def _is_test_file(path: str) -> bool:
+    # The python_files pattern of pytest.ini.
+    name = PurePosixPath(path).name
+    return name.startswith("test_") and name.endswith(".py")
+
+
+def candidate_tests(path: str) -> list[str]:
+    """The test files that would test the source file ``path``, by the suite's layout."""
+    for prefix, test_dirs in TEST_LOCATIONS:
+        if not path.startswith(prefix):
+            continue
+        relative = PurePosixPath(path[len(prefix) :])
+        name = f"test_{relative.stem}.py"
+        candidates = [f"{test_dir}{relative.with_name(name).as_posix()}" for test_dir in test_dirs]
+        if prefix != "src/qdash/":
+            candidates.append(f"{test_dirs[0]}{name}")
+        return list(dict.fromkeys(candidates))
+    return []
+
+
+def related_tests(python_files: Iterable[str], exists: Exists) -> tuple[list[str], list[str]]:
+    """Return the existing test files to run, and the source files that have none.
+
+    A deleted source file still runs its test file when that remains.
+    """
+    tests: set[str] = set()
+    unmatched = []
+    for path in python_files:
+        if _is_test_file(path):
+            if exists(path):
+                tests.add(path)
+            continue
+        found = [candidate for candidate in candidate_tests(path) if exists(candidate)]
+        tests.update(found)
+        if not found:
+            unmatched.append(path)
+    return sorted(tests), unmatched
+
+
+def _mypy_excludes() -> list[re.Pattern[str]]:
+    # Explicit paths bypass mypy's exclude, so apply it here as CI's recursive run does.
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return [re.compile(pattern) for pattern in config["tool"]["mypy"].get("exclude", [])]
+
+
+def _mypy_files(python_files: list[str], excludes: list[re.Pattern[str]]) -> list[str]:
+    return [
+        path
+        for path in python_files
+        if any(path == root or path.startswith(f"{root}/") for root in MYPY_ROOTS)
+        and not any(pattern.search(path) for pattern in excludes)
+    ]
+
+
+def build_plan(
+    files: list[str],
+    exists: Exists,
+    xdist_args: Callable[[], list[str]],
+    mypy_excludes: list[re.Pattern[str]],
+) -> Plan:
+    steps: list[Step] = []
+    notes: list[str] = []
+
+    changed_python = [path for path in files if path.endswith(".py")]
+    # Tools get only the files that still exist; a deletion can still pick tests and areas.
+    python_files = [path for path in changed_python if exists(path)]
+    if python_files:
+        # --force-exclude applies Ruff's own exclude list to the explicit paths, as `ruff .` does.
+        ruff = ("uv", "run", "ruff")
+        steps.append(Step("Ruff lint", (*ruff, "check", "--force-exclude", *python_files)))
+        steps.append(
+            Step("Ruff format", (*ruff, "format", "--check", "--force-exclude", *python_files))
+        )
+        typed = _mypy_files(python_files, mypy_excludes)
+        if typed:
+            steps.append(Step("mypy", ("uv", "run", "mypy", *typed)))
+    if changed_python:
+        tests, unmatched = related_tests(changed_python, exists)
+        if tests:
+            parallel = xdist_args() if len(tests) > XDIST_THRESHOLD else []
+            steps.append(
+                Step(
+                    f"pytest ({len(tests)} file{'' if len(tests) == 1 else 's'})",
+                    ("uv", "run", "pytest", *tests, *parallel, *PYTEST_FLAGS),
+                )
+            )
+        if unmatched:
+            notes.append("No test file matches these Python files: " + ", ".join(unmatched))
+
+    ui_files = [path[len("ui/") :] for path in files if path.startswith("ui/")]
+    if ui_files:
+        steps.append(Step("UI typecheck", ("bun", "run", "typecheck"), "ui"))
+        steps.append(Step("UI lint", ("bun", "run", "lint"), "ui"))
+        steps.append(Step("UI format", ("bun", "run", "fmt:check"), "ui"))
+        sources = [
+            path for path in ui_files if path.endswith(VITEST_SOURCES) and exists(f"ui/{path}")
+        ]
+        if sources:
+            steps.append(
+                Step(
+                    "UI related tests",
+                    ("bunx", "vitest", "related", "--run", "--passWithNoTests", *sources),
+                    "ui",
+                )
+            )
+
+    tasks: list[str] = []
+    for prefix, names in PACKAGE_TASKS:
+        if any(path.startswith(prefix) for path in files):
+            tasks.extend(name for name in names if name not in tasks)
+    steps.extend(Step(f"task {name}", ("task", name)) for name in tasks)
+    return Plan(tuple(steps), tuple(notes))
+
+
+def _xdist_args() -> list[str]:
+    result = subprocess.run(  # noqa: S603 - the repository's own script
+        [sys.executable, str(ROOT / "scripts/check_resources.py"), "--pytest-xdist-args"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.split()
+
+
+def _run_step(step: Step) -> int:
+    return subprocess.run(step.command, cwd=ROOT / step.cwd, check=False).returncode  # noqa: S603
+
+
+def _describe(step: Step) -> str:
+    where = "" if step.cwd == "." else f"(cd {step.cwd} && "
+    return f"{where}{shlex.join(step.command)}{')' if where else ''}"
+
+
+def run(plan: Plan, runner: Callable[[Step], int], *, dry_run: bool) -> int:
+    failed = []
+    for step in plan.steps:
+        print(f"\n==> {step.title}: {_describe(step)}", flush=True)
+        if dry_run:
+            continue
+        if runner(step) != 0:
+            failed.append(step.title)
+    if failed:
+        print(f"\nFailed: {', '.join(failed)}")
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--base",
+        default=os.environ.get("CHECK_FAST_BASE") or DEFAULT_BASE,
+        help=f"ref the branch is compared with (default: $CHECK_FAST_BASE or {DEFAULT_BASE})",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="print the plan, run nothing")
+    args = parser.parse_args(argv)
+
+    started = time.monotonic()
+
+    def exists(path: str) -> bool:
+        return (ROOT / path).is_file()
+
+    try:
+        files, notes = changed_files(args.base, _git)
+    except GitError as exc:
+        print(f"check-fast: {exc}", file=sys.stderr)
+        return 2
+    print(f"Changed files ({len(files)}) against {args.base}:")
+    for path in files:
+        print(f"  {path}{'' if exists(path) else ' (deleted)'}")
+    plan = build_plan(files, exists, _xdist_args, _mypy_excludes())
+    for note in (*notes, *plan.notes):
+        print(f"Note: {note}")
+    if not plan.steps:
+        print("No checks apply to these changes.")
+        return 0
+
+    status = run(plan, _run_step, dry_run=args.dry_run)
+    verb = "planned" if args.dry_run else "finished"
+    print(f"\ncheck-fast {verb} in {time.monotonic() - started:.1f}s.")
+    print("Run 'nix develop -c task check' before pushing.")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

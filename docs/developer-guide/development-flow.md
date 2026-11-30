@@ -46,6 +46,15 @@ the leak scan after those checks pass. Output is grouped by task, so long-runnin
 remain silent until they finish. For focused troubleshooting, `task check-lanes` runs only
 the parallel checks; it does not replace the full pre-push check.
 
+While you work, `task check-fast` checks only the files changed on your branch, including
+staged, unstaged, and untracked files, in seconds. Python files get Ruff, mypy, and the test
+files that match them, such as `tests/qdash/api/services/test_run_ledger.py` for
+`src/qdash/api/services/run_ledger.py`. Files under `ui/` get the UI typecheck, lint, format
+check, and the Vitest tests that import them. A changed TypeScript package runs its own task.
+`task check-fast -- --dry-run` prints the checks without running them, and
+`task check-fast -- --base origin/main` compares with another branch. It does not replace
+`task check`, which every push still requires.
+
 Local checks run the full Python test suite without coverage instrumentation. CI collects
 coverage with the flags of `task ci-test`, split into two jobs by `scripts/pytest_shard.py`;
 run `task ci-test` locally when you need a coverage report. Both spread the tests over up to
