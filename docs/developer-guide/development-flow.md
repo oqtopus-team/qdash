@@ -47,9 +47,10 @@ remain silent until they finish. For focused troubleshooting, `task check-lanes`
 the parallel checks; it does not replace the full pre-push check.
 
 Local checks run the full Python test suite without coverage instrumentation. CI collects
-coverage with `task ci-test`; run that task locally when you need a coverage report. Both
-spread the tests over up to 14 pytest-xdist workers, so a test must not depend on the order
-or the process in which other tests run. The workers take tests one at a time
+coverage with the flags of `task ci-test`, split into two jobs by `scripts/pytest_shard.py`;
+run `task ci-test` locally when you need a coverage report. Both spread the tests over up to
+14 pytest-xdist workers, so a test must not depend on the order or the process in which other
+tests run. The workers take tests one at a time
 (`--dist loadgroup`). A module with a `scope="module"` fixture must add
 `pytestmark = pytest.mark.xdist_group("<name>")` so that its tests share one worker and the
 fixture is built once.
