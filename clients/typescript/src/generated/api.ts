@@ -12,6 +12,9 @@ import type {
   AgentCandidateCommitResponse,
   AgentCandidateSetCommitResponse,
   AgentChatSessionResponse,
+  AgentChatShareResponse,
+  AgentChatShareStatusResponse,
+  AgentChatShareSummary,
   AgentDecisionResponse,
   AgentInterventionResponse,
   AgentPreferences,
@@ -71,6 +74,7 @@ import type {
   CreateCouplingNoteCommentParams,
   CreateEvaluationRunRequest,
   CreateEvaluationRunResponse,
+  CreatePipelinePlanRequest,
   CreateQubitNoteCommentParams,
   CryostatCreateRequest,
   CryostatResponse,
@@ -108,6 +112,7 @@ import type {
   ExecuteAgentActionRequest,
   ExecuteFlowRequest,
   ExecuteFlowResponse,
+  ExecutePipelinePlanRequest,
   ExecutePipelineRequest,
   ExecutePipelineResponse,
   ExecutionActivityResponse,
@@ -274,6 +279,7 @@ import type {
   PasswordReset,
   PasswordResetResponse,
   PipelineCatalogResponse,
+  PipelinePlanResponse,
   PreviewArtifactByPathParams,
   ProjectCreate,
   ProjectResponse,
@@ -1346,7 +1352,7 @@ const evaluateAgentCandidateGate = (
  * Authorize and audit an action proposal without executing it.
  *
  * An authorized ``request_human`` also records an intervention, pauses the session on it,
- * and queues its Slack message.
+ * and queues its Slack message and its Forum thread.
  * @summary Submit an agent action
  */
 const submitAgentAction = (
@@ -1523,8 +1529,8 @@ const executeAgentAction = (
 /**
  * Record that the agent needs a person and pause the session if it is active.
  *
- * The record is saved before any Slack message is attempted, and it is saved even when the
- * session has no actions left or has expired.
+ * The record is saved before any Slack message or Forum thread is attempted, and it is
+ * saved even when the session has no actions left or has expired.
  * @summary Record an agent intervention
  */
 const createAgentIntervention = (
@@ -1974,6 +1980,72 @@ const executeCalibrationPipeline = (
     }
 
 /**
+ * Validate the spec and store it, with its review content and review digest.
+ *
+ * A plan is a proposal: it starts no run, reserves no hardware, joins no calibration
+ * session, and grants nothing. Default task lists are written into the stored spec and
+ * MUX targets are expanded, so what is reviewed is what runs. The spec is then validated as
+ * /validate does, so an invalid spec returns 422 with ``detail.problems`` and stores
+ * nothing; because the written-out default tasks are checked too (for example that the
+ * backend provides each one), a spec that omits ``tasks`` can be refused here although
+ * /validate accepts it. Targets that cannot be expanded, or a MUX of the chip topology
+ * without wiring, are refused too. The plan expires after 24 hours and is never renewed.
+ * ``idempotency_key`` names this creation while the plan is stored (until seven days after
+ * it expires): repeating it returns the same plan (409 for another request, 410 once it
+ * expired). Once the plan is deleted, the same key creates a new plan with a new ID that
+ * needs its own approval; the old plan is never revived.
+ * @summary Store a validated calibration pipeline spec as a plan to approve by reference
+ */
+const createCalibrationPipelinePlan = (
+    createPipelinePlanRequest: CreatePipelinePlanRequest,
+ options?: SecondParameter<typeof qdashRequest<PipelinePlanResponse>>,) => {
+      return qdashRequest<PipelinePlanResponse>(
+      {url: `/calibration-pipelines/plans`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: createPipelinePlanRequest
+    },
+      options);
+    }
+
+/**
+ * The plan with its review content; ``expired`` says whether it can still run. Only
+ * its creator reads it: another user's plan, or one of another project, is not found.
+ * @summary Read a stored calibration pipeline plan
+ */
+const getCalibrationPipelinePlan = (
+    planId: string,
+ options?: SecondParameter<typeof qdashRequest<PipelinePlanResponse>>,) => {
+      return qdashRequest<PipelinePlanResponse>(
+      {url: `/calibration-pipelines/plans/${planId}`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Dispatch the plan's spec as one pipeline run, recorded like /execute.
+ *
+ * A retry with the same ``idempotency_key`` and request returns the recorded run first,
+ * even after the plan expired or was deleted. Otherwise the plan is read again and must be
+ * the user's, unexpired, for ``chip_id`` (and ``backend_name`` when given), and have
+ * ``expected_review_digest``; its spec is validated again, and its review content resolved
+ * now must still have that digest. Then the hardware, session, and decision checks of
+ * /execute apply. The worker receives the approved review content and refuses to measure
+ * when what it would run differs.
+ * @summary Run a stored calibration pipeline plan exactly as it was approved
+ */
+const executeCalibrationPipelinePlan = (
+    planId: string,
+    executePipelinePlanRequest: ExecutePipelinePlanRequest,
+ options?: SecondParameter<typeof qdashRequest<ExecutePipelineResponse>>,) => {
+      return qdashRequest<ExecutePipelineResponse>(
+      {url: `/calibration-pipelines/plans/${planId}/execute`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: executePipelinePlanRequest
+    },
+      options);
+    }
+
+/**
  * Record one calibration objective on a chip.
  *
  * Runs (saved workflows, pipelines, tasks) and agent sessions started with its ID are grouped
@@ -2218,6 +2290,7 @@ const updateAgentChatSession = (
  * The chat's own running turn is stopped; a turn of another branch is not.
  * Its runtime store and workspace are removed with the last session that uses
  * them: a chat and its branches share one, so it stays while one is left.
+ * Snapshots of the chat shared with projects are removed with it.
  * When the runtime cannot remove the store yet, the deleted chat is kept,
  * hidden, and the removal is retried by deleting it again or by the next
  * listing of the user's chats.
@@ -2250,6 +2323,65 @@ const branchAgentChatSession = (
       {url: `/agent/chat/sessions/${sessionId}/branches`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: createAgentChatBranchRequest
+    },
+      options);
+    }
+
+/**
+ * Return the snapshot of one of the caller's chats shared with the current project.
+ * @summary Get whether a chat is shared with the current project
+ */
+const getAgentChatShareStatus = (
+    sessionId: string,
+ options?: SecondParameter<typeof qdashRequest<AgentChatShareStatusResponse>>,) => {
+      return qdashRequest<AgentChatShareStatusResponse>(
+      {url: `/agent/chat/sessions/${sessionId}/share`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Copy one of the caller's chats, as it is now, into a read-only project snapshot.
+ *
+ * The chat itself stays private. Later changes to it are not shared until this is
+ * called again, which replaces the snapshot and keeps its link. Tool steps, workspace
+ * files, figures, interactive cards and runtime identifiers are not copied. A chat with
+ * a running answer, or with answers from another project, is refused.
+ * @summary Share a chat snapshot with the current project, or update it
+ */
+const publishAgentChatShare = (
+    sessionId: string,
+ options?: SecondParameter<typeof qdashRequest<AgentChatShareSummary>>,) => {
+      return qdashRequest<AgentChatShareSummary>(
+      {url: `/agent/chat/sessions/${sessionId}/share`, method: 'PUT'
+    },
+      options);
+    }
+
+/**
+ * Return a read-only chat snapshot to a member of the project it is shared with.
+ * @summary Get a chat snapshot shared with the current project
+ */
+const getAgentChatShare = (
+    shareId: string,
+ options?: SecondParameter<typeof qdashRequest<AgentChatShareResponse>>,) => {
+      return qdashRequest<AgentChatShareResponse>(
+      {url: `/agent/chat/shares/${shareId}`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Remove a shared snapshot: the chat's owner or a project owner may do so.
+ *
+ * The original chat is not changed.
+ * @summary Stop sharing a chat snapshot
+ */
+const revokeAgentChatShare = (
+    shareId: string,
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
+      {url: `/agent/chat/shares/${shareId}`, method: 'DELETE'
     },
       options);
     }
@@ -2708,10 +2840,15 @@ const getChipQubit = (
     }
 
 /**
- * Re-run the resonator-spectroscopy analysis on a previously stored figure.
+ * Re-run the resonator-spectroscopy analysis on a stored or inline figure.
  *
- * Returns the marked figure and the re-estimated `readout_frequency` for
- * the requested qubit. The DB is **not** mutated; this is a preview only.
+ * The figure is the stored raw figure of `source_task_id` (or the qubit's
+ * latest result), or the Plotly JSON given in `figure`.
+ *
+ * Returns the marked figure and the re-estimated `readout_frequency`,
+ * `optimal_power`, and `readout_amplitude` for the requested qubit, plus a PNG
+ * of the marked figure when `include_image` is true. The DB is **not**
+ * mutated; this is a preview only.
  * @summary Re-run resonator spectroscopy analysis on a stored task result (preview)
  */
 const reanalyzeResonatorSpectroscopy = (
@@ -2728,11 +2865,16 @@ const reanalyzeResonatorSpectroscopy = (
     }
 
 /**
- * Re-run the qubit-spectroscopy analysis on a previously stored figure.
+ * Re-run the qubit-spectroscopy analysis on a stored or inline figure.
  *
- * Returns the marked figure and the re-estimated `qubit_frequency`,
- * `f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the requested
- * qubit. The DB is **not** mutated; this is a preview only.
+ * The figure is the stored raw figure of `source_task_id` (or the qubit's
+ * latest result), or the Plotly JSON given in `figure`.
+ *
+ * Returns the marked figure and the re-estimated `qubit_frequency`
+ * (also as `coarse_qubit_frequency`), `coarse_control_amplitude`,
+ * `f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the
+ * requested qubit, plus a PNG of the marked figure when `include_image` is
+ * true. The DB is **not** mutated; this is a preview only.
  * @summary Re-run qubit spectroscopy analysis on a stored task result (preview)
  */
 const reanalyzeQubitSpectroscopy = (
@@ -5749,7 +5891,7 @@ const listUserAvatars = (
       options);
     }
 
-return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,cancelExecution,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,retryAgentInterventionNotification,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars}};
+return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,cancelExecution,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,retryAgentInterventionNotification,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars}};
 export type LoginResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['login']>>>
 export type RegisterUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['registerUser']>>>
 export type GetCurrentUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCurrentUser']>>>
@@ -5838,6 +5980,9 @@ export type GetManualEditsResult = NonNullable<Awaited<ReturnType<ReturnType<typ
 export type GetCalibrationPipelineCatalogResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationPipelineCatalog']>>>
 export type ValidateCalibrationPipelineResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['validateCalibrationPipeline']>>>
 export type ExecuteCalibrationPipelineResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['executeCalibrationPipeline']>>>
+export type CreateCalibrationPipelinePlanResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createCalibrationPipelinePlan']>>>
+export type GetCalibrationPipelinePlanResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationPipelinePlan']>>>
+export type ExecuteCalibrationPipelinePlanResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['executeCalibrationPipelinePlan']>>>
 export type CreateCalibrationSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createCalibrationSession']>>>
 export type ListCalibrationSessionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listCalibrationSessions']>>>
 export type GetCalibrationSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationSession']>>>
@@ -5854,6 +5999,10 @@ export type GetAgentChatSessionResult = NonNullable<Awaited<ReturnType<ReturnTyp
 export type UpdateAgentChatSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['updateAgentChatSession']>>>
 export type DeleteAgentChatSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteAgentChatSession']>>>
 export type BranchAgentChatSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['branchAgentChatSession']>>>
+export type GetAgentChatShareStatusResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentChatShareStatus']>>>
+export type PublishAgentChatShareResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['publishAgentChatShare']>>>
+export type GetAgentChatShareResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentChatShare']>>>
+export type RevokeAgentChatShareResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['revokeAgentChatShare']>>>
 export type ListAgentSourceRootsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listAgentSourceRoots']>>>
 export type SearchAgentSourceResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['searchAgentSource']>>>
 export type GetAgentSourceFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentSourceFile']>>>

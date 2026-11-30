@@ -439,14 +439,11 @@ class CalibOrchestrator:
             Task output parameters including task_id. When the task fails, the
             raised exception carries the failed run's id as ``qdash_task_id``.
         """
-        # Step 1: Create task instance
         task_instance = self._create_task_instance(task_name, parameters)
         task_type = task_instance.get_task_type()
 
-        # Step 2: Register task in workflow
         self._ensure_task_in_workflow(task_name, task_type, qid, invocation)
 
-        # Step 3: Prepare execution context
         update_calibration_parameters = self._should_update_calibration_parameters(
             task_name, parameters
         )
@@ -459,14 +456,12 @@ class CalibOrchestrator:
         planned = exec_context.state.ensure_task_exists(task_name, task_type, qid)
         planned.invocation = invocation
 
-        # Step 4: Execute via Prefect
         try:
             executed_context = self._run_prefect_task(task_instance, exec_context, qid)
         except Exception as exc:
             _attach_task_ids(exc, {qid: planned.task_id})
             raise
 
-        # Step 5: Merge results and return
         return self._merge_and_extract_results(
             executed_context,
             task_name,

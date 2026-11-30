@@ -58,6 +58,7 @@ saved-workflow tools do not report such responses as successfully started.
 | `qdash_list_forum_posts`, `qdash_get_forum_post`, `qdash_list_forum_replies` | Forum posts and replies. |
 | `qdash_list_source_roots`, `qdash_search_source`, `qdash_read_source` | Source trees the server serves with their revisions, literal search of contents or paths, and up to 400 numbered lines of one file. A traceback path such as `/app/qdash/workflow/x.py` is mapped onto its root. |
 | `qdash_get_figure`, `qdash_get_task_figures`, `qdash_recent_calibration_figure`, `qdash_analyze_figure_json`, `qdash_build_qcal_evidence` | Figure retrieval, analysis, and evaluation evidence. |
+| `qdash_reanalyze_resonator_spectroscopy`, `qdash_reanalyze_qubit_spectroscopy` | A preview of a stored spectroscopy result analyzed again with the overrides in `parameters`: the re-estimated seed outputs and, unless `includeImage` is false, the marked figure as a PNG. Accepts `qid`, optional `chipId`, either `sourceTaskId` or an inline raw Plotly `figure`, and an optional frequency window, `frequencyMin` and `frequencyMax` in GHz. Deferred, read-only, and available in scripts. |
 
 Lists are paginated: task results and executions accept `skip` and `limit` (1–100).
 Executions require one chip and support `date` (`YYYYMMDD`) and `timezone`, not flow/status filters.
@@ -82,6 +83,33 @@ parts available. Target values are current and may come from a later result. The
 expose the result's cooldown association: without `cooldownId`, cooldown is `not_associated`.
 A supplied cooldown is checked for chip membership and time compatibility, not proven provenance.
 The same reads are available through the [SDK](./clients/typescript.md#read-a-result-with-context).
+
+The reanalysis tools call `POST /chips/{chip_id}/qubits/{qid}/reanalyze/resonator-spectroscopy`
+or `.../qubit-spectroscopy`. QDash reads the stored raw figure, or the request's `figure`, stores
+nothing, and uses no hardware. An inline `figure` must have a raw `heatmap` as its first trace, with
+plain lists of finite numbers on a grid of at least 2 x 2, must not be labeled as marked, and is
+at most 20 MiB as JSON. QDash keeps only that heatmap and plain-text titles, so other traces and
+layout content such as images are dropped before analysis and rendering; stored run parameters do not apply
+to it, and the response's `source_task_id` is null. Passing both `sourceTaskId` and `figure`
+fails. `frequencyMin` and `frequencyMax` are sent as the `frequency_min` and `frequency_max`
+parameters and take precedence over them: QDash drops the heatmap columns outside the window
+before the analysis, so a spur or edge noise can be excluded without measuring again, and the
+returned figure shows only the window. A merged window whose minimum is not below its maximum,
+or a bound that is not a finite number, fails before any request; a window that leaves fewer
+than 2 frequency points fails with HTTP 422. When the resonator tool's window cuts the sweep and
+fewer than 4 resonances remain, no qubit is assigned a resonance (`readout_frequency` is 0 and
+the figure is labeled `unassigned-partial-mux-in-frequency-window`), because the window may
+have dropped any of the missing ones; a window that keeps all 4 assigns them as usual. For the
+qubit tool, power rows at or above
+`top_power` are dropped before the analysis, and a `top_power` that leaves fewer than 2 rows
+fails with HTTP 422. The resonator tool returns `readout_frequency`, `optimal_power` (dB), and
+`readout_amplitude` (a.u.); the qubit tool returns `coarse_qubit_frequency` (also as
+`qubit_frequency`), `coarse_control_amplitude`, `f01_repr_db`, `f01_quality_level`, and
+`qubit_anharmonicity` when f12 is found. The image is recorded under the source task's name, so
+`qcal_evaluate` for that task evaluates it. When the server cannot render a PNG, the result
+says so with a fixed message, still returns the outputs, and tells the model not to evaluate an
+older stored figure in its place; the cause is in the API server log. A script receives the
+outputs, never the image.
 
 Timeseries parameters use exact stored names. Local CSV comparison never uploads files; each file
 is limited to 10 MB. `qdash_current_time` reads the tool host's clock, not hardware time; give an
@@ -162,7 +190,8 @@ reported reasoning; they do not establish the current hardware state.
 | --- | --- |
 | `qdash_get_pipeline_catalog` | Get step types, task documentation, and spec schema |
 | `qdash_plan_pipeline` | Validate a version 2 spec without running it |
-| `qdash_run_pipeline` | Start a validated pipeline after confirmation |
+| `qdash_create_pipeline_plan` | Validate and persist an expiring proposal; available in scripts, starts nothing |
+| `qdash_run_pipeline` | Start a spec or stored `planId` after confirmation; supply exactly one |
 | `qdash_save_flow` | Validate, save, and register a workflow after confirmation |
 | `qdash_execute_flow` | Run a saved workflow after confirmation |
 
@@ -211,9 +240,36 @@ cancelled turn invalidate approval. Session-granted writes remain limited to the
 
 ## Scripts and deferred tools
 
-`tool_search` loads specialist tools. `codemode` batches audited reads as JSON; writes, figures,
-shell tools, and unaudited calls are blocked. Call them directly. A script result is limited to
+`tool_search` loads specialist tools. `codemode` batches audited reads as JSON and can persist
+pipeline proposals with `qdash_create_pipeline_plan`. Execution, other writes, figures, shell
+tools, and unaudited calls are blocked. Call them directly. A script result is limited to
 512 KiB; the default timeout is 120 seconds, capped at 300.
+
+Scripts can build calibration specs with `qdash.calibration`, the same pure builders as the
+[TypeScript SDK](./clients/typescript.md#define-a-calibration). Load `qdash_create_pipeline_plan` with
+`tool_search` first. Replace the chip and targets with values from your deployment:
+
+```js
+const c = qdash.calibration;
+const spec = c.calibrationSpec(c.qubitTargets(["0", "1"]), [
+  c.customOneQubit({ step_name: "t1", tasks: [c.taskCall("CheckT1")] }),
+  c.filterByStatus({ step: "t1" }),
+]);
+const plan = await tools.qdash_create_pipeline_plan({ chipId: "64Qv3", spec });
+text(plan);
+```
+
+Resolve any validation problems, then use the returned `plan_id` as `planId` in a direct
+`qdash_run_pipeline({ chipId: "64Qv3", planId })` call. The host retrieves the stored content for
+approval; the model does not copy its spec or supply an approval digest. Plans expire after
+24 hours. If expired or changed state invalidates the proposal, build and approve a new plan.
+For validation without storage, use `qdash_plan_pipeline`; its valid spec can still be passed
+directly to `qdash_run_pipeline`.
+
+This runs an ordinary pipeline; agent-session measurements must use the session's own step
+tools. Proposal storage does not enable measurements, other writes, or waits inside scripts.
+Use the literal `qdash.calibration` reference;
+helpers are installed when the source names `qdash`, not through dynamically assembled names.
 
 Classified deferred tools include a `Request type` line in their searchable descriptions.
 Search with purpose words such as `diagnosis task result evidence` or `measurement preparation`,
