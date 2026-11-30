@@ -157,6 +157,13 @@ unsound-return = "ignore"
 include = [
     "sdks/python/src/qdash/sdk/_generated/_default_clients.py",
     "sdks/python/src/qdash/sdk/_generated/client.py",
+    # Optional notebook/DataFrame helpers import IPython/pandas inside try/except or TYPE_CHECKING;
+    # standalone qdash-sdk installs (such as the publish workflow) omit those optional dependencies.
+    "sdks/python/src/qdash/sdk/_device_topology.py",
+    "sdks/python/src/qdash/sdk/_history.py",
+    "sdks/python/src/qdash/sdk/_parameters.py",
+    "sdks/python/src/qdash/sdk/_progress.py",
+    "sdks/python/src/qdash/sdk/_results.py",
 ]
 
 [tool.ty.overrides.rules]
