@@ -5,6 +5,7 @@ lock operations.
 """
 
 import logging
+from typing import cast
 
 from qdash.common.execution_resources import ExecutionResourceScope, scopes_conflict
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
@@ -76,7 +77,10 @@ class MongoExecutionLockRepository:
 
     def has_conflict(self, project_id: str, scope: ExecutionResourceScope) -> bool:
         """Inspect current claims without acquiring a lock or creating a record."""
-        doc = ExecutionLockDocument.find_one({"project_id": project_id}).run()
+        doc = cast(
+            "ExecutionLockDocument | None",
+            ExecutionLockDocument.find_one({"project_id": project_id}).run(),
+        )
         if doc is None:
             return False
         if not doc.claims:

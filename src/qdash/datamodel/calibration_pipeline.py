@@ -244,7 +244,7 @@ class PipelineTargets(BaseModel):
             raise ValueError(
                 "targets need exactly one of qids, mux_ids or pairs, and it must not be empty"
             )
-        if not self.mux_ids and self.exclude_qids:
+        if (self.mux_ids is None or len(self.mux_ids) == 0) and self.exclude_qids:
             raise ValueError("exclude_qids only applies to mux_ids targets")
         if self.qids is not None and len(set(self.qids)) != len(self.qids):
             raise ValueError("qids contains duplicates")
@@ -793,7 +793,7 @@ def step_provides(step: PipelineStep) -> frozenset[str]:
     """Context keys the step makes available, including its own step_id."""
     provided = set(STEP_CATALOG[step.type].provides)
     own_id = step_id(step)
-    if own_id:
+    if own_id is not None and own_id != "":
         provided.add(own_id)
     return frozenset(provided)
 
@@ -978,7 +978,7 @@ def validate_step_chain(steps: Sequence[PipelineStep]) -> list[str]:
                 f"but only {', '.join(sorted(available))} are available"
             )
         own_id = step_id(step)
-        if own_id:
+        if own_id is not None and own_id != "":
             if own_id in seen_ids:
                 errors.append(
                     f"step {index} ({step.type}) reuses step_id {own_id!r} of step "
@@ -1209,7 +1209,7 @@ def _legacy_execution_mode_problems(steps: Sequence[Any]) -> list[tuple[str, str
                 removed = f"{where}.mode={value!r} uses the removed mode setting"
             else:
                 removed = f"{where}.execution_mode={value!r} uses a removed mode name"
-            current = _FORMER_ONE_QUBIT_MODE_NAMES.get(former, former) if former else None
+            current = None if former is None else _FORMER_ONE_QUBIT_MODE_NAMES.get(former, former)
             replacement = (
                 f"set {where}.execution_mode={current!r} instead"
                 if current in ONE_QUBIT_STEP_EXECUTION_MODES

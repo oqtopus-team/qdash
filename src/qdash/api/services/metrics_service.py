@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from bunnet import SortDirection
 from fastapi import HTTPException
@@ -25,6 +25,7 @@ from qdash.common.utils.datetime import local_now, now, to_datetime
 if TYPE_CHECKING:
     from io import BytesIO
 
+    from qdash.dbmodel.chip import ChipDocument
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
 
@@ -76,27 +77,27 @@ def _extract_metric_output_info(
 
     if isinstance(metric_data, dict):
         return (
-            metric_data.get("value"),
+            cast("float | None", metric_data.get("value")),
             _parse_calibrated_at(metric_data.get("calibrated_at")),
-            metric_data.get("task_id"),
+            cast("str | None", metric_data.get("task_id")),
         )
 
     if hasattr(metric_data, "model_dump"):
         data = metric_data.model_dump()
         return (
-            data.get("value"),
+            cast("float | None", data.get("value")),
             _parse_calibrated_at(data.get("calibrated_at")),
-            data.get("task_id"),
+            cast("str | None", data.get("task_id")),
         )
 
     if hasattr(metric_data, "value"):
         return (
-            metric_data.value,
+            cast("float | None", metric_data.value),
             _parse_calibrated_at(getattr(metric_data, "calibrated_at", None)),
-            getattr(metric_data, "task_id", None),
+            cast("str | None", getattr(metric_data, "task_id", None)),
         )
 
-    return metric_data, None, None
+    return cast("float | None", metric_data), None, None
 
 
 def _parse_date_range(
@@ -188,7 +189,7 @@ class MetricsService:
         valid_metric_keys = set(entity_metrics.keys())
 
         cutoff_time = start_at
-        if cutoff_time is None and within_hours:
+        if cutoff_time is None and within_hours is not None and within_hours != 0:
             cutoff_time = now() - timedelta(hours=within_hours)
 
         return self._extract_metrics(
@@ -292,7 +293,7 @@ class MetricsService:
 
         """
         cutoff_time = None
-        if within_days:
+        if within_days is not None and within_days != 0:
             cutoff_time = now() - timedelta(days=within_days)
 
         query: dict[str, Any] = {
@@ -371,7 +372,7 @@ class MetricsService:
         selection_mode: Literal["latest", "best", "average"] = "latest",
         start_at: str | datetime | None = None,
         end_at: str | datetime | None = None,
-    ) -> tuple[BytesIO, str, str]:
+    ) -> tuple[BytesIO, str, str | None]:
         """Generate a PDF report for chip metrics.
 
         Args:
@@ -395,8 +396,11 @@ class MetricsService:
         """
         from qdash.api.lib.metrics_pdf import MetricsPDFGenerator
 
-        chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
-        if not chip:
+        chip = cast(
+            "ChipDocument | None",
+            self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id}),
+        )
+        if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")
 
         qubit_count = self._chip_repo.get_qubit_count(project_id, chip_id)
@@ -456,7 +460,7 @@ class MetricsService:
         try:
             if selection_mode == "best":
                 metric_modes: dict[str, Literal["maximize", "minimize"]] = {}
-                if metrics_config:
+                if metrics_config is not None and len(metrics_config) > 0:
                     for key in valid_metric_keys:
                         mode = metrics_config[key].evaluation.mode
                         if mode in ("maximize", "minimize"):

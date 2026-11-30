@@ -8,7 +8,7 @@ Behavior of the views themselves is covered in ``test_execution_group_service.py
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from qdash.api.services import (
     agent_session_graph,
@@ -33,7 +33,7 @@ def _action(
     action_type: AgentActionType = AgentActionType.RUN_TASK,
     execution_id: str | None = "exec",
 ) -> AgentActionDocument:
-    return AgentActionDocument.model_construct(
+    action = AgentActionDocument.model_construct(
         action_id=action_id,
         session_id="session-1",
         state_version_before=version,
@@ -45,6 +45,7 @@ def _action(
         operation_id=None,
         execution_id=execution_id,
     )
+    return cast("AgentActionDocument", action)
 
 
 def test_facade_keeps_router_names_and_limits() -> None:

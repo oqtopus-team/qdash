@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from typing_extensions import override
 
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
@@ -132,7 +133,10 @@ def _session(
 
 
 def _version(session_id: str) -> int:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc.state_version
 
@@ -206,7 +210,10 @@ def _measure(
 def _task_id(action_id: str) -> str:
     action = AgentActionDocument.find_one({"action_id": action_id}).run()
     assert action is not None
-    result = TaskResultHistoryDocument.find_one({"execution_id": action.execution_id}).run()
+    result = cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"execution_id": action.execution_id}).run(),
+    )
     assert result is not None
     return result.task_id
 
@@ -1595,6 +1602,7 @@ async def test_backend_applies_on_a_chip_are_serialized(service: AgentSessionSer
 @pytest.mark.asyncio
 async def test_a_refused_dispatch_releases_the_lease(service: AgentSessionService) -> None:
     class _FailingFlow(_FlowService):
+        @override
         async def execute_agent_candidate_apply(self, **kwargs: object) -> object:
             raise RuntimeError("deployment unavailable")
 

@@ -10,6 +10,7 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -228,6 +229,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         pulse = exp.drag_pi_pulse[label] if self._has_drag_pi_calibration() else exp.pi_pulse[label]
         return pulse.shifted(np.pi / 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target CPMG noise spectroscopy without Qubex file output."""
         from qubex.contrib import cpmg_noise_spectroscopy
@@ -268,6 +270,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             raise ValueError("CPMG result must contain exactly one target")
         return str(targets[0]), data
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a NetCDF artifact retaining CPMG curves and fit diagnostics."""
         target, data = self._target_payload(run_result.raw_result)
@@ -303,6 +306,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

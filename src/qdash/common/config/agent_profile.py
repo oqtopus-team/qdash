@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
 
 import yaml
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -188,7 +189,9 @@ def resolve_agent_model_files(
             evaluation=Path(env.get(EVALUATION_CONFIG_PATH_ENV) or agent_dir / "evaluation.yaml"),
         )
     overrides = [
-        name for name in (CHAT_CONFIG_PATH_ENV, EVALUATION_CONFIG_PATH_ENV) if env.get(name)
+        name
+        for name in (CHAT_CONFIG_PATH_ENV, EVALUATION_CONFIG_PATH_ENV)
+        if env.get(name, "") != ""
     ]
     if overrides:
         raise AgentProfileError(
@@ -263,6 +266,7 @@ class _ProfileYamlLoader(yaml.SafeLoader):
 
     yaml_implicit_resolvers: dict[Any, Any] = {}
 
+    @override
     def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
         if isinstance(node, yaml.MappingNode):
             seen: set[Any] = set()

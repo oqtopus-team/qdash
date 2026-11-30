@@ -191,7 +191,7 @@ def submit_agent_action(
         body=body,
         username=ctx.user.username,
     )
-    if action.intervention_id:
+    if action.intervention_id is not None and action.intervention_id != "":
         background_tasks.add_task(
             service.interventions.deliver_notification, action.intervention_id
         )
@@ -532,7 +532,7 @@ def respond_agent_intervention(
             "claims it."
         ),
     }.get(result.status.value)
-    if text:
+    if text is not None:
         background_tasks.add_task(service.post_update, intervention_id, text)
     if result.status.value == "stopped":
         # A stop that ended the session stored its end message; send it now.

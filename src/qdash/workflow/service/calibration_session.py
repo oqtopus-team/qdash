@@ -40,6 +40,8 @@ import copy
 import logging
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.calibration import CalibrationResult, CalibrationValidation
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service.context import CalibContext
@@ -103,6 +105,7 @@ class CalibrationSession:
         """The persisted run of this flow run, which every :meth:`run` shares."""
         return self._run_id
 
+    @override
     def __repr__(self) -> str:
         return (
             f"CalibrationSession(chip_id={self.chip_id!r}, "
@@ -133,7 +136,7 @@ class CalibrationSession:
         try:
             runtime_target(targets)
             StepSequence(runtime_steps(steps))
-            if default_run_parameters:
+            if default_run_parameters is not None and len(default_run_parameters) > 0:
                 normalize_default_run_parameters(dict(default_run_parameters))
         except (TypeError, ValueError) as exc:
             return CalibrationValidation(valid=False, problems=(str(exc),))
@@ -197,7 +200,7 @@ class CalibrationSession:
             note=copy.deepcopy(dict(note)) if note is not None else None,
             default_run_parameters=(
                 normalize_default_run_parameters(dict(default_run_parameters))
-                if default_run_parameters
+                if default_run_parameters is not None and len(default_run_parameters) > 0
                 else None
             ),
         )

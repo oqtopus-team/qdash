@@ -11,6 +11,7 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -193,6 +194,7 @@ class CheckReadoutMIST(QubexTask):
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target readout MIST characterization."""
         from qubex.contrib import characterize_readout_mist
@@ -240,6 +242,7 @@ class CheckReadoutMIST(QubexTask):
             raise TypeError(f"Readout MIST result field {name!r} must be a dataclass")
         return asdict(cast("Any", value))
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ and schedules."""
         payload = self._payload(run_result)
@@ -260,6 +263,7 @@ class CheckReadoutMIST(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

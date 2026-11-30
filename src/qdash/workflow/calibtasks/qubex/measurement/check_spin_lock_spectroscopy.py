@@ -10,6 +10,7 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -236,6 +237,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
             return DEFAULT_DURATION_RANGE.copy(), None, None
         return None, t1_ns, t2_echo_ns
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the spectroscopy sweep after removing unreachable drive points."""
         from qubex.contrib import spin_lock_relaxation_spectroscopy
@@ -297,6 +299,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
             raise TypeError("Spin-lock target result must be a mapping")
         return str(target), data
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build one structured NetCDF artifact containing reanalysis inputs and fits."""
         payload = run_result.raw_result
@@ -351,6 +354,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

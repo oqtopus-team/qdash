@@ -94,7 +94,11 @@ def test_walk_raises_or_skips_unreadable_entries_without_leaking(tree_dir: Path)
         assert _open_fd_count() == baseline
 
         with ConfinedTree(tree_dir) as tree:
-            files = [entry.parts for entry in tree.walk(skip_unreadable=True) if entry.fd]
+            files = [
+                entry.parts
+                for entry in tree.walk(skip_unreadable=True)
+                if entry.fd is not None and entry.fd != 0
+            ]
         assert ("b", "three.txt") not in files
         assert ("a", "one.txt") in files
         assert _open_fd_count() == baseline

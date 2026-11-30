@@ -1,5 +1,6 @@
 # dbmodel/execution_history.py
-from typing import Any, ClassVar
+from datetime import timedelta
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -35,20 +36,20 @@ class ExecutionHistoryDocument(Document):
     """
 
     project_id: str | None = Field(None, description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    name: str = Field(..., description="The name of the execution")
-    execution_id: str = Field(..., description="The execution ID")
-    calib_data_path: str = Field(..., description="The path to the calibration data")
-    note: dict[str, Any] = Field(..., description="The note")
-    status: str = Field(..., description="The status of the execution")
-    tags: list[str] = Field(..., description="The tags")
-    chip_id: str = Field(..., description="The chip ID")
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    name: Annotated[str, Field(description="The name of the execution")]
+    execution_id: Annotated[str, Field(description="The execution ID")]
+    calib_data_path: Annotated[str, Field(description="The path to the calibration data")]
+    note: Annotated[dict[str, Any], Field(description="The note")]
+    status: Annotated[str, Field(description="The status of the execution")]
+    tags: Annotated[list[str], Field(description="The tags")]
+    chip_id: Annotated[str, Field(description="The chip ID")]
     start_at: TimezoneAwareDatetime = Field(None, description="The time when the execution started")
     end_at: TimezoneAwareDatetime = Field(None, description="The time when the execution ended")
     elapsed_time: ElapsedSeconds = Field(None, description="The elapsed time in seconds")
-    message: str = Field(..., description="The message")
-    system_info: SystemInfoModel = Field(..., description="The system information")
+    message: Annotated[str, Field(description="The message")]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     class Settings:
         """Settings for the document."""
@@ -95,9 +96,15 @@ class ExecutionHistoryDocument(Document):
 
     @classmethod
     def upsert_document(cls, execution_model: ExecutionModel) -> "ExecutionHistoryDocument":
-        doc = cls.find_one(
-            {"project_id": execution_model.project_id, "execution_id": execution_model.execution_id}
-        ).run()
+        doc = cast(
+            "ExecutionHistoryDocument | None",
+            cls.find_one(
+                {
+                    "project_id": execution_model.project_id,
+                    "execution_id": execution_model.execution_id,
+                }
+            ).run(),
+        )
         if doc is None:
             doc = cls.from_execution_model(execution_model)
             doc.save()
@@ -115,7 +122,10 @@ class ExecutionHistoryDocument(Document):
         doc.start_at = execution_model.start_at
         doc.end_at = execution_model.end_at
         doc.elapsed_time = (
-            execution_model.elapsed_time.total_seconds() if execution_model.elapsed_time else None
+            execution_model.elapsed_time.total_seconds()
+            if execution_model.elapsed_time is not None
+            and execution_model.elapsed_time != timedelta(0)
+            else None
         )
         doc.message = execution_model.message
         doc.system_info = execution_model.system_info

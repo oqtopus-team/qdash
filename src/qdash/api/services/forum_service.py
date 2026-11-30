@@ -152,7 +152,7 @@ def _normalize_forum_target(
     target = target_id.strip() if isinstance(target_id, str) and target_id.strip() else None
     if kind not in {"qubit", "coupling", None}:
         kind = None
-    if not (chip and kind and target):
+    if chip is None or kind is None or target is None:
         return None, None, None
     return chip[:128], kind, target[:128]
 
@@ -163,23 +163,19 @@ def _linked_task_result(project_id: str, task_id: str | None) -> TaskResultHisto
     if value is None:
         return None
     doc = TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": value}).run()
-    if doc is None:
+    if not isinstance(doc, TaskResultHistoryDocument):
         raise HTTPException(status_code=404, detail=f"Task result {value} not found")
     return doc
 
 
 def _normalize_forum_cooldown(cooldown_id: str | None) -> str | None:
     value = cooldown_id.strip() if isinstance(cooldown_id, str) and cooldown_id.strip() else None
-    return value[:128] if value else None
+    return value[:128] if value is not None else None
 
 
 def _normalize_forum_assignee(assignee_username: str | None) -> str | None:
-    value = (
-        assignee_username.strip()
-        if isinstance(assignee_username, str) and assignee_username.strip()
-        else None
-    )
-    return value[:64] if value else None
+    value = assignee_username.strip() if isinstance(assignee_username, str) else ""
+    return value[:64] if value != "" else None
 
 
 def _dedupe_forum_label_keys(labels: list[str] | None) -> list[str]:
@@ -187,7 +183,7 @@ def _dedupe_forum_label_keys(labels: list[str] | None) -> list[str]:
     normalized: list[str] = []
     seen: set[str] = set()
     for label in labels or []:
-        value = label.strip().lower() if isinstance(label, str) else ""
+        value = label.strip().lower()
         if not value or value in seen:
             continue
         seen.add(value)
@@ -323,7 +319,7 @@ class ForumService:
         existing = ForumPostDocument.find_one(
             {"_id": doc.id, "project_id": doc.project_id, "parent_id": None}
         ).run()
-        if existing is not None and existing.number is not None:
+        if isinstance(existing, ForumPostDocument) and existing.number is not None:
             doc.number = existing.number
             return existing.number
         raise RuntimeError("Failed to persist forum thread number")
@@ -348,7 +344,7 @@ class ForumService:
         project_id: str, task_ids: list[str | None]
     ) -> dict[str, ForumTaskResultSummary]:
         """Summaries of the task results the given threads are about, in one query."""
-        wanted = sorted({task_id for task_id in task_ids if task_id})
+        wanted = sorted({task_id for task_id in task_ids if task_id is not None and task_id != ""})
         if not wanted:
             return {}
         docs = TaskResultHistoryDocument.find(
@@ -389,7 +385,8 @@ class ForumService:
         defined_label_keys: set[str] | None = None,
     ) -> ForumPostResponse:
         """Convert a document to an API response, omitting label keys that have no definition."""
-        user = UserDocument.find_one({"user_id": doc.user_id}).run() if doc.user_id else None
+        user_id = doc.user_id or ""
+        user = UserDocument.find_one({"user_id": user_id}).run() if user_id != "" else None
         labels = list(doc.labels)
         if labels:
             defined = (
@@ -537,14 +534,14 @@ class ForumService:
             raise HTTPException(status_code=422, detail="Invalid category key")
 
         if sort_order is None:
-            max_docs = (
+            max_docs = cast(
+                "list[ForumCategoryDocument]",
                 ForumCategoryDocument.find({"project_id": project_id})
                 .sort("-sort_order")
                 .limit(1)
-                .to_list()
+                .to_list(),
             )
-            max_doc = max_docs[0] if max_docs else None
-            sort_order = (max_doc.sort_order + 10) if max_doc else 10
+            sort_order = (max_docs[0].sort_order + 10) if max_docs else 10
 
         doc = ForumCategoryDocument(
             project_id=project_id,
@@ -783,7 +780,7 @@ class ForumService:
                 }
             },
         )
-        return result.modified_count == 1
+        return cast("int", result.modified_count) == 1
 
     def update_label(
         self,
@@ -881,29 +878,29 @@ class ForumService:
             "parent_id": None,
             "is_deleted": False,
         }
-        if task_id:
+        if task_id is not None and task_id != "":
             query["task_id"] = task_id
         if isinstance(status, str) and status.strip().lower() == "all":
             status = None
-        if category:
+        if category is not None and category != "":
             query["category"] = category
-        if label:
+        if label is not None and label != "":
             normalized_labels = _dedupe_forum_label_keys([label])
             query["labels"] = normalized_labels[0] if normalized_labels else label
-        if chip_id:
+        if chip_id is not None and chip_id != "":
             query["chip_id"] = chip_id
-        if target_type:
+        if target_type is not None and target_type != "":
             query["target_type"] = target_type
-        if target_id:
+        if target_id is not None and target_id != "":
             query["target_id"] = target_id
-        if cooldown_id:
+        if cooldown_id is not None and cooldown_id != "":
             query["cooldown_id"] = cooldown_id
         if number is not None:
             query["number"] = number
         if status is not None:
-            normalized_status = status.strip().lower() if isinstance(status, str) else ""
+            normalized_status = status.strip().lower()
             query["status"] = _normalize_forum_status(normalized_status)
-        if q and q.strip():
+        if q is not None and q.strip():
             term = q.strip()[:128]
             regex = {"$regex": re.escape(term.lstrip("#")), "$options": "i"}
             search_clauses: list[dict[str, object]] = [
@@ -1035,15 +1032,15 @@ class ForumService:
         target are then taken from that result unless given explicitly, and
         replies inherit the link.
         """
-        if parent_id is None and not title:
+        if parent_id is None and (title is None or title == ""):
             raise HTTPException(status_code=422, detail="Title is required for forum threads")
 
-        root_doc: ForumPostDocument | None = None
+        root_doc = None
         if parent_id is not None:
             root_doc = ForumPostDocument.find_one(
                 {"_id": ObjectId(parent_id), "project_id": project_id, "is_deleted": False}
             ).run()
-            if root_doc is None:
+            if not isinstance(root_doc, ForumPostDocument):
                 raise HTTPException(status_code=404, detail="Parent forum thread not found")
             if root_doc.parent_id is not None:
                 raise HTTPException(status_code=422, detail="Replies must target a root thread")
@@ -1053,14 +1050,16 @@ class ForumService:
         else:
             self._ensure_active_category(project_id, category)
 
-        linked_task = None if root_doc else _linked_task_result(project_id, task_id)
-        if linked_task is not None and not (chip_id and target_id):
+        linked_task = None if root_doc is not None else _linked_task_result(project_id, task_id)
+        if linked_task is not None and (
+            chip_id is None or chip_id == "" or target_id is None or target_id == ""
+        ):
             chip_id = linked_task.chip_id
             target_id = linked_task.qid or None
             target_type = "coupling" if "-" in (linked_task.qid or "") else "qubit"
         normalized_chip_id, normalized_target_type, normalized_target_id = (
             (root_doc.chip_id, root_doc.target_type, root_doc.target_id)
-            if root_doc
+            if root_doc is not None
             else _normalize_forum_target(
                 chip_id=chip_id,
                 target_type=target_type,
@@ -1069,12 +1068,12 @@ class ForumService:
         )
         normalized_task_id = (
             root_doc.task_id
-            if root_doc
+            if root_doc is not None
             else (linked_task.task_id if linked_task is not None else None)
         )
         thread_number = (
             self._ensure_root_thread_number(root_doc)
-            if root_doc
+            if root_doc is not None
             else self._next_thread_number(project_id)
         )
 
@@ -1088,18 +1087,18 @@ class ForumService:
             content=content,
             content_blocks=content_blocks or [],
             labels=list(root_doc.labels)
-            if root_doc
+            if root_doc is not None
             else self._normalize_forum_labels(project_id, labels),
-            status=_normalize_forum_status(root_doc.status if root_doc else status),
+            status=_normalize_forum_status(root_doc.status if root_doc is not None else status),
             chip_id=normalized_chip_id,
             target_type=normalized_target_type,
             target_id=normalized_target_id,
             cooldown_id=root_doc.cooldown_id
-            if root_doc
+            if root_doc is not None
             else _normalize_forum_cooldown(cooldown_id),
             task_id=normalized_task_id,
             assignee_username=root_doc.assignee_username
-            if root_doc
+            if root_doc is not None
             else self._ensure_project_assignee(project_id, assignee_username),
             parent_id=parent_id,
         )
@@ -1107,7 +1106,7 @@ class ForumService:
 
         if self._notifications:
             root_post = root_doc or doc
-            parent_author = root_doc.username if root_doc else None
+            parent_author = root_doc.username if root_doc is not None else None
             try:
                 self._notifications.notify_forum_event(
                     project_id=project_id,

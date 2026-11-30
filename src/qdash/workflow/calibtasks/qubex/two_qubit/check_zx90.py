@@ -2,6 +2,7 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -203,6 +204,7 @@ class CheckZX90(QubexTask):
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -219,6 +221,7 @@ class CheckZX90(QubexTask):
             output_parameters=self.attach_execution_id(execution_id), figures=figures
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         control, target = (

@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, HPI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -116,6 +117,7 @@ class CreateEFHPIPulse(QubexTask):
         "ef_hpi_duration": OutputParameterSpec(unit="ns", description="EF half-pi duration"),
     }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
@@ -144,6 +146,7 @@ class CreateEFHPIPulse(QubexTask):
             self.save_calibration(backend)
         return RunResult(raw_result=result, r2={qid: r2})
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

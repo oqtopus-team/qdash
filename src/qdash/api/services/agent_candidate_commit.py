@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -90,9 +90,12 @@ def candidate_set_commit_request_hash(body: CommitAgentCandidateSetRequest) -> s
 def _find_by_key(
     model: type[CommitT], project_id: str, session_id: str, key: str
 ) -> CommitT | None:
-    return model.find_one(
-        {"project_id": project_id, "session_id": session_id, "idempotency_key": key}
-    ).run()
+    return cast(
+        "CommitT | None",
+        model.find_one(
+            {"project_id": project_id, "session_id": session_id, "idempotency_key": key}
+        ).run(),
+    )
 
 
 def _replay(existing: CommitT, request_hash: str, *, conflict: str) -> CommitT:

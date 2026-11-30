@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, body, read_options
 from qdash.sdk.dashboard import Dashboard, MetricScriptError, Script, ScriptMetric, Visibility
 
@@ -62,7 +64,8 @@ class SavedScript:
     def valid(self) -> bool:
         """Whether the bound revision validated, so its metrics can back panels."""
         entry = self._entry()
-        return entry is not None and entry.status == "valid"
+        # The generated status type admits unknown values as Any; == on a str gives a bool.
+        return entry is not None and bool(entry.status == "valid")
 
     @property
     def diagnostics(self) -> list[str]:
@@ -75,6 +78,7 @@ class SavedScript:
         entry = self._entry()
         return list(entry.metrics or []) if entry is not None else []
 
+    @override
     def __repr__(self) -> str:
         return (
             f"SavedScript(script_id={self.script_id!r}, revision={self.revision!r}, "
@@ -232,6 +236,7 @@ class SavedDashboard:
     def version(self) -> int:
         return self.response.version
 
+    @override
     def __repr__(self) -> str:
         return (
             f"SavedDashboard(dashboard_id={self.dashboard_id!r}, version={self.version}, "

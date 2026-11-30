@@ -54,7 +54,7 @@ RESERVED_PROFILE_NAMES = frozenset({DEFAULT_PROFILE_KEY, LEGACY_PROFILES_KEY})
 
 def _config_dir() -> Path:
     xdg_config_home = os.getenv("XDG_CONFIG_HOME")
-    if xdg_config_home:
+    if xdg_config_home is not None and xdg_config_home != "":
         return Path(xdg_config_home, "qdash")
     return Path("~/.config/qdash").expanduser()
 
@@ -117,7 +117,7 @@ class QDashConfig(BaseModel):
             "user_agent": os.getenv("QDASH_USER_AGENT"),
             "read_attempts": os.getenv("QDASH_RETRY_MAX_ATTEMPTS", "3"),
         }
-        if not raw["base_url"]:
+        if raw["base_url"] is None or raw["base_url"] == "":
             raise QDashConfigError("Environment variable QDASH_BASE_URL is required.")
         try:
             return cls.model_validate(raw)
@@ -214,12 +214,12 @@ def _from_ini(config_path: Path, profile: str | None) -> tuple[QDashConfig, str]
         "proxy",
         "user_agent",
     )
-    raw: dict[str, Any] = {key: section[key] for key in keys if section.get(key)}
+    raw: dict[str, Any] = {key: section[key] for key in keys if section.get(key) not in (None, "")}
     timeout = section.get("timeout_sec", section.get("timeout_seconds"))
-    if timeout:
+    if timeout is not None and timeout != "":
         raw["timeout_sec"] = timeout
     attempts = section.get("retry_max_attempts")
-    if attempts:
+    if attempts is not None and attempts != "":
         raw["read_attempts"] = attempts
     try:
         return QDashConfig.model_validate(raw), profile
@@ -312,7 +312,7 @@ def _profile_config(profile: str, table: dict[str, Any]) -> QDashConfig:
                 f"Profile '{profile}' sets both 'api_token' and 'api_token_env'; set one."
             )
         token = os.environ.get(variable)
-        if not token:
+        if token is None or token == "":
             raise QDashConfigError(
                 f"Environment variable {variable} named by 'api_token_env' in profile "
                 f"'{profile}' is not set or empty."

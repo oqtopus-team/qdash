@@ -33,8 +33,6 @@ def represent_none(representer: Any, _: Any) -> Any:
 
 def _load_params_updater_settings() -> dict[str, Any]:
     workflow_settings = ConfigLoader.load_workflow()
-    if not isinstance(workflow_settings, dict):
-        return {}
     settings = workflow_settings.get("params_updater", {})
     if not isinstance(settings, dict):
         return {}
@@ -452,8 +450,7 @@ class YamlParamsUpdater:
         )
 
     def _atomic_dump(self, file_path: Path, data: Any) -> None:
-        tmp_path: Path | None = None
-        try:
+        with contextlib.ExitStack() as cleanup:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 dir=file_path.parent,
@@ -461,12 +458,9 @@ class YamlParamsUpdater:
                 delete=False,
             ) as tmp_fp:
                 tmp_path = Path(tmp_fp.name)
+                cleanup.callback(tmp_path.unlink, missing_ok=True)
                 self._yaml.dump(data, tmp_fp)
             os.replace(tmp_path, file_path)
-        finally:
-            if tmp_path is not None:
-                with contextlib.suppress(FileNotFoundError):
-                    tmp_path.unlink()
 
     def _resolve_file_names(self, output_parameters: dict[str, Any]) -> set[str]:
         file_names: set[str] = set()
@@ -574,7 +568,7 @@ class YamlParamsUpdater:
 
             meta = data.get("meta")
             existing_unit = meta.get("unit") if isinstance(meta, dict) else None
-            if unit and existing_unit and str(existing_unit) != unit:
+            if unit is not None and unit != "" and existing_unit and str(existing_unit) != unit:
                 raise ValueError(
                     f"{file_path.name} declares meta.unit={existing_unit!r}, "
                     f"but the parameter uses {unit!r}"
@@ -599,10 +593,7 @@ class YamlParamsUpdater:
                     data.insert(0, "meta", meta)
                 meta["unit"] = unit
 
-            if isinstance(section, CommentedMap):
-                self._set_ordered(section, qubit_label, value)
-            else:
-                section[qubit_label] = value
+            self._set_ordered(section, qubit_label, value)
 
             self._atomic_dump(file_path, data)
             if record is not None:

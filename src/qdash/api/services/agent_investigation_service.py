@@ -64,9 +64,9 @@ def _field(value: Any) -> str:
 
 
 def _revision_line(root: SourceRoot) -> str:
-    version = f" {root.version}" if root.version else ""
-    if root.revision:
-        dirty = " with uncommitted local changes" if root.dirty else ""
+    version = f" {root.version}" if root.version is not None and root.version != "" else ""
+    if root.revision is not None and root.revision != "":
+        dirty = " with uncommitted local changes" if root.dirty is True else ""
         revision = f"revision `{root.revision}` (from {root.revision_source}){dirty}"
     else:
         revision = "revision unknown"
@@ -164,11 +164,17 @@ class AgentInvestigationService:
     def _execution_task(execution: Any, target: InvestigationTarget) -> Any | None:
         """The execution's own record of the task, for a task without a result."""
         for task in execution.task or []:
-            if target.task_id and task.task_id == target.task_id:
+            if (
+                target.task_id is not None
+                and target.task_id != ""
+                and task.task_id == target.task_id
+            ):
                 return task
-        if target.task_name:
+        if target.task_name is not None and target.task_name != "":
             for task in execution.task or []:
-                if task.name == target.task_name and (not target.qid or task.qid == target.qid):
+                if task.name == target.task_name and (
+                    target.qid is None or target.qid == "" or task.qid == target.qid
+                ):
                     return task
         return None
 
@@ -227,8 +233,9 @@ class AgentInvestigationService:
             sections.append("")
 
         has_task_result = False
-        if target.task_id or target.task_name:
-            result = self._task_result(project_id, target.task_id) if target.task_id else None
+        task_id = target.task_id if target.task_id != "" else None
+        if task_id is not None or (target.task_name is not None and target.task_name != ""):
+            result = self._task_result(project_id, task_id) if task_id is not None else None
             sections += ["## Task", ""]
             if result is not None:
                 if result.execution_id != target.execution_id:

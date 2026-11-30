@@ -52,7 +52,7 @@ def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:
     """Directed coupling IDs of the chip, as ``CRScheduler.schedule_pairs`` checks them."""
     from qdash.repository import MongoChipRepository
 
-    if not project_id:
+    if project_id is None or project_id == "":
         raise ValueError(f"Cannot read the couplings of chip {chip_id!r} without a project")
     return set(MongoChipRepository().get_coupling_ids(project_id, chip_id))
 

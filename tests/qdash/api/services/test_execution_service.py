@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -103,19 +103,29 @@ def _reload_execution(
     execution_id: str, project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Reload an ExecutionHistoryDocument by execution_id from the database."""
-    return ExecutionHistoryDocument.find_one(
-        {"project_id": project_id, "execution_id": execution_id}
-    ).run()
+    return cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one(
+            {"project_id": project_id, "execution_id": execution_id}
+        ).run(),
+    )
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Reload a TaskResultHistoryDocument by task_id from the database."""
-    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
+    return cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
+    )
 
 
 def _make_run(flow_run_id: str, state_type: str | None) -> SimpleNamespace:
     """Build a fake Prefect flow run with the given id and optional state type."""
-    state = SimpleNamespace(type=SimpleNamespace(value=state_type)) if state_type else None
+    state = (
+        SimpleNamespace(type=SimpleNamespace(value=state_type))
+        if state_type is not None and state_type != ""
+        else None
+    )
     return SimpleNamespace(id=UUID(flow_run_id), state=state)
 
 

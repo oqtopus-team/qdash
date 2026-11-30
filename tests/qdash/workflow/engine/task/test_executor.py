@@ -1,10 +1,11 @@
 """Tests for TaskExecutor."""
 
-from typing import Any, cast
+from typing import Any
 from unittest.mock import ANY, MagicMock
 
 import plotly.graph_objects as go
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterModel,
@@ -256,10 +257,12 @@ class TestTaskExecutorExecuteTask:
                 )
             }
 
+            @override
             def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
                 self.input_parameters["coarse_control_amplitude"] = InputParameterModel(value=0.2)
                 return PreProcessResult(input_parameters=self.input_parameters)
 
+            @override
             def run(self, backend: Any, qid: str) -> RunResult:
                 backend.used_value = self.input_parameters["coarse_control_amplitude"].value
                 return super().run(backend, qid)
@@ -1068,6 +1071,7 @@ class TestSnapshotOverrides:
                 )
             }
 
+            @override
             def prepare_run(self, backend: Any, qid: str) -> None:
                 backend.applied_value = self.input_parameters["control_amplitude"].value
 
@@ -1408,10 +1412,29 @@ class TestPostprocessResultParity:
         return processor
 
     @pytest.fixture
-    def executor(self, state_manager: MagicMock, result_processor: MagicMock) -> TaskExecutor:
+    def saver(self) -> MagicMock:
         saver = MagicMock()
         saver.save_figures.return_value = ([], [])
         saver.save_raw_data.return_value = []
+        return saver
+
+    @pytest.fixture
+    def history_recorder(self) -> MagicMock:
+        return MagicMock()
+
+    @pytest.fixture
+    def backend_saver(self) -> MagicMock:
+        return MagicMock()
+
+    @pytest.fixture
+    def executor(
+        self,
+        state_manager: MagicMock,
+        result_processor: MagicMock,
+        saver: MagicMock,
+        history_recorder: MagicMock,
+        backend_saver: MagicMock,
+    ) -> TaskExecutor:
         executor = TaskExecutor(
             state_manager=state_manager,
             calib_dir="/tmp/calib",
@@ -1420,8 +1443,8 @@ class TestPostprocessResultParity:
             result_processor=result_processor,
             data_saver=saver,
         )
-        executor.history_recorder = MagicMock()
-        executor._backend_saver = MagicMock()
+        executor.history_recorder = history_recorder
+        executor._backend_saver = backend_saver
         return executor
 
     @staticmethod
@@ -1458,6 +1481,7 @@ class TestPostprocessResultParity:
         executor: TaskExecutor,
         state_manager: MagicMock,
         result_processor: MagicMock,
+        backend_saver: MagicMock,
         mode: str,
     ) -> None:
         result_processor.validate_r2.side_effect = R2ValidationError("low")
@@ -1475,13 +1499,16 @@ class TestPostprocessResultParity:
         assert message == "CheckRabi R² value too low: 0.2000 (threshold = 0.7)"
         state_manager.put_output_parameters.assert_called_once()
         state_manager.clear_output_parameters.assert_called_with("CheckRabi", "qubit", "0")
-        cast("MagicMock", executor._backend_saver.save).assert_called_once_with(
-            task, service, "0", ANY, False
-        )
+        backend_saver.save.assert_called_once_with(task, service, "0", ANY, False)
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_validation_error_saves_artifacts_then_fails(
-        self, executor: TaskExecutor, state_manager: MagicMock, mode: str
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        saver: MagicMock,
+        backend_saver: MagicMock,
+        mode: str,
     ) -> None:
         task = self._task(
             RunResult(raw_result={}),
@@ -1496,15 +1523,18 @@ class TestPostprocessResultParity:
         success, message = self._run(executor, task, mode, service)
 
         assert (success, message) == (False, "out of range")
-        cast("MagicMock", executor.data_saver.save_figures).assert_called_once()
+        saver.save_figures.assert_called_once()
         state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
-        backend_save = cast("MagicMock", executor._backend_saver.save)
-        backend_save.assert_called_once()
-        assert backend_save.call_args.args[-1] is False
+        backend_saver.save.assert_called_once()
+        assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_missing_r2_saves_backend_as_failed_without_raising(
-        self, executor: TaskExecutor, state_manager: MagicMock, mode: str
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        backend_saver: MagicMock,
+        mode: str,
     ) -> None:
         task = self._task(
             RunResult(raw_result={}, r2={"4": 0.99}),
@@ -1518,11 +1548,16 @@ class TestPostprocessResultParity:
 
         assert success is True
         state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
-        backend_save = cast("MagicMock", executor._backend_saver.save)
-        assert backend_save.call_args.args[-1] is False
+        assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
-    def test_start_is_recorded_with_source_task_id(self, executor: TaskExecutor, mode: str) -> None:
+    def test_start_is_recorded_with_source_task_id(
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        history_recorder: MagicMock,
+        mode: str,
+    ) -> None:
         executor._source_task_id = "parent-task"
         task = self._task(
             RunResult(raw_result={}),
@@ -1533,7 +1568,7 @@ class TestPostprocessResultParity:
         success, _ = self._run(executor, task, mode, self._execution_service())
 
         assert success is True
-        cast("MagicMock", executor.state_manager.put_run_parameters).assert_called_once()
-        cast("MagicMock", executor.history_recorder.set_source_task_id).assert_called_once_with(
+        state_manager.put_run_parameters.assert_called_once()
+        history_recorder.set_source_task_id.assert_called_once_with(
             project_id="proj-1", task_id="task-001", source_task_id="parent-task"
         )

@@ -57,7 +57,7 @@ def get_available_backends() -> list[str]:
 def get_default_backend() -> str:
     """Get the default backend name."""
     env_backend = os.environ.get("DEFAULT_BACKEND")
-    if env_backend:
+    if env_backend is not None and env_backend != "":
         return env_backend
     return load_backend_config().default_backend
 

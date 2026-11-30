@@ -47,7 +47,7 @@ def assert_operation_failure(
     record = records[0]
     assert record.levelno == logging.ERROR
     assert body["error_id"] in record.getMessage()
-    assert record.exc_info
+    assert isinstance(record.exc_info, tuple)
     error = record.exc_info[1]
     assert error is not None
     logged = "".join(traceback.format_exception(error))

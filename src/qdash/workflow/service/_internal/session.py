@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
 
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.repository import MongoTaskResultHistoryRepository
+    from qdash.repository import MongoExecutionRepository, MongoTaskResultHistoryRepository
     from qdash.repository.protocols import (
         ExecutionCounterRepository,
         ExecutionLockRepository,
@@ -152,7 +152,7 @@ class SessionRepositories:
 
     lock_repo: ExecutionLockRepository | None = None
     counter_repo: ExecutionCounterRepository | None = None
-    execution_repo: Any | None = None
+    execution_repo: MongoExecutionRepository | None = None
 
 
 class ExecutionRuntime:
@@ -380,7 +380,8 @@ class ExecutionRuntime:
             self._lock_execution_id = (
                 f"flow:{flow_run_id}"
                 if self._pipeline_active
-                and flow_run_id
+                and flow_run_id is not None
+                and flow_run_id != ""
                 and claimed_execution_id is None
                 and not supplied_execution_id
                 else self.execution_id
@@ -525,7 +526,7 @@ class ExecutionRuntime:
         """The note of an Execution this session opens: settings note, flow run, run
         identity and reservation."""
         note = dict(self.note or {})
-        if flow_run_id:
+        if flow_run_id is not None and flow_run_id != "":
             note["flow_run_id"] = flow_run_id
         if not self.is_worker:
             # Every owned step execution names its calibration session and run.
@@ -1604,6 +1605,7 @@ class ExecutionRuntime:
             ctx.candidate_qids = qids
             keys = plan_step_keys(list(pipeline))
             transform_results: dict[str, dict[str, Any]] = {}
+            has_flow_name = pipeline_flow_name is not None and pipeline_flow_name != ""
 
             for i, step in enumerate(pipeline):
                 run_logger.info(f"Step {i + 1}/{len(pipeline)}: {step.name}")
@@ -1628,9 +1630,7 @@ class ExecutionRuntime:
                 if not transform:
                     step_note["step_id"] = getattr(step, "resolved_step_id", step.name)
                 step_settings = base_settings.with_metadata(
-                    flow_name=(
-                        f"{pipeline_flow_name}_{step.name}" if pipeline_flow_name else step.name
-                    ),
+                    flow_name=f"{pipeline_flow_name}_{step.name}" if has_flow_name else step.name,
                     note=step_note,
                 )
                 if i:

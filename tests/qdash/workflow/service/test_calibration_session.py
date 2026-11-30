@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
+from typing_extensions import override
 
 from qdash.calibration import (
     CalibrationResult,
@@ -150,9 +151,11 @@ def test_custom_runtime_steps_run_beside_definitions(runs: list[dict[str, Any]])
     @dataclass
     class KeepFirst(TransformStep):
         @property
+        @override
         def name(self) -> str:
             return "keep_first"
 
+        @override
         def execute(self, session: Any, targets: Any, ctx: Any) -> Any:
             ctx.candidate_qids = ctx.candidate_qids[:1]
             return ctx
@@ -256,7 +259,7 @@ def test_calibration_flow_sets_qdash_hooks_and_the_session_name(
         with pytest.raises(ValueError, match="session_name"):
             calibration_flow(session_name=bad)
     with pytest.raises(TypeError, match="session_name"):
-        calibration_flow(session_name=cast("str", 3))
+        calibration_flow(session_name=cast("Any", 3))
 
 
 # --- Run name and saved defaults from the launch ---------------------------------------------

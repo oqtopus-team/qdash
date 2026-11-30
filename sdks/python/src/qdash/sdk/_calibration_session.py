@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.calibration import (
     CalibrationResult,
     CalibrationRunError,
@@ -125,6 +127,7 @@ class CalibrationLaunch:
         """The first execution the server created for the run."""
         return self.response.execution_id
 
+    @override
     def __repr__(self) -> str:
         return (
             f"CalibrationLaunch(calibration_session_id={self.calibration_session_id!r}, "
@@ -185,7 +188,11 @@ class CalibrationLaunch:
         )
         result = _state_result(state)
         if not result.succeeded:
-            reason = f" ({state.flow_status_reason})" if state.flow_status_reason else ""
+            reason = (
+                f" ({state.flow_status_reason})"
+                if state.flow_status_reason is not None and state.flow_status_reason != ""
+                else ""
+            )
             raise CalibrationRunError(
                 f"Calibration run {self.run_id!r} ended {result.status}{reason}", result
             )
@@ -199,7 +206,7 @@ class CalibrationLaunch:
         steps = {
             step.execution_id: step
             for step in (state.pipeline.steps if state.pipeline is not None else [])
-            if step.execution_id
+            if step.execution_id is not None and step.execution_id != ""
         }
         return [
             ExecutionResult(
@@ -240,7 +247,7 @@ class CalibrationSession:
 
     @staticmethod
     def _require_project(client: QDash, action: str) -> None:
-        if not client.project_id:
+        if client.project_id is None or client.project_id == "":
             raise QDashConfigError(
                 f"{action} needs a project: set QDASH_PROJECT_ID, project_id in the profile, "
                 "or QDash(..., project_id=...)"
@@ -323,6 +330,7 @@ class CalibrationSession:
         """The session as the API last returned it."""
         return self._record
 
+    @override
     def __repr__(self) -> str:
         return (
             f"CalibrationSession(session_id={self.session_id!r}, chip_id={self.chip_id!r}, "

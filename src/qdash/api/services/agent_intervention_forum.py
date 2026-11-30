@@ -304,9 +304,12 @@ class AgentInterventionForumService:
     @staticmethod
     def _existing_thread(doc: AgentInterventionDocument) -> ForumPostDocument | None:
         """The thread an earlier attempt inserted, archived or not."""
-        return ForumPostDocument.find_one(
-            {"project_id": doc.project_id, "agent_intervention_id": doc.intervention_id}
-        ).run()
+        return cast(
+            "ForumPostDocument | None",
+            ForumPostDocument.find_one(
+                {"project_id": doc.project_id, "agent_intervention_id": doc.intervention_id}
+            ).run(),
+        )
 
     def _insert_thread(self, doc: AgentInterventionDocument) -> ForumPostDocument:
         chip_id, target_type, target_id = _normalize_forum_target(
@@ -387,7 +390,9 @@ class AgentInterventionForumService:
             )
             .to_list()
         ]
-        preferred: list[str] = [target_type] if target_type else []
+        preferred: list[str] = (
+            [target_type] if target_type is not None and target_type != "" else []
+        )
         for key in [*preferred, *FALLBACK_CATEGORIES]:
             if key in active:
                 return key
@@ -416,8 +421,12 @@ class AgentInterventionForumService:
 
     def _evidence(self, doc: AgentInterventionDocument) -> _Evidence:
         """The intervention's task results and executions that exist in its project now."""
-        task_ids = [a.task_id for a in doc.attempts if a.task_id]
-        execution_ids = [a.execution_id for a in doc.attempts if a.execution_id]
+        task_ids = [a.task_id for a in doc.attempts if a.task_id is not None and a.task_id != ""]
+        execution_ids = [
+            a.execution_id
+            for a in doc.attempts
+            if a.execution_id is not None and a.execution_id != ""
+        ]
         tasks = (
             {
                 task.task_id
@@ -468,7 +477,9 @@ class AgentInterventionForumService:
         graph_link = _path("execution", doc.chip_id, "sessions", doc.session_id) + project
         reason = REASON_LABELS.get(doc.reason.value, doc.reason.value)
         origin = (
-            "a `request_human` action" if doc.action_id else "an intervention the agent recorded"
+            "a `request_human` action"
+            if doc.action_id is not None and doc.action_id != ""
+            else "an intervention the agent recorded"
         )
         attribution = (
             f"> QDash opened this thread for a calibration agent's request for an expert "
@@ -481,9 +492,9 @@ class AgentInterventionForumService:
             f"- **Chip:** {_inline(doc.chip_id)}",
             f"- **Targets:** {_inline(', '.join(doc.qids)) if doc.qids else '-'}",
         ]
-        if doc.task_name:
+        if doc.task_name is not None and doc.task_name != "":
             details.append(f"- **Task:** {_inline(doc.task_name)}")
-        if doc.node_id:
+        if doc.node_id is not None and doc.node_id != "":
             details.append(f"- **Plan node:** {_inline(doc.node_id)}")
         details += [
             f"- **Session:** [{_inline(doc.session_id)}]({session_link}) "
@@ -491,7 +502,7 @@ class AgentInterventionForumService:
             f"- **Agent model:** {_inline(model_label(doc.model) or 'not reported')}",
             f"- **Recorded:** {_iso(doc.created_at)}",
         ]
-        if doc.action_id:
+        if doc.action_id is not None and doc.action_id != "":
             details.append(f"- **Action:** {_inline(doc.action_id)} (see the session audit)")
 
         entries = AgentInterventionForumService._evidence_entries(doc, evidence, project)
@@ -517,7 +528,7 @@ class AgentInterventionForumService:
                 return ["The agent cited no task results or executions."]
             kept: list[str] = []
             for entry in entries:
-                candidate = [*kept, entry]
+                candidate: list[str] = [*kept, entry]
                 if budget is not None and len("\n".join(evidence_lines(candidate))) > budget:
                     break
                 kept = candidate
@@ -546,7 +557,7 @@ class AgentInterventionForumService:
             if len(full_text) <= share:
                 return full_text
             prefix = _fit_block(value, share)
-            return f"{prefix}\n\n{shortened}" if prefix else shortened
+            return f"{prefix}\n\n{shortened}" if prefix is not None else shortened
 
         content = assemble(
             fitted(question_full, doc.question, question_share),
@@ -588,20 +599,20 @@ class AgentInterventionForumService:
             if reported:
                 entry += f" (reported {reported})"
             links: list[str] = []
-            if attempt.task_id:
+            if attempt.task_id is not None and attempt.task_id != "":
                 links.append(
                     f"[task result]({_path('task-results', attempt.task_id)}{project})"
                     if attempt.task_id in evidence.tasks
                     else f"task result {_inline(attempt.task_id)} (not found)"
                 )
-            if attempt.execution_id:
+            if attempt.execution_id is not None and attempt.execution_id != "":
                 chip = evidence.executions.get(attempt.execution_id)
                 links.append(
                     f"[execution]({_path('execution', chip, attempt.execution_id)}{project})"
-                    if chip
+                    if chip is not None and chip != ""
                     else f"execution {_inline(attempt.execution_id)} (not found)"
                 )
-            if attempt.evaluation_id:
+            if attempt.evaluation_id is not None and attempt.evaluation_id != "":
                 links.append(f"evaluation {_inline(attempt.evaluation_id)}")
             if links:
                 entry += ": " + ", ".join(links)

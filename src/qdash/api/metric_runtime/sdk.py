@@ -32,7 +32,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import FunctionType, MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pint
 
@@ -205,8 +205,8 @@ class Parameter:
 
     def __post_init__(self) -> None:
         if self.choices is not None:
-            object.__setattr__(self, "choices", tuple(self.choices))
-            if not self.choices or any(not isinstance(v, str) for v in self.choices):
+            object.__setattr__(self, "choices", values := tuple(self.choices))
+            if not values or any(not isinstance(v, str) for v in cast("Iterable[object]", values)):
                 raise ValueError("Choices must contain strings")
         for bound in (self.min, self.max, self.step):
             if bound is not None and (
@@ -572,7 +572,7 @@ class Topology:
         result: list[QubitPair] = []
         for source in self.qubits:
             first = adjacency[source]
-            second: set[str] = set().union(*(adjacency[mid] for mid in first)) - first - {source}
+            second = set[str]().union(*(adjacency[mid] for mid in first)) - first - {source}
             for distance, targets in ((1, first), (2, second)):
                 if distance in allowed:
                     result.extend(
@@ -661,7 +661,7 @@ class AnalysisContext:
         """Topology of the evaluated chip."""
         if "topology" not in self._cache:
             self._cache["topology"] = Topology(self._call("topology"))
-        return self._cache["topology"]
+        return cast("Topology", self._cache["topology"])
 
     def _latest(self, kind: str, metric: str) -> dict[str, Any]:
         key = f"latest:{kind}:{metric}"

@@ -77,9 +77,9 @@ def _pipeline_details(pipeline: PipelineProgress) -> list[str]:
     if active:
         step = active[0]
         text = f"step {step.index} {step.name} {str(step.status).lower()}"
-        if step.task_total:
+        if step.task_total is not None and step.task_total != 0:
             text += f", tasks {step.task_finished or 0}/{step.task_total} finished"
-            if step.task_failed:
+            if step.task_failed is not None and step.task_failed != 0:
                 text += f" ({step.task_failed} failed)"
         if len(active) > 1:
             text += f" (+{len(active) - 1} more)"
@@ -111,11 +111,15 @@ def state_of_run(state: CalibrationRunStateResponse) -> ProgressState:
     """The state a recorded run read shows: the whole flow run's status and its steps."""
     status = str(state.flow_status)
     details: list[str] = []
-    if state.flow_status_reason and status not in _QUIET_REASON_STATUSES:
+    if (
+        state.flow_status_reason is not None
+        and state.flow_status_reason != ""
+        and status not in _QUIET_REASON_STATUSES
+    ):
         details.append(state.flow_status_reason)
     if state.pipeline is not None:
         details.extend(_pipeline_details(state.pipeline))
-    elif state.executions:
+    elif state.executions is not None and len(state.executions) > 0:
         open_count = sum(
             1
             for summary in state.executions

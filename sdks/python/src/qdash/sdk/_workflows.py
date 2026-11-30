@@ -13,6 +13,8 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, given, read_options
 from qdash.sdk._progress import state_not_found, state_of_run
 from qdash.sdk._runs import FLOW_TERMINAL_STATUSES
@@ -101,6 +103,7 @@ class WorkflowRunResult:
         never launched."""
         return self.status in FLOW_TERMINAL_STATUSES
 
+    @override
     def __repr__(self) -> str:
         return f"{type(self).__name__}(execution_id={self.execution_id!r}, status={self.status!r})"
 
@@ -181,6 +184,7 @@ class WorkflowRun:
         """The run's record in that session; every step execution of the run carries it."""
         return self.response.calibration_run_id
 
+    @override
     def __repr__(self) -> str:
         return f"WorkflowRun(name={self.name!r}, execution_id={self.execution_id!r})"
 
@@ -283,7 +287,7 @@ class WorkflowRun:
         access or for another project's run. After a ``QDashTransportError`` the
         cancellation may have been requested; read the run before sending it again.
         """
-        if not self._project_id:
+        if self._project_id is None or self._project_id == "":
             raise QDashConfigError(
                 "cancelling a workflow run needs a project: set QDASH_PROJECT_ID, "
                 "project_id in the profile, or QDash(..., project_id=...)"
@@ -319,7 +323,7 @@ class WorkflowRun:
         steps = {
             step.execution_id: step
             for step in (state.pipeline.steps if state.pipeline is not None else [])
-            if step.execution_id
+            if step.execution_id is not None and step.execution_id != ""
         }
         results: list[ExecutionResult] = []
         for summary in state.executions or []:
@@ -363,6 +367,7 @@ class Workflow:
     def default_parameters(self) -> dict[str, Any]:
         return dict(self.detail.default_parameters)
 
+    @override
     def __repr__(self) -> str:
         return f"Workflow(name={self.name!r}, chip_id={self.chip_id!r})"
 
@@ -438,7 +443,7 @@ class Workflows:
         ):
             if value is not None and not value.strip():
                 raise ValueError(f"{label} must be non-empty")
-        if not self._project_id:
+        if self._project_id is None or self._project_id == "":
             raise QDashConfigError(
                 "running a workflow needs a project: set QDASH_PROJECT_ID, "
                 "project_id in the profile, or QDash(..., project_id=...)"

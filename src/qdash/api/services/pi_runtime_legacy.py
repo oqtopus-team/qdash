@@ -69,6 +69,8 @@ async def translate(
     async for line in lines:
         if not line.strip():
             continue
+        # Set below for tool_start/tool_draft, the only kinds that read it.
+        label = ""
         try:
             event = json.loads(line)
             kind = event.get("type")
@@ -187,10 +189,14 @@ async def translate(
                     # What an evaluation tool sent its model; the chat shows it on request.
                     **({"evaluation": evaluation} if isinstance(evaluation, dict) else {}),
                     # What the classifier decided for a ``classify`` call.
-                    **({"classification": classification} if classification else {}),
+                    **({"classification": classification} if classification is not None else {}),
                     # The calibration session a successful create call made, for the chat
                     # to show without another call.
-                    **({"calibration_session": calibration_session} if calibration_session else {}),
+                    **(
+                        {"calibration_session": calibration_session}
+                        if calibration_session is not None
+                        else {}
+                    ),
                     # What a workspace tool (bash, read, write, edit) answered.
                     **(
                         {"output": event["output"]}

@@ -4,6 +4,8 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.common.mux_mapping import (
     MuxMapping,
     check_qubex_mux_mapping,
@@ -27,6 +29,7 @@ class QubexBackend(BaseBackend):
 
     name: str = "qubex"
 
+    @override
     def capture_progress(
         self,
         reporter: ProgressReporter,
@@ -94,6 +97,7 @@ class QubexBackend(BaseBackend):
         """Return the configuration dictionary for the Qubex backend."""
         return self._config
 
+    @override
     def version(self) -> str:
         """Return the version of the Qubex backend."""
         from qubex.version import get_version
@@ -141,6 +145,7 @@ class QubexBackend(BaseBackend):
         )
         return MuxMapping.legacy()
 
+    @override
     def connect(self) -> None:
         if self._exp is None:
             from qubex import Experiment
@@ -184,6 +189,7 @@ class QubexBackend(BaseBackend):
             )
             self._exp.connect()
 
+    @override
     def disconnect(self) -> None:
         """Release the Experiment's hardware connections if it was created."""
         if self._exp is not None:
@@ -191,10 +197,12 @@ class QubexBackend(BaseBackend):
             self._exp = None
 
     @property
+    @override
     def is_connected(self) -> bool:
         """Return whether an Experiment has been created and connected."""
         return self._exp is not None
 
+    @override
     def get_instance(self) -> Experiment | None:
         if self._exp is None:
             self.connect()
@@ -213,6 +221,7 @@ class QubexBackend(BaseBackend):
 
     # Qubex notes are project-scoped, so this backend requires the project_id the base
     # signature leaves optional.
+    @override
     def save_note(  # ty: ignore[incompatible-method-override]
         self,
         username: str,
@@ -279,6 +288,7 @@ class QubexBackend(BaseBackend):
             if calib_data:
                 updater.update(qid, calib_data)
 
+    @override
     def update_note(  # ty: ignore[incompatible-method-override]
         self,
         username: str,

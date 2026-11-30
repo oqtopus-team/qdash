@@ -247,7 +247,7 @@ class CalibOrchestrator:
 
         if GitHubIntegration.check_credentials() and self.github_integration is not None:
             commit_id = self.github_integration.pull_config()
-            if commit_id and self.config.note is not None:
+            if commit_id is not None and commit_id != "" and self.config.note is not None:
                 self.config.note["config_commit_id"] = commit_id
         else:
             logger.warning("GitHub credentials not configured, skipping pull")

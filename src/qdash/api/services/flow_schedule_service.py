@@ -101,22 +101,26 @@ class FlowScheduleService:
             Schedule response with schedule_id and details.
 
         """
-        if not request.cron and not request.scheduled_time:
+        if (request.cron is None or request.cron == "") and (
+            request.scheduled_time is None or request.scheduled_time == ""
+        ):
             raise HTTPException(
                 status_code=400,
                 detail="Either 'cron' or 'scheduled_time' must be provided",
             )
-        if request.cron and request.scheduled_time:
+        if (request.cron is not None and request.cron != "") and (
+            request.scheduled_time is not None and request.scheduled_time != ""
+        ):
             raise HTTPException(
                 status_code=400,
                 detail="Cannot provide both 'cron' and 'scheduled_time'",
             )
 
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if not flow.deployment_id:
+        if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
                 status_code=400,
                 detail=f"Flow '{name}' has no deployment. Please re-save the flow.",
@@ -151,10 +155,10 @@ class FlowScheduleService:
 
         logger.info(f"Scheduling flow '{name}' with parameters: {parameters}")
 
-        if request.cron:
+        if request.cron is not None and request.cron != "":
             return await self._schedule_cron(name, request, flow.deployment_id, parameters)
 
-        if request.scheduled_time:
+        if request.scheduled_time is not None and request.scheduled_time != "":
             return await self._schedule_one_time(name, request, flow.deployment_id, parameters)
 
         raise HTTPException(status_code=500, detail="Unexpected error in schedule creation")
@@ -192,7 +196,7 @@ class FlowScheduleService:
 
         async with get_client() as client:
             for flow in flows:
-                if not flow.deployment_id:
+                if flow.deployment_id is None or flow.deployment_id == "":
                     continue
 
                 # Get cron schedules (Prefect 3: deployment.schedules is a list)
@@ -296,10 +300,10 @@ class FlowScheduleService:
         limit = min(limit, 100)
 
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if not flow.deployment_id:
+        if flow.deployment_id is None or flow.deployment_id == "":
             return ListFlowSchedulesResponse(schedules=[])
 
         schedules: list[FlowScheduleSummary] = []
@@ -401,7 +405,7 @@ class FlowScheduleService:
                     raise HTTPException(status_code=404, detail="Schedule not found")
                 _flow, deployment_uuid, schedule = resolved
 
-                if request.cron:
+                if request.cron is not None and request.cron != "":
                     from prefect.client.schemas.schedules import CronSchedule
 
                     self._validate_cron(request.cron)
@@ -480,7 +484,7 @@ class FlowScheduleService:
                             "deployment_id": str(flow_run.deployment_id),
                         }
                     )
-                    if not flow:
+                    if flow is None:
                         raise HTTPException(
                             status_code=404,
                             detail="Schedule not found",
@@ -522,7 +526,7 @@ class FlowScheduleService:
             return None
 
         for flow in self._flow_repo.list_by_project(project_id):
-            if not flow.deployment_id:
+            if flow.deployment_id is None or flow.deployment_id == "":
                 continue
             try:
                 deployment_uuid = uuid.UUID(flow.deployment_id)
@@ -632,7 +636,7 @@ class FlowScheduleService:
     @staticmethod
     def _validate_cron(cron: str | None) -> None:
         """Validate a cron expression."""
-        if not cron:
+        if cron is None or cron == "":
             return
         try:
             croniter(cron)
@@ -648,7 +652,7 @@ class FlowScheduleService:
 
         Returns a timezone-aware datetime in the future.
         """
-        if not scheduled_time_str:
+        if scheduled_time_str is None or scheduled_time_str == "":
             raise HTTPException(status_code=400, detail="scheduled_time is required")
 
         try:

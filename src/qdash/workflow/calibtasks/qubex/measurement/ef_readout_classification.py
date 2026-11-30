@@ -4,6 +4,7 @@ from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -97,6 +98,7 @@ class EFReadoutClassification(QubexTask):
         ),
     }
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
@@ -104,6 +106,7 @@ class EFReadoutClassification(QubexTask):
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
@@ -130,6 +133,7 @@ class EFReadoutClassification(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

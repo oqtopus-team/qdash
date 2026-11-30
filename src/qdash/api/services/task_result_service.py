@@ -106,21 +106,21 @@ class TaskResultService:
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
         query: dict[str, Any] = {"project_id": project_id}
-        if status:
+        if status is not None and status != "":
             query["status"] = status
-        if chip_id:
+        if chip_id is not None and chip_id != "":
             query["chip_id"] = chip_id
-        if task_name:
+        if task_name is not None and task_name != "":
             query["name"] = task_name
-        if qid:
+        if qid is not None and qid != "":
             query["qid"] = qid
-        if execution_id:
+        if execution_id is not None and execution_id != "":
             query["execution_id"] = execution_id
-        if username:
+        if username is not None and username != "":
             query["username"] = username
-        if step_id:
+        if step_id is not None and step_id != "":
             query["invocation.step_id"] = step_id
-        if call_id:
+        if call_id is not None and call_id != "":
             query["invocation.call_id"] = call_id
         start_bounds: dict[str, datetime] = {}
         if start_from:
@@ -129,7 +129,7 @@ class TaskResultService:
             start_bounds["$lte"] = start_to
         if start_bounds:
             query["start_at"] = start_bounds
-        if message_contains:
+        if message_contains is not None and message_contains != "":
             query["message"] = {"$regex": re.escape(message_contains), "$options": "i"}
 
         total = TaskResultHistoryDocument.find(query).count()
@@ -466,7 +466,7 @@ class TaskResultService:
         """Organize results by qid, keeping only the first (most recent) per qid."""
         task_results: dict[str, TaskResultHistoryDocument] = {}
         for result in results:
-            if result.qid is not None and result.qid not in task_results:
+            if result.qid not in task_results:
                 task_results[result.qid] = result
         return task_results
 

@@ -13,6 +13,7 @@ import test_sdk_calibration_session as sessions
 import test_sdk_tasks as tasks
 import test_sdk_workflows as workflows
 from test_sdk_session import CHIP, Server, execute_body, pipeline
+from typing_extensions import override
 
 from qdash.calibration import CalibrationRunError, TaskCall
 from qdash.sdk import CalibrationSession, QDash, QDashAuthError
@@ -80,14 +81,17 @@ def pipeline_server(*details: dict[str, Any]) -> Server:
 
 
 class TtyStream(io.StringIO):
+    @override
     def isatty(self) -> bool:
         return True
 
 
 class BrokenStream(io.StringIO):
+    @override
     def write(self, text: str) -> int:
         raise OSError("stderr closed")
 
+    @override
     def isatty(self) -> bool:
         return False
 

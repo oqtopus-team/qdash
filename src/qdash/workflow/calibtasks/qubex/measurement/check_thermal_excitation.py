@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -104,6 +105,7 @@ class CheckThermalExcitation(QubexTask):
             raise ValueError(msg)
         return {"n_shots": shots, "shot_interval": interval, "plot": False}
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the four thermal-excitation measurement sequences."""
         from qubex.contrib import measure_thermal_excitation
@@ -129,6 +131,7 @@ class CheckThermalExcitation(QubexTask):
             )
         return RunResult(raw_result=result)
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

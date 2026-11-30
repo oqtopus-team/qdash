@@ -64,7 +64,7 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
     superseded = {
         d.supersedes_decision_id: d.decision_id
         for d in records.decisions
-        if d.supersedes_decision_id
+        if d.supersedes_decision_id is not None and d.supersedes_decision_id != ""
     }
 
     def add(**fields: Any) -> None:
@@ -111,7 +111,8 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
         if conclusion is not None:
             summary = f"Concluded {conclusion.outcome.value}" + (
                 f" ({conclusion.recommended_candidate_id})"
-                if conclusion.recommended_candidate_id
+                if conclusion.recommended_candidate_id is not None
+                and conclusion.recommended_candidate_id != ""
                 else ""
             )
         reported = decision.model is not None
@@ -126,10 +127,12 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
             status="superseded" if decision.decision_id in superseded else "recorded",
             decision_id=decision.decision_id,
             model=decision.model,
-            missing=([] if decision.assessment else ["assessment"])
+            missing=([] if decision.assessment is not None else ["assessment"])
             + ([] if reported else ["model"]),
             data={
-                "assessment": decision.assessment.value if decision.assessment else None,
+                "assessment": decision.assessment.value
+                if decision.assessment is not None
+                else None,
                 "interpretation": decision.interpretation,
                 "next_action": decision.next_action.value,
                 "next_detail": decision.next_detail,
@@ -162,16 +165,16 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
             kind="agent_session_linked",
             summary=(
                 f"Agent session {agent.session_id} created in the session "
-                f"({admission.value if admission else 'no admission'})"
+                f"({admission.value if admission is not None else 'no admission'})"
             ),
             actor=agent.created_by,
             actor_kind="human",
             provenance="server_record",
-            status=admission.value if admission else None,
+            status=admission.value if admission is not None else None,
             status_is_current=True,
             agent_session_id=agent.session_id,
             data={
-                "admission": admission.value if admission else None,
+                "admission": admission.value if admission is not None else None,
                 "autonomy": agent.policy.autonomy.value,
                 "qids": list(agent.policy.qids),
                 "audit_path": f"/agent-sessions/{agent.session_id}/audit",
@@ -204,7 +207,7 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
             actor_kind="human",
             provenance="server_record",
             status=CalibrationSessionStatus.CLOSED.value,
-            missing=[] if session.closed_by else ["actor"],
+            missing=[] if session.closed_by is not None and session.closed_by != "" else ["actor"],
             data={
                 "closing_note": session.closing_note,
                 "closed_with_unknown_runs": list(session.closed_with_unknown_runs),
@@ -247,7 +250,11 @@ def _run_events(
                 else f"The worker recorded {trigger_text} {kind.value.replace('_', ' ')} "
                 f"'{run_label}' for {run.requested_by}"
             )
-            + (f" for decision {run.decision_id}" if run.decision_id else "")
+            + (
+                f" for decision {run.decision_id}"
+                if run.decision_id is not None and run.decision_id != ""
+                else ""
+            )
             + (f" (reported: {origin.tool})" if origin else "")
         ),
         actor=run.requested_by,

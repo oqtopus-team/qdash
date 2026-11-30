@@ -49,7 +49,7 @@ class TaskStateManager(BaseModel):
 
     def __init__(self, qids: list[str] | None = None, **data: Any) -> None:
         super().__init__(**data)
-        if qids:
+        if qids is not None:
             for qid in qids:
                 self.task_result.qubit_tasks[qid] = []
                 self.task_result.coupling_tasks[qid] = []

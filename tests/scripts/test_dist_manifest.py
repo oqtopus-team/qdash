@@ -4,6 +4,7 @@ import importlib.util
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -34,8 +35,7 @@ def dist(tmp_path: Path) -> Path:
 
 
 def _check(dist: Path, manifest: Path) -> int:
-    code: int = dm.main(["check", str(dist), str(manifest)])
-    return code
+    return cast("int", dm.main(["check", str(dist), str(manifest)]))
 
 
 def test_unchanged_output_matches_its_manifest(dist: Path, tmp_path: Path) -> None:

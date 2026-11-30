@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
+from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
@@ -142,6 +143,7 @@ class CheckQubitFrequencyWindow(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         return None if parameter.value is None else parameter.get_value()
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Populate the coarse drive sweep from the connected control box."""
         super().resolve_run_parameters(backend, qid)
@@ -202,6 +204,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             )
         return frequencies, powers, phase_rows
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the fast few-power coarse spectroscopy sweep."""
         exp = self.get_experiment(backend)
@@ -247,6 +250,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             }
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

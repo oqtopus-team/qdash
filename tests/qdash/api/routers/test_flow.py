@@ -4,9 +4,11 @@ import logging
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from typing_extensions import override
 
 from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
 from qdash.datamodel.project import ProjectRole
@@ -413,8 +415,10 @@ class TestFlowExecutionRunRecording:
         )
 
         return (
-            CalibrationSessionDocument.find({"project_id": "test_project"}).count(),
-            CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count(),
+            cast("int", CalibrationSessionDocument.find({"project_id": "test_project"}).count()),
+            cast(
+                "int", CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count()
+            ),
         )
 
     @pytest.mark.parametrize(
@@ -553,9 +557,9 @@ class TestFlowExecutionOnBusyHardware:
         from qdash.dbmodel.run import RunDocument
 
         return (
-            CalibrationSessionDocument.find_all().count(),
-            RunDocument.find_all().count(),
-            ExecutionHistoryDocument.find_all().count(),
+            cast("int", CalibrationSessionDocument.find_all().count()),
+            cast("int", RunDocument.find_all().count()),
+            cast("int", ExecutionHistoryDocument.find_all().count()),
         )
 
     @pytest.mark.parametrize("options", [{}, {"idempotency_key": "tool-call-busy"}])
@@ -657,6 +661,7 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
         super().__init__()
         self.calls: list[dict[str, str | None]] = []
 
+    @override
     async def register(
         self,
         *,

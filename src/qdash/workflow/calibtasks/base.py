@@ -51,11 +51,11 @@ class BaseTask(ABC):
     # Human-readable guidance; the task catalog parses this declaration statically.
     documentation: ClassVar[TaskDocumentation | None] = None
     # Class-level parameter declarations
-    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {}
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = dict[str, InputParameterSpec]()
     # Experiment run configuration declarations
-    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {}
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = dict[str, RunParameterSpec]()
     # Calibration output declarations
-    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {}
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = dict[str, OutputParameterSpec]()
     r2_threshold: float = 0.7
     timeout = 60 * 120  # Default timeout of 2 hours
     backend = "qubex"

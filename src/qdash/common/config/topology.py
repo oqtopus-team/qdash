@@ -114,7 +114,7 @@ def _normalize_mux_input(data: Any) -> Any:
         )
     legacy = _LegacyMuxConfig.model_validate(data.pop("mux") or {})
     if not legacy.enabled:
-        if legacy.groups:
+        if legacy.groups is not None and len(legacy.groups) > 0:
             raise ValueError("mux.groups requires mux.enabled: true")
         data["muxes"] = {}
         data["muxes_source"] = "legacy_disabled"

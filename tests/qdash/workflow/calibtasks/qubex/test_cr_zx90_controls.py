@@ -18,6 +18,7 @@ import plotly.graph_objects as go
 import pytest
 from qubex.experiment.models import calibration_note
 from qubex.experiment.models.calibration_note import CalibrationNote
+from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterModel
 from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
@@ -380,6 +381,7 @@ def test_zx90_fails_when_qubex_drops_the_update(
 
     class FrozenClock(datetime):
         @classmethod
+        @override
         def now(cls, tz: tzinfo | None = None) -> FrozenClock:
             return cls.fromtimestamp(now.timestamp(), tz)
 

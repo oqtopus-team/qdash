@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 from test_sdk_session import Server, detail
+from typing_extensions import override
 
 from qdash.sdk import (
     QDash,
@@ -100,7 +101,7 @@ def state_body(
         "flow_status_reason": reason,
         "observed_at": "2026-11-01T00:01:00Z",
     }
-    if steps:
+    if steps is not None and len(steps) > 0:
         body["pipeline"] = {
             "name": NAME,
             "flow_run_id": "run-1",
@@ -605,6 +606,7 @@ def test_a_refused_cancel_is_raised_and_never_retried(
 class _ResetOnCancel(Server):
     """A fake server whose connection drops on every cancellation request."""
 
+    @override
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == CANCEL_PATH:
             self.requests.append(request)

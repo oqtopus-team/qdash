@@ -7,7 +7,7 @@ directly and need neither Docker nor a network.
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import tomllib
 import yaml
@@ -29,8 +29,7 @@ def prefect_server_image() -> str:
     compose: dict[str, Any] = yaml.safe_load(
         (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
     )
-    image: str = compose["services"]["prefect-server"]["image"]
-    return image
+    return cast("str", compose["services"]["prefect-server"]["image"])
 
 
 def test_prefect_and_prefect_client_are_locked_to_the_same_release() -> None:

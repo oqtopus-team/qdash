@@ -18,6 +18,7 @@ dependencies = [
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
+    "typing-extensions>=4.12.0",
 ]
 
 [build-system]
@@ -117,6 +118,12 @@ lint.ignore = [
 python-version = "3.11"
 extra-paths = ["src", "clients/python/src", "sdks/python/src"]
 
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
 [tool.ty.src]
 exclude = [
     "src/tools",
@@ -128,7 +135,9 @@ exclude = [
 ]
 
 # Fern's generated client is type checked, without the compatibility diagnostics its
-# Pydantic v1/v2 shims and optional httpx_aiohttp imports produce.
+# Pydantic v1/v2 shims and optional httpx_aiohttp imports produce. The opt-in strictness
+# rules below are style and soundness checks the generator does not follow; the default
+# rule set still checks the generated endpoints and models.
 [[tool.ty.overrides]]
 include = ["sdks/python/src/qdash/sdk/_generated/**"]
 
@@ -136,6 +145,13 @@ include = ["sdks/python/src/qdash/sdk/_generated/**"]
 redundant-cast = "ignore"
 unused-type-ignore-comment = "ignore"
 deprecated = "ignore"
+missing-override-decorator = "ignore"
+missing-type-argument = "ignore"
+possibly-unresolved-reference = "ignore"
+redundant-condition-strict = "ignore"
+truthiness-test-of-none-union = "ignore"
+unsound-assignment = "ignore"
+unsound-return = "ignore"
 
 [[tool.ty.overrides]]
 include = [
@@ -210,7 +226,7 @@ dev = [
     "pytest-asyncio==1.3.0",
     "pytest-mock==3.15.1",
     "pytest-xdist==3.8.0",
-    "ty==0.0.114",
+    "ty==0.0.115",
     "mongomock==4.3.0",
     "go-task-bin>=3.41.0",
     "pyyaml==6.0.3",

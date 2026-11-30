@@ -1,6 +1,6 @@
 """Dashboard document."""
 
-from typing import ClassVar
+from typing import Annotated, ClassVar
 from uuid import uuid4
 
 from bunnet import Document
@@ -18,24 +18,31 @@ def _new_dashboard_id() -> str:
 class DashboardDocument(Document):
     """A dashboard composed of panels by a project member."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    dashboard_id: str = Field(
-        default_factory=_new_dashboard_id, description="Project-unique dashboard identifier"
-    )
-    user_id: str | None = Field(default=None, description="Owner user ID")
-    username: str = Field(..., description="Owner username snapshot")
-    name: str = Field(..., description="Display name")
-    description: str = Field(default="", description="Free-form description")
-    visibility: DashboardVisibility = Field(
-        default="private",
-        description="'private' (owner only) or 'project' (all project members)",
-    )
-    chip_id: str | None = Field(default=None, description="Default chip the panels read")
-    panels: list[DashboardPanelModel] = Field(default_factory=list, description="Panels")
-    version: int = Field(default=0, description="Write counter; incremented by every save")
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="Created/updated timestamps"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    dashboard_id: Annotated[
+        str,
+        Field(default_factory=_new_dashboard_id, description="Project-unique dashboard identifier"),
+    ]
+    user_id: Annotated[str | None, Field(default=None, description="Owner user ID")]
+    username: Annotated[str, Field(description="Owner username snapshot")]
+    name: Annotated[str, Field(description="Display name")]
+    description: Annotated[str, Field(default="", description="Free-form description")]
+    visibility: Annotated[
+        DashboardVisibility,
+        Field(
+            default="private",
+            description="'private' (owner only) or 'project' (all project members)",
+        ),
+    ]
+    chip_id: Annotated[str | None, Field(default=None, description="Default chip the panels read")]
+    panels: Annotated[list[DashboardPanelModel], Field(default_factory=list, description="Panels")]
+    version: Annotated[
+        int, Field(default=0, description="Write counter; incremented by every save")
+    ]
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="Created/updated timestamps"),
+    ]
 
     class Settings:
         """Settings for the document."""

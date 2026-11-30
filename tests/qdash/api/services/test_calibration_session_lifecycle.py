@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -71,13 +71,18 @@ def flows() -> Iterator[FakePrefect]:
 
 
 def _session(session_id: str) -> CalibrationSessionDocument:
-    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
+    doc = cast(
+        "CalibrationSessionDocument | None",
+        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 
 
 def _only_run(session_id: str) -> RunDocument:
-    [run] = RunDocument.find({"calibration_session_id": session_id}).to_list()
+    [run] = cast(
+        "list[RunDocument]", RunDocument.find({"calibration_session_id": session_id}).to_list()
+    )
     return run
 
 
@@ -91,7 +96,7 @@ def _launch(test_client, key: str, flow_run_id: str) -> str:
 
 
 def _only_run_by_key(key: str) -> RunDocument:
-    [run] = RunDocument.find({"idempotency_key": key}).to_list()
+    [run] = cast("list[RunDocument]", RunDocument.find({"idempotency_key": key}).to_list())
     return run
 
 
@@ -250,7 +255,9 @@ def _agent_session(
     created = test_client.post("/agent-sessions", headers=_headers(), json=body)
     assert created.status_code == 201, created.text
     agent_id = str(created.json()["session_id"])
-    agent = AgentSessionDocument.find_one({"session_id": agent_id}).run()
+    agent = cast(
+        "AgentSessionDocument | None", AgentSessionDocument.find_one({"session_id": agent_id}).run()
+    )
     assert agent is not None and agent.calibration_session_id is not None
     return agent_id, agent.calibration_session_id
 

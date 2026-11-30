@@ -11,7 +11,9 @@ the session's authenticated connection.
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+from typing_extensions import override
 
 from qdash.sdk._parameters import Parameters
 from qdash.sdk._runs import TERMINAL_STATUSES
@@ -64,6 +66,7 @@ class Artifact:
         """The last component of the server path, for display; ``save`` never uses it."""
         return PurePosixPath(self.path).name
 
+    @override
     def __repr__(self) -> str:
         return f"{type(self).__name__}(kind={self.kind!r}, path={self.path!r})"
 
@@ -91,6 +94,7 @@ class Figure(Artifact):
     def __init__(self, executions: Executions, path: str) -> None:
         super().__init__(executions, path, "figure")
 
+    @override
     def read(self) -> bytes:
         """The PNG bytes, fetched from the server on every call."""
         return self._executions.figure_bytes(self.path)
@@ -108,7 +112,12 @@ class Figure(Artifact):
 
 
 def _paths(value: list[str] | None) -> list[str]:
-    return list(value) if value else []
+    return list(value) if value is not None else []
+
+
+def _reported_str(detail: Task | TaskResultResponse, field: str) -> str | None:
+    # Task allows extra fields, so a field of the full task result may be present on it.
+    return cast("str | None", getattr(detail, field, None))
 
 
 class TaskResult:
@@ -149,8 +158,8 @@ class TaskResult:
     @property
     def name(self) -> str | None:
         """The task's name, such as ``CheckT1``."""
-        task_name = getattr(self.detail, "task_name", None)
-        return task_name if task_name is not None else getattr(self.detail, "name", None)
+        task_name = _reported_str(self.detail, "task_name")
+        return task_name if task_name is not None else _reported_str(self.detail, "name")
 
     @property
     def qid(self) -> str | None:
@@ -172,23 +181,23 @@ class TaskResult:
     @property
     def execution_id(self) -> str | None:
         """The execution that ran the task."""
-        own = getattr(self.detail, "execution_id", None)
+        own = _reported_str(self.detail, "execution_id")
         return own if own is not None else self._execution_id
 
     @property
     def chip_id(self) -> str | None:
         """The chip, when the full task result reported it."""
-        return getattr(self.detail, "chip_id", None)
+        return _reported_str(self.detail, "chip_id")
 
     @property
     def source_task_id(self) -> str | None:
         """The result this one re-executed, when the full task result reported one."""
-        return getattr(self.detail, "source_task_id", None)
+        return _reported_str(self.detail, "source_task_id")
 
     @property
     def stack_trace(self) -> str | None:
         """The failure's stack trace, when the full task result reported one."""
-        return getattr(self.detail, "stack_trace", None)
+        return _reported_str(self.detail, "stack_trace")
 
     @property
     def invocation(self) -> TaskInvocation | None:
@@ -251,10 +260,11 @@ class TaskResult:
 
     def get(self) -> TaskResult:
         """The full saved result of this task, read by ``task_id``; sends a request."""
-        if not self.task_id:
+        if self.task_id is None or self.task_id == "":
             raise ValueError("this task result has no task_id to read the saved result by")
         return self._executions.task_result(self.task_id)
 
+    @override
     def __repr__(self) -> str:
         return (
             f"TaskResult(name={self.name!r}, qid={self.qid!r}, status={self.status!r}, "
@@ -324,6 +334,7 @@ class ExecutionResult:
                 return task
         raise KeyError(f"execution {self.execution_id!r} has no task {task_id!r}")
 
+    @override
     def __repr__(self) -> str:
         return (
             f"ExecutionResult(execution_id={self.execution_id!r}, name={self.name!r}, "
@@ -346,6 +357,7 @@ class Execution:
     def execution_id(self) -> str:
         return self._execution_id
 
+    @override
     def __repr__(self) -> str:
         return f"Execution(execution_id={self.execution_id!r})"
 
@@ -370,7 +382,7 @@ def collect_executions(executions: Executions, execution_id: str) -> list[Execut
         seen: set[str] = set()
         for step in sorted(pipeline.steps, key=lambda item: item.index):
             step_execution = step.execution_id
-            if not step_execution or step_execution in seen:
+            if step_execution is None or step_execution == "" or step_execution in seen:
                 continue
             seen.add(step_execution)
             step_ids.append((step_execution, step))

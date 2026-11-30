@@ -188,7 +188,9 @@ def _requested(tree: ast.Module, names: _Names) -> set[str]:
             arguments = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
             requested.update(argument.arg for argument in arguments)
         elif isinstance(node, ast.Call) and _mark_call(node, "usefixtures", names):
-            requested.update(s for s in (_string(arg, names) for arg in node.args) if s)
+            requested.update(
+                s for s in (_string(arg, names) for arg in node.args) if s is not None and s != ""
+            )
     return requested
 
 

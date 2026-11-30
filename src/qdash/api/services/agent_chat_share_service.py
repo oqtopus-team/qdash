@@ -20,7 +20,7 @@ as a project owner may delete any dashboard of the project.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pymongo.errors import DuplicateKeyError
 from starlette import status
@@ -206,9 +206,12 @@ def _lineage(chat: AgentChatSessionDocument) -> tuple[list[str], bool]:
         if source_id in sessions or len(sessions) >= _MAX_LINEAGE:
             return sessions, False
         sessions.append(source_id)
-        source = AgentChatSessionDocument.find_one(
-            {"username": chat.username, "session_id": source_id}
-        ).run()
+        source = cast(
+            "AgentChatSessionDocument | None",
+            AgentChatSessionDocument.find_one(
+                {"username": chat.username, "session_id": source_id}
+            ).run(),
+        )
         # A source is created before any branch of it; stored times are rounded to the
         # millisecond, so a tie also counts as a later chat that took the ID.
         if source is None or source.created_at >= origin.created_at:
@@ -242,11 +245,14 @@ class AgentChatShareService:
 
     @staticmethod
     def _require_chat(username: str, session_id: str) -> AgentChatSessionDocument:
-        doc = AgentChatSessionDocument.find_one(
-            AgentChatSessionDocument.username == username,
-            AgentChatSessionDocument.session_id == session_id,
-            _VISIBLE,
-        ).run()
+        doc = cast(
+            "AgentChatSessionDocument | None",
+            AgentChatSessionDocument.find_one(
+                AgentChatSessionDocument.username == username,
+                AgentChatSessionDocument.session_id == session_id,
+                _VISIBLE,
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -258,20 +264,26 @@ class AgentChatShareService:
     def _find_for_chat(
         project_id: str, username: str, session_id: str
     ) -> AgentChatShareDocument | None:
-        return AgentChatShareDocument.find_one(
-            {
-                "project_id": project_id,
-                "owner_username": username,
-                "source_session_id": session_id,
-            }
-        ).run()
+        return cast(
+            "AgentChatShareDocument | None",
+            AgentChatShareDocument.find_one(
+                {
+                    "project_id": project_id,
+                    "owner_username": username,
+                    "source_session_id": session_id,
+                }
+            ).run(),
+        )
 
     @staticmethod
     def _require_share(ctx: ProjectContext, share_id: str) -> AgentChatShareDocument:
         """A share of the caller's project; another project's share is reported as missing."""
-        doc = AgentChatShareDocument.find_one(
-            {"share_id": share_id, "project_id": ctx.project_id}
-        ).run()
+        doc = cast(
+            "AgentChatShareDocument | None",
+            AgentChatShareDocument.find_one(
+                {"share_id": share_id, "project_id": ctx.project_id}
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SHARE_NOT_FOUND)
         return doc
@@ -290,11 +302,18 @@ class AgentChatShareService:
                 detail="This chat has no messages to share yet",
             )
         projects: set[str] = set()
-        if chat.turn is not None and chat.turn.project_id:
-            projects.add(chat.turn.project_id)
-        if chat.branch is not None and chat.branch.project_id:
-            projects.add(chat.branch.project_id)
-        request_ids = sorted({m.turn_request_id for m in chat.messages if m.turn_request_id})
+        turn, branch = chat.turn, chat.branch
+        if turn is not None and turn.project_id is not None and turn.project_id != "":
+            projects.add(turn.project_id)
+        if branch is not None and branch.project_id is not None and branch.project_id != "":
+            projects.add(branch.project_id)
+        request_ids = sorted(
+            {
+                m.turn_request_id
+                for m in chat.messages
+                if m.turn_request_id is not None and m.turn_request_id != ""
+            }
+        )
         if request_ids:
             projects.update(_turn_projects(chat, request_ids))
         if projects - {project_id}:
@@ -330,7 +349,7 @@ class AgentChatShareService:
         username = ctx.user.username
         self._require_chat(username, session_id)
         doc = self._find_for_chat(ctx.project_id, username, session_id)
-        return AgentChatShareStatusResponse(share=_to_summary(doc) if doc else None)
+        return AgentChatShareStatusResponse(share=_to_summary(doc) if doc is not None else None)
 
     def publish(self, ctx: ProjectContext, *, session_id: str) -> AgentChatShareSummary:
         """Share the caller's chat with the current project, or replace its snapshot.

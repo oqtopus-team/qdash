@@ -232,7 +232,7 @@ def compare_seed_values(
         }
 
     """
-    param_list = parameters.split(",") if parameters else None
+    param_list = parameters.split(",") if parameters is not None and parameters != "" else None
     return service.compare_seed_values(
         chip_id=chip_id,
         project_id=ctx.project_id,

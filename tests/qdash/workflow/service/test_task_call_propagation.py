@@ -244,7 +244,10 @@ def test_parallel_modes_run_every_call_per_target_in_order(
                 assert session.parameters[call.resolved_call_id] == call.settings()
     # 4 targets x 2 calls, minus the call skipped after qubit 4's failure.
     task_ids = {
-        call.task_id for data in result.qubits.values() for call in data.calls if call.task_id
+        call.task_id
+        for data in result.qubits.values()
+        for call in data.calls
+        if call.task_id is not None and call.task_id != ""
     }
     assert len(task_ids) == 7
     if mode == "parallel_by_mux":

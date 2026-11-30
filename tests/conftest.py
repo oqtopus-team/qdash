@@ -155,7 +155,7 @@ def init_db() -> Generator[Database[Any], None, None]:
     db_session._database = None
 
     # Create in-memory MongoDB client using mongomock
-    client: mongomock.MongoClient = mongomock.MongoClient()
+    client: mongomock.MongoClient[dict[str, Any]] = mongomock.MongoClient()
     db_name = "qdash_test"
 
     # Patch mongomock's command method to support Bunnet

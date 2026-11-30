@@ -6,6 +6,7 @@ import math
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -165,6 +166,7 @@ class CheckCKP(QubexTask):
             "target_min_qubit_detuning": target_min_qubit_detuning,
         }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the single-qubit filtered CKP experiment without displaying figures."""
         import qubex
@@ -179,6 +181,7 @@ class CheckCKP(QubexTask):
         r2: Any = result.data.get("r2")
         return RunResult(raw_result=result, r2={qid: None if r2 is None else float(r2)})
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

@@ -247,6 +247,6 @@ def test_series_trend_dashboard_through_the_sdk(test_client, init_db, runtime) -
     for cell in result.cells:
         # No task results are stored: every weekly bin is an honest gap.
         assert cell.status == "missing"
-        assert cell.series
+        assert cell.series is not None and len(cell.series) > 0
         assert all(point.value is None for point in cell.series)
         assert all(point.status == "no_data" for point in cell.series)

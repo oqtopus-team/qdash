@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from typing_extensions import override
+
 from qdash.sdk._generated._authoring import (
     AbsolutePeriod,
     DashboardCreateRequest,
@@ -223,6 +225,7 @@ class Dashboard:
             ],
         )
 
+    @override
     def __repr__(self) -> str:
         return f"Dashboard(name={self.name!r}, panels={len(self.panels)})"
 

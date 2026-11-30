@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -90,7 +90,10 @@ def _open(sessions: AgentSessionService, interventions: AgentInterventionService
 
 
 def _record(intervention_id: str) -> AgentInterventionDocument:
-    doc = AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run()
+    doc = cast(
+        "AgentInterventionDocument | None",
+        AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -102,7 +105,10 @@ def _forum_thread(intervention_id: str) -> AgentInterventionForumThread:
 
 
 def _threads(project_id: str = PROJECT) -> list[ForumPostDocument]:
-    return ForumPostDocument.find({"project_id": project_id, "parent_id": None}).to_list()
+    return cast(
+        "list[ForumPostDocument]",
+        ForumPostDocument.find({"project_id": project_id, "parent_id": None}).to_list(),
+    )
 
 
 def _make_due(intervention_id: str) -> None:

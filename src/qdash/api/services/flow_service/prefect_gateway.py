@@ -51,7 +51,9 @@ class PrefectGateway:
         context: dict[str, Any] | None = None,
     ) -> str:
         """Create a flow run from a deployment and return its Prefect run ID."""
-        context_kwargs: dict[str, Any] = {"context": context} if context else {}
+        context_kwargs: dict[str, Any] = (
+            {"context": context} if context is not None and len(context) > 0 else {}
+        )
         async with self._client_factory() as client:
             flow_run = await client.create_flow_run_from_deployment(
                 deployment_id=cast("UUID", deployment_id),
@@ -84,7 +86,7 @@ class PrefectGateway:
             parameter_schema=schema if isinstance(schema, dict) else None,
         )
 
-    async def delete_deployment(self, deployment_id: str) -> None:
+    async def delete_deployment(self, deployment_id: UUID | str) -> None:
         """Delete a deployment, tolerating one that no longer exists."""
         try:
             async with self._client_factory() as client:

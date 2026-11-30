@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.session import ExecutionRuntime
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
 from qdash.workflow.service.steps import (
     CustomOneQubit,
@@ -38,6 +38,9 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
     mock_flow_session_deps,
     pipeline_execution_env,
 )
+
+if TYPE_CHECKING:
+    from qdash.workflow.service._internal.session import ExecutionRuntime
 
 
 def _check_result(statuses: dict[str, str], metrics: dict[str, dict[str, float]] | None = None):
@@ -77,9 +80,11 @@ class ClearCandidates(TransformStep):
     """Empties the candidate list in place, as a careless custom step might."""
 
     @property
+    @override
     def name(self) -> str:
         return "clear_candidates"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: StepContext) -> StepContext:
         ctx.candidate_qids.clear()
         return ctx
@@ -90,9 +95,11 @@ class RaiseInTransform(TransformStep):
     exc: BaseException
 
     @property
+    @override
     def name(self) -> str:
         return "raise_in_transform"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: StepContext) -> StepContext:
         raise self.exc
 
@@ -231,8 +238,8 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     assert results["transforms"]["filter_by_t1"] == by_metric
     assert results["candidate_couplings"] == ["0-4"]
     # The transforms ran no hardware: only the calibration step closed with publication.
-    assert cast("MagicMock", ExecutionRuntime._update_chip_history).call_count == 1
-    assert cast("MagicMock", ExecutionRuntime._push_to_github_if_configured).call_count == 1
+    assert env.runtime["_update_chip_history"].call_count == 1
+    assert env.runtime["_push_to_github_if_configured"].call_count == 1
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -325,9 +332,9 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     assert outcome["groups"] == [] and outcome["output_couplings"] == []
     assert outcome["message"] == "Fewer than 2 candidate qubits (1)"
     assert results["candidate_couplings"] == []
-    cast("MagicMock", ExecutionRuntime._update_chip_history).assert_not_called()
-    cast("MagicMock", ExecutionRuntime._push_to_github_if_configured).assert_not_called()
-    cast("MagicMock", ExecutionRuntime.record_stage_result).assert_not_called()
+    env.runtime["_update_chip_history"].assert_not_called()
+    env.runtime["_push_to_github_if_configured"].assert_not_called()
+    env.runtime["record_stage_result"].assert_not_called()
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 

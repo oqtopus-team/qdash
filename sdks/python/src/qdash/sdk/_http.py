@@ -43,7 +43,7 @@ _STATUS_ERRORS: dict[int, type[QDashApiError]] = {
 
 
 def user_agent(config: QDashConfig) -> str:
-    if config.user_agent:
+    if config.user_agent is not None and config.user_agent != "":
         return config.user_agent
     return f"qdash-sdk/{__version__}"
 
@@ -51,9 +51,9 @@ def user_agent(config: QDashConfig) -> str:
 def common_headers(config: QDashConfig) -> dict[str, str]:
     """Headers every request carries, besides the token and ``X-Project-Id``."""
     headers = {"Accept": "application/json", "User-Agent": user_agent(config)}
-    if config.cf_access_client_id:
+    if config.cf_access_client_id is not None and config.cf_access_client_id != "":
         headers["CF-Access-Client-Id"] = config.cf_access_client_id
-    if config.cf_access_client_secret:
+    if config.cf_access_client_secret is not None and config.cf_access_client_secret != "":
         headers["CF-Access-Client-Secret"] = config.cf_access_client_secret
     return headers
 
@@ -103,15 +103,15 @@ atexit.register(_close_owned_http_clients)
 
 def token_provider(config: QDashConfig, http_client: httpx.Client) -> str | Callable[[], str]:
     """The bearer token, or a function that signs in once with username and password."""
-    if config.api_token:
+    if config.api_token is not None and config.api_token != "":
         return config.api_token
-    if not config.username:
+    if config.username is None or config.username == "":
         raise QDashConfigError(
             "No authentication configured: set QDASH_API_TOKEN (api_token), or username "
             "with the password in the environment variable password_env."
         )
     username, password_env = config.username, config.password_env
-    if not password_env:
+    if password_env is None or password_env == "":
         raise QDashConfigError("password_env is required when using username/password")
     lock = threading.Lock()
     token: list[str] = []
@@ -121,7 +121,7 @@ def token_provider(config: QDashConfig, http_client: httpx.Client) -> str | Call
             if token:
                 return token[0]
             password = os.getenv(password_env)
-            if not password:
+            if password is None or password == "":
                 raise QDashConfigError(f"Missing password in env var {password_env}")
             with api_errors():
                 response = http_client.post(

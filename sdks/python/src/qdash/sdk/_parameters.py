@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 if TYPE_CHECKING:
     import pandas
 
@@ -112,6 +114,7 @@ class Parameter:
     def value_type(self) -> str | None:
         return _optional_str(self.metadata.get("value_type"))
 
+    @override
     def __repr__(self) -> str:
         return f"Parameter(value={self.value!r}, unit={self.unit!r}, error={self.error!r})"
 
@@ -149,15 +152,19 @@ class Parameters(Mapping[str, Parameter | None]):
             }
         )
 
+    @override
     def __getitem__(self, name: str) -> Parameter | None:
         return self._items[name]
 
+    @override
     def __iter__(self) -> Iterator[str]:
         return iter(self._items)
 
+    @override
     def __len__(self) -> int:
         return len(self._items)
 
+    @override
     def __repr__(self) -> str:
         return f"Parameters({self._items!r})"
 

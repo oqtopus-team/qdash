@@ -9,6 +9,7 @@ from prefect import get_run_logger
 from prefect.exceptions import MissingContextError
 from qubex.contrib.experiment import estimate_fh_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash.datamodel.task import (
@@ -153,6 +154,7 @@ class CheckAdaptiveFHChevron(QubexTask):
         ),
     }
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Restore the harmonic fit limit when replaying an older parameter snapshot."""
         super().resolve_run_parameters(backend, qid)
@@ -212,6 +214,7 @@ class CheckAdaptiveFHChevron(QubexTask):
             return None
         return fit
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -264,6 +267,7 @@ class CheckAdaptiveFHChevron(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
@@ -299,5 +303,6 @@ class CheckAdaptiveFHChevron(QubexTask):
             )
         return RunResult(raw_result=result)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError(f"{self.name} does not support batch execution")

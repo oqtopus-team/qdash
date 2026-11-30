@@ -1,10 +1,11 @@
 import copy
 import logging
 import math
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
@@ -167,6 +168,7 @@ class CheckQubitSpectroscopy(QubexTask):
             max_amplitude=self._max_coarse_control_amplitude,
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -178,7 +180,7 @@ class CheckQubitSpectroscopy(QubexTask):
         """
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        raw_fig: go.Figure = result[label]["fig"]
+        raw_fig = cast("go.Figure", result[label]["fig"])
 
         # Estimate qubit frequency and create marked figure
         estimated_frequency = 0.0
@@ -306,6 +308,7 @@ class CheckQubitSpectroscopy(QubexTask):
             return None
         return value if math.isfinite(value) else None
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Populate the effective device-specific sweep before it is recorded."""
         super().resolve_run_parameters(backend, qid)
@@ -333,6 +336,7 @@ class CheckQubitSpectroscopy(QubexTask):
         self._resolved_frequency_ranges[qid] = resolved_range
         parameter.value = resolved_range
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)
@@ -362,6 +366,7 @@ class CheckQubitSpectroscopy(QubexTask):
 
         return RunResult(raw_result={label: result})
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 

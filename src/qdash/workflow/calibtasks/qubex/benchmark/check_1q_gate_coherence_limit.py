@@ -3,6 +3,7 @@ from typing import ClassVar
 import numpy as np
 import plotly.graph_objects as go
 from qubex.analysis.util import calc_1q_gate_coherence_limit
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -59,6 +60,7 @@ class Check1QGateCoherenceLimit(QubexTask):
         ),
     }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         gate_time = self.run_parameters["drag_hpi_duration"].get_value()
         t1_us = self._get_calibration_value("t1_average")
@@ -82,6 +84,7 @@ class Check1QGateCoherenceLimit(QubexTask):
             }
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

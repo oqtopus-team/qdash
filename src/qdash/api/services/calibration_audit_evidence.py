@@ -7,7 +7,7 @@ evidence a decision stores. Validation reads records and raises HTTP errors; it 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException, status
 
@@ -97,13 +97,16 @@ def check_run_decision(
     experiment's target must be among the qubits the validated spec targets. A directed
     coupling target must also match the spec's two-qubit steps (see ``_pair_target_problem``).
     """
-    decision = CalibrationDecisionDocument.find_one(
-        {
-            "project_id": session.project_id,
-            "calibration_session_id": session.calibration_session_id,
-            "decision_id": decision_id,
-        }
-    ).run()
+    decision = cast(
+        "CalibrationDecisionDocument | None",
+        CalibrationDecisionDocument.find_one(
+            {
+                "project_id": session.project_id,
+                "calibration_session_id": session.calibration_session_id,
+                "decision_id": decision_id,
+            }
+        ).run(),
+    )
     if decision is None or decision.experiment is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -182,7 +185,11 @@ def check_conclusion(
     plans: list[tuple[CalibrationExperimentPlan, bool]] = []
     for run_id in run_ids:
         run = runs[run_id]
-        intent = decisions.get(run.decision_id) if run.decision_id else None
+        intent = (
+            decisions.get(run.decision_id)
+            if run.decision_id is not None and run.decision_id != ""
+            else None
+        )
         if intent is not None and intent.experiment is not None:
             ran = run_dispatch_status(run) != CalibrationPipelineRunStatus.REJECTED
             plans.append((intent.experiment, ran))
@@ -229,7 +236,11 @@ def evidence_snapshot(
     snapshot_runs: list[dict[str, Any]] = []
     for run_id in run_ids:
         run = runs[run_id]
-        intent = decisions.get(run.decision_id) if run.decision_id else None
+        intent = (
+            decisions.get(run.decision_id)
+            if run.decision_id is not None and run.decision_id != ""
+            else None
+        )
         target = (
             intent.experiment.target
             if intent is not None and intent.experiment is not None

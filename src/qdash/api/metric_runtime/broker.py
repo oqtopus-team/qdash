@@ -152,6 +152,11 @@ def topology_payload(definition: Any) -> dict[str, Any]:
     }
 
 
+def _numeric_or_none(value: object) -> float | None:
+    """Return ``value`` when it is a number; stored outputs are untyped Mongo data."""
+    return value if isinstance(value, (int, float)) else None
+
+
 def _qid_variants(target: str) -> list[str]:
     return sorted({target, f"Q{target.zfill(2)}", f"Q{target.zfill(3)}"})
 
@@ -339,7 +344,7 @@ class MetricDataBroker:
             observed = _get_task_timestamp(doc)
             records.append(
                 {
-                    "value": value if isinstance(value, (int, float)) else None,
+                    "value": _numeric_or_none(value),
                     "unit": unit if isinstance(unit, str) else None,
                     "timestamp": observed.isoformat(),
                     "task_id": metric_task_id or doc.task_id,

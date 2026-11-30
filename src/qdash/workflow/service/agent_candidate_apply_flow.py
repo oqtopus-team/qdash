@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from prefect import flow, get_run_logger
 
@@ -48,12 +48,15 @@ def _hold_lease(project_id: str, session_id: str, commit: AgentCandidateCommitDo
     """The chip whose apply lease this apply holds; raises when another apply holds it."""
     chip_id = commit.chip_id
     if not chip_id:
-        session = AgentSessionDocument.find_one(
-            {"project_id": project_id, "session_id": session_id}
-        ).run()
+        session = cast(
+            "AgentSessionDocument | None",
+            AgentSessionDocument.find_one(
+                {"project_id": project_id, "session_id": session_id}
+            ).run(),
+        )
         chip_id = session.chip_id if session is not None else ""
     token = commit.backend_dispatch_token
-    if not chip_id or not token:
+    if not chip_id or token is None or token == "":
         raise RuntimeError("The apply has no chip or dispatch reservation to hold a lease with")
     if holds_backend_apply_lock(chip_id, commit.commit_id, token):
         return chip_id
@@ -145,7 +148,7 @@ def agent_candidate_apply(
                 project_id=project_id,
             )
             base_git_commit = github_integration.pull_config()
-            if not base_git_commit:
+            if base_git_commit is None or base_git_commit == "":
                 raise RuntimeError("Could not pull the latest backend config before apply")
 
         backend = create_backend(

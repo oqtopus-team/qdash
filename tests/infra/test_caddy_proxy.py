@@ -25,10 +25,11 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
+from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow_service.execution import _flow_run_url
@@ -69,6 +70,7 @@ class MockServer(ThreadingHTTPServer):
 
     seen: Seen
 
+    @override
     def handle_error(self, request: Any, client_address: Any) -> None:
         """Report only unexpected errors."""
         if not isinstance(sys.exc_info()[1], ConnectionError):
@@ -80,6 +82,7 @@ class MockHandler(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
+    @override
     def log_message(self, format: str, *args: Any) -> None:
         """Keep mock output out of pytest logs."""
 
@@ -162,7 +165,7 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def access_status(self) -> int:
         """Mimic GET /auth/prefect-access for the fixed test tokens."""
-        if self.headers.get("Upgrade") or self.headers.get("Content-Length"):
+        if self.headers.get("Upgrade", "") or self.headers.get("Content-Length", ""):
             return 400  # The check must be a plain, bodiless request.
         authorization = self.headers.get("Authorization", "")
         allowed = is_prefect_read_request(
@@ -215,8 +218,7 @@ def free_port() -> int:
     """Return a currently unused local port."""
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
-        port: int = reservation.getsockname()[1]
-        return port
+        return cast("int", reservation.getsockname()[1])
 
 
 def wait_until_listening(process: subprocess.Popen[bytes], port: int, log: Path) -> None:
@@ -298,7 +300,7 @@ def compose_api_command(module: str, port: int) -> list[str]:
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
     command = shlex.split(compose["services"]["api"]["command"])
     assert command[:2] == ["gunicorn", "main:app"], command
-    local = [sys.executable, "-m", "gunicorn", module]
+    local: list[str] = [sys.executable, "-m", "gunicorn", module]
     arguments = iter(command[2:])
     for argument in arguments:
         if argument == "--reload":
@@ -356,7 +358,7 @@ def api_proxy(
     """Start Caddy in front of the QDash API with a local or an https:// CLIENT_URL."""
     # Only /api is requested, so the UI and Prefect upstreams can stay closed.
     upstreams = {"api": api_server, "prefect": free_port(), "ui": free_port()}
-    client_url: str = request.param
+    client_url = cast("str", request.param)
     with caddy_proxy(tmp_path_factory.mktemp("caddy-api"), upstreams, client_url) as port:
         yield {"port": port, "client_url": client_url}
 

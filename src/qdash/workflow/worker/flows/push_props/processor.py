@@ -41,7 +41,7 @@ def _process_data(
 
         v = value.get("value") if is_recent else None
         field = field_map.get(key)
-        if v is not None and field:
+        if v is not None and field is not None and field != "":
             if field.startswith("t"):
                 v *= 1e3  # us -> ns
             setattr(result, field, v)

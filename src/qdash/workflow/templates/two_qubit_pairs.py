@@ -85,7 +85,7 @@ def two_qubit_pairs(
     # Validation
     # =========================================================================
 
-    if not coupling_pairs:
+    if coupling_pairs is None or len(coupling_pairs) == 0:
         raise ValueError("Specify coupling_pairs: the directed (control, target) pairs to run")
     for pair in coupling_pairs:
         if len(pair) != 2 or pair[0] == pair[1]:

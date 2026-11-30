@@ -12,7 +12,7 @@ import itertools
 from collections import Counter
 from dataclasses import dataclass, field
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -640,13 +640,8 @@ def _select_diverse_resonances(
         if any(x1 - x0 <= x_distance_max for x0, x1 in itertools.pairwise(xs)):
             continue
 
-        score = tuple(
-            sum(score_part for score_part in score_parts)
-            for score_parts in zip(
-                *(_diverse_resonance_score(resonance) for resonance in candidates),
-                strict=False,
-            )
-        )
+        scores = [_diverse_resonance_score(resonance) for resonance in candidates]
+        score = cast("tuple[float, ...]", tuple(sum(parts) for parts in zip(*scores, strict=False)))
         if best_score is None or score > best_score:
             best_score = score
             best_resonances = candidates
@@ -1057,7 +1052,7 @@ def create_marked_figure(
     ys = list(trace.y)
 
     all_resonances = list(resonances)
-    if rejected_resonances:
+    if rejected_resonances is not None:
         all_resonances.extend(rejected_resonances)
 
     x_diff = float(xs[1] - xs[0]) if len(xs) > 1 else 0.0
@@ -1111,7 +1106,7 @@ def create_marked_figure(
                 )
             )
 
-        if local_boundaries and i < len(local_boundaries):
+        if local_boundaries is not None and i < len(local_boundaries):
             marked_fig.add_trace(
                 pgo.Scatter(
                     x=[xs[resonance.x] + x_diff * 8],
@@ -1122,7 +1117,7 @@ def create_marked_figure(
                 )
             )
 
-        if optimal_powers and i < len(optimal_powers):
+        if optimal_powers is not None and i < len(optimal_powers):
             marked_fig.add_trace(
                 pgo.Scatter(
                     x=[xs[resonance.x]],
@@ -1146,7 +1141,7 @@ def create_marked_figure(
             line_dash="dash",
         )
 
-    if rejected_resonances:
+    if rejected_resonances is not None:
         for resonance in rejected_resonances:
             marked_fig.add_vline(
                 x=xs[resonance.x],

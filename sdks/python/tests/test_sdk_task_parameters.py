@@ -331,7 +331,7 @@ def test_to_call_omits_forbidden_inputs_and_keeps_run_forms() -> None:
     call.input["qubit_frequency"] = 1.0
     assert params.input["qubit_frequency"] == 5.2
     assert params.to_call(update_calibration_parameters=None).update_calibration_parameters is None
-    assert params.to_call(update_calibration_parameters=True).update_calibration_parameters
+    assert params.to_call(update_calibration_parameters=True).update_calibration_parameters is True
 
 
 def test_none_values_are_left_for_the_server() -> None:

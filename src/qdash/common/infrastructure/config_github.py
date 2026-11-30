@@ -29,7 +29,7 @@ def push_config_files(files: dict[str, bytes], message: str, branch: str = "main
     if not config_github_credentials_available():
         raise RuntimeError("Configuration repository credentials are incomplete")
     parsed = urlsplit(os.environ["CONFIG_REPO_URL"])
-    if parsed.scheme != "https" or not parsed.hostname:
+    if parsed.scheme != "https" or parsed.hostname is None or parsed.hostname == "":
         raise ValueError("CONFIG_REPO_URL must be an HTTPS repository URL")
     user = quote(os.environ["GITHUB_USER"], safe="")
     token = quote(os.environ["GITHUB_TOKEN"], safe="")

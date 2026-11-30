@@ -21,7 +21,7 @@ def compact_number(value: Any) -> Any:
 
 def compact_timestamp(iso_str: str | None) -> str:
     """Shorten ISO timestamp: '2026-02-24T02:22:04.211000' -> '02-24 02:22'."""
-    if not iso_str:
+    if iso_str is None or iso_str == "":
         return ""
     try:
         date_part, _, time_part = iso_str.partition("T")

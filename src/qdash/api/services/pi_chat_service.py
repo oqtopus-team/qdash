@@ -16,7 +16,7 @@ import os
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import httpx
 from pydantic import ValidationError
@@ -81,15 +81,16 @@ _THINKING_LEVELS = {
 def thinking_level(config: AgentConfig) -> str | None:
     """Map the configured model's reasoning effort onto a Pi thinking level."""
     effort = config.model.reasoning_effort
-    return _THINKING_LEVELS.get(effort.lower()) if effort else None
+    return _THINKING_LEVELS.get(effort.lower()) if effort is not None else None
 
 
 def _find_session(username: str, session_id: str) -> AgentChatSessionDocument | None:
     """Find one persisted session from synchronous Bunnet code."""
-    return AgentChatSessionDocument.find_one(
+    query = AgentChatSessionDocument.find_one(
         AgentChatSessionDocument.username == username,
         AgentChatSessionDocument.session_id == session_id,
-    ).run()
+    )
+    return cast("AgentChatSessionDocument | None", query.run())
 
 
 def _ensure_agent_session(username: str, session_id: str) -> None:
@@ -170,7 +171,7 @@ async def abort_runtime_turn(
                     "conversation_id": session_id,
                     **_target_payload(session_id, target),
                     **({"include_stored": True} if stored_with is not None else {}),
-                    **({"turn_request_id": turn_request_id} if turn_request_id else {}),
+                    **({"turn_request_id": turn_request_id} if turn_request_id is not None else {}),
                 },
             )
     except (httpx.HTTPError, RuntimeError):
@@ -500,16 +501,16 @@ class QDashAuth:
     def headers(self) -> dict[str, str]:
         if not self.access_token:
             raise RuntimeError("QDash user token is required")
-        return {
-            "X-QDash-Token": self.access_token,
-            **({"X-QDash-Project-Id": self.project_id} if self.project_id else {}),
-        }
+        headers = {"X-QDash-Token": self.access_token}
+        if self.project_id is not None and self.project_id != "":
+            headers["X-QDash-Project-Id"] = self.project_id
+        return headers
 
 
 def _runtime_headers() -> dict[str, str]:
     """Return the internal runtime credential, failing closed when it is absent."""
-    token = os.environ.get("AGENT_RUNTIME_TOKEN")
-    if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE")):
+    token = os.environ.get("AGENT_RUNTIME_TOKEN", "")
+    if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE", "")):
         token = Path(token_file).read_text().strip()
     if not token:
         msg = "Pi Agent Runtime credential is unavailable"
@@ -523,7 +524,7 @@ async def system_prompt(username: str) -> dict[str, Any]:
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         response = await client.post(
             f"{RUNTIME_URL}/system-prompt",
-            json={"user_instructions": instructions} if instructions else {},
+            json={"user_instructions": instructions} if instructions is not None else {},
             headers=_runtime_headers(),
         )
         response.raise_for_status()
@@ -567,9 +568,8 @@ def user_instructions(username: str) -> str | None:
     """The user's own Agent instructions, when they set any (chat only)."""
     from qdash.dbmodel.user import UserDocument
 
-    user = UserDocument.find_one({"username": username}).run()
-    text = (getattr(user, "agent_instructions", None) or "").strip() if user else ""
-    return text or None
+    user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+    return ((user.agent_instructions or "").strip() or None) if user is not None else None
 
 
 def _request_payload(
@@ -582,7 +582,7 @@ def _request_payload(
     return {
         # Chat only: evaluations and forum replies are built elsewhere and stay
         # the same for everyone, so their records remain comparable.
-        **({"user_instructions": instructions} if instructions else {}),
+        **({"user_instructions": instructions} if instructions is not None else {}),
         # The page the user has open, rebuilt into the prompt every turn.
         **({"page_context": request.page.model_dump()} if request.page else {}),
         "owner_id": username,
@@ -645,7 +645,7 @@ def collect_task_figures(bundle: TaskContextBundle) -> list[dict[str, str]]:
     order instead.
     """
     experiment = bundle.experiment_images or (
-        [(bundle.image_base64, "result figure")] if bundle.image_base64 else []
+        [(bundle.image_base64, "result figure")] if bundle.image_base64 not in (None, "") else []
     )
     return [
         {"data": data, "mimeType": "image/png"}
@@ -731,7 +731,7 @@ async def stream(
     replaces the first message of a new conversation only; later turns are
     sent as typed.
     """
-    if not request.session_id:
+    if request.session_id is None or request.session_id == "":
         yield sse_event(
             "error",
             {"step": "init", "detail": "session_id is required by the Pi chat backend"},
