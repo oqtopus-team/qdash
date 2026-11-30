@@ -10,7 +10,7 @@ The rules this guard checks:
 - A class-scoped fixture defined in a class may instead rely on an ``xdist_group`` mark on
   that class.
 - A package-scoped fixture is built once per package, so every module requesting it must use
-  the same group name.
+  the same group name, written as a string literal or a module-level constant.
 
 A fixture counts as requested by a module whose functions take it as a parameter, that names
 it in ``usefixtures``, or that it applies to with ``autouse=True``, directly or through the
@@ -31,6 +31,9 @@ TEST_ROOTS = (ROOT / "tests", ROOT / "clients/python/tests", ROOT / "sdks/python
 # A session fixture is built once per worker under any distribution mode.
 SHARED_SCOPES = {"module", "class", "package"}
 FIXTURE_MODULES = {"pytest", "pytest_asyncio"}
+# The group of an xdist_group whose name is not a literal: it keeps its module together, but
+# whether two modules share it cannot be told.
+UNRESOLVED = "<unresolved>"
 
 
 @dataclass
@@ -133,8 +136,7 @@ def _group(marks: list[ast.expr], names: _Names) -> str | None:
         for keyword in call.keywords:
             if keyword.arg == "name":
                 name = keyword.value
-        # A group whose name is computed still keeps the module together.
-        return _string(name, names) or "<computed>"
+        return _string(name, names) or UNRESOLVED
     return None
 
 
@@ -252,7 +254,7 @@ def violations(sources: dict[Path, str]) -> list[str]:
                 users = [module]
             if fixture.scope == "package":
                 groups = {user.group for user in users}
-                if None in groups or len(groups) > 1:
+                if None in groups or UNRESOLVED in groups or len(groups) > 1:
                     listed = ", ".join(f"{user.path} ({user.group})" for user in users)
                     found.append(f"{where} needs one xdist_group shared by: {listed}")
             elif not (fixture.in_class and fixture.class_group is not None):
@@ -440,3 +442,28 @@ def database(): ...
     assert violations(shared) == []
     assert len(violations({**shared, Path("pkg/test_b.py"): mark.format("other")})) == 1
     assert len(violations({**shared, Path("pkg/test_b.py"): ""})) == 1
+
+
+def test_a_package_fixture_cannot_rely_on_computed_group_names() -> None:
+    conftest = """
+import pytest
+
+@pytest.fixture(scope="package", autouse=True)
+def database(): ...
+"""
+    computed = "import pytest\npytestmark = pytest.mark.xdist_group(group_name())\n"
+    found = violations(
+        {
+            Path("pkg/conftest.py"): conftest,
+            Path("pkg/test_a.py"): computed,
+            Path("pkg/test_b.py"): computed,
+        }
+    )
+
+    assert len(found) == 1 and "one xdist_group" in found[0]
+
+
+def test_a_computed_group_still_covers_a_module_fixture() -> None:
+    computed = "pytestmark = pytest.mark.xdist_group(group_name())"
+
+    assert violations({Path("test_m.py"): MODULE_FIXTURE + computed + "\n"}) == []

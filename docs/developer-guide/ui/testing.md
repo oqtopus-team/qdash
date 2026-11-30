@@ -42,7 +42,7 @@ From `ui/`:
 
 ```bash
 bunx next typegen
-bunx tsc --noEmit
+bun run typecheck
 bun run lint
 bun run fmt:check
 bun run knip

@@ -708,9 +708,12 @@ tasks:
     internal: true
     dir: ui
     cmds:
-      # next typegen writes .next/types for tsc; Vitest reads neither .next/ nor its output.
+      # next typegen writes .next/types for the typecheck; Vitest reads neither .next/ nor its
+      # output.
       - bunx next typegen
-      - bunx tsc --noEmit
+      # tsgo, the native TypeScript compiler preview, checks the same project several times
+      # faster than tsc.
+      - bun run typecheck
       - bun run lint
       - bun run fmt:check
       - bun run knip
@@ -739,7 +742,7 @@ tasks:
     cmds:
       # Splits the test files over several bun test processes; the suites mostly wait on I/O.
       - bun scripts/run-tests.mjs --workers={{.AGENT_RUNTIME_WORKERS}}
-      - bunx tsc --noEmit
+      - bun run check
 
   ci-ui-build:
     desc: Build UI for production

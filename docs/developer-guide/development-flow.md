@@ -48,7 +48,7 @@ the parallel checks; it does not replace the full pre-push check.
 
 Local checks run the full Python test suite without coverage instrumentation. CI collects
 coverage with `task ci-test`; run that task locally when you need a coverage report. Both
-spread the tests over up to 12 pytest-xdist workers, so a test must not depend on the order
+spread the tests over up to 14 pytest-xdist workers, so a test must not depend on the order
 or the process in which other tests run. The workers take tests one at a time
 (`--dist loadgroup`). A module with a `scope="module"` fixture must add
 `pytestmark = pytest.mark.xdist_group("<name>")` so that its tests share one worker and the
@@ -60,7 +60,8 @@ Hosts with 16 GiB or less, or four CPUs or fewer, use the `low` profile and run 
 a time. Hosts with more than 40 GiB and more than 12 CPUs use the `high` profile and run every
 check at once. Other hosts use the `standard` profile and run two checks at a time.
 `task test`, `task test-fast`, `task ci-test`, `task ci-ui`, and `task ci-agent-runtime` use
-the same worker counts when you run them on their own.
+the same worker counts when you run them on their own, except that a `high` host gives Vitest
+more workers when it does not share the CPUs with pytest.
 To override the budget, set these environment variables:
 
 | Variable | Values | Effect |

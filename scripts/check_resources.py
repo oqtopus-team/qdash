@@ -217,17 +217,26 @@ def classify(cpus: int, memory_gib: float) -> str:
     return "standard"
 
 
-def _profile_budget(profile: str, cpus: int, memory_gib: float) -> tuple[int, int, int, int]:
-    """Return (lane_concurrency, pytest_workers, vitest_workers, agent_runtime_workers)."""
+def _profile_budget(
+    profile: str, cpus: int, memory_gib: float, *, lanes: bool
+) -> tuple[int, int, int, int]:
+    """Return (lane_concurrency, pytest_workers, vitest_workers, agent_runtime_workers).
+
+    ``lanes`` sizes the workers for task check's lanes, which run side by side.
+    """
     if profile == "low":
         # Each xdist worker imports the full app, roughly 1-2 GiB at peak; keep 4 GiB for the OS.
         ram_cap = max(1, int((memory_gib - 4) // 2))
         return 1, max(1, min(cpus, 4, ram_cap)), max(1, min(cpus // 2 or 1, 2)), 1
     if profile == "standard":
         return 2, max(2, min(cpus // 2, 6)), max(2, min(cpus // 2, 4)), 2
-    # Vitest's jsdom suite scales to about 16 workers; 8 made it 1.6x slower on a 32-core host.
+    # In task check's lanes, pytest and Vitest together get about three quarters of the CPUs:
+    # on a 32-core host 14 and 10 workers finished the check in 38 s, against 42-43 s for 12
+    # and 16, which left pytest waiting on CPU. Alone, Vitest scales to about 16 workers.
     # agent-runtime's slowest suite takes about 6 s alone, so more than 6 workers gains nothing.
-    return 0, max(1, min(cpus, 12)), max(1, min(cpus // 2, 16)), max(1, min(cpus // 4, 6))
+    pytest_workers = max(2, min(cpus * 7 // 16, 14))
+    vitest_workers = max(2, min(cpus * 5 // 16, 10)) if lanes else max(2, min(cpus // 2, 16))
+    return 0, pytest_workers, vitest_workers, max(1, min(cpus // 4, 6))
 
 
 def _int_override(env: Mapping[str, str], name: str, minimum: int) -> int | None:
@@ -243,15 +252,15 @@ def _int_override(env: Mapping[str, str], name: str, minimum: int) -> int | None
     return value
 
 
-def compute(cpus: int, memory_gib: float, env: Mapping[str, str]) -> Budget:
+def compute(cpus: int, memory_gib: float, env: Mapping[str, str], *, lanes: bool = False) -> Budget:
     requested = env.get("QDASH_CHECK_PROFILE", "").strip().lower() or "auto"
     if requested != "auto" and requested not in PROFILES:
         raise ResourceError(
             f"QDASH_CHECK_PROFILE must be one of auto, {', '.join(PROFILES)}; got {requested!r}"
         )
     profile = classify(cpus, memory_gib) if requested == "auto" else requested
-    lanes, pytest_workers, vitest_workers, runtime_workers = _profile_budget(
-        profile, cpus, memory_gib
+    concurrency_default, pytest_workers, vitest_workers, runtime_workers = _profile_budget(
+        profile, cpus, memory_gib, lanes=lanes
     )
 
     concurrency = _int_override(env, "QDASH_CHECK_CONCURRENCY", 0)
@@ -262,7 +271,7 @@ def compute(cpus: int, memory_gib: float, env: Mapping[str, str]) -> Budget:
         profile=profile,
         cpus=cpus,
         memory_gib=round(memory_gib, 1),
-        lane_concurrency=lanes if concurrency is None else concurrency,
+        lane_concurrency=concurrency_default if concurrency is None else concurrency,
         pytest_workers=pytest_workers if pytest_override is None else pytest_override,
         vitest_workers=vitest_workers if vitest_override is None else vitest_override,
         agent_runtime_workers=runtime_workers if runtime_override is None else runtime_override,
@@ -309,7 +318,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cpus, memory_gib = detect()
-        budget = compute(cpus, memory_gib, os.environ)
+        # The exports are for task check's lanes; the other modes size a task run on its own.
+        budget = compute(cpus, memory_gib, os.environ, lanes=args.shell)
     except ResourceError as exc:
         print(f"check_resources: {exc}", file=sys.stderr)
         return 2
