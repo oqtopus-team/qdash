@@ -68,11 +68,19 @@ class ExecutionCoordinator:
         execution_repository: MongoExecutionRepository | None = None,
         prefect: PrefectGateway | None = None,
         id_factory: Callable[..., str] = generate_execution_id,
+        reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
+        """Wire the lock and execution stores.
+
+        ``reconcile_locks`` releases a project's stale claims; it runs only after a conflict,
+        so a claim left by a run that already ended does not refuse a launch until a later
+        lock-status read or sweep would have released it.
+        """
         self._locks = lock_repository
         self._executions = execution_repository
         self._prefect = prefect or PrefectGateway()
         self._new_execution_id = id_factory
+        self._reconcile_locks = reconcile_locks
 
     def availability(
         self,
@@ -110,7 +118,9 @@ class ExecutionCoordinator:
         if self._locks is None or not chip_id:
             return
         scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
-        if self._locks.has_conflict(project_id, scope):
+        if self._locks.has_conflict(project_id, scope) and (
+            not self._reconciled(project_id) or self._locks.has_conflict(project_id, scope)
+        ):
             raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
 
     async def dispatch_run(
@@ -140,7 +150,7 @@ class ExecutionCoordinator:
             flow_run_id = await self._prefect.create_flow_run(
                 deployment_id=deployment_id,
                 parameters=parameters,
-                **({"context": context} if context is not None and len(context) > 0 else {}),
+                context=context,
             )
         except Exception as exc:
             # Nothing reached Prefect, so the flow will never adopt the lock.
@@ -173,12 +183,14 @@ class ExecutionCoordinator:
         *,
         deployment_id: UUID | str,
         parameters: dict[str, Any],
+        idempotency_key: str | None = None,
     ) -> str:
         """Dispatch a run that owns no execution lock and records no execution row."""
         try:
             flow_run_id = await self._prefect.create_flow_run(
                 deployment_id=deployment_id,
                 parameters=parameters,
+                idempotency_key=idempotency_key,
             )
         except Exception as exc:
             raise FlowDispatchError(str(exc)) from exc
@@ -219,15 +231,36 @@ class ExecutionCoordinator:
 
         execution_id = self._new_execution_id(username, chip_id, project_id=project_id)
         scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
-        if not self._locks.try_lock(
-            project_id=project_id,
-            execution_id=execution_id,
-            chip_id=scope.chip_id,
-            resources=scope.resources,
-            exclusive=scope.exclusive,
-        ):
+        locks = self._locks
+
+        def claim() -> bool:
+            return locks.try_lock(
+                project_id=project_id,
+                execution_id=execution_id,
+                chip_id=scope.chip_id,
+                resources=scope.resources,
+                exclusive=scope.exclusive,
+            )
+
+        if not claim() and (not self._reconciled(project_id) or not claim()):
             raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
         return execution_id
+
+    def _reconciled(self, project_id: str) -> bool:
+        """Try to release the project's stale claims after a conflict; False when not wired.
+
+        A reconciliation failure is logged, not raised: it may have released some claims
+        before failing, so the caller still checks again and answers the conflict it finds.
+        """
+        if self._reconcile_locks is None:
+            return False
+        try:
+            self._reconcile_locks(project_id)
+        except Exception:
+            logger.warning(
+                "Reconciling execution locks for project %s failed", project_id, exc_info=True
+            )
+        return True
 
     def _release(self, project_id: str, execution_id: str | None) -> None:
         """Release a lock claimed for a run that never reached the flow process.

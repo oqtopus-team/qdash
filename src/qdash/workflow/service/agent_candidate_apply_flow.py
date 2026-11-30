@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, cast
+from uuid import UUID
 
 from prefect import flow, get_run_logger
 
@@ -23,6 +25,7 @@ from qdash.workflow.engine.params_updater import (
     get_params_updater,
     resolve_param_yaml_file_names,
 )
+from qdash.workflow.service._internal.session import read_flow_run_id_from_context
 
 
 def _extract_git_result(result: dict[str, Any]) -> str:
@@ -87,14 +90,138 @@ def _require_stored(commit: AgentCandidateCommitDocument, chip_id: str, when: st
         )
 
 
-@flow(name="agent-candidate-apply")
+_UNSETTLED_BACKEND_STATUSES = ("dispatching", "queued", "applying")
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _finalize_agent_candidate_apply_hook(hook_name: str, flow_run: Any, message: str) -> None:
+    """Fail an apply its flow run left unsettled and release the chip's apply lease.
+
+    The flow's own ``except`` cannot run when the process is killed, so a crashed or
+    cancelled run would otherwise leave the commit ``applying`` and the chip's lease held
+    forever. Only an apply still unsettled is failed, and only the attempt this run was
+    dispatched for: its ``dispatch_token``, or, for a deployment registered before the
+    token parameter existed, the operation ID recorded when the run was dispatched. A
+    newer retry with another token is never touched, and neither is a run of the same
+    attempt that recorded itself as the operation (a duplicate run whose own transition
+    failed): the lease is released only when this run failed the apply or owns it.
+    """
+    _logger = logging.getLogger(__name__)
+    try:
+        params = flow_run.parameters or {}
+        project_id = params.get("project_id")
+        session_id = params.get("session_id")
+        commit_id = params.get("commit_id")
+        dispatch_token = params.get("dispatch_token") or None
+        if not project_id or not commit_id:
+            _logger.warning("%s: flow run %s names no commit", hook_name, flow_run.id)
+            return
+
+        from qdash.common.utils.datetime import now
+
+        initialize()
+        flow_run_id = str(flow_run.id)
+        attempt: dict[str, Any] = (
+            {"backend_dispatch_token": dispatch_token}
+            if dispatch_token is not None
+            else {"backend_operation_id": flow_run_id}
+        )
+        commit = cast(
+            "AgentCandidateCommitDocument | None",
+            AgentCandidateCommitDocument.find_one(
+                {"project_id": project_id, "commit_id": commit_id, **attempt}
+            ).run(),
+        )
+        if commit is None:
+            _logger.info("%s: commit %s belongs to another attempt", hook_name, commit_id)
+            return
+        failed = AgentCandidateCommitDocument.get_motor_collection().update_one(
+            {
+                "project_id": project_id,
+                "commit_id": commit_id,
+                "backend_status": {"$in": list(_UNSETTLED_BACKEND_STATUSES)},
+                "$or": [{"backend_operation_id": None}, {"backend_operation_id": flow_run_id}],
+                **attempt,
+            },
+            {
+                "$set": {
+                    "backend_status": "failed",
+                    "backend_verified": False,
+                    "backend_error": message,
+                    "backend_applied_at": now(),
+                }
+            },
+        )
+        if failed.modified_count != 1 and commit.backend_operation_id != flow_run_id:
+            _logger.info("%s: commit %s is owned by another flow run", hook_name, commit_id)
+            return
+        chip_id = commit.chip_id
+        if not chip_id and session_id:
+            session = cast(
+                "AgentSessionDocument | None",
+                AgentSessionDocument.find_one(
+                    {"project_id": project_id, "session_id": session_id}
+                ).run(),
+            )
+            chip_id = session.chip_id if session is not None else ""
+        if chip_id:
+            # The lease is keyed by this attempt's token, so a newer retry's lease stays.
+            release_backend_apply_lock(chip_id, commit_id, commit.backend_dispatch_token)
+    except Exception:
+        _logger.error("%s failed", hook_name, exc_info=True)
+
+
+def _on_apply_cancellation(flow: Any, flow_run: Any, state: Any) -> None:
+    _finalize_agent_candidate_apply_hook(
+        "agent_candidate_apply.on_cancellation",
+        flow_run,
+        "Backend apply flow run was cancelled before it settled",
+    )
+
+
+def _on_apply_failure(flow: Any, flow_run: Any, state: Any) -> None:
+    _finalize_agent_candidate_apply_hook(
+        "agent_candidate_apply.on_failure",
+        flow_run,
+        "Backend apply flow run failed before it settled",
+    )
+
+
+def _on_apply_crashed(flow: Any, flow_run: Any, state: Any) -> None:
+    _finalize_agent_candidate_apply_hook(
+        "agent_candidate_apply.on_crashed",
+        flow_run,
+        "Backend apply flow run crashed before it settled",
+    )
+
+
+@flow(
+    name="agent-candidate-apply",
+    on_cancellation=[_on_apply_cancellation],
+    on_failure=[_on_apply_failure],
+    on_crashed=[_on_apply_crashed],
+)
 def agent_candidate_apply(
     project_id: str,
     session_id: str,
     commit_id: str,
     push_to_github: bool = False,
+    dispatch_token: str | None = None,
 ) -> dict[str, Any]:
-    """Apply one already-gated candidate to worker-side backend parameter files."""
+    """Apply one already-gated candidate to worker-side backend parameter files.
+
+    ``dispatch_token`` names the apply attempt this run was dispatched for; a run of an
+    older deployment, sent none, takes the attempt it finds reserved. Every write to the
+    commit is fenced by that token, so a run whose attempt was superseded (its dispatch
+    timed out and the apply was retried with a new token) writes nothing.
+    """
     initialize()
     logger = get_run_logger()
     commit = AgentCandidateCommitDocument.find_one(
@@ -108,13 +235,25 @@ def agent_candidate_apply(
     if commit is None:
         raise ValueError(f"Committed agent candidate '{commit_id}' not found")
 
-    transition = AgentCandidateCommitDocument.get_motor_collection().update_one(
-        {
-            "project_id": project_id,
-            "commit_id": commit_id,
-            "backend_status": {"$in": ["dispatching", "queued"]},
-        },
-        {"$set": {"backend_status": "applying", "backend_error": ""}},
+    token = (
+        dispatch_token
+        if dispatch_token is not None and dispatch_token != ""
+        else commit.backend_dispatch_token
+    )
+    attempt: dict[str, Any] = {
+        "project_id": project_id,
+        "commit_id": commit_id,
+        "backend_dispatch_token": token,
+    }
+    commits = AgentCandidateCommitDocument.get_motor_collection()
+    applying: dict[str, Any] = {"backend_status": "applying", "backend_error": ""}
+    flow_run_id = read_flow_run_id_from_context()
+    if flow_run_id is not None and _is_uuid(flow_run_id):
+        # A dispatch that timed out never recorded the run; reconciliation follows it by this.
+        applying["backend_operation_id"] = flow_run_id
+    transition = commits.update_one(
+        {**attempt, "backend_status": {"$in": ["dispatching", "queued"]}},
+        {"$set": applying},
     )
 
     if transition.modified_count != 1:
@@ -126,6 +265,7 @@ def agent_candidate_apply(
     # Filled as each YAML write lands, so a failure part way still undoes what was written.
     params_record = ParamsApplyRecord()
     lease_chip: str | None = None
+    settled = False
     try:
         if commit.after_snapshot is None:
             raise ValueError("Candidate commit has no authoritative after snapshot")
@@ -181,8 +321,8 @@ def agent_candidate_apply(
             )
         _require_stored(commit, lease_chip, "after the write")
 
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
-            {"project_id": project_id, "commit_id": commit_id},
+        commits.update_one(
+            {**attempt, "backend_status": "applying"},
             {
                 "$set": {
                     "backend_name": backend_name,
@@ -215,8 +355,8 @@ def agent_candidate_apply(
 
         from qdash.common.utils.datetime import now
 
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
-            {"project_id": project_id, "commit_id": commit_id},
+        applied = commits.update_one(
+            {**attempt, "backend_status": "applying"},
             {
                 "$set": {
                     "backend_status": "applied",
@@ -231,7 +371,12 @@ def agent_candidate_apply(
                 }
             },
         )
-        release_backend_apply_lock(lease_chip, commit_id, commit.backend_dispatch_token)
+        if applied.modified_count != 1:
+            # Reconciliation already failed this attempt, so undo the write rather than
+            # leave files the record says were never applied.
+            raise RuntimeError(f"Agent candidate '{commit_id}' was settled by another process")
+        settled = True
+        release_backend_apply_lock(lease_chip, commit_id, token)
         logger.info(
             "Applied agent candidate commit=%s files=%s git=%s",
             commit_id,
@@ -246,7 +391,10 @@ def agent_candidate_apply(
             "verified": True,
             "git_commit": git_commit,
         }
-    except Exception as exc:
+    except BaseException as exc:
+        if settled:
+            raise
+        # A cancellation or termination signal also undoes the writes and frees the lease.
         from qdash.common.utils.datetime import now
 
         rollback_error = ""
@@ -265,18 +413,18 @@ def agent_candidate_apply(
                     )
                     logger.warning("Agent candidate backend rollback conflicts: %s", rollback_error)
 
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
-            {"project_id": project_id, "commit_id": commit_id},
+        commits.update_one(
+            {**attempt, "backend_status": "applying"},
             {
                 "$set": {
                     "backend_status": "failed",
                     "backend_verified": False,
-                    "backend_error": f"{exc}{rollback_error}",
+                    "backend_error": f"{str(exc) or type(exc).__name__}{rollback_error}",
                     "backend_applied_at": now(),
                 }
             },
         )
         if lease_chip is not None:
-            release_backend_apply_lock(lease_chip, commit_id, commit.backend_dispatch_token)
+            release_backend_apply_lock(lease_chip, commit_id, token)
         logger.error("Agent candidate backend apply failed: %s", exc)
         raise

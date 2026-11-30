@@ -39,6 +39,7 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionResponse,
     SubmitAgentActionRequest,
 )
+from qdash.api.services.agent_apply_reconciliation import settle_failed_apply_dispatch
 from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
 from qdash.api.services.agent_intervention_service import AgentInterventionService
 from qdash.api.services.agent_parameter_update import (
@@ -1409,17 +1410,15 @@ class AgentSessionService:
                 session_id=session_id,
                 commit_id=commit_id,
                 push_to_github=body.push_to_github,
+                dispatch_token=token,
             )
         except Exception as exc:
-            commits.update_one(
-                {**reservation, "project_id": project_id},
-                {"$set": {"backend_status": "failed", "backend_error": str(exc)}},
-            )
-            release_backend_apply_lock(apply_chip, commit_id, token)
+            settle_failed_apply_dispatch(project_id, commit_id, token, apply_chip, exc)
             raise
 
         commits.update_one(
-            {**reservation, "project_id": project_id},
+            # The worker records its own run when it starts; that record is never overwritten.
+            {**reservation, "project_id": project_id, "backend_operation_id": None},
             {"$set": {"backend_operation_id": operation.execution_id}},
         )
         commits.update_one(

@@ -53,6 +53,11 @@ of that budget is left for the next sweep without being marked checked, so it co
 then; sessions that were read are marked and go to the back. A missed completion, a worker or
 API crash, or a session created before this existed is reconciled by a later check from the
 records and Prefect alone.
+
+The same sweep then reconciles the execution lock of every locked project
+(``ExecutionService.reconcile_project_locks``) and every unsettled agent backend apply
+(``reconcile_unsettled_applies``), so a lock claim or chip apply lease whose run died without
+releasing it is freed even when no one reads it or launches on it.
 """
 
 from __future__ import annotations
@@ -206,14 +211,63 @@ class CalibrationSessionLifecycle:
     def __init__(
         self,
         read_flow_states: Callable[[Sequence[str]], Mapping[str, str | None]] | None = None,
+        *,
+        locked_projects: Callable[[], Sequence[str]] | None = None,
+        reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
         # Resolved at call time, so the module-level reader can be replaced in tests.
         self._read_flow_states = read_flow_states
+        self._locked_projects = locked_projects
+        self._reconcile_locks = reconcile_locks
 
     def sweep(
         self, *, limit: int = SWEEP_BATCH, stop: threading.Event | None = None
     ) -> list[LifecycleCheck]:
-        """Check the ``limit`` open automatic sessions checked least recently."""
+        """Check the ``limit`` open automatic sessions checked least recently.
+
+        Every locked project's stale execution locks and every unsettled agent backend
+        apply are then reconciled too, so a lock or chip apply lease whose run died without
+        releasing it is freed even when nobody reads it.
+        """
+        try:
+            return self._sweep_sessions(limit=limit, stop=stop)
+        finally:
+            self.sweep_locks(stop=stop)
+            self.sweep_agent_applies(stop=stop)
+
+    def sweep_agent_applies(self, *, stop: threading.Event | None = None) -> None:
+        """Fail agent backend applies whose flow run died, releasing their chip leases."""
+        if _stopping(stop):
+            return
+        from qdash.api.services.agent_apply_reconciliation import reconcile_unsettled_applies
+
+        try:
+            reconcile_unsettled_applies(self._reader(), stop=stop)
+        except Exception:
+            logger.warning("Reconciling unsettled agent backend applies failed", exc_info=True)
+
+    def sweep_locks(self, *, stop: threading.Event | None = None) -> None:
+        """Reconcile the stale executions and orphaned claims of every locked project.
+
+        One project failing is logged and never stops the others.
+        """
+        try:
+            projects = self._lock_projects_reader()()
+        except Exception:
+            logger.warning("Listing locked projects for lock reconciliation failed", exc_info=True)
+            return
+        reconcile = self._lock_reconciler()
+        for project_id in projects:
+            if _stopping(stop):
+                return
+            try:
+                reconcile(project_id)
+            except Exception:
+                logger.warning(
+                    "Reconciling execution locks for project %s failed", project_id, exc_info=True
+                )
+
+    def _sweep_sessions(self, *, limit: int, stop: threading.Event | None) -> list[LifecycleCheck]:
         docs = cast(
             "list[CalibrationSessionDocument]",
             CalibrationSessionDocument.find(
@@ -292,6 +346,24 @@ class CalibrationSessionLifecycle:
 
     def _reader(self) -> Callable[[Sequence[str]], Mapping[str, str | None]]:
         return self._read_flow_states or read_prefect_flow_states
+
+    def _lock_projects_reader(self) -> Callable[[], Sequence[str]]:
+        if self._locked_projects is not None:
+            return self._locked_projects
+        from qdash.repository.execution_lock import MongoExecutionLockRepository
+
+        return MongoExecutionLockRepository().list_locked_projects
+
+    def _lock_reconciler(self) -> Callable[[str], None]:
+        if self._reconcile_locks is not None:
+            return self._reconcile_locks
+        from qdash.api.services.execution_service import ExecutionService
+        from qdash.repository.execution_history import MongoExecutionHistoryRepository
+        from qdash.repository.execution_lock import MongoExecutionLockRepository
+
+        return ExecutionService(
+            MongoExecutionHistoryRepository(), MongoExecutionLockRepository()
+        ).reconcile_project_locks
 
     def _prepare(self, listed: CalibrationSessionDocument) -> LifecycleCheck | _Candidate:
         """Read one session, then its children, and decide all but its flow runs.
@@ -603,7 +675,7 @@ def run_lifecycle_sweeper(
     *,
     interval_seconds: float = SWEEP_INTERVAL_SECONDS,
 ) -> asyncio.Task[None]:
-    """Start the loop that closes automatic sessions whose work ended.
+    """Start the loop that closes automatic sessions whose work ended and releases stale locks.
 
     Each API process runs its own loop. Two loops checking the same session at once are safe:
     the close is one conditional update, and recording a flow run's state is idempotent.

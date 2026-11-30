@@ -29,6 +29,11 @@ from qdash.api.schemas.flow import (
     SaveFlowRequest,
     SaveFlowResponse,
 )
+from qdash.api.services.flow_service.agent_apply import (
+    AGENT_CANDIDATE_APPLY_DEPLOYMENT,
+    agent_apply_idempotency_key,
+    agent_apply_parameters,
+)
 from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
 from qdash.api.services.flow_service.execution import (
     DispatchResult,
@@ -62,6 +67,7 @@ from qdash.datamodel.run import RUN_CONTEXT_KEY, RunIdentity
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY, UNGROUPED_MARKER
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from uuid import UUID
 
     from qdash.repository import MongoExecutionLockRepository, MongoFlowRepository
@@ -83,12 +89,14 @@ class FlowService:
         deployment_client: DeploymentServiceClient | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
+        reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
         """Wire the flow repository and the collaborators it coordinates."""
         self._flow_repo = flow_repository
         self._chip_repo = chip_repository
         self._coordinator = coordinator or ExecutionCoordinator(
             lock_repository=execution_lock_repository,
+            reconcile_locks=reconcile_locks,
         )
         self._sources = source_store or FlowSourceStore()
         self._deployment = deployment_client or DeploymentServiceClient()
@@ -765,30 +773,32 @@ class FlowService:
         session_id: str,
         commit_id: str,
         push_to_github: bool,
+        dispatch_token: str | None = None,
     ) -> ExecuteFlowResponse:
         """Dispatch worker-side application of one audited agent candidate commit."""
-        deployment_id = await self._system_deployment(
-            "agent-candidate-apply/system-candidate-apply",
-            unavailable_detail="Agent candidate apply deployment is not available",
+        try:
+            deployment = await self._coordinator.read_deployment(AGENT_CANDIDATE_APPLY_DEPLOYMENT)
+        except SystemDeploymentUnavailable as exc:
+            detail = "Agent candidate apply deployment is not available"
+            raise HTTPException(status_code=503, detail=detail) from exc
+        parameters = agent_apply_parameters(
+            deployment,
+            project_id=project_id,
+            session_id=session_id,
+            commit_id=commit_id,
+            push_to_github=push_to_github,
+            dispatch_token=dispatch_token,
         )
-
-        parameters = {
-            "project_id": project_id,
-            "session_id": session_id,
-            "commit_id": commit_id,
-            "push_to_github": push_to_github,
-        }
         try:
             operation_id = await self._coordinator.dispatch_background(
-                deployment_id=deployment_id,
+                deployment_id=deployment.id,
                 parameters=parameters,
+                idempotency_key=agent_apply_idempotency_key(commit_id, dispatch_token),
             )
         except FlowDispatchError as exc:
-            logger.error(f"Failed to dispatch agent candidate apply: {exc}")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to dispatch agent candidate apply: {exc}",
-            ) from exc
+            detail = f"Failed to dispatch agent candidate apply: {exc}"
+            logger.error(detail)
+            raise HTTPException(status_code=500, detail=detail) from exc
 
         settings = get_settings()
         return ExecuteFlowResponse(
