@@ -20,6 +20,10 @@ from qdash.api.metric_runtime.executor import RuntimeSettings
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
 
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("collision_template")
+
 COUPLINGS = [[24, 25], [24, 26], [25, 27], [26, 27], [25, 28]]
 END = datetime(2026, 11, 20, tzinfo=UTC)
 START = END - timedelta(days=30)

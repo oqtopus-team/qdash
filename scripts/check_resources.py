@@ -273,7 +273,7 @@ def pytest_xdist_args(budget: Budget) -> str:
     # One worker runs in-process: spawning a single xdist worker only adds startup cost.
     if budget.pytest_workers == 1:
         return "-p no:xdist"
-    return f"-n {budget.pytest_workers} --dist loadscope"
+    return f"-n {budget.pytest_workers} --dist loadgroup"
 
 
 def summary(budget: Budget) -> str:

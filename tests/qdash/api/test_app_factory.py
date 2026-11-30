@@ -12,6 +12,10 @@ from qdash.api.app.factory import _add_component_models
 from qdash.config import Settings
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("app_factory")
+
 
 def _settings() -> Settings:
     return Settings.model_construct(

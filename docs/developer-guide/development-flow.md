@@ -49,7 +49,10 @@ the parallel checks; it does not replace the full pre-push check.
 Local checks run the full Python test suite without coverage instrumentation. CI collects
 coverage with `task ci-test`; run that task locally when you need a coverage report. Both
 spread the tests over up to 12 pytest-xdist workers, so a test must not depend on the order
-or the process in which other tests run.
+or the process in which other tests run. The workers take tests one at a time
+(`--dist loadgroup`). A module with a `scope="module"` fixture must add
+`pytestmark = pytest.mark.xdist_group("<name>")` so that its tests share one worker and the
+fixture is built once.
 
 `task check` and `task check-lanes` scale their parallelism to the host's CPUs and RAM,
 capped by container cgroup limits, and print the chosen budget before the checks start.

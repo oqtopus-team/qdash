@@ -6,8 +6,8 @@ env:
 vars:
   # Worker counts come from scripts/check_resources.py, which sizes them to the host's CPUs and
   # RAM (and container cgroup limits) and honours the QDASH_*_WORKERS overrides. Task-level vars
-  # call it so unrelated tasks never run it. loadscope keeps each module's and class's tests on
-  # one worker so their module- and class-scoped fixtures are built once.
+  # call it so unrelated tasks never run it. loadgroup spreads tests one by one; a module with a
+  # module-scoped fixture marks itself with xdist_group so that fixture is built once.
   CHECK_RESOURCES: python3 "{{.ROOT_DIR}}/scripts/check_resources.py"
 
 tasks:
@@ -420,7 +420,7 @@ tasks:
   test-parallel:
     desc: Run tests in parallel on every core
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto --dist loadscope
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto --dist loadgroup
 
   test-watch:
     desc: Run tests in watch mode (requires pytest-watch)
@@ -598,15 +598,16 @@ tasks:
   check-lane-python:
     internal: true
     cmds:
-      # The fast lint runs first: its --all-packages run syncs the uv environment, so the
-      # later parallel uv runs do not race on the sync.
-      - task: check-lint-python
-      - task: check-lane-python-after-lint
+      # Sync the uv environment once, as the --all-packages run in check-lint-python would,
+      # so the parallel uv runs below do not race on the sync. It takes well under a second
+      # when the environment is already in sync.
+      - uv run --all-packages python -c ""
+      - task: check-lane-python-after-sync
 
-  check-lane-python-after-lint:
+  check-lane-python-after-sync:
     internal: true
-    # The slow Fern checks run beside the tests and mypy instead of before them.
-    deps: [ci-typecheck, check-test-python, check-sdks-generated]
+    # The lint and generator checks and the slow Fern checks run beside the tests and mypy.
+    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated]
 
   check-lint-python:
     internal: true
@@ -691,12 +692,23 @@ tasks:
 
   ci-ui:
     desc: Run all UI CI checks
+    # The static checks finish while Vitest runs instead of after it.
+    deps: [ci-ui-test, ci-ui-static]
+
+  ci-ui-test:
+    internal: true
     dir: ui
     vars:
       VITEST_WORKERS:
         sh: '{{.CHECK_RESOURCES}} --field vitest_workers'
     cmds:
       - bun run test:run --maxWorkers={{.VITEST_WORKERS}}
+
+  ci-ui-static:
+    internal: true
+    dir: ui
+    cmds:
+      # next typegen writes .next/types for tsc; Vitest reads neither .next/ nor its output.
       - bunx next typegen
       - bunx tsc --noEmit
       - bun run lint

@@ -33,6 +33,10 @@ import yaml
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow_service.execution import _flow_run_url
 
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("caddy_proxy")
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = REPO_ROOT / "config/caddy/Caddyfile"
 # The tunnel's public URL in .env; requests to its host come from browsers using HTTPS.
