@@ -262,6 +262,8 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
         raise HTTPException(
             status_code=400, detail=f"Flow function '{request.flow_function_name}' not found"
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to register deployment: {type(e).__name__}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -431,7 +433,7 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
         try:
             scheduled_time = datetime.fromisoformat(request.scheduled_time)
             logger.info(f"Parsed scheduled time: {scheduled_time}")
-        except Exception as e:
+        except (TypeError, ValueError) as e:
             logger.error(f"Failed to parse scheduled time: {e}")
             raise HTTPException(status_code=400, detail=f"Invalid scheduled_time format: {e!s}")
 

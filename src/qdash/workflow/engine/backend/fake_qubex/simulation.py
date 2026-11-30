@@ -43,7 +43,7 @@ def _display_if_interactive(figure: Any) -> None:
     try:
         from IPython import get_ipython
         from IPython.display import display
-    except Exception:
+    except ImportError:
         return
     if get_ipython() is not None:
         display(figure)
@@ -52,10 +52,10 @@ def _display_if_interactive(figure: Any) -> None:
 def _make_figure(*, width: int | None = None, height: int | None = None) -> Any:
     try:
         import qubex.visualization as viz
-    except Exception:
+    except ImportError:
         try:
             import plotly.graph_objects as go
-        except Exception:
+        except ImportError:
             return None
         return go.Figure()
     return viz.make_figure(width=width, height=height)
@@ -70,7 +70,7 @@ def _show_figure(
 ) -> None:
     try:
         import qubex.visualization as viz
-    except Exception:
+    except ImportError:
         viz = None
 
     try:
@@ -87,7 +87,7 @@ def _show_figure(
 def _make_iq_scatter_figure(data: Mapping[str, Any], *, title: str | None = None) -> Any:
     try:
         import qubex.visualization as viz
-    except Exception:
+    except ImportError:
         viz = None
     if viz is not None:
         figure = viz.make_iq_scatter_figure(data=data, title=title)
@@ -98,7 +98,7 @@ def _make_iq_scatter_figure(data: Mapping[str, Any], *, title: str | None = None
     try:
         import numpy as np
         import plotly.graph_objects as go
-    except Exception:
+    except ImportError:
         return None
 
     colors = [
@@ -198,7 +198,7 @@ def _plot_iq_series(
     try:
         import numpy as np
         import plotly.graph_objects as go
-    except Exception:
+    except ImportError:
         return None
 
     values = np.asarray(data, dtype=complex)
@@ -257,7 +257,7 @@ def _plot_fit_series(
     try:
         import numpy as np
         import plotly.graph_objects as go
-    except Exception:
+    except ImportError:
         return None
 
     x_values = np.asarray(x, dtype=float)
@@ -322,7 +322,7 @@ def _plot_amplitude_fit(
     try:
         import numpy as np
         import plotly.graph_objects as go
-    except Exception:
+    except ImportError:
         return None
 
     figure = _make_figure(width=None, height=None)
@@ -375,7 +375,7 @@ def _plot_normalized_series(
     try:
         import numpy as np
         import plotly.graph_objects as go
-    except Exception:
+    except ImportError:
         return None
 
     figure = _make_figure(width=width, height=height)
@@ -509,7 +509,7 @@ class _FakeMeasureResult:
     def plot(self, *args: Any, **kwargs: Any) -> None:
         try:
             import numpy as np
-        except Exception:
+        except ImportError:
             return None
 
         return_figure = bool(kwargs.get("return_figure", False))

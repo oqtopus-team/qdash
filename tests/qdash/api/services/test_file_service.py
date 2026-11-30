@@ -496,3 +496,31 @@ def test_download_zip_file_closes_descriptors_when_archiving_fails(
     assert archives[0].fp is None
     assert len(temp_dirs) == 1
     assert not Path(temp_dirs[0]).exists()
+
+
+def test_validate_rejects_unsupported_file_type_with_400(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        FileService(config_base_path=tmp_path).validate_file_content("a = 1", "toml")
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Unsupported file type. Use 'yaml' or 'json'"
+
+
+def test_git_status_reports_missing_directory_as_404(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        FileService(config_base_path=tmp_path / "missing").get_git_status()
+
+    assert exc_info.value.status_code == 404
+
+
+def test_pull_reports_missing_credentials_without_rewrapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_USER", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        FileService(config_base_path=tmp_path).git_pull_config()
+
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.detail.startswith("Missing required environment variables")
