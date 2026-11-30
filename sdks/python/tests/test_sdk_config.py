@@ -188,8 +188,11 @@ def test_qdash_without_config_falls_back_to_ini_only_without_toml(config_home: P
 
     with pytest.warns(QDashConfigDeprecationWarning) as record, QDash() as qdash:
         assert qdash.config.base_url == "http://ini-default.local"
-    assert len(record) == 1
-    assert record[0].filename == __file__
+    # The record also holds any unrelated warning, such as one a module raises when this test
+    # happens to be the first in its worker to import it.
+    deprecations = [w for w in record if issubclass(w.category, QDashConfigDeprecationWarning)]
+    assert len(deprecations) == 1
+    assert deprecations[0].filename == __file__
 
 
 def test_discovery_prefers_toml_and_never_merges_the_ini(config_home: Path) -> None:

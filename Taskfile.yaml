@@ -631,8 +631,12 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      # Same tests and flags as ci-test, without coverage instrumentation or reports.
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short
+      # Same tests as ci-test, without coverage instrumentation or reports. -q keeps the
+      # grouped log to the failures instead of a line per test. No test uses the coverage,
+      # mypy, or typeguard plugins; not loading them saves each xdist worker about 0.6 s.
+      - >-
+        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}}
+        -q --tb=short -p no:cov -p no:mypy -p no:typeguard
 
   check-lane-typescript:
     internal: true
