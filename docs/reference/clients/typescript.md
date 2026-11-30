@@ -189,6 +189,31 @@ The API does not expose the result's cooldown ID, so no cooldown is inferred. Pa
 `cooldownId` to check its chip membership and time compatibility; these checks do not establish
 that the result belongs to that cooldown. Inspect failed or missing parts before drawing a conclusion.
 
+## Define a Calibration
+
+`@oqtopus-team/qdash-sdk/calibration` exports pure builders without authentication, HTTP,
+or Node.js runtime imports. The package root exports the same builders.
+
+| Python `qdash.calibration` | TypeScript builder |
+| --- | --- |
+| `QubitTargets`, `MuxTargets`, `CouplingTargets` | `qubitTargets`, `muxTargets`, `couplingTargets` |
+| `TaskCall` | `taskCall` |
+| `ConfigureAll`, `BringUp` | `configureAll`, `bringUp` |
+| `OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit` | `oneQubitCheck`, `oneQubitFineTune`, `customOneQubit` |
+| `FilterByStatus`, `FilterByMetric` | `filterByStatus`, `filterByMetric` |
+| `GenerateCRSchedule`, `TwoQubitCalibration`, `CustomTwoQubit` | `generateCRSchedule`, `twoQubitCalibration`, `customTwoQubit` |
+| `pipeline_spec`, `sweep` | `calibrationSpec`, `sweep` |
+
+Step and task fields use snake_case. `taskCall` accepts either a name and fields or one object
+containing `name`. Builders omit absent and `undefined` fields, preserve explicitly supplied
+valid defaults and `null`, and omit empty target exclusions. Valid typed inputs serialize like
+Python; TypeScript does not reproduce Pydantic's coercion of strings to numbers.
+
+Builders reject invalid local fields with `TypeError` or `RangeError`, including unknown fields,
+duplicate targets, and invalid execution modes. Existing builders now reject these invalid inputs
+before a server request. Chip, task-catalog, and cross-step checks still require server validation.
+`calibrationSpec` assembles its inputs without validating their contents.
+
 ## Run a Calibration
 
 This example measures qubits 0 and 1. Choose targets and settings suitable for your hardware;
@@ -236,6 +261,36 @@ See [pipeline specs](../../developer-guide/workflow/calibration-pipeline.md).
 
 Without a configured project, the TypeScript SDK uses the server's default project; the Python
 SDK instead requires an explicit project before running.
+
+### Run a Stored Plan
+
+Reuse the `qdash` connection above. Plan creation requires a key for retries and starts nothing.
+Creation validates the expanded default task list, so it can reject a spec that ordinary
+validation accepts with omitted tasks. Review any reported problems before retrying:
+
+```ts
+const spec = {
+  spec_version: 2,
+  targets: { qids: ["0"] },
+  steps: [{ type: "CustomOneQubit", step_name: "t1", tasks: [{ name: "CheckT1" }] }],
+};
+const plan = await qdash.pipelines.createPlan(spec, { chipId: "64Qv3" }, {
+  idempotencyKey: "t1-proposal-001",
+});
+console.log(plan); // Review targets, settings, warnings, and expiry before executing.
+// Run only after the required authorization:
+const run = await qdash.pipelines.executePlan(plan.plan_id, {
+  chipId: plan.chip_id,
+  expectedReviewDigest: plan.review_digest,
+}, { idempotencyKey: "t1-launch-001" });
+console.log(run.response);
+```
+
+`getPlan(planId)` retrieves your stored preview. Creation and execution keys identify different
+operations: retain each key for retries; use new keys for new proposals or launches. Plans expire
+after 24 hours and cannot be renewed. `executePlan` checks the echoed plan ID and digest; a missing
+or mismatched echo raises `QDashResultUnknownError`. Reconcile the recorded run before further work.
+See [stored-plan expiry and recovery](../../developer-guide/workflow/calibration-pipeline.md#stored-plans).
 
 ## Run a Registered Workflow
 

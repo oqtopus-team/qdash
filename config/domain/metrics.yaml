@@ -88,6 +88,30 @@ qubit_metrics:
         max: -200
         step: 1
 
+  charging_energy:
+    title: EC
+    unit: GHz
+    scale: 1
+    description: Charging energy estimated from the GE, EF, and FH transition frequencies
+    evaluation:
+      mode: none
+
+  josephson_energy_first_harmonic:
+    title: EJ1
+    unit: GHz
+    scale: 1
+    description: First Josephson harmonic estimated from the GE, EF, and FH transition frequencies
+    evaluation:
+      mode: none
+
+  josephson_energy_second_harmonic:
+    title: EJ2
+    unit: GHz
+    scale: 1
+    description: Second Josephson harmonic estimated from the GE, EF, and FH transition frequencies
+    evaluation:
+      mode: none
+
   t1:
     title: T1
     unit: μs
@@ -185,7 +209,7 @@ qubit_metrics:
       value: 0.99 # Raw value (99%)
       range:
         min: 0.9
-        max: 0.999
+        max: 1.0
         step: 0.001
     error_rate_range:
       min: 0.001
@@ -203,7 +227,7 @@ qubit_metrics:
       value: 0.999 # Raw value (99.9%)
       range:
         min: 0.9
-        max: 0.9999
+        max: 1.0
         step: 0.0001
     error_rate_range:
       min: 0.001
@@ -221,7 +245,7 @@ qubit_metrics:
       value: 0.999 # Raw value (99.9%)
       range:
         min: 0.9
-        max: 0.9999
+        max: 1.0
         step: 0.0001
     error_rate_range:
       min: 0.001
@@ -239,7 +263,7 @@ qubit_metrics:
       value: 0.999 # Raw value (99.9%)
       range:
         min: 0.9
-        max: 0.9999
+        max: 1.0
         step: 0.0001
     error_rate_range:
       min: 0.001
@@ -346,7 +370,7 @@ coupling_metrics:
       value: 0.99 # Raw value (99%)
       range:
         min: 0.9
-        max: 0.999
+        max: 1.0
         step: 0.001
     error_rate_range:
       min: 0.001
@@ -364,7 +388,7 @@ coupling_metrics:
       value: 0.95 # Raw value (95%)
       range:
         min: 0.8
-        max: 0.999
+        max: 1.0
         step: 0.001
     error_rate_range:
       min: 0.001

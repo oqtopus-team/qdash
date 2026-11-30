@@ -7,8 +7,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { withAbort } from "./lib/abort.js";
+import { usesContextConnection } from "./lib/connection.js";
 import { installQDashGuidance } from "./lib/guidance-hook.js";
 import { qdashWebUrl } from "./lib/links.js";
+import { resolvePipelinePlanPreview } from "./lib/pipeline-plan-preview.js";
 import { installQcalHydration } from "./lib/qcal-hydration-hook.js";
 import type { TaskKnowledgeLike } from "./lib/qcal-hydration.js";
 import type { QDashConnection } from "./lib/qdash-connection.js";
@@ -32,6 +34,7 @@ import { registerFlowAuthoringTools } from "./tools/flow-authoring.js";
 import { registerForumTools } from "./tools/forum.js";
 import { registerMetricScriptTools } from "./tools/metric-scripts.js";
 import { registerQueryTools, registerRawGetTool } from "./tools/query.js";
+import { registerReanalysisTools } from "./tools/reanalysis.js";
 import { registerSourceCodeTools } from "./tools/source-code.js";
 import { notFound, registerTaskKnowledgeTool } from "./tools/task-knowledge.js";
 import { registerTaskResultEvidenceTool } from "./tools/task-result-evidence.js";
@@ -58,7 +61,13 @@ export default function qdashExtension(host: ExtensionAPI) {
   // Every tool registers through the policy: deferred loading, script data,
   // and model-only exposure for tools scripts must not reach.
   const pi = installQDashToolPolicy(host, { entry: import.meta.url });
-  installQDashWriteGate(pi);
+  // The gate shows a stored plan as QDash returns it, fetched as the call's own connection.
+  installQDashWriteGate(pi, {
+    resolvePreview: async (_toolName, args) => {
+      const client = await makeClient(args as { useEnv?: boolean; profile?: string; configPath?: string });
+      return resolvePipelinePlanPreview(client.qdash.pipelines, args);
+    },
+  });
   installQDashGuidance(pi);
   installQcalHydration(pi, { loadTaskKnowledge });
   registerCurrentTimeTool(pi);
@@ -71,6 +80,15 @@ export default function qdashExtension(host: ExtensionAPI) {
       : qdashContext().chipId,
   });
   registerSourceCodeTools(pi, { makeClient });
+  registerReanalysisTools(pi, {
+    makeClient,
+    // The context's chip belongs to the context's connection; another profile, the
+    // environment, or another config file resolves that connection's default chip.
+    resolveChipId: async (client, params) =>
+      params.chipId
+      ?? (usesContextConnection(params, qdashContext().profile) ? qdashContext().chipId : undefined)
+      ?? client.getDefaultChipId(),
+  });
   registerAgentLoopTools(pi, { makeClient });
   registerAgentSessionEndTool(pi, { makeClient });
   registerCalibrationPipelineTools(pi, {
