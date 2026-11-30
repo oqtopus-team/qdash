@@ -6,6 +6,7 @@
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
     "test": "bun test",
+    "test:parallel": "bun scripts/run-tests.mjs",
     "check": "tsc --noEmit"
   },
   "dependencies": {

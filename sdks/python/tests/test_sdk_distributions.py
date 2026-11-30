@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -118,11 +119,15 @@ def build(package: str, version: str, out_dir: Path) -> tuple[Path, Path]:
 @pytest.fixture(scope="module")
 def dists(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str], tuple[Path, Path]]:
     out_dir = tmp_path_factory.mktemp("dist")
-    return {
-        (package, version): build(package, version, out_dir)
+    keys = [
+        (package, version)
         for package in ("qdash-client", "qdash-sdk")
         for version in (STABLE, BETA)
-    }
+    ]
+    # Each build is a separate uv process writing differently named files, so they can overlap.
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        built = pool.map(lambda key: build(key[0], key[1], out_dir), keys)
+        return dict(zip(keys, built, strict=True))
 
 
 def wheel_metadata(wheel: Path) -> email.message.Message:
@@ -212,12 +217,16 @@ def venv_python(tmp_path: Path) -> Path:
 
 def uv_pip(python: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     assert UV is not None
-    return subprocess.run(  # noqa: S603
-        [UV, "pip", *args, "--python", str(python)],
-        capture_output=True,
-        text=True,
-        check=check,
-    )
+    command = [UV, "pip", *args, "--python", str(python)]
+    if args[0] == "install":
+        # The dependencies are usually in uv's cache already; offline skips the index round
+        # trips. A cold cache fails offline, and the install then goes to the index.
+        offline = subprocess.run(  # noqa: S603
+            [*command, "--offline"], capture_output=True, text=True, check=False
+        )
+        if offline.returncode == 0:
+            return offline
+    return subprocess.run(command, capture_output=True, text=True, check=check)  # noqa: S603
 
 
 def run_check(python: Path, script: str, cwd: Path) -> None:

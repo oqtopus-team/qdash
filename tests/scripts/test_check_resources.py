@@ -67,12 +67,30 @@ def test_individual_overrides_win_over_the_profile() -> None:
 
 
 @pytest.mark.parametrize(
+    ("cpus", "memory_gib", "env", "expected"),
+    [
+        (4, 8.0, {}, 1),
+        (16, 32.0, {}, 2),
+        (16, 64.0, {}, 4),
+        (32, 512.0, {}, 6),
+        (64, 512.0, {}, 6),
+        (32, 512.0, {"QDASH_AGENT_RUNTIME_WORKERS": "3"}, 3),
+    ],
+)
+def test_agent_runtime_workers_follow_the_profile(
+    cpus: int, memory_gib: float, env: dict[str, str], expected: int
+) -> None:
+    assert cr.compute(cpus, memory_gib, env).agent_runtime_workers == expected
+
+
+@pytest.mark.parametrize(
     ("name", "value"),
     [
         ("QDASH_CHECK_PROFILE", "turbo"),
         ("QDASH_CHECK_CONCURRENCY", "-1"),
         ("QDASH_PYTEST_WORKERS", "0"),
         ("QDASH_VITEST_WORKERS", "four"),
+        ("QDASH_AGENT_RUNTIME_WORKERS", "0"),
     ],
 )
 def test_invalid_override_names_the_variable(name: str, value: str) -> None:
@@ -100,6 +118,7 @@ def test_shell_exports_round_trip_through_overrides() -> None:
         "QDASH_CHECK_CONCURRENCY": "3",
         "QDASH_PYTEST_WORKERS": "5",
         "QDASH_VITEST_WORKERS": "7",
+        "QDASH_AGENT_RUNTIME_WORKERS": "9",
     }
     exported = dict(
         line.removeprefix("export ").split("=", 1)
@@ -108,7 +127,13 @@ def test_shell_exports_round_trip_through_overrides() -> None:
 
     assert exported == overrides
     # A child task re-reads the exports on a host that would otherwise pick another profile.
-    assert _budget(4, 8.0, **exported) == ("standard", 3, 5, 7)
+    rebuilt = cr.compute(4, 8.0, exported)
+    assert (rebuilt.profile, rebuilt.lane_concurrency) == ("standard", 3)
+    assert (rebuilt.pytest_workers, rebuilt.vitest_workers, rebuilt.agent_runtime_workers) == (
+        5,
+        7,
+        9,
+    )
 
 
 def _write(path: Path, text: str) -> None:

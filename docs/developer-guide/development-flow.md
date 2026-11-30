@@ -56,8 +56,8 @@ capped by container cgroup limits, and print the chosen budget before the checks
 Hosts with 16 GiB or less, or four CPUs or fewer, use the `low` profile and run one check at
 a time. Hosts with more than 40 GiB and more than 12 CPUs use the `high` profile and run every
 check at once. Other hosts use the `standard` profile and run two checks at a time.
-`task test`, `task test-fast`, `task ci-test`, and `task ci-ui` use the same worker counts
-when you run them on their own.
+`task test`, `task test-fast`, `task ci-test`, `task ci-ui`, and `task ci-agent-runtime` use
+the same worker counts when you run them on their own.
 To override the budget, set these environment variables:
 
 | Variable | Values | Effect |
@@ -66,10 +66,18 @@ To override the budget, set these environment variables:
 | `QDASH_CHECK_CONCURRENCY` | Integer of 0 or more; 0 means unlimited | Sets how many checks run at once |
 | `QDASH_PYTEST_WORKERS` | Integer of 1 or more; 1 disables pytest-xdist | Sets the pytest worker count |
 | `QDASH_VITEST_WORKERS` | Integer of 1 or more | Sets the Vitest worker count |
+| `QDASH_AGENT_RUNTIME_WORKERS` | Integer of 1 or more | Sets how many `bun test` processes run the agent-runtime tests |
 
 For example, `QDASH_CHECK_PROFILE=low nix develop -c task check` runs the checks one at a
 time on any host. Run `python3 scripts/check_resources.py` to print the budget for the
 current host and environment.
+
+The Fern SDK generation checks and the TypeScript client and SDK builds record their inputs
+under `.task/` after they succeed, and they skip on a later run when those inputs, including
+the committed generated SDK files, have not changed. The builds also rerun when any file
+they emitted under `dist/` is missing or changed. A fresh checkout, as in CI, always runs
+them. To force a rerun, delete `.task/` or pass `--force`, for example
+`task --force check-python-sdk-generated`.
 
 1. Stage intended new files so the leak scan includes them.
 2. Fetch the PR target and run the checks from the repository root:

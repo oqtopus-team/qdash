@@ -57,6 +57,17 @@ tasks:
 
   check-python-sdk-generated:
     desc: Fail when qdash.sdk._generated differs from a fresh generation (needs npx and Docker)
+    # A passing check is recorded under .task/; it reruns only when an input of the generation
+    # or the committed output changes. A fresh checkout, as in CI, always runs Fern.
+    method: checksum
+    sources:
+      - docs/oas/openapi.json
+      - sdks/python/fern/**/*
+      - scripts/generate_python_sdk.py
+      - scripts/generate_python_client_models.py
+      - uv.lock
+      - sdks/python/src/qdash/sdk/_generated/**/*
+      - exclude: sdks/python/src/qdash/sdk/_generated/**/__pycache__/**
     cmds:
       - uv run python scripts/generate_python_sdk.py --check
 
@@ -67,6 +78,13 @@ tasks:
 
   check-typescript-sdk-generated:
     desc: Fail when sdks/typescript/src/_generated differs from a fresh generation (needs npx and Docker)
+    # Cached like check-python-sdk-generated.
+    method: checksum
+    sources:
+      - docs/oas/openapi.json
+      - sdks/typescript/fern/**/*
+      - sdks/typescript/scripts/generate.mjs
+      - sdks/typescript/src/_generated/**/*
     cmds:
       - node sdks/typescript/scripts/generate.mjs --check
 
@@ -308,9 +326,45 @@ tasks:
     desc: Build the local TypeScript client and SDK for pi packages and the runtime
     # Dependents running in parallel share one build instead of rewriting dist/ concurrently.
     run: once
+    deps: [build-client-ts-package, build-sdk-ts-package]
+
+  build-client-ts-package:
+    internal: true
+    run: once
+    # Rebuilds when an input changes (sources, hashed before the run) or when any emitted file
+    # under dist/ is missing or changed (status, checked against the manifest the run writes).
+    method: checksum
+    sources:
+      - clients/typescript/src/**/*
+      # The bundled declarations inline the UI's generated schemas.
+      - ui/src/schemas/**/*
+      - clients/typescript/package.json
+      - clients/typescript/tsconfig*.json
+      # build:client is defined in the root package.json.
+      - package.json
+      - bun.lock
+    status:
+      - python3 scripts/dist_manifest.py check clients/typescript/dist .task/dist/qdash-client.json
     cmds:
       - bun run build:client
+      - python3 scripts/dist_manifest.py write clients/typescript/dist .task/dist/qdash-client.json
+
+  build-sdk-ts-package:
+    internal: true
+    run: once
+    # Cached like build-client-ts-package.
+    method: checksum
+    sources:
+      - sdks/typescript/src/**/*
+      - sdks/typescript/package.json
+      - sdks/typescript/tsconfig*.json
+      - package.json
+      - bun.lock
+    status:
+      - python3 scripts/dist_manifest.py check sdks/typescript/dist .task/dist/qdash-sdk.json
+    cmds:
       - bun run build:sdk
+      - python3 scripts/dist_manifest.py write sdks/typescript/dist .task/dist/qdash-sdk.json
 
   pi-local:
     desc: Run the pi CLI with pi-qdash and the Agent chat models from .env (args after --)
@@ -667,8 +721,12 @@ tasks:
     desc: Run all agent-runtime CI checks
     deps: [build-client-ts]
     dir: agent-runtime
+    vars:
+      AGENT_RUNTIME_WORKERS:
+        sh: '{{.CHECK_RESOURCES}} --field agent_runtime_workers'
     cmds:
-      - bun test
+      # Splits the test files over several bun test processes; the suites mostly wait on I/O.
+      - bun scripts/run-tests.mjs --workers={{.AGENT_RUNTIME_WORKERS}}
       - bunx tsc --noEmit
 
   ci-ui-build:
