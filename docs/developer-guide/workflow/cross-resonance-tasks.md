@@ -32,6 +32,15 @@ With no explicit duration/range, Qubex can lengthen duration once when its rough
 root. An explicit duration stays fixed and a missing root fails. An explicit amplitude range
 skips the rough scan and its retry. Compare published duration with input when using defaults.
 
+## Classical crosstalk metric
+
+`CheckCrossResonance` reports **CR Classical Crosstalk** in dB for the directed control-target
+pair. QDash subtracts the estimated quantum contribution from the first tomography with the
+cancel tone off and normalizes the remaining rotation by the Rabi rate of the applied CR drive.
+The estimate uses the control qubit's measured `qubit_anharmonicity` from the calibration database.
+If that value is unavailable or invalid, QDash omits the metric for that run and continues CR
+calibration.
+
 ## Accepting a result
 
 CreateZX90 requires a real fitted root matching the stored amplitude, inside the scanned range

@@ -1,3 +1,4 @@
+import math
 from typing import Any, ClassVar
 
 import numpy as np
@@ -47,7 +48,8 @@ class CheckCrossResonance(QubexTask):
             "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by "
             "iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX "
             "and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary "
-            "amplitude, zx_rotation_rate, and ramp time."
+            "amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the "
+            "control qubit has a measured anharmonicity in the database."
         ),
         when_to_use=(
             "Run it first in two-qubit calibration, after both qubits have DRAG half-pi pulses;"
@@ -113,6 +115,14 @@ class CheckCrossResonance(QubexTask):
             fallback_parameter_names=("qubit_frequency",),
             qid_role="control",
             unit="GHz",
+        ),
+        "control_qubit_anharmonicity": InputParameterSpec.database_optional(
+            parameter_name="qubit_anharmonicity",
+            parameter_aliases=("anharmonicity",),
+            qid_role="control",
+            unit="GHz",
+            user_override="forbidden",
+            description="Measured control-qubit anharmonicity for the classical crosstalk metric.",
         ),
         "control_drag_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="drag_hpi_amplitude",
@@ -215,6 +225,12 @@ class CheckCrossResonance(QubexTask):
         "zx_rotation_rate": OutputParameterSpec(
             qid_role="coupling", unit="a.u.", description="ZX rotation rate."
         ),
+        "classical_xt_leakage_db": OutputParameterSpec(
+            default=None,
+            qid_role="coupling",
+            unit="dB",
+            description="Classical crosstalk from the first CR tomography relative to the CR drive.",
+        ),
         "cr_ramptime": OutputParameterSpec(
             qid_role="coupling", unit="ns", description="CR pulse ramp time."
         ),
@@ -237,6 +253,45 @@ class CheckCrossResonance(QubexTask):
         """Return the progress range emitted by Qubex CR calibration."""
         return ProgressPlan(4, 8)
 
+    def _classical_xt_leakage_db(
+        self, exp: Any, raw_result: Any, control: str, target: str, cr_amplitude: float
+    ) -> float | None:
+        anharmonicity = self.input_parameters.get("control_qubit_anharmonicity")
+        if anharmonicity is None or anharmonicity.value is None:
+            return None
+
+        alpha = anharmonicity.value
+        if anharmonicity.unit == "MHz":
+            alpha /= 1000
+        elif anharmonicity.unit not in ("GHz", ""):
+            return None
+
+        epsilon = 1e-12  # Qubex's numerical floor for the decomposition and dB conversion.
+        if not math.isfinite(alpha) or alpha > -epsilon:
+            return None
+
+        try:
+            if raw_result["params_history"][0]["cancel_amplitude"] != 0.0:
+                return None
+            history = raw_result["coeffs_history"]
+            ix, iy, zx, zy = (float(history[term][0]) for term in ("IX", "IY", "ZX", "ZY"))
+            detuning = float(exp.qubits[control].frequency) - float(exp.qubits[target].frequency)
+            amplitude = float(cr_amplitude)
+            if not math.isfinite(amplitude) or amplitude <= 0.0:
+                return None
+            rabi_rate = abs(float(exp.calc_rabi_rate(control, amplitude)))
+        except (IndexError, KeyError, TypeError, ValueError, ZeroDivisionError):
+            return None
+
+        if rabi_rate == 0.0 or not math.isfinite(rabi_rate):
+            return None
+
+        quantum_scale = detuning / alpha
+        classical_rate = math.hypot(ix - quantum_scale * zx, iy - quantum_scale * zy)
+        leakage_ratio = classical_rate / max(rabi_rate, epsilon)
+        leakage_db = 20 * math.log10(max(leakage_ratio, epsilon))
+        return leakage_db if math.isfinite(leakage_db) else None
+
     def _plot_coeffs_history(self, coeffs_history: dict[str, Any], label: str) -> go.Figure:
         fig = go.Figure()
         for key, value in coeffs_history.items():
@@ -252,7 +307,10 @@ class CheckCrossResonance(QubexTask):
             title=f"CR Hamiltonian coefficients : {label}",
             xaxis_title="Number of steps",
             yaxis_title="Coefficient (MHz)",
-            xaxis={"tickmode": "array", "tickvals": np.arange(len(value))},
+            xaxis={
+                "tickmode": "array",
+                "tickvals": np.arange(1, max(map(len, coeffs_history.values())) + 1),
+            },
         )
         return fig
 
@@ -271,13 +329,20 @@ class CheckCrossResonance(QubexTask):
         self.output_parameters["cancel_beta"].value = result["cancel_beta"]
         self.output_parameters["rotary_amplitude"].value = result["rotary_amplitude"]
         self.output_parameters["zx_rotation_rate"].value = result["zx_rotation_rate"]
+        self.output_parameters["classical_xt_leakage_db"].value = result.get(
+            "classical_xt_leakage_db"
+        )
         self.output_parameters["cr_ramptime"].value = result["cr_ramptime"]
         self.output_parameters["cr_max_amplitude"].value = result["max_amplitude"]
         self.output_parameters["cr_adiabatic_safe_factor"].value = result["adiabatic_safe_factor"]
 
-        output_parameters = self.attach_execution_id(execution_id)
-        fig = self._plot_coeffs_history(result["coeffs_history"], label=label)
-        figures: list[Any] = [fig]
+        output_parameters = dict(self.attach_execution_id(execution_id))
+        if output_parameters["classical_xt_leakage_db"].value is None:
+            del output_parameters["classical_xt_leakage_db"]
+        coeffs_history = result["coeffs_history"]
+        figures: list[Any] = []
+        if coeffs_history:
+            figures.append(self._plot_coeffs_history(coeffs_history, label=label))
         for figs in result["figs_history"]:
             figures.append(figs["fig_c"])
             figures.append(figs["fig_t"])
@@ -385,6 +450,10 @@ class CheckCrossResonance(QubexTask):
                     f"Qubex stored ramptime {fit_result['ramptime']} for {label}, not the "
                     f"requested {optional['ramptime']}"
                 )
+            # Qubex holds the CR amplitude fixed across tomography iterations.
+            classical_xt_leakage_db = self._classical_xt_leakage_db(
+                exp, raw_result, control, target, fit_result["cr_amplitude"]
+            )
         except BaseException:
             put_back_cr_entry(exp.calib_note, label, previous)
             raise
@@ -398,6 +467,7 @@ class CheckCrossResonance(QubexTask):
             "cancel_beta": fit_result["cancel_beta"],
             "rotary_amplitude": fit_result["rotary_amplitude"],
             "zx_rotation_rate": fit_result["zx_rotation_rate"],
+            "classical_xt_leakage_db": classical_xt_leakage_db,
             "cr_ramptime": fit_result["ramptime"],
             "coeffs_history": raw_result["coeffs_history"],
             "figs_history": raw_result.data["figs_history"],

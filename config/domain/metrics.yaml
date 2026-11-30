@@ -427,6 +427,16 @@ coupling_metrics:
     evaluation:
       mode: none
 
+  classical_xt_leakage_db:
+    title: CR Classical Crosstalk
+    unit: dB
+    scale: 1
+    description: >-
+      Classical crosstalk relative to the CR drive before applying the cancel tone.
+      Requires a measured control-qubit anharmonicity in the calibration database.
+    evaluation:
+      mode: minimize
+
 # CDF chart grouping configuration
 # Metrics in the same group will be displayed together in a single CDF chart
 cdf_groups:

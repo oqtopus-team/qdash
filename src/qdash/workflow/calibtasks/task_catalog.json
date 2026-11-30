@@ -3599,9 +3599,9 @@
       },
       {
         "class_name": "CheckCrossResonance",
-        "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, and ramp time.",
+        "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the control qubit has a measured anharmonicity in the database.",
         "documentation": {
-          "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, and ramp time.",
+          "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the control qubit has a measured anharmonicity in the database.",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) and Rabi parameters on both qubits."
@@ -3656,6 +3656,18 @@
             "ui_group_collapsed": true,
             "unit": "MHz/a.u.",
             "user_override": "allowed"
+          },
+          "control_qubit_anharmonicity": {
+            "default_value": null,
+            "description": "Measured control-qubit anharmonicity for the classical crosstalk metric.",
+            "parameter_aliases": [
+              "anharmonicity"
+            ],
+            "parameter_name": "qubit_anharmonicity",
+            "qid_role": "control",
+            "resolution": "database_optional",
+            "unit": "GHz",
+            "user_override": "forbidden"
           },
           "control_qubit_frequency": {
             "default_value": 0,
@@ -3936,6 +3948,7 @@
           "cancel_beta",
           "rotary_amplitude",
           "zx_rotation_rate",
+          "classical_xt_leakage_db",
           "cr_ramptime",
           "cr_max_amplitude",
           "cr_adiabatic_safe_factor"
