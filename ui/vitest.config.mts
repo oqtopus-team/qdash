@@ -8,20 +8,29 @@ export default defineConfig({
   },
   test: {
     setupFiles: ["./vitest.setup.ts"],
-    // Node 25+ enables Web Storage by default, which shadows jsdom's localStorage.
+    // Node 25+ enables Web Storage by default, which shadows happy-dom's localStorage.
     execArgv: ["--no-experimental-webstorage"],
+    // A followed link would make happy-dom fetch the page from localhost and move the URL;
+    // tests stay on the page they rendered, as they did in jsdom.
+    environmentOptions: {
+      happyDOM: {
+        settings: {
+          navigation: { disableMainFrameNavigation: true, disableFallbackToSetURL: true },
+        },
+      },
+    },
     projects: [
       {
         extends: true,
         test: {
           name: "dom",
-          environment: "jsdom",
+          environment: "happy-dom",
           include: ["src/**/*.test.tsx"],
         },
       },
       {
-        // Logic tests skip the jsdom startup; a .test.ts that needs the DOM starts with
-        // `// @vitest-environment jsdom`.
+        // Logic tests skip the happy-dom startup; a .test.ts that needs the DOM starts with
+        // `// @vitest-environment happy-dom`.
         extends: true,
         test: {
           name: "node",

@@ -12,7 +12,7 @@ function renderStrip(itemWidth = 400) {
     </FigureStrip>,
   );
   const row = screen.getByRole("img", { name: "figure 1" }).parentElement as HTMLDivElement;
-  // jsdom has no layout; describe a row 500px wide holding three 400px figures.
+  // happy-dom has no layout; describe a row 500px wide holding three 400px figures.
   Object.defineProperty(row, "clientWidth", { value: 500, configurable: true });
   Object.defineProperty(row, "scrollWidth", { value: itemWidth * 3, configurable: true });
   Array.from(row.children).forEach((child, index) => {

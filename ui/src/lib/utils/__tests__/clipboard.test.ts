@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { copyText } from "../clipboard";
@@ -27,7 +27,7 @@ interface ExecSnapshot {
 }
 
 /**
- * Installs `document.execCommand` (absent in jsdom) and records the DOM state at the moment the
+ * Installs `document.execCommand` (absent in happy-dom) and records the DOM state at the moment the
  * legacy copy runs, so tests can assert what would have been on the clipboard.
  */
 function stubExecCommand(result: boolean | (() => boolean)) {

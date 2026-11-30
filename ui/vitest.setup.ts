@@ -11,8 +11,32 @@ vi.mock("geist/font/mono", () => ({ GeistMono: fontStub("geist-mono") }));
 
 import "@testing-library/jest-dom/vitest";
 
-// Browser stubs apply only to tests that run in the jsdom environment.
+// Browser stubs apply only to tests that run in the happy-dom environment.
 if (typeof window !== "undefined") {
+  // Nothing is laid out, so no element has a box; happy-dom would report one for every
+  // element. A test that needs an element to count as visible stubs its getClientRects.
+  Element.prototype.getClientRects = (): DOMRectList =>
+    Object.assign([] as DOMRect[], { item: () => null });
+  // happy-dom has no window.alert; give tests a no-op one to spy on.
+  window.alert = () => undefined;
+
+  // happy-dom binds each Storage method onto the instance on first use, so a spy on
+  // Storage.prototype, as a browser test would set it, is never reached. Route the
+  // instance's methods through the prototype on every call. They stay configurable, so
+  // Object.keys(storage) can still list only the stored keys.
+  const method = (value: (...args: never[]) => unknown) => ({ value, configurable: true });
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    Object.defineProperties(storage, {
+      getItem: method((key: string) => Storage.prototype.getItem.call(storage, key)),
+      setItem: method((key: string, value: string) =>
+        Storage.prototype.setItem.call(storage, key, value),
+      ),
+      removeItem: method((key: string) => Storage.prototype.removeItem.call(storage, key)),
+      clear: method(() => Storage.prototype.clear.call(storage)),
+      key: method((index: number) => Storage.prototype.key.call(storage, index)),
+    });
+  }
+
   class ResizeObserverMock implements ResizeObserver {
     observe() {}
     unobserve() {}

@@ -28,7 +28,8 @@ HEADERS = {"Authorization": "Bearer alice-token", "X-Project-Id": "proj"}
 
 
 @pytest.fixture
-def user(monkeypatch):
+def user(monkeypatch, init_db):
+    # /chat/stream looks the chat session up, which needs the in-memory database.
     user = UserInDB(
         user_id="alice-id",
         username="alice",

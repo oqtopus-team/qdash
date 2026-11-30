@@ -201,7 +201,7 @@ describe("ChatComposer instructions indicator", () => {
 });
 
 describe("ChatComposer narrow layout", () => {
-  // jsdom has no layout, so these pin the flex contract that keeps a phone-width
+  // happy-dom has no layout, so these pin the flex contract that keeps a phone-width
   // composer inside its frame: the selectors shrink and truncate, the send controls do not.
   const option = {
     key: "default",
@@ -267,7 +267,7 @@ describe("ChatComposer height", () => {
   let width = 0;
   let observed: ResizeObserverCallback | null = null;
 
-  /** jsdom has no layout: wrap the textarea's text at `width` characters per line. */
+  /** happy-dom has no layout: wrap the textarea's text at `width` characters per line. */
   const fakeLayout = () => {
     vi.spyOn(HTMLTextAreaElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(function (
