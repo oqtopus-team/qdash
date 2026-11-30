@@ -4,12 +4,36 @@ from copy import deepcopy
 from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from qdash.api.app import OPENAPI_EXTRA, create_app, factory
 from qdash.api.app.factory import _add_component_models
 from qdash.config import Settings
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+
+
+def _settings() -> Settings:
+    return Settings.model_construct(
+        env="production",
+        client_url="",
+        api_cors_origins=(),
+        prefect_api_url="http://prefect.example.com",
+        postgres_data_path="/tmp/postgres",
+        mongo_data_path="/tmp/mongo",
+        calib_data_path="/tmp/calib",
+    )
+
+
+@pytest.fixture(scope="module")
+def shared_app() -> FastAPI:
+    """One app for the read-only OpenAPI checks, since generating the schema is slow."""
+    return create_app(settings=_settings())
+
+
+@pytest.fixture(scope="module")
+def openapi_schema(shared_app: FastAPI) -> dict[str, Any]:
+    return shared_app.openapi()
 
 
 def test_create_app_accepts_settings_for_cors_origins() -> None:
@@ -33,21 +57,10 @@ def test_create_app_accepts_settings_for_cors_origins() -> None:
     assert cors_middleware.kwargs["allow_origins"] == ["https://app.example.com"]
 
 
-def test_create_app_applies_api_metadata() -> None:
-    settings = Settings.model_construct(
-        env="production",
-        client_url="",
-        api_cors_origins=(),
-        prefect_api_url="http://prefect.example.com",
-        postgres_data_path="/tmp/postgres",
-        mongo_data_path="/tmp/mongo",
-        calib_data_path="/tmp/calib",
-    )
-
-    app = create_app(settings=settings)
-    openapi_schema = app.openapi()
-
-    assert app.title == "QDash API"
+def test_create_app_applies_api_metadata(
+    shared_app: FastAPI, openapi_schema: dict[str, Any]
+) -> None:
+    assert shared_app.title == "QDash API"
     assert openapi_schema["info"]["license"]["name"] == "Apache 2.0"
     assert "/agent-sessions" in openapi_schema["paths"]
     assert openapi_schema["components"]["schemas"]
@@ -57,12 +70,16 @@ def test_create_app_applies_api_metadata() -> None:
     )
     assert "HTTPBearer" in openapi_schema["components"]["securitySchemes"]
     assert openapi_schema["security"] == [{"BearerAuth": []}]
-    assert app.openapi() is openapi_schema
+    assert shared_app.openapi() is openapi_schema
     assert openapi_schema["security"] == [{"BearerAuth": []}]
 
     # Regenerating the schema must preserve security metadata without duplication.
-    app.openapi_schema = None
-    assert app.openapi() == openapi_schema
+    shared_app.openapi_schema = None
+    try:
+        assert shared_app.openapi() == openapi_schema
+    finally:
+        # Restore the cached schema the other tests in this module share.
+        shared_app.openapi_schema = openapi_schema
 
 
 def test_openapi_extra_defines_bearer_auth() -> None:
@@ -72,20 +89,10 @@ def test_openapi_extra_defines_bearer_auth() -> None:
     assert bearer_auth["scheme"] == "bearer"
 
 
-def _settings() -> Settings:
-    return Settings.model_construct(
-        env="production",
-        client_url="",
-        api_cors_origins=(),
-        prefect_api_url="http://prefect.example.com",
-        postgres_data_path="/tmp/postgres",
-        mongo_data_path="/tmp/mongo",
-        calib_data_path="/tmp/calib",
-    )
-
-
-def test_openapi_publishes_the_pipeline_spec_without_changing_routes() -> None:
-    schemas = create_app(settings=_settings()).openapi()["components"]["schemas"]
+def test_openapi_publishes_the_pipeline_spec_without_changing_routes(
+    openapi_schema: dict[str, Any],
+) -> None:
+    schemas = openapi_schema["components"]["schemas"]
 
     spec = schemas["CalibrationPipelineSpec"]
     assert spec["properties"]["steps"]["items"]["discriminator"]["propertyName"] == "type"
@@ -95,8 +102,10 @@ def test_openapi_publishes_the_pipeline_spec_without_changing_routes() -> None:
     assert schemas["ValidatePipelineRequest"]["properties"]["spec"]["type"] == "object"
 
 
-def test_openapi_publishes_optional_list_queries_as_plain_arrays() -> None:
-    paths = create_app(settings=_settings()).openapi()["paths"]
+def test_openapi_publishes_optional_list_queries_as_plain_arrays(
+    openapi_schema: dict[str, Any],
+) -> None:
+    paths = openapi_schema["paths"]
 
     def query(path: str, name: str) -> dict[str, Any]:
         parameters = paths[path]["get"]["parameters"]

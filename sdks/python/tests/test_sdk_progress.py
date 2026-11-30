@@ -100,6 +100,12 @@ class FakeHandle:
         self.log.append(("update", bundle["text/plain"]))
 
 
+@pytest.fixture(autouse=True)
+def wide_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the terminal width so the live line is not cut by the runner's real terminal."""
+    monkeypatch.setenv("COLUMNS", "200")
+
+
 @pytest.fixture
 def notebook(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     """A fake Jupyter kernel: IPython is imported and its shell has a kernel."""

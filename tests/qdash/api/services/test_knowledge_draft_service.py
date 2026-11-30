@@ -125,6 +125,17 @@ def test_drafts_are_scoped_to_their_project(store: kds.KnowledgeDraftStore) -> N
         (make_zip({"CheckRabi/notes.md": "x"}), "task.md is missing"),
         (make_zip({"task.md": "no title"}), "could not be read as task knowledge"),
     ],
+    # Zip bytes embed timestamps; stable ids keep pytest-xdist workers' collections equal.
+    ids=[
+        "not-a-zip",
+        "parent-path",
+        "absolute-path",
+        "disallowed-file",
+        "symlink",
+        "two-task-dirs",
+        "missing-task-md",
+        "unreadable-task-md",
+    ],
 )
 def test_unusable_zips_are_rejected(
     store: kds.KnowledgeDraftStore, data: bytes, detail: str, tmp_path: Path

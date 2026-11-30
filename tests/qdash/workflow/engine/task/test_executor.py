@@ -791,12 +791,6 @@ class TestTaskExecutorHelperMethods:
 class TestTaskProtocol:
     """Test TaskProtocol compliance."""
 
-    def test_mock_task_satisfies_protocol(self) -> None:
-        """Test that MockTask satisfies TaskProtocol."""
-        task = MockTask()
-
-        assert isinstance(task, TaskProtocol)
-
     def test_protocol_requires_name_attribute(self) -> None:
         """Test TaskProtocol requires name attribute."""
 

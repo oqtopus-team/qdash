@@ -11,25 +11,28 @@ vi.mock("geist/font/mono", () => ({ GeistMono: fontStub("geist-mono") }));
 
 import "@testing-library/jest-dom/vitest";
 
-class ResizeObserverMock implements ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
+// Browser stubs apply only to tests that run in the jsdom environment.
+if (typeof window !== "undefined") {
+  class ResizeObserverMock implements ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  globalThis.ResizeObserver = ResizeObserverMock;
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (query: string): MediaQueryList => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  });
 }
-
-globalThis.ResizeObserver = ResizeObserverMock;
-HTMLElement.prototype.scrollIntoView = () => undefined;
-
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  value: (query: string): MediaQueryList => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    dispatchEvent: () => false,
-  }),
-});
