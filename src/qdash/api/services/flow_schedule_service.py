@@ -494,6 +494,8 @@ class FlowScheduleService:
                     schedule_type="one-time",
                 )
 
+            except HTTPException:
+                raise
             except ValueError:
                 raise HTTPException(status_code=400, detail="Invalid schedule_id format")
             except Exception as e:

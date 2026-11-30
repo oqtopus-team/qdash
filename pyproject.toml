@@ -54,6 +54,7 @@ lint.select = [
     "PLW", # pylint warning
     "RUF", # ruff-specific rules
     "S",   # flake8-bandit (security)
+    "PGH003",  # blanket-type-ignore
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)

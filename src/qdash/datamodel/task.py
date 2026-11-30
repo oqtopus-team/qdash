@@ -624,8 +624,10 @@ class CalibDataModel(BaseModel):
 
     def __getitem__(self, key: str) -> dict[str, dict[str, ParameterModel]]:
         """Get the item by key."""
-        if key in ("qubit", "coupling"):
-            return getattr(self, key)  # type: ignore
+        if key == "qubit":
+            return self.qubit
+        if key == "coupling":
+            return self.coupling
         raise KeyError(f"Invalid key: {key}")
 
 
