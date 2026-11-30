@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createCodeBlockSpec } from "@blocknote/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

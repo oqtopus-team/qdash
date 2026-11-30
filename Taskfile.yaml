@@ -3,6 +3,12 @@ version: 3
 env:
   UV_LINK_MODE: copy
 
+vars:
+  # pytest-xdist: one worker per core up to 12, so task check's parallel lanes keep cores for
+  # mypy and the UI and TypeScript checks. loadscope keeps each module's and class's tests on
+  # one worker so their module- and class-scoped fixtures are built once.
+  PYTEST_XDIST: -n auto --maxprocesses=12 --dist loadscope
+
 tasks:
   default:
     desc: Display available tasks
@@ -269,12 +275,12 @@ tasks:
   test:
     desc: Run all Python tests
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v
 
   test-fast:
     desc: Run tests, stop on first failure
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -x --tb=short
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
 
   test-api:
     desc: Run API router tests
@@ -351,9 +357,9 @@ tasks:
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=term --cov-report=html
 
   test-parallel:
-    desc: Run tests in parallel (requires pytest-xdist)
+    desc: Run tests in parallel on every core
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto --dist loadscope
 
   test-watch:
     desc: Run tests in watch mode (requires pytest-watch)
@@ -517,20 +523,37 @@ tasks:
   check-lane-python:
     internal: true
     cmds:
-      # ci-lint syncs the uv environment with --all-packages and runs the Python Fern check,
-      # so the later uv runs do not race on the sync and the two Fern runs never overlap.
-      - task: ci-lint
+      # The fast lint runs first: its --all-packages run syncs the uv environment, so the
+      # later parallel uv runs do not race on the sync.
+      - task: check-lint-python
       - task: check-lane-python-after-lint
 
   check-lane-python-after-lint:
     internal: true
-    deps: [ci-typecheck, check-test-python, check-typescript-sdk-generated]
+    # The slow Fern checks run beside the tests and mypy instead of before them.
+    deps: [ci-typecheck, check-test-python, check-sdks-generated]
+
+  check-lint-python:
+    internal: true
+    cmds:
+      # ci-lint without the Fern SDK check, which check-sdks-generated runs.
+      - uv run --all-packages scripts/generate_task_catalog.py --check
+      - uv run python scripts/generate_python_client_models.py --check
+      - uv run ruff check .
+      - uv run ruff format --check .
+
+  check-sdks-generated:
+    internal: true
+    cmds:
+      # One after the other, so the two Fern Docker runs never overlap.
+      - task: check-python-sdk-generated
+      - task: check-typescript-sdk-generated
 
   check-test-python:
     internal: true
     cmds:
       # Same tests and flags as ci-test, without coverage instrumentation or reports.
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v --tb=short
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short
 
   check-lane-typescript:
     internal: true
@@ -571,7 +594,7 @@ tasks:
   ci-test:
     desc: Run all tests with coverage
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
 
   knip:
     desc: Check for unused exports, dependencies, and files in UI

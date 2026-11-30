@@ -47,7 +47,9 @@ remain silent until they finish. For focused troubleshooting, `task check-lanes`
 the parallel checks; it does not replace the full pre-push check.
 
 Local checks run the full Python test suite without coverage instrumentation. CI collects
-coverage with `task ci-test`; run that task locally when you need a coverage report.
+coverage with `task ci-test`; run that task locally when you need a coverage report. Both
+spread the tests over up to 12 pytest-xdist workers, so a test must not depend on the order
+or the process in which other tests run.
 
 1. Stage intended new files so the leak scan includes them.
 2. Fetch the PR target and run the checks from the repository root:

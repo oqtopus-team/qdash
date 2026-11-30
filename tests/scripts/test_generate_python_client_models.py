@@ -19,12 +19,6 @@ def run_check(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_committed_models_match_the_openapi_document() -> None:
-    result = run_check()
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 def test_check_reports_models_that_drifted_from_the_openapi_document(tmp_path: Path) -> None:
     drifted = tmp_path / "models.py"
     drifted.write_text(MODELS.read_text(encoding="utf-8") + "\n\nclass HandWritten: ...\n")
