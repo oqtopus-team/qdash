@@ -10295,7 +10295,7 @@
           "description": "Measures paired reference and interleaved X180 decay on a fixed Clifford grid and stores x180_gate_fidelity_v2 with paired-bootstrap uncertainty.",
           "prerequisites": [
             "DRAG half-pi and pi pulses from CreateDRAGHPIPulse and CreateDRAGPIPulse.",
-            "A calibrated Rabi readout context."
+            "Rabi IQ normalization calibrated for the benchmark readout settings."
           ],
           "when_to_use": "Run after DRAG half-pi and pi calibration to measure X180 fidelity."
         },
@@ -10316,7 +10316,9 @@
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
+            "greater_than": 0.0,
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
@@ -10455,7 +10457,9 @@
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
+            "greater_than": 0.0,
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -10688,7 +10692,8 @@
         "documentation": {
           "description": "Measures paired reference and interleaved X90 decay on a fixed Clifford grid and stores x90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
           "prerequisites": [
-            "DRAG half-pi pulse from CreateDRAGHPIPulse and a calibrated Rabi readout context."
+            "DRAG half-pi pulse from CreateDRAGHPIPulse.",
+            "Rabi IQ normalization calibrated for the benchmark readout settings."
           ],
           "when_to_use": "Run after DRAG half-pi calibration to measure X90 fidelity."
         },
@@ -10709,7 +10714,9 @@
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
+            "greater_than": 0.0,
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
@@ -10830,7 +10837,9 @@
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
+            "greater_than": 0.0,
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },

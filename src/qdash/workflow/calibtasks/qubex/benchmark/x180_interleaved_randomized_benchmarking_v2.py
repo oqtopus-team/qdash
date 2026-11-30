@@ -39,14 +39,14 @@ class X180InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
         when_to_use="Run after DRAG half-pi and pi calibration to measure X180 fidelity.",
         prerequisites=(
             "DRAG half-pi and pi pulses from CreateDRAGHPIPulse and CreateDRAGPIPulse.",
-            "A calibrated Rabi readout context.",
+            "Rabi IQ normalization calibrated for the benchmark readout settings.",
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
+            fallback_parameter_names=("qubit_frequency",), unit="GHz", greater_than=0.0
         ),
         "drag_hpi_amplitude": InputParameterSpec.required_database(),
         "drag_hpi_duration": InputParameterSpec.required_database(
@@ -60,7 +60,7 @@ class X180InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
         "drag_pi_beta": InputParameterSpec.required_database(),
         "readout_amplitude": InputParameterSpec.required_database(),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
+            fallback_parameter_names=("resonator_frequency",), unit="GHz", greater_than=0.0
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
