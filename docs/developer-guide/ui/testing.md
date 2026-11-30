@@ -25,9 +25,9 @@ bun run test:run src/components/ui/__tests__/Dialog.test.tsx
 ## Test Observable Behavior
 
 Place tests in a sibling `__tests__/` directory. Reuse `ui/vitest.setup.ts` browser mocks.
-A `.test.tsx` file runs in jsdom and a `.test.ts` file runs in Node, which starts faster. A
+A `.test.tsx` file runs in happy-dom and a `.test.ts` file runs in Node, which starts faster. A
 `.test.ts` file that needs `window`, `document`, storage, or `renderHook` starts with
-`// @vitest-environment jsdom`. To test a retry or poll delay, advance fake timers instead of
+`// @vitest-environment happy-dom`. To test a retry or poll delay, advance fake timers instead of
 waiting for the real delay.
 Render, act, and assert by role, label, or visible text. Cover the states the component owns:
 loading, empty, error, success, pending actions, validation, keyboard behavior, and URL changes.

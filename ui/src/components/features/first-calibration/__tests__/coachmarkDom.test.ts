@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { findCurrentCoachmark } from "@/components/features/first-calibration/coachmarkDom";
@@ -19,7 +19,7 @@ const notRead = () => false;
 
 describe("findCurrentCoachmark", () => {
   beforeEach(() => {
-    // jsdom has no layout; give every element a size so it counts as on screen.
+    // happy-dom has no layout; give every element a size so it counts as on screen.
     vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
       () => [{ width: 10, height: 10 }] as unknown as DOMRectList,
     );

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment happy-dom
 import { strFromU8, unzipSync, type Unzipped } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

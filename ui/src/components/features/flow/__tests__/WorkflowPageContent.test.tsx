@@ -60,7 +60,7 @@ function renderPage() {
   );
 }
 
-/** The table and the narrow-screen cards both render in jsdom; the table comes first. */
+/** The table and the narrow-screen cards both render in happy-dom; the table comes first. */
 function first(elements: HTMLElement[]): HTMLElement {
   return elements[0]!;
 }

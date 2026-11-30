@@ -1,9 +1,9 @@
-// @vitest-environment jsdom
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { canViewTransition, withViewTransition } from "../viewTransition";
 
-// jsdom has no View Transitions; the tests add and remove the hook themselves.
+// happy-dom has no View Transitions; the tests add and remove the hook themselves.
 const doc = document as unknown as { startViewTransition?: (update: () => void) => unknown };
 
 afterEach(() => {
