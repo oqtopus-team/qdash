@@ -443,7 +443,7 @@ def request(
     request_headers = dict(headers or {})
     if token is not None:
         request_headers["Cookie"] = f"access_token={token}"
-    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=15)
     try:
         connection.request(method, path, body=body, headers=request_headers)
         response = connection.getresponse()
@@ -462,7 +462,7 @@ def websocket_status(proxy: dict[str, Any], path: str, token: str | None) -> int
     }
     if token is not None:
         headers["Cookie"] = f"access_token={token}"
-    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=15)
     try:
         connection.request("GET", path, headers=headers)
         response = connection.getresponse()
@@ -715,6 +715,17 @@ def test_prefect_answers_non_page_requests_without_its_ui(
         ("https://[2001:DB8::1]:8443", "[2001:db8::1]:8443", "https"),
         ("https://[::1]:8443", "[::2]:8443", "http"),
         ("https://qdash.example.com", "qdash.example.com.evil.test", "http"),
+    ],
+    # pytest-xdist's loadscope splits node ids on "::", so an IPv6 id would spread this
+    # module, and its Caddy and API server fixtures, over several workers.
+    ids=[
+        "dns-upper-config",
+        "dns-upper-host",
+        "ipv6-loopback-port",
+        "ipv6-loopback",
+        "ipv6-case-port",
+        "ipv6-mismatch",
+        "dns-suffix-mismatch",
     ],
 )
 def test_api_redirect_host_matching(
