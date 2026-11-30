@@ -90,6 +90,15 @@ def _state_result(state: CalibrationRunStateResponse) -> CalibrationResult:
     )
 
 
+def _echoed(field: str, value: str | None) -> str:
+    """A launch into a session always records a run, so the response must name both ids."""
+    if value is None:
+        raise QDashTransportError(
+            f"the launch response has no {field}; check the base URL and any proxy settings"
+        )
+    return value
+
+
 class CalibrationLaunch:
     """A run dispatched into a calibration session, returned by
     :meth:`CalibrationSession.submit`.
@@ -105,13 +114,11 @@ class CalibrationLaunch:
 
     @property
     def calibration_session_id(self) -> str:
-        session_id: str = self.response.calibration_session_id  # type: ignore[assignment]
-        return session_id
+        return _echoed("calibration_session_id", self.response.calibration_session_id)
 
     @property
     def run_id(self) -> str:
-        run_id: str = self.response.pipeline_run_id  # type: ignore[assignment]
-        return run_id
+        return _echoed("pipeline_run_id", self.response.pipeline_run_id)
 
     @property
     def execution_id(self) -> str:

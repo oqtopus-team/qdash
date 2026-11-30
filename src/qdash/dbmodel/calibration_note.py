@@ -160,6 +160,9 @@ class CalibrationNoteDocument(Document):
             max_retries,
             query,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     model_config = ConfigDict(

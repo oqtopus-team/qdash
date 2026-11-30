@@ -66,8 +66,9 @@ def test_a_flat_zip_is_named_after_its_h1(store: kds.KnowledgeDraftStore) -> Non
 
     assert draft.task_name == "CheckRabi"
     assert draft.warnings == []
-    assert draft.knowledge.task_dir() is not None
-    assert draft.knowledge.task_dir().name == "CheckRabi"  # type: ignore[union-attr]
+    task_dir = draft.knowledge.task_dir()
+    assert task_dir is not None
+    assert task_dir.name == "CheckRabi"
 
 
 def test_a_legacy_index_zip_remains_readable(store: kds.KnowledgeDraftStore) -> None:

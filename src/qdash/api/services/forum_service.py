@@ -7,7 +7,7 @@ import logging
 import re
 import secrets
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from bson import ObjectId
@@ -201,7 +201,7 @@ def _normalize_forum_status(
     value = status.strip().lower() if isinstance(status, str) and status.strip() else default
     if value not in FORUM_THREAD_STATUSES:
         raise HTTPException(status_code=422, detail="Unknown forum status")
-    return value  # type: ignore[return-value]
+    return cast("ForumThreadStatus", value)
 
 
 def _forum_thread_accepts_replies(status: str | None) -> bool:

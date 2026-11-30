@@ -413,7 +413,7 @@ class CreateZX90(QubexTask):
         start = finite_number(raw[0], "amplitude_range start")
         stop = finite_number(raw[1], "amplitude_range stop")
         num = finite_number(raw[2], "amplitude_range num")
-        if not num.is_integer() or num < _MIN_SCAN_POINTS:
+        if num != int(num) or num < _MIN_SCAN_POINTS:
             raise ValueError(
                 f"amplitude_range num must be an integer of at least {_MIN_SCAN_POINTS}, "
                 f"got {raw[2]!r}"

@@ -121,10 +121,10 @@ def notebook(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
 
     shell = types.SimpleNamespace(kernel=object())
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: shell  # type: ignore[attr-defined]
+    ipython.get_ipython = lambda: shell  # ty: ignore[missing-attribute]
     display_module = types.ModuleType("IPython.display")
-    display_module.display = display  # type: ignore[attr-defined]
-    display_module.clear_output = clear_output  # type: ignore[attr-defined]
+    display_module.display = display  # ty: ignore[missing-attribute]
+    display_module.clear_output = clear_output  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display_module)
     return log
@@ -224,9 +224,9 @@ def test_a_failing_notebook_display_falls_back_to_stderr(
         raise RuntimeError("no frontend")
 
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: types.SimpleNamespace(kernel=object())  # type: ignore[attr-defined]
+    ipython.get_ipython = lambda: types.SimpleNamespace(kernel=object())  # ty: ignore[missing-attribute]
     display_module = types.ModuleType("IPython.display")
-    display_module.display = display  # type: ignore[attr-defined]
+    display_module.display = display  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display_module)
     server = pipeline_server(RUNNING_STEPS[-1])
@@ -240,7 +240,7 @@ def test_ipython_outside_a_kernel_is_not_a_notebook(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: None  # type: ignore[attr-defined]
+    ipython.get_ipython = lambda: None  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     server = pipeline_server(RUNNING_STEPS[-1])
     with server.session() as qdash:

@@ -211,7 +211,9 @@ class QubexBackend(BaseBackend):
             raise RuntimeError(msg)
         return str(exp.calib_note)
 
-    def save_note(
+    # Qubex notes are project-scoped, so this backend requires the project_id the base
+    # signature leaves optional.
+    def save_note(  # ty: ignore[incompatible-method-override]
         self,
         username: str,
         chip_id: str,
@@ -277,7 +279,7 @@ class QubexBackend(BaseBackend):
             if calib_data:
                 updater.update(qid, calib_data)
 
-    def update_note(
+    def update_note(  # ty: ignore[incompatible-method-override]
         self,
         username: str,
         chip_id: str,

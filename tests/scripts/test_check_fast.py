@@ -1,7 +1,6 @@
 """check-fast picks the checks and tests that the changed files can affect."""
 
 import importlib.util
-import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -24,7 +23,6 @@ def _load() -> ModuleType:
 
 cf = _load()
 XDIST = ["-n", "4", "--dist", "loadgroup"]
-EXCLUDES = [re.compile("src/qdash/api/metric_runtime/templates/")]
 
 
 def _plan(
@@ -32,7 +30,7 @@ def _plan(
 ) -> Any:
     """Plan for ``files``; each exists unless ``deleted``, and so does each of ``existing``."""
     every = (set(files) | (existing or set())) - deleted
-    return cf.build_plan(files, every.__contains__, lambda: XDIST, EXCLUDES)
+    return cf.build_plan(files, every.__contains__, lambda: XDIST)
 
 
 def _commands(
@@ -84,7 +82,7 @@ def test_related_tests_keep_changed_tests_and_report_sources_without_one() -> No
     assert unmatched == ["src/qdash/api/new_module.py", "tests/qdash/api/conftest.py"]
 
 
-def test_python_changes_run_ruff_mypy_and_their_tests_in_one_process() -> None:
+def test_python_changes_run_ruff_ty_and_their_tests_in_one_process() -> None:
     files = ["src/qdash/api/app/factory.py", "scripts/check_resources.py"]
 
     commands = _commands(
@@ -94,14 +92,21 @@ def test_python_changes_run_ruff_mypy_and_their_tests_in_one_process() -> None:
     assert commands["Ruff lint"] == ("uv", "run", "ruff", "check", "--force-exclude", *files)
     assert commands["Ruff format"][-3:] == ("--check", "--force-exclude", *files)[-3:]
     # scripts/ is not type-checked by task ci-typecheck either.
-    assert commands["mypy"] == ("uv", "run", "mypy", "src/qdash/api/app/factory.py")
+    assert commands["ty"] == (
+        "uv",
+        "run",
+        "ty",
+        "check",
+        "--force-exclude",
+        "src/qdash/api/app/factory.py",
+    )
     pytest_command = commands["pytest (2 files)"]
     assert pytest_command[3:5] == (
         "tests/qdash/api/app/test_factory.py",
         "tests/scripts/test_check_resources.py",
     )
     assert "-n" not in pytest_command
-    assert pytest_command[-8:] == cf.PYTEST_FLAGS
+    assert pytest_command[-len(cf.PYTEST_FLAGS) :] == cf.PYTEST_FLAGS
 
 
 def test_more_than_three_test_files_start_xdist_workers() -> None:
@@ -115,11 +120,18 @@ def test_more_than_three_test_files_start_xdist_workers() -> None:
     assert four[7:11] == tuple(XDIST)
 
 
-def test_mypy_skips_paths_its_configuration_excludes() -> None:
-    commands = _commands(["src/qdash/api/metric_runtime/templates/zx90.py"])
+def test_ty_leaves_excluded_paths_to_its_own_configuration() -> None:
+    template = "src/qdash/api/metric_runtime/templates/zx90.py"
 
-    assert "mypy" not in commands
+    commands = _commands([template])
+
+    # ty drops the path itself, because --force-exclude applies [tool.ty.src] exclude.
+    assert commands["ty"][-2:] == ("--force-exclude", template)
     assert "Ruff lint" in commands
+
+
+def test_ty_skips_paths_outside_the_typecheck_roots() -> None:
+    assert "ty" not in _commands(["scripts/check_resources.py"])
 
 
 def test_ui_changes_run_the_ui_checks_and_only_code_files_through_vitest() -> None:
@@ -174,7 +186,7 @@ def test_a_mixed_change_runs_each_check_once() -> None:
     assert list(commands) == [
         "Ruff lint",
         "Ruff format",
-        "mypy",
+        "ty",
         "pytest (1 file)",
         "UI typecheck",
         "UI lint",
@@ -202,7 +214,7 @@ def _git(listings: dict[str, tuple[int, str]], base_found: bool = True) -> Any:
         status, out = listings.get(" ".join(args), (0, ""))
         return status, out, "fatal: broken" if status else ""
 
-    git.seen = seen  # type: ignore[attr-defined]
+    git.seen = seen  # ty: ignore[missing-attribute]
     return git
 
 
@@ -328,9 +340,9 @@ def test_a_failing_step_fails_the_run_after_the_others_finish(
     assert "Failed: UI lint" in capsys.readouterr().out
 
 
-def test_mypy_roots_match_task_ci_typecheck() -> None:
+def test_typecheck_roots_match_task_ci_typecheck() -> None:
     taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
     block = taskfile[taskfile.index("  ci-typecheck:") :]
-    command = next(line for line in block.splitlines() if "uv run mypy" in line)
+    command = next(line for line in block.splitlines() if "uv run ty check" in line)
 
-    assert tuple(command.split("uv run mypy", 1)[1].split()) == cf.MYPY_ROOTS
+    assert tuple(command.split("uv run ty check", 1)[1].split()) == cf.TYPECHECK_ROOTS

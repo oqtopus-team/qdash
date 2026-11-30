@@ -299,6 +299,7 @@ def test_snapshots_are_independent_of_the_response_and_each_other() -> None:
     assert second.run["time_range"] == {"value": [2, 5, 51], "value_type": "np.logspace"}
     assert second.run["shots"] == 1024
     assert first.definition.run_parameters == definition.run_parameters
+    assert first.definition.run_parameters is not None
     assert first.definition.run_parameters["time_range"]["value"] == [2, 5, 51]
     assert first.definition is not first.definition
 
@@ -326,7 +327,8 @@ def test_to_call_omits_forbidden_inputs_and_keeps_run_forms() -> None:
     )
     # The forbidden input stays for inspection, and building a call changes nothing.
     assert params.input == {"qubit_frequency": 5.2, "readout_amplitude": 0.1}
-    call.input["qubit_frequency"] = 1.0  # type: ignore[index]
+    assert call.input is not None
+    call.input["qubit_frequency"] = 1.0
     assert params.input["qubit_frequency"] == 5.2
     assert params.to_call(update_calibration_parameters=None).update_calibration_parameters is None
     assert params.to_call(update_calibration_parameters=True).update_calibration_parameters

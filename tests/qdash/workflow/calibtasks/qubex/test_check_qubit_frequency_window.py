@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -17,6 +17,9 @@ from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import (
     CheckQubitSpectroscopy,
 )
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+
+if TYPE_CHECKING:
+    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class _FakeControlBox:
@@ -83,17 +86,22 @@ class _FakeBackend:
         return f"Q{int(qid):02d}"
 
 
+def _fake_backend(exp: _FakeExperiment) -> QubexBackend:
+    # The tasks only touch get_instance and get_qubit_label, which the fake provides.
+    return cast("QubexBackend", _FakeBackend(exp))
+
+
 def _prepare_window_task(
     exp: _FakeExperiment,
     *,
     readout_frequency: float = 10.14,
     readout_amplitude: float = 0.015,
-) -> tuple[CheckQubitFrequencyWindow, _FakeBackend]:
+) -> tuple[CheckQubitFrequencyWindow, QubexBackend]:
     task = CheckQubitFrequencyWindow()
     task.input_parameters["readout_frequency"] = InputParameterModel(value=readout_frequency)
     task.input_parameters["readout_amplitude"] = InputParameterModel(value=readout_amplitude)
-    backend = _FakeBackend(exp)
-    task.resolve_run_parameters(backend, "32")  # type: ignore[arg-type]
+    backend = _fake_backend(exp)
+    task.resolve_run_parameters(backend, "32")
     return task, backend
 
 
@@ -108,8 +116,8 @@ def test_window_task_resolves_coarse_range_and_publishes_narrowed_bounds(monkeyp
 
     assert task.run_parameters["frequency_range"].value == (6.5, 9.75, 0.01)
 
-    run_result = task.run(backend, "32")  # type: ignore[arg-type]
-    post = task.postprocess(backend, "exec-1", run_result, "32")  # type: ignore[arg-type]
+    run_result = task.run(backend, "32")
+    post = task.postprocess(backend, "exec-1", run_result, "32")
 
     assert post.validation_error is None
     assert len(post.figures) == 1
@@ -130,8 +138,8 @@ def test_window_task_returns_validation_error_when_no_signal(monkeypatch) -> Non
     task, backend = _prepare_window_task(exp)
     monkeypatch.setattr(task, "save_calibration", lambda _b: None)
 
-    run_result = task.run(backend, "32")  # type: ignore[arg-type]
-    post = task.postprocess(backend, "exec-2", run_result, "32")  # type: ignore[arg-type]
+    run_result = task.run(backend, "32")
+    post = task.postprocess(backend, "exec-2", run_result, "32")
 
     assert post.validation_error is not None
     assert post.output_parameters == {}
@@ -140,36 +148,36 @@ def test_window_task_returns_validation_error_when_no_signal(monkeypatch) -> Non
 
 def test_check_qubit_spectroscopy_uses_stored_window_when_frequency_range_blank() -> None:
     exp = _FakeExperiment(default_range=(6.5, 9.5, 0.005))
-    backend = _FakeBackend(exp)
+    backend = _fake_backend(exp)
     task = CheckQubitSpectroscopy()
     # Window extends above control box default stop (9.5) into 9.5..9.75 GHz.
     task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=9.132)
     task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=9.748)
 
-    task.resolve_run_parameters(backend, "32")  # type: ignore[arg-type]
+    task.resolve_run_parameters(backend, "32")
 
     assert task.run_parameters["frequency_range"].value == (9.13, 9.75, 0.005)
 
 
 def test_check_qubit_spectroscopy_falls_back_to_full_band_without_window() -> None:
     exp = _FakeExperiment(default_range=(6.5, 9.75, 0.005))
-    backend = _FakeBackend(exp)
+    backend = _fake_backend(exp)
     task = CheckQubitSpectroscopy()
 
-    task.resolve_run_parameters(backend, "32")  # type: ignore[arg-type]
+    task.resolve_run_parameters(backend, "32")
 
     assert task.run_parameters["frequency_range"].value == (6.5, 9.75, 0.005)
 
 
 def test_check_qubit_spectroscopy_keeps_explicit_frequency_range_override() -> None:
     exp = _FakeExperiment(default_range=(6.5, 9.75, 0.005))
-    backend = _FakeBackend(exp)
+    backend = _fake_backend(exp)
     task = CheckQubitSpectroscopy()
     task.run_parameters["frequency_range"].value = (7.0, 7.5, 0.005)
     task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=7.83)
     task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=8.45)
 
-    task.resolve_run_parameters(backend, "32")  # type: ignore[arg-type]
+    task.resolve_run_parameters(backend, "32")
 
     assert tuple(task.run_parameters["frequency_range"].value) == (7.0, 7.5, 0.005)
 
@@ -190,7 +198,7 @@ def test_window_task_is_registered_and_not_batch_capable() -> None:
 
 def test_check_qubit_spectroscopy_batch_run_uses_per_qid_windows(monkeypatch) -> None:
     exp = _FakeExperiment(default_range=(6.5, 9.5, 0.005))
-    backend = _FakeBackend(exp)
+    backend = _fake_backend(exp)
     task = CheckQubitSpectroscopy()
     task.input_parameters["readout_amplitude"] = InputParameterModel(value=0.015)
     monkeypatch.setattr(task, "save_calibration", lambda _b: None)
@@ -198,19 +206,19 @@ def test_check_qubit_spectroscopy_batch_run_uses_per_qid_windows(monkeypatch) ->
     # First qid has a narrow window [7.20, 7.80].
     task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=7.20)
     task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=7.80)
-    task.resolve_run_parameters(backend, "32")  # type: ignore[arg-type]
+    task.resolve_run_parameters(backend, "32")
 
     # Second qid has a distinct window [8.30, 8.90].
     task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=8.30)
     task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=8.90)
-    task.resolve_run_parameters(backend, "33")  # type: ignore[arg-type]
+    task.resolve_run_parameters(backend, "33")
 
     # Third qid has no stored window -> falls back to full control-box band.
     task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=None)
     task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=None)
-    task.resolve_run_parameters(backend, "34")  # type: ignore[arg-type]
+    task.resolve_run_parameters(backend, "34")
 
-    task.batch_run(backend, ["32", "33", "34"])  # type: ignore[arg-type]
+    task.batch_run(backend, ["32", "33", "34"])
 
     assert len(exp.calls) == 3
     q32_freqs = np.asarray(exp.calls[0]["frequency_range"], dtype=float)

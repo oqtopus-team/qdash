@@ -71,6 +71,7 @@ async def test_the_preview_is_requested_as_the_user_and_mapped(
     )
 
     preview.assert_awaited_once()
+    assert preview.await_args is not None
     args, kwargs = preview.await_args
     assert args == ("CheckRabi",)
     assert kwargs["auth"].access_token == _credentials().credentials

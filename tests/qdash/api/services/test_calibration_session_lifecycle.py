@@ -304,7 +304,7 @@ class TestAutomaticAgentSessionParent:
         assert not check.closed
         assert any("is queued" in r for r in check.waiting_on)
         assert (
-            AgentSessionDocument.find_one({"session_id": agent_id}).run().status  # type: ignore[union-attr]
+            AgentSessionDocument.find_one({"session_id": agent_id}).run().status
             == AgentSessionStatus.EXPIRED
         )
         _settle_action(agent_id)
@@ -807,7 +807,7 @@ class TestSweeper:
                 finished.set()
                 return []
 
-        task = run_lifecycle_sweeper(Blocking(), interval_seconds=0.01)  # type: ignore[arg-type]
+        task = run_lifecycle_sweeper(Blocking(), interval_seconds=0.01)  # ty: ignore[invalid-argument-type]
         assert task is not None
         await asyncio.to_thread(started.wait, 5)
         task.cancel()

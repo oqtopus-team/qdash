@@ -79,7 +79,7 @@ def test_a_session_comes_only_from_a_checked_context() -> None:
     with pytest.raises(TypeError, match="from_context"):
         CalibrationSession(granted_context())
     with pytest.raises(TypeError, match="resolve_calib_context"):
-        CalibrationSession.from_context(object())  # type: ignore[arg-type]
+        CalibrationSession.from_context(object())  # ty: ignore[invalid-argument-type]
 
 
 def test_runs_share_the_launch_membership_and_return_the_common_result(

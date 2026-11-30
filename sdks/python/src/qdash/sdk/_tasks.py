@@ -21,6 +21,7 @@ from qdash.sdk._workflows import check_recorded_launch
 from qdash.sdk.errors import QDashConfigError, QDashNotFoundError
 
 if TYPE_CHECKING:
+    import builtins
     from collections.abc import Mapping, Sequence
 
     from qdash.sdk._config import QDashConfig
@@ -353,7 +354,7 @@ class Tasks:
 
     def list(
         self, *, backend_name: str | None = None, enabled_only: bool = False
-    ) -> list[TaskInfo]:
+    ) -> builtins.list[TaskInfo]:
         """The task definitions of ``backend_name``, as the Task Workbench lists them.
 
         Each :class:`~qdash.sdk.types.TaskInfo` carries the task's ``input_parameters``,

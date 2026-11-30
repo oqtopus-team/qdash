@@ -50,7 +50,7 @@ def _attach_task_ids(exc: Exception, task_ids: Mapping[str, str]) -> None:
     """Record the failed runs' task ids on the exception for the call result."""
     # Some builtin exceptions reject attributes; the result then lacks the id.
     with contextlib.suppress(AttributeError, TypeError):
-        exc.qdash_task_ids = dict(task_ids)  # type: ignore[attr-defined]
+        vars(exc)["qdash_task_ids"] = dict(task_ids)
 
 
 def _workflow_key(
@@ -722,7 +722,7 @@ class CalibOrchestrator:
         execution_service, executed_context = result
         self._execution_service = execution_service
 
-        return cast("TaskContext", executed_context)
+        return executed_context
 
     def _run_prefect_batch_task(
         self,
@@ -747,7 +747,7 @@ class CalibOrchestrator:
         execution_service, executed_context = result
         self._execution_service = execution_service
 
-        return cast("TaskContext", executed_context)
+        return executed_context
 
     def _merge_and_extract_results(
         self,

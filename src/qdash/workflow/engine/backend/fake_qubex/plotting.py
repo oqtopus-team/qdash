@@ -1,6 +1,5 @@
 """Plotly figure helpers for fake Qubex experiment results."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

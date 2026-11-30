@@ -57,32 +57,32 @@ class MockTask:
     def is_coupling_task(self) -> bool:
         return self._task_type == "coupling"
 
-    def preprocess(self, session: Any, qid: str) -> PreProcessResult:
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
         return PreProcessResult(input_parameters={"param1": InputParameterModel(value=1.0)})
 
-    def prepare_run(self, session: Any, qid: str) -> None:
+    def prepare_run(self, backend: Any, qid: str) -> None:
         pass
 
-    def resolve_run_parameters(self, session: Any, qid: str) -> None:
+    def resolve_run_parameters(self, backend: Any, qid: str) -> None:
         if self.resolve_run_parameters_callback is not None:
-            self.resolve_run_parameters_callback(session, qid)
+            self.resolve_run_parameters_callback(backend, qid)
 
-    def run(self, session: Any, qid: str) -> RunResult:
+    def run(self, backend: Any, qid: str) -> RunResult:
         return RunResult(raw_result={"data": [1, 2, 3]}, r2={"0": 0.95})
 
-    def batch_run(self, session: Any, qids: list[str]) -> RunResult:
+    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
         return RunResult(raw_result={qid: {"data": [1, 2, 3]} for qid in qids})
 
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         return []
 
     def extract_batch_raw_data(
-        self, session: Any, run_result: RunResult, qids: list[str]
+        self, backend: Any, run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
         return {qid: [] for qid in qids}
 
     def postprocess(
-        self, session: Any, execution_id: str, run_result: RunResult, qid: str
+        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(
             output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)},
@@ -256,13 +256,13 @@ class TestTaskExecutorExecuteTask:
                 )
             }
 
-            def preprocess(self, session: Any, qid: str) -> PreProcessResult:
+            def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
                 self.input_parameters["coarse_control_amplitude"] = InputParameterModel(value=0.2)
                 return PreProcessResult(input_parameters=self.input_parameters)
 
-            def run(self, session: Any, qid: str) -> RunResult:
-                session.used_value = self.input_parameters["coarse_control_amplitude"].value
-                return super().run(session, qid)
+            def run(self, backend: Any, qid: str) -> RunResult:
+                backend.used_value = self.input_parameters["coarse_control_amplitude"].value
+                return super().run(backend, qid)
 
         task = DeclaredTask()
         task.input_overrides = {"coarse_control_amplitude": 0.05}
@@ -330,7 +330,9 @@ class TestTaskExecutorExecuteTask:
         import plotly.graph_objects as go
 
         model = mock_state_manager.get_task.return_value
-        model.output_parameters = {"qubit_frequency": ParameterModel(value=5.0)}
+        # The executor replaces each model with its serialized dict on save.
+        output_parameters: dict[str, Any] = {"qubit_frequency": ParameterModel(value=5.0)}
+        model.output_parameters = output_parameters
         executor = TaskExecutor(
             state_manager=mock_state_manager,
             calib_dir="/tmp/calib",
@@ -714,7 +716,7 @@ class TestTaskExecutorExecuteTask:
     ) -> None:
         """Test execute_task does not call put_run_parameters when empty."""
         task = MockTask()
-        MockTask.run_parameters = {}
+        task.run_parameters = {}
         session: Any = MockSession()
 
         executor.execute_task(task, session, "0")
@@ -1066,8 +1068,8 @@ class TestSnapshotOverrides:
                 )
             }
 
-            def prepare_run(self, session: Any, qid: str) -> None:
-                session.applied_value = self.input_parameters["control_amplitude"].value
+            def prepare_run(self, backend: Any, qid: str) -> None:
+                backend.applied_value = self.input_parameters["control_amplitude"].value
 
         task = DeclaredTask()
         task.input_parameters["control_amplitude"] = ParameterModel(value=0.1)

@@ -256,9 +256,9 @@ def test_invalid_task_and_flags_are_rejected_locally() -> None:
         with pytest.raises(ValueError):
             qdash.tasks.run("not a task", chip_id=CHIP, qid="0")
         with pytest.raises(TypeError):
-            qdash.tasks.run({"name": "CheckT1"}, chip_id=CHIP, qid="0")
+            qdash.tasks.run({"name": "CheckT1"}, chip_id=CHIP, qid="0")  # ty: ignore[invalid-argument-type]
         with pytest.raises(TypeError):
-            qdash.tasks.run("CheckT1", chip_id=CHIP, qid="0", reconfigure="yes")
+            qdash.tasks.run("CheckT1", chip_id=CHIP, qid="0", reconfigure="yes")  # ty: ignore[invalid-argument-type]
     assert server.requests == []
 
 
@@ -276,7 +276,9 @@ def test_run_needs_a_project() -> None:
         (httpx.Response(503, json={"detail": "busy"}), QDashApiError),
     ],
 )
-def test_failures_are_sent_once_and_raised(response: httpx.Response, error: type) -> None:
+def test_failures_are_sent_once_and_raised(
+    response: httpx.Response, error: type[Exception]
+) -> None:
     server = run_server(response)
     with server.session() as qdash, pytest.raises(error):
         qdash.tasks.run(TaskCall(name="CheckT1"), chip_id=CHIP, qid="0", idempotency_key="k-1")

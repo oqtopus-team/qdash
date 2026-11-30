@@ -33,7 +33,7 @@ def _action(
     action_type: AgentActionType = AgentActionType.RUN_TASK,
     execution_id: str | None = "exec",
 ) -> AgentActionDocument:
-    return AgentActionDocument.model_construct(  # type: ignore[no-any-return]
+    return AgentActionDocument.model_construct(
         action_id=action_id,
         session_id="session-1",
         state_version_before=version,
@@ -55,7 +55,7 @@ def test_facade_keeps_router_names_and_limits() -> None:
     assert service.MAX_SESSION_GRAPH_NODES is agent_session_graph.MAX_SESSION_GRAPH_NODES
     assert service.SESSION_GRAPH_NOTES is agent_session_graph.SESSION_GRAPH_NOTES
     assert service.run_target_qids is execution_group_rows.run_target_qids
-    assert callable(service.ExecutionGroupService(None).list_groups)  # type: ignore[arg-type]
+    assert callable(service.ExecutionGroupService(None).list_groups)  # ty: ignore[invalid-argument-type]
 
 
 def test_measurement_numbers_order_attempts_and_skip_conflicts() -> None:

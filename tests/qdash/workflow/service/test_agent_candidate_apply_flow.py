@@ -367,7 +367,7 @@ def _interleave_after_apply(monkeypatch, backend, write_between) -> None:
         write_between()
         return changed
 
-    updater.apply = apply_then_someone_writes  # type: ignore[method-assign]
+    monkeypatch.setattr(updater, "apply", apply_then_someone_writes)
     monkeypatch.setattr(
         agent_candidate_apply_flow, "get_params_updater", lambda _backend, _chip: updater
     )
@@ -462,7 +462,7 @@ def test_rollback_after_verification_failure_keeps_an_unrelated_write(
         _ordinary_yaml_write(backend, "Q01", 0.25)
         return set()
 
-    updater.verify = verify_fails_after_unrelated_write  # type: ignore[method-assign]
+    monkeypatch.setattr(updater, "verify", verify_fails_after_unrelated_write)
     monkeypatch.setattr(
         agent_candidate_apply_flow, "get_params_updater", lambda _backend, _chip: updater
     )

@@ -42,7 +42,7 @@ class MockExecutionService:
         for key, value in kwargs.items():
             setattr(self, key, value)
         self.calib_data_path = kwargs.get("calib_data_path", "")
-        self.calib_data = type("obj", (object,), {"qubit": {}, "coupling": {}})()
+        self.calib_data: Any = type("obj", (object,), {"qubit": {}, "coupling": {}})()
         self.tags = kwargs.get("tags", [])
         self.project_id = kwargs.get("project_id", "test_project")
         self.completed = False
@@ -1105,7 +1105,7 @@ class TestOwnedExecution:
             assert mock_lock_repo.locked is True
 
         assert session.execution_service is not None
-        assert session.execution_service.completed is True  # type: ignore[attr-defined]
+        assert cast("MockExecutionService", session.execution_service).completed is True
         assert mock_lock_repo.locked is False
         backend = session.backend
         assert backend is not None

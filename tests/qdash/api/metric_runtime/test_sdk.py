@@ -150,7 +150,7 @@ def test_metric_decorator_validates_declarations():
     def pair_metric(pair, ctx):
         return None
 
-    definition = pair_metric.__qdash_metric__  # type: ignore[attr-defined]
+    definition = pair_metric.__qdash_metric__  # ty: ignore[missing-attribute]
     assert definition.metadata() == {
         "id": "pair_metric",
         "title": "Pair",

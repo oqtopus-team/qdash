@@ -101,8 +101,8 @@ def check(module_name: str, function: str, required: dict[str, Any]) -> dict[str
     module = importlib.import_module(f"qdash.workflow.templates.{module_name}")
     flow = getattr(module, function)
     assert isinstance(flow, Flow), f"{module_name}.{function} is not a Prefect flow"
-    module.CalibrationSession = _RecordingCalibrationSession  # type: ignore[attr-defined]
-    module.resolve_calib_context = lambda *args, **kwargs: None  # type: ignore[attr-defined]
+    module.CalibrationSession = _RecordingCalibrationSession  # ty: ignore[missing-attribute]
+    module.resolve_calib_context = lambda *args, **kwargs: None  # ty: ignore[missing-attribute]
     schema = parameter_schema(flow.fn).model_dump_for_openapi()
     base = {"username": "alice", "chip_id": "64Q", **required}
 

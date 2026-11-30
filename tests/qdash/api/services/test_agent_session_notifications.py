@@ -48,7 +48,7 @@ class FakeSlack:
         if self.failures:
             self.failures -= 1
             error = RuntimeError("POST https://slack.com/api?token=xoxb-secret failed")
-            error.response = {"error": "ratelimited"}  # type: ignore[attr-defined]
+            error.response = {"error": "ratelimited"}  # ty: ignore[missing-attribute]
             raise error
         self.calls.append({"channel": channel, **kwargs})
         return {"channel": channel, "ts": f"{len(self.calls)}.000"}

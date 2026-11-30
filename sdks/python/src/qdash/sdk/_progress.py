@@ -230,7 +230,7 @@ def _notebook_display() -> Callable[..., Any] | None:
         from IPython.display import display
     except Exception:
         return None
-    # Without IPython installed, mypy types the import as Any; pin the declared type here.
+    # Without IPython installed, the type checker sees the import as Any; pin the type here.
     notebook_display: Callable[..., Any] = display
     return notebook_display
 

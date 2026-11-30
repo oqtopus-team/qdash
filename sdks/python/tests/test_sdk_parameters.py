@@ -118,7 +118,7 @@ def test_parameters_are_a_read_only_mapping_equal_to_its_items() -> None:
     assert params == {"a": Parameter(value=1), "b": None}
     assert Parameters() == {}
     with pytest.raises(TypeError):
-        params["c"] = Parameter()  # type: ignore[index]
+        params["c"] = Parameter()  # ty: ignore[invalid-assignment]
     assert repr(params) == "Parameters({'a': Parameter(value=1, unit=None, error=None), 'b': None})"
 
 
@@ -188,8 +188,8 @@ def test_a_parameter_cannot_be_reassigned_but_nested_values_are_not_copied() -> 
     parameter = Parameter.from_reported({"value": [1, 2], "source": source})
 
     with pytest.raises(AttributeError):
-        parameter.value = 3
+        parameter.value = 3  # ty: ignore[invalid-assignment]
     with pytest.raises(TypeError):
-        parameter.metadata["source"] = {}  # type: ignore[index]
+        parameter.metadata["source"] = {}  # ty: ignore[invalid-assignment]
     # The guarantee is shallow: nested values are the reported objects.
     assert parameter.metadata["source"] is source

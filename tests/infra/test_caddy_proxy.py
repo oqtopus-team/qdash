@@ -21,7 +21,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -67,6 +67,8 @@ class Seen:
 class MockServer(ThreadingHTTPServer):
     """Ignore the connection resets of closed websocket handshakes."""
 
+    seen: Seen
+
     def handle_error(self, request: Any, client_address: Any) -> None:
         """Report only unexpected errors."""
         if not isinstance(sys.exc_info()[1], ConnectionError):
@@ -78,7 +80,7 @@ class MockHandler(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, _format: str, *_args: Any) -> None:
+    def log_message(self, format: str, *args: Any) -> None:
         """Keep mock output out of pytest logs."""
 
     def do_GET(self) -> None:
@@ -95,7 +97,8 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def respond(self, *, send_body: bool = True) -> None:
         """Record the request and answer for the configured service."""
-        seen: Seen = self.server.seen  # type: ignore[attr-defined]
+        assert isinstance(self.server, MockServer)
+        seen = self.server.seen
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode() if length else ""
         with seen.lock:
@@ -232,7 +235,9 @@ def wait_until_listening(process: subprocess.Popen[bytes], port: int, log: Path)
 
 
 @contextmanager
-def running(command: list[str], port: int, log: Path, env: dict[str, str]) -> Iterator[None]:
+def running(
+    command: list[str], port: int, log: Path, env: dict[str, str]
+) -> Generator[None, None, None]:
     """Run a server process until the block exits."""
     with log.open("wb") as output:
         process = subprocess.Popen(  # noqa: S603
@@ -247,7 +252,9 @@ def running(command: list[str], port: int, log: Path, env: dict[str, str]) -> It
 
 
 @contextmanager
-def caddy_proxy(tmp_path: Path, upstreams: dict[str, int], client_url: str) -> Iterator[int]:
+def caddy_proxy(
+    tmp_path: Path, upstreams: dict[str, int], client_url: str
+) -> Generator[int, None, None]:
     """Run Caddy with the repository Caddyfile in front of local upstreams."""
     caddy = caddy_executable()
     port = free_port()
@@ -273,13 +280,13 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
     for service in ("api", "prefect", "ui"):
         server = MockServer(("127.0.0.1", 0), MockHandler)
         server.daemon_threads = True
-        server.seen = Seen(service)  # type: ignore[attr-defined]
+        server.seen = Seen(service)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers[service] = server
     upstreams = {name: server.server_port for name, server in servers.items()}
     try:
         with caddy_proxy(tmp_path_factory.mktemp("caddy"), upstreams, PUBLIC_HTTPS_URL) as port:
-            yield {"port": port, "seen": {name: s.seen for name, s in servers.items()}}  # type: ignore[attr-defined]
+            yield {"port": port, "seen": {name: s.seen for name, s in servers.items()}}
     finally:
         for server in servers.values():
             server.shutdown()
@@ -409,7 +416,7 @@ def prefect_ui_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[
     command += ["--host", "127.0.0.1"]
     api = MockServer(("127.0.0.1", 0), MockHandler)
     api.daemon_threads = True
-    api.seen = Seen("api")  # type: ignore[attr-defined]
+    api.seen = Seen("api")
     threading.Thread(target=api.serve_forever, daemon=True).start()
     upstreams = {"api": api.server_port, "prefect": port, "ui": free_port()}
     try:

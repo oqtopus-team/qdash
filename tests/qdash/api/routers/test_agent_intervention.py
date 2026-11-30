@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -17,6 +17,9 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class FakeSlack:
@@ -65,7 +68,7 @@ def _headers(token: str, project_id: str = "lab-a") -> dict[str, str]:
 
 
 @pytest.fixture
-def slack(test_client) -> FakeSlack:
+def slack(test_client) -> Iterator[FakeSlack]:
     from qdash.api.main import app
 
     fake = FakeSlack()

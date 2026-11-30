@@ -590,6 +590,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
         return True
 
     async def abort(username, session_id, target=None, *, stored_with=None):
+        assert target is not None
         assert target.generation == store_generation(username, target.store_session_id)
         stopped.append((username, session_id, replace(target, generation=None)))
         stopped_with.append(stored_with)

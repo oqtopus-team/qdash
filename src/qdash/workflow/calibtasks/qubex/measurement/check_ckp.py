@@ -176,7 +176,7 @@ class CheckCKP(QubexTask):
             target=label,
             **self._run_kwargs(),
         )
-        r2 = result.data.get("r2")
+        r2: Any = result.data.get("r2")
         return RunResult(raw_result=result, r2={qid: None if r2 is None else float(r2)})
 
     def postprocess(

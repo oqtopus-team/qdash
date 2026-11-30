@@ -99,7 +99,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Literal, cast
+from typing import IO, TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from qdash.api.metric_runtime.broker import BrokerHandler
@@ -215,7 +215,7 @@ def _env_mode() -> RunnerMode:
     if not raw:
         return DEFAULT_RUNNER_MODE
     if raw in ("socket", "local"):
-        return cast("RunnerMode", raw)
+        return raw
     logger.warning("Ignoring invalid METRIC_RUNNER_MODE=%r; using socket", raw)
     return DEFAULT_RUNNER_MODE
 

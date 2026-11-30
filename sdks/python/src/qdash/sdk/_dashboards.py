@@ -14,6 +14,8 @@ from qdash.sdk._http import api_errors, body, read_options
 from qdash.sdk.dashboard import Dashboard, MetricScriptError, Script, ScriptMetric, Visibility
 
 if TYPE_CHECKING:
+    import builtins
+
     from qdash.sdk._config import QDashConfig
     from qdash.sdk._generated.client import QDashApi
     from qdash.sdk._generated.types.dashboard_response import DashboardResponse
@@ -128,7 +130,7 @@ class Scripts:
         self._api = api
         self._config = config
 
-    def list(self) -> list[MetricScriptSummary]:
+    def list(self) -> builtins.list[MetricScriptSummary]:
         """Scripts visible to the caller: shared with the project or their own."""
         with api_errors():
             response = self._api.metric_script.list_metric_scripts(
@@ -248,7 +250,7 @@ class Dashboards:
         self._api = api
         self._config = config
 
-    def list(self) -> list[DashboardResponse]:
+    def list(self) -> builtins.list[DashboardResponse]:
         """Dashboards visible to the caller: shared with the project or their own."""
         with api_errors():
             response = self._api.dashboard.list_dashboards(

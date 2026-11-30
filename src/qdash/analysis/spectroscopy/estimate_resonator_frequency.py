@@ -529,9 +529,7 @@ def _nearby_resonance_score(resonance: Resonance) -> tuple[bool, float, bool, fl
     )
 
 
-def _refill_resonance_score(
-    resonance: Resonance,
-) -> tuple[bool, float, float | bool, bool | float, float, float]:
+def _refill_resonance_score(resonance: Resonance) -> tuple[bool | float, ...]:
     if resonance.high_power_x_span == 0:
         return (
             resonance.has_high_power_peaks,
@@ -843,7 +841,9 @@ class CorrelationBasedMinimumUsablePowerEstimator:
     coef_min: float
 
     def estimate_idx(self, zs: Sequence[Sequence[float]], idx_base: int) -> int:
-        correlation_rel = [np.corrcoef(zs)[i][i + 1] for i in range(len(zs) - 1)]
+        # corrcoef collapses to a scalar for a single row; keep the matrix shape.
+        correlation = np.atleast_2d(np.corrcoef(zs))
+        correlation_rel = [correlation[i][i + 1] for i in range(len(zs) - 1)]
         correlated_rightmost = _find_first_left(
             correlation_rel, idx_base, lambda x: x >= self.coef_min
         )

@@ -31,6 +31,7 @@ def test_coupling_strength_is_extracted_with_mhz_display_config():
     metadata = load_metrics_config().coupling_metrics["qubit_qubit_coupling_strength"]
     assert metadata.unit == "MHz"
     assert metadata.scale == 1
+    assert result.value is not None
     assert result.value * metadata.scale == pytest.approx(5.0)
     assert metadata.evaluation.mode == "none"
 

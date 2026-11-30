@@ -678,7 +678,7 @@ def test_inline_figure_render_fetches_nothing(
             self.send_response(404)
             self.end_headers()
 
-        def log_message(self, *_args: Any) -> None:
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Probe)

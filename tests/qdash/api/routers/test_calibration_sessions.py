@@ -39,7 +39,7 @@ from qdash.dbmodel.user import UserDocument
 from tests.qdash.api.routers.test_calibration_pipeline import calibrated_qubit_data, good_spec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 CHIP = "64Qv3"
 OTHER_CHIP = "16Qv1"
@@ -150,7 +150,7 @@ def prefect(
     *,
     side_effect: Any = None,
     parameter_schema: Any = PLAN_READY_SCHEMA,
-) -> Iterator[AsyncMock]:
+) -> Generator[AsyncMock, None, None]:
     """Patch Prefect so each created flow run gets the next ID from ``flow_run_ids``.
 
     The pipeline deployment reports ``parameter_schema`` as its registered parameter schema;

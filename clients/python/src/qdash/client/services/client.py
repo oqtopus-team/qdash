@@ -134,7 +134,7 @@ def _path_part(value: str) -> str:
 
 def _request_body(request: BaseModel) -> dict[str, Any]:
     """A request model as JSON, keeping only the fields the caller set (explicit nulls too)."""
-    return cast("dict[str, Any]", request.model_dump(mode="json", exclude_unset=True))
+    return request.model_dump(mode="json", exclude_unset=True)
 
 
 class QDashClient:

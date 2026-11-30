@@ -26,7 +26,7 @@ from qdash.sdk.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
 
     from pydantic import BaseModel
 
@@ -222,7 +222,7 @@ def translate(error: Exception) -> QDashApiError:
 
 
 @contextmanager
-def api_errors() -> Iterator[None]:
+def api_errors() -> Generator[None, None, None]:
     """Raise the SDK's error types for failures of the generated client inside the block."""
     try:
         yield

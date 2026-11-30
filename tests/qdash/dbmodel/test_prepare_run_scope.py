@@ -54,12 +54,12 @@ def _ago(**delta: float) -> datetime:
 
 def _legacy_index(db: Database[Any], **options: Any) -> None:
     db[RUN_COLLECTION].create_index(
-        LEGACY_KEYS, name=LEGACY_SESSION_KEY_INDEX, **{"unique": True, **options}
+        LEGACY_KEYS, name=LEGACY_SESSION_KEY_INDEX, unique=True, **options
     )
 
 
 def _scope_index(db: Database[Any], keys: Any = None, **options: Any) -> None:
-    spec = {"unique": True, "partialFilterExpression": SCOPE_FILTER, **options}
+    spec: dict[str, Any] = {"unique": True, "partialFilterExpression": SCOPE_FILTER, **options}
     db[RUN_COLLECTION].create_index(
         keys or SCOPE_KEYS, name=RUN_SCOPE_INDEX, **{k: v for k, v in spec.items() if v is not None}
     )

@@ -1,6 +1,5 @@
 """Helpers for building qxsimulator systems and preparing pulse schedules."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

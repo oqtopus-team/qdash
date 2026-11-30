@@ -20,6 +20,7 @@ from qdash.api.schemas.calibration_session import (
     CalibrationMeasuredTask,
     CalibrationMeasuredValue,
     CalibrationParameterCheck,
+    EvidenceStatus,
     RequestedParameterChangeModel,
 )
 from qdash.api.services.agent_execution_links import OPEN_EXECUTION_STATUSES
@@ -87,7 +88,9 @@ def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasured
     )
 
 
-def _evidence_status(tasks: list[dict[str, Any]], executions: list[dict[str, Any]]) -> str:
+def _evidence_status(
+    tasks: list[dict[str, Any]], executions: list[dict[str, Any]]
+) -> EvidenceStatus:
     statuses = [str(task.get("status") or "") for task in tasks]
     if any(str(e.get("status")) in OPEN_EXECUTION_STATUSES for e in executions) or any(
         value in OPEN_TASK_STATUSES for value in statuses
@@ -128,11 +131,11 @@ def measure(
         first = min(cast("list[datetime]", starts))
         last = max(cast("list[datetime]", ends))
         execution_seconds = (last - first).total_seconds()
-    evidence = _evidence_status(ordered, executions)
+    evidence: EvidenceStatus = _evidence_status(ordered, executions)
     if run is not None and run_dispatch_status(run) == CalibrationPipelineRunStatus.REJECTED:
         evidence = "not_run"
     return CalibrationExperimentMeasurement(
-        evidence_status=evidence,  # type: ignore[arg-type]
+        evidence_status=evidence,
         pipeline_dispatch_status=run_dispatch_status(run) if run is not None else None,
         execution_ids=[str(e["execution_id"]) for e in executions],
         tasks=[
@@ -255,7 +258,7 @@ def _latest_requested_run(
         pipeline_run_id=run.run_id,
         requested_at=cast("datetime", utc(run.requested_at)),
         dispatch_status=dispatch,
-        execution_outcome=outcome,  # type: ignore[arg-type]
+        execution_outcome=outcome,
         decision_id=run.decision_id,
         candidate_id=candidate,
         execution_ids=[str(e["execution_id"]) for e in executions],

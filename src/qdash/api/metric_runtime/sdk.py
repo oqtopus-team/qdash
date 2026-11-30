@@ -31,7 +31,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from types import MappingProxyType
+from types import FunctionType, MappingProxyType
 from typing import Any, Literal
 
 import pint
@@ -270,12 +270,12 @@ class Parameter:
     @classmethod
     def from_metadata(cls, data: Mapping[str, Any]) -> Parameter:
         """Rebuild a parameter from :meth:`metadata` output (used by the API process)."""
-        default = data.get("default")
+        default: Any = data.get("default")
         if data.get("kind") == "number" and type(default) is int:
             # JSON round trips may turn 3.0 into 3; keep the declared kind.
             default = float(default)
         return cls(
-            default=default,  # type: ignore[arg-type]
+            default=default,
             label=str(data.get("label") or ""),
             min=data.get("min"),
             max=data.get("max"),
@@ -649,7 +649,7 @@ class AnalysisContext:
         """``{"qubit_metrics": {...}, "coupling_metrics": {...}}`` with title/unit/scale."""
         if "catalog" not in self._cache:
             self._cache["catalog"] = self._call("metrics_config")
-        return self._cache["catalog"]  # type: ignore[no-any-return]
+        return self._cache["catalog"]
 
     @property
     def config(self) -> dict[str, Any]:
@@ -661,13 +661,13 @@ class AnalysisContext:
         """Topology of the evaluated chip."""
         if "topology" not in self._cache:
             self._cache["topology"] = Topology(self._call("topology"))
-        return self._cache["topology"]  # type: ignore[no-any-return]
+        return self._cache["topology"]
 
     def _latest(self, kind: str, metric: str) -> dict[str, Any]:
         key = f"latest:{kind}:{metric}"
         if key not in self._cache:
             self._cache[key] = self._call("latest", kind=kind, metric=metric)
-        return self._cache[key]  # type: ignore[no-any-return]
+        return self._cache[key]
 
     def metric_kind(self, metric: str) -> str:
         """``"qubit"`` or ``"coupling"`` for a catalog metric.
@@ -782,7 +782,7 @@ class MetricSeries:
 
     def _config(self) -> dict[str, Any]:
         section = "qubit_metrics" if self.kind == "qubit" else "coupling_metrics"
-        return self.ctx.catalog[section][self.metric]  # type: ignore[no-any-return]
+        return self.ctx.catalog[section][self.metric]
 
     def _finite(self, value: Any) -> float:
         if (
@@ -957,7 +957,7 @@ def metric(
     parameters: dict[str, Parameter] | None = None,
     legend: LegendSpec = None,
     result: str = "scalar",
-) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+) -> Callable[[FunctionType], FunctionType]:
     """Expose a function ``(target, ctx)`` as a metric.
 
     ``target`` is a normalized qubit ID, or a :class:`QubitPair` for pair metrics. A scalar
@@ -994,8 +994,8 @@ def metric(
     declared_target: MetricTarget = "qubit" if target == "qubit" else "pair"
     declared_result: MetricResultKind = "series" if result == "series" else "scalar"
 
-    def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
-        function.__qdash_metric__ = Metric(  # type: ignore[attr-defined]
+    def decorate(function: FunctionType) -> FunctionType:
+        vars(function)["__qdash_metric__"] = Metric(
             function.__name__,
             title,
             unit,

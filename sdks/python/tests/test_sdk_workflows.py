@@ -256,6 +256,7 @@ def test_a_completed_first_execution_does_not_end_a_running_flow() -> None:
     assert server.sleeps == []
     result = run.wait(poll_interval_seconds=1)
     assert (result.status, result.succeeded) == ("completed", True)
+    assert result.run.executions is not None
     assert [e.execution_id for e in result.run.executions] == ["exec-1", "exec-2"]
 
 

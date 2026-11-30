@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.repository import MongoTaskResultHistoryRepository
@@ -1398,7 +1398,7 @@ class ExecutionRuntime:
     @contextlib.contextmanager
     def owned_execution(
         self, qids: list[str], *, connect_backend: bool = True
-    ) -> Iterator[ExecutionRuntime]:
+    ) -> Generator[ExecutionRuntime, None, None]:
         """Open this owner's Execution for ``qids`` and close it however the block ends.
 
         Success completes the Execution (chip history, GitHub push). An exception
@@ -1418,7 +1418,7 @@ class ExecutionRuntime:
             raise
 
     @contextlib.contextmanager
-    def transform_execution(self) -> Iterator[ExecutionService]:
+    def transform_execution(self) -> Generator[ExecutionService, None, None]:
         """Record a transform step in its own Execution, without hardware.
 
         Opens the step's Execution under the next execution ID (the reserved one
@@ -1741,7 +1741,7 @@ class ExecutionRuntime:
 
 
 @contextlib.contextmanager
-def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Iterator[ExecutionRuntime]:
+def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRuntime, None, None]:
     """Run as an isolated worker of ``spec``'s owner for ``qids``.
 
     The worker inherits every measurement setting and the MUX mapping of its

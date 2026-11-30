@@ -242,7 +242,11 @@ def _request(action_id: str | None = None, key: str = "int-1", **overrides: Any)
     return CreateAgentInterventionRequest.model_validate(body)
 
 
-def _create(interventions: AgentInterventionService, session_id: str, body=None):
+def _create(
+    interventions: AgentInterventionService,
+    session_id: str,
+    body: CreateAgentInterventionRequest,
+):
     response = interventions.create_intervention(
         project_id=PROJECT, session_id=session_id, username="tester", body=body
     )

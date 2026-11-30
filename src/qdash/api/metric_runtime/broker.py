@@ -55,7 +55,7 @@ from qdash.api.services.metrics_service import (
 from qdash.common.config.metrics import load_metrics_config
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from qdash.api.services.metrics_service import MetricsService
     from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
@@ -98,7 +98,7 @@ class BrokerHandler(Protocol):
 
 
 @contextlib.contextmanager
-def data_timeout(timeout: float) -> Iterator[None]:
+def data_timeout(timeout: float) -> Generator[None, None, None]:
     """Bound every pymongo operation in the block by ``timeout`` seconds.
 
     Raises :class:`BrokerTimeoutError` before any query when less than

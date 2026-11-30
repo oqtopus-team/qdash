@@ -33,7 +33,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
 
 import yaml
 
@@ -276,7 +276,8 @@ class _ProfileYamlLoader(yaml.SafeLoader):
                         key_node.start_mark,
                     )
                 seen.add(key)
-        return super().construct_mapping(node, deep=deep)  # type: ignore[arg-type]
+        # SafeConstructor rejects any other node kind with a ConstructorError.
+        return super().construct_mapping(cast("yaml.MappingNode", node), deep=deep)
 
     def construct_core_bool(self, node: yaml.ScalarNode) -> bool:
         return str(self.construct_scalar(node)).lower() == "true"

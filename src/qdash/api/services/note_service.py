@@ -1172,7 +1172,7 @@ class NoteService:
     # ---------- note-event feed (audit log / knowledge view) ----------
 
     @staticmethod
-    def _event_to_response(doc) -> NoteEventResponse:  # type: ignore[no-untyped-def]
+    def _event_to_response(doc) -> NoteEventResponse:
         return NoteEventResponse(
             project_id=doc.project_id,
             chip_id=doc.chip_id,

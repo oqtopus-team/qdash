@@ -907,8 +907,8 @@ class QubexTask(BaseTask):
         if param is None or param.value is None:
             raise ValueError(f"Parameter {param_name} not found or not loaded")
         # ParameterModel has .value, RunParameterModel has .get_value()
-        if hasattr(param, "get_value"):
-            return float(param.get_value())
+        if callable(get_value := getattr(param, "get_value", None)):
+            return float(get_value())
         return float(param.value)
 
     def _get_readout_amplitude_value(self) -> float:

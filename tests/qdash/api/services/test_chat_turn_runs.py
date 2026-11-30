@@ -749,7 +749,7 @@ async def test_a_claim_that_fails_reports_that_the_chat_was_not_saved(
     assert chat_turn_runs.running(USER, SESSION, "r1") is None
     [record] = [r for r in caplog.records if r.name == chat_turn_runs.logger.name]
     assert record.getMessage() == "Could not record the start of turn r1"
-    assert record.exc_info is not None
+    assert record.exc_info
     assert isinstance(record.exc_info[1], RuntimeError)
 
 

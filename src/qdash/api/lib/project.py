@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Path, status
 
@@ -77,8 +77,7 @@ def _get_membership(
     project_id: str, username: str, user_id: str | None
 ) -> ProjectMembershipDocument | None:
     """Get active membership for user in project."""
-    result = ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
-    return cast("ProjectMembershipDocument | None", result)
+    return ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
 
 
 def _check_permission(

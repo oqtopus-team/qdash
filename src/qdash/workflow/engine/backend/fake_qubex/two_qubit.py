@@ -1,6 +1,5 @@
 """Cross-resonance, ZX90/CNOT, and Bell-state emulation for ``FakeExperiment``."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

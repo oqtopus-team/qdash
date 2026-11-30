@@ -236,7 +236,7 @@ def test_save_correction_figure_persists_marker_artifacts(tmp_path) -> None:
     request = _request(correction_point={"x": 9.95, "y": -25.0})
 
     png_paths, json_paths = ManualUpdateService._save_correction_figure(
-        source_doc=_source(json_figure_path=[str(source_path)]),  # type: ignore[arg-type]
+        source_doc=_source(json_figure_path=[str(source_path)]),  # ty: ignore[invalid-argument-type]
         request=request,
     )
 

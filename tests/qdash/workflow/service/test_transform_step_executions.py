@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -231,8 +231,8 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     assert results["transforms"]["filter_by_t1"] == by_metric
     assert results["candidate_couplings"] == ["0-4"]
     # The transforms ran no hardware: only the calibration step closed with publication.
-    assert ExecutionRuntime._update_chip_history.call_count == 1  # type: ignore[attr-defined]
-    assert ExecutionRuntime._push_to_github_if_configured.call_count == 1  # type: ignore[attr-defined]
+    assert cast("MagicMock", ExecutionRuntime._update_chip_history).call_count == 1
+    assert cast("MagicMock", ExecutionRuntime._push_to_github_if_configured).call_count == 1
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -325,9 +325,9 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     assert outcome["groups"] == [] and outcome["output_couplings"] == []
     assert outcome["message"] == "Fewer than 2 candidate qubits (1)"
     assert results["candidate_couplings"] == []
-    ExecutionRuntime._update_chip_history.assert_not_called()  # type: ignore[attr-defined]
-    ExecutionRuntime._push_to_github_if_configured.assert_not_called()  # type: ignore[attr-defined]
-    ExecutionRuntime.record_stage_result.assert_not_called()  # type: ignore[attr-defined]
+    cast("MagicMock", ExecutionRuntime._update_chip_history).assert_not_called()
+    cast("MagicMock", ExecutionRuntime._push_to_github_if_configured).assert_not_called()
+    cast("MagicMock", ExecutionRuntime.record_stage_result).assert_not_called()
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 

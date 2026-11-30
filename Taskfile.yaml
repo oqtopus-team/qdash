@@ -611,7 +611,7 @@ tasks:
 
   check-lane-python-after-sync:
     internal: true
-    # The lint and generator checks and the slow Fern checks run beside the tests and mypy.
+    # The lint and generator checks and the slow Fern checks run beside the tests and ty.
     deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated]
 
   check-lint-python:
@@ -637,11 +637,11 @@ tasks:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
       # Same tests as ci-test, without coverage instrumentation or reports. -q keeps the
-      # grouped log to the failures instead of a line per test. No test uses the coverage,
-      # mypy, or typeguard plugins; not loading them saves each xdist worker about 0.6 s.
+      # grouped log to the failures instead of a line per test. No test uses the coverage or
+      # typeguard plugins; not loading them saves each xdist worker about 0.6 s.
       - >-
         uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}}
-        -q --tb=short -p no:cov -p no:mypy -p no:typeguard
+        -q --tb=short -p no:cov -p no:typeguard
 
   check-lane-typescript:
     internal: true
@@ -675,9 +675,9 @@ tasks:
       - uv run ruff format --check .
 
   ci-typecheck:
-    desc: Run mypy type checking
+    desc: Run ty type checking
     cmds:
-      - uv run mypy src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration clients/python/tests sdks/python/tests tests
+      - uv run ty check src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration clients/python/tests sdks/python/tests tests
 
   ci-test:
     desc: Run all tests with coverage

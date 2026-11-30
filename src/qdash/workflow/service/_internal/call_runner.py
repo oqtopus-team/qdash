@@ -52,9 +52,10 @@ _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 
 def format_exception_details(e: BaseException) -> str:
     """Format exception details, including sub-exceptions for ExceptionGroup."""
-    if hasattr(e, "exceptions"):
+    sub_exceptions = getattr(e, "exceptions", None)
+    if sub_exceptions is not None:
         parts = [f"{e}"]
-        for i, sub_exc in enumerate(e.exceptions, 1):
+        for i, sub_exc in enumerate(sub_exceptions, 1):
             tb_str = "".join(
                 traceback.format_exception(type(sub_exc), sub_exc, sub_exc.__traceback__)
             )

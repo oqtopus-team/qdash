@@ -57,7 +57,7 @@ from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     import numpy.typing as npt
     import plotly.graph_objs as go
@@ -299,7 +299,7 @@ def _invalid_parameters(task_name: str) -> HTTPException:
 
 
 @contextmanager
-def _analysis_errors(source: _ReanalysisSource) -> Iterator[None]:
+def _analysis_errors(source: _ReanalysisSource) -> Generator[None, None, None]:
     """Report an analysis that cannot run on an inline figure as HTTP 422.
 
     The estimators raise ``ValueError`` and similar on degenerate grids. For a

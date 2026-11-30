@@ -19,7 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +195,7 @@ class YamlParamsUpdater:
     def _resolve_params_dir(self) -> Path | None:
         return self._params_dir
 
-    def _resolve_qubit_label(self, _qid: str) -> str | None:
+    def _resolve_qubit_label(self, qid: str) -> str | None:
         return self._label
 
     def _file_lock(self, path: Path) -> FileLock:
@@ -205,7 +205,7 @@ class YamlParamsUpdater:
         return self._locks[path]
 
     @contextlib.contextmanager
-    def applied(self, qid: str, parameters: dict[str, Any]) -> Iterator[None]:
+    def applied(self, qid: str, parameters: dict[str, Any]) -> Generator[None, None, None]:
         """Hold target locks through verification and the caller's DB commit.
 
         Unmapped diagnostic outputs stay in the database. Restore the original
@@ -243,7 +243,7 @@ class YamlParamsUpdater:
                     raise RuntimeError("Manual update failed and YAML rollback failed") from exc
                 raise
 
-    def snapshot(self, _qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
+    def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
         """Capture mapped files, using None for files that do not yet exist."""
         params_dir = self._resolve_params_dir()
         if params_dir is None:

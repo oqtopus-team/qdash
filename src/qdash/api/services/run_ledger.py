@@ -123,7 +123,7 @@ def pipeline_request_hash(
 
 def _run_name(run_name: str | Callable[[Any], str], validated: Any) -> str:
     """The run's display name, derived from the validated request when given as a function."""
-    return run_name(validated) if callable(run_name) else run_name
+    return run_name if isinstance(run_name, str) else run_name(validated)
 
 
 @dataclass(frozen=True)

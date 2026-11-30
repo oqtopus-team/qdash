@@ -19,6 +19,7 @@ from qdash.sdk._runs import FLOW_TERMINAL_STATUSES
 from qdash.sdk.errors import QDashConfigError, QDashNotFoundError
 
 if TYPE_CHECKING:
+    import builtins
     from collections.abc import Mapping
 
     from qdash.sdk._config import QDashConfig
@@ -392,7 +393,7 @@ class Workflows:
         self._executions = executions
         self._project_id = project_id
 
-    def list(self) -> list[FlowSummary]:
+    def list(self) -> builtins.list[FlowSummary]:
         """Summaries of the workflows registered in the session's project."""
         with api_errors():
             response = self._api.flow.list_flows(request_options=read_options(self._config))
