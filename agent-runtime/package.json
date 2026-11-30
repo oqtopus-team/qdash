@@ -7,7 +7,7 @@
     "start": "bun src/server.ts",
     "test": "bun test",
     "test:parallel": "bun scripts/run-tests.mjs",
-    "check": "tsc --noEmit"
+    "check": "tsgo --noEmit"
   },
   "dependencies": {
     "@earendil-works/chord": "1.7.0",
@@ -21,9 +21,10 @@
     "yaml": "^2.8.0"
   },
   "devDependencies": {
+    "@oqtopus-team/pi-qcaleval": "workspace:*",
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.0",
-    "@oqtopus-team/pi-qcaleval": "workspace:*"
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "typescript": "^5.8.0"
   },
   "engines": {
     "bun": ">=1.4.0"

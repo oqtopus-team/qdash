@@ -41,8 +41,9 @@ def _budget(cpus: int, memory_gib: float, **env: str) -> tuple[str, int, int, in
         (16, 32.0, ("standard", 2, 6, 4)),
         (32, 40.0, ("standard", 2, 6, 4)),
         (12, 128.0, ("standard", 2, 6, 4)),
-        (16, 64.0, ("high", 0, 12, 8)),
-        (32, 512.0, ("high", 0, 12, 16)),
+        (16, 64.0, ("high", 0, 7, 8)),
+        (32, 512.0, ("high", 0, 14, 16)),
+        (64, 512.0, ("high", 0, 14, 16)),
     ],
 )
 def test_auto_profile_follows_cpus_and_memory(
@@ -51,9 +52,20 @@ def test_auto_profile_follows_cpus_and_memory(
     assert _budget(cpus, memory_gib) == expected
 
 
+@pytest.mark.parametrize(
+    ("cpus", "memory_gib", "standalone", "in_lanes"),
+    [(16, 64.0, 8, 5), (32, 512.0, 16, 10), (64, 512.0, 16, 10), (16, 32.0, 4, 4)],
+)
+def test_vitest_shares_the_cpus_with_pytest_only_in_task_check_lanes(
+    cpus: int, memory_gib: float, standalone: int, in_lanes: int
+) -> None:
+    assert cr.compute(cpus, memory_gib, {}).vitest_workers == standalone
+    assert cr.compute(cpus, memory_gib, {}, lanes=True).vitest_workers == in_lanes
+
+
 def test_profile_override_replaces_detection() -> None:
     assert _budget(32, 512.0, QDASH_CHECK_PROFILE="low") == ("low", 1, 4, 2)
-    assert _budget(4, 8.0, QDASH_CHECK_PROFILE="High") == ("high", 0, 4, 2)
+    assert _budget(4, 8.0, QDASH_CHECK_PROFILE="High") == ("high", 0, 2, 2)
 
 
 def test_individual_overrides_win_over_the_profile() -> None:

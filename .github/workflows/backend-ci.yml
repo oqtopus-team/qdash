@@ -120,6 +120,17 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-packages --all-groups
 
+      # mypy re-checks only the modules whose sources or dependencies changed since the
+      # restored cache; a cache from an older commit or lock file is still a valid start.
+      - name: Cache mypy results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mypy_cache
+          key: mypy-${{ runner.os }}-py3.11-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ github.sha }}
+          restore-keys: |
+            mypy-${{ runner.os }}-py3.11-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
+            mypy-${{ runner.os }}-py3.11-
+
       - name: Run type check
         run: task ci-typecheck
 

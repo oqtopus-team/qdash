@@ -66,6 +66,8 @@ function session(
 const spec = { spec_version: 2, targets: qubitTargets(["0"]), steps: [customOneQubit({ tasks: [{ name: "CheckT1" }] })] };
 const hang = (request: Request) =>
   new Promise<Response>((_resolve, reject) => {
+    // A short timeout can fire before the handler runs, and an aborted signal fires no event.
+    if (request.signal.aborted) reject(request.signal.reason);
     request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
   });
 
