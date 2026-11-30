@@ -9,9 +9,10 @@ license: Apache-2.0
 Two-qubit calibration builds a ZX90 gate for each directed (control, target) coupling and
 validates it. Every template runs the same chain on each pair: `CheckCrossResonance`,
 `CreateZX90`, `CheckZX90`, `CheckBellState`, `CheckBellStateTomography`,
-`Check2QGateCoherenceLimit`, and `ZX90InterleavedRandomizedBenchmarking`
+`Check2QGateCoherenceLimit`, and `ZX90InterleavedRandomizedBenchmarkingV2`
 (`fast_full_calibration` omits the coherence limit). The templates differ in who chooses the
-pairs, their direction, and their grouping.
+pairs, their direction, and their grouping. The paired benchmark requires an active readout
+classifier for each qubit.
 
 Before planning or execution, load the `qdash` skill for the shared execution paths and
 approval scope. In the hosted Agent, call `read_skill` with `name: "qdash"`; in pi CLI,
@@ -68,7 +69,8 @@ scheduled. A failed task stops that pair's later tasks; other pairs continue.
 
 `completed` is an execution status. Judge quality from the outputs that task knowledge explains:
 CR parameters and `zx_rotation_rate`, `zx90_gate_time`, `bell_state_fidelity`,
-`two_qubit_gate_coherence_limit`, and `zx90_gate_fidelity` with its error. Use
+`two_qubit_gate_coherence_limit`, and `zx90_gate_fidelity_v2` with its bootstrap error. For
+saved flows that call the original benchmark, read `zx90_gate_fidelity`. Use
 `qdash_analyze_figure_json` before reading raw Plotly figures, and compare only with history from
 the same cooldown.
 

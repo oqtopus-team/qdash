@@ -110,7 +110,10 @@ FULL_1Q_TASKS_AFTER_CHECK: list[TaskCall] = [
     TaskCall(name="CheckT2EchoAverage"),
     TaskCall(name="Check1QGateCoherenceLimit"),
     TaskCall(name="RandomizedBenchmarking"),
-    TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+    TaskCall(
+        name="X90InterleavedRandomizedBenchmarkingV2",
+        run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+    ),
 ]
 
 # The check pass and the full pass both run Rabi and the HPI/PI pulse creation,
@@ -140,7 +143,10 @@ FULL_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellState"),
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
-    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    TaskCall(
+        name="ZX90InterleavedRandomizedBenchmarkingV2",
+        run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    ),
 ]
 
 CONFIGURE_CALL = TaskCall(name="Configure")

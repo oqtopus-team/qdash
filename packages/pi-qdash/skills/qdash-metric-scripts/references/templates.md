@@ -22,9 +22,9 @@ ratios and differences.
 
 One pair metric, `zx90_median` ("Median ZX90 gate fidelity", unit `%`, `hops=(1,)`):
 
-- Reads `ctx.data["zx90_gate_fidelity"][pair].history()` for the directed coupling over the
-  period. Excluded results are skipped; there is no reverse-direction fallback, so `0>1` and
-  `1>0` are separate cells with their own observations.
+- Reads the metric selected by `fidelity_metric` for the directed coupling over the period.
+  It defaults to `zx90_gate_fidelity`. Select `zx90_gate_fidelity_v2` for paired IRB.
+  Excluded results are skipped. Each direction has its own observations.
 - Takes the median of the raw observations (`statistics.median`), converted to percent.
 - Returns `CellResult(median, assessment={"label": "median of n", "count": n, "checks":
   [samples, min, max, latest timestamp]})`.
@@ -49,8 +49,9 @@ then save the script and add a `metric_script` panel (`view: "map"` or `"table"`
 One series pair metric, `zx90_daily_trend` ("ZX90 gate fidelity trend", unit `%`, `hops=(1,)`,
 `result="series"`), for "daily or weekly median ZX90 over a period" requests:
 
-- Reads `ctx.data["zx90_gate_fidelity"][pair].history()` once per selected directed pair over
-  the period; excluded results are skipped and there is no reverse-direction fallback.
+- Reads the metric selected by `fidelity_metric` once per selected directed pair over the
+  period. It defaults to `zx90_gate_fidelity` and also accepts `zx90_gate_fidelity_v2`.
+  Excluded results are skipped. Each direction has its own observations.
 - Splits the period with `time_bins(ctx.start, ctx.end, interval)`: UTC days, or ISO weeks
   starting Monday 00:00 UTC. The first and last bins are clipped to the period and their
   reason says `partial bin`.

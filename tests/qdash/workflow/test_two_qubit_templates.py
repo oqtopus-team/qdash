@@ -32,8 +32,12 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
     )
 
     assert names(result["steps"][1].tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
-    # The CR search example is commented out, so every call uses the task defaults.
-    assert all(call.effective_settings({}) == settings() for call in result["steps"][1].tasks)
+    calls = result["steps"][1].tasks
+    assert all(call.effective_settings({}) == settings() for call in calls[:-1])
+    assert calls[-1].name == "ZX90InterleavedRandomizedBenchmarkingV2"
+    assert calls[-1].effective_settings({}) == settings(
+        run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)}
+    )
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -64,7 +68,11 @@ def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None
     assert step.execution_mode == "automatic" and step.max_parallel_ops == 10
     assert names(step.tasks) == names(two_qubit_pairs_module.TWO_QUBIT_PAIRS_TASKS)
     assert step.tasks is not None
-    assert all(call.effective_settings({}) == settings() for call in step.tasks)
+    assert all(call.effective_settings({}) == settings() for call in step.tasks[:-1])
+    assert step.tasks[-1].name == "ZX90InterleavedRandomizedBenchmarkingV2"
+    assert step.tasks[-1].effective_settings({}) == settings(
+        run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)}
+    )
     assert "task_parameters" not in result["kwargs"]
 
 

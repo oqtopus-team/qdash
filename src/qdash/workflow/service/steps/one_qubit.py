@@ -435,7 +435,7 @@ class OneQubitFineTune(_OneQubitStep):
     """Advanced 1-qubit calibration step.
 
     Executes FULL_1Q_TASKS_AFTER_CHECK: DRAG pulses, ReadoutClassification,
-    RandomizedBenchmarking, X90InterleavedRandomizedBenchmarking.
+    RandomizedBenchmarking, X90InterleavedRandomizedBenchmarkingV2.
 
     Requires: candidate_qids (optional, uses targets if not available)
     Provides: one_qubit_fine_tune
@@ -525,9 +525,15 @@ class OneQubitFineTune(_OneQubitStep):
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""
         metrics = {}
-        if (
-            value := _metric(raw, "X90InterleavedRandomizedBenchmarking", "x90_gate_fidelity")
-        ) is not None:
+        fidelity = latest_call_output(
+            raw,
+            "X90InterleavedRandomizedBenchmarkingV2",
+            fallback_task_name="X90InterleavedRandomizedBenchmarking",
+        )
+        value = normalize_metric_value(
+            fidelity.get("x90_gate_fidelity_v2", fidelity.get("x90_gate_fidelity"))
+        )
+        if value is not None:
             metrics["x90_fidelity"] = value
         if (value := _metric(raw, "RandomizedBenchmarking", "fidelity")) is not None:
             metrics["rb_fidelity"] = value

@@ -19,13 +19,18 @@ NOT_ENOUGH = "#737373"
     target="pair",
     hops=(1,),
     parameters={
+        "fidelity_metric": Parameter(
+            default="zx90_gate_fidelity",
+            choices=["zx90_gate_fidelity", "zx90_gate_fidelity_v2"],
+            label="Benchmark metric",
+        ),
         "min_samples": Parameter(default=3, min=1, step=1, label="Minimum observations"),
     },
     legend=Legend.continuous([(90, "#dc2626"), (97, "#d97706"), (99, "#2563eb")]),
 )
 def zx90_median(pair, ctx):
     # Directed: the coupling "source-target" only, no reverse-direction fallback.
-    history = ctx.data["zx90_gate_fidelity"][pair].history()
+    history = ctx.data[ctx.params["fidelity_metric"]][pair].history()
     values = [point.value.to("percent").magnitude for point in history]
     count = len(values)
     if count < ctx.params["min_samples"]:

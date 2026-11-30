@@ -24,6 +24,11 @@ from qdash_metrics import Parameter, SeriesPoint, SeriesResult, metric, time_bin
     hops=(1,),
     result="series",
     parameters={
+        "fidelity_metric": Parameter(
+            default="zx90_gate_fidelity",
+            choices=["zx90_gate_fidelity", "zx90_gate_fidelity_v2"],
+            label="Benchmark metric",
+        ),
         "interval": Parameter(default="day", choices=["day", "week"], label="Time bin (UTC)"),
         "min_samples": Parameter(default=1, min=1, step=1, label="Minimum observations per bin"),
         "min_valid": Parameter(default=0.0, min=0, max=100, unit="%", label="Lowest valid value"),
@@ -37,7 +42,7 @@ def zx90_daily_trend(pair, ctx):
     if low > high:
         raise ValueError("min_valid must not exceed max_valid")
     # Directed: the coupling "source-target" only, no reverse-direction fallback.
-    history = ctx.data["zx90_gate_fidelity"][pair].history()
+    history = ctx.data[ctx.params["fidelity_metric"]][pair].history()
     points = []
     out_of_range = 0
     for time_bin in time_bins(ctx.start, ctx.end, ctx.params["interval"]):
