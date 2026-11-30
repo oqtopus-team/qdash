@@ -205,9 +205,7 @@ class ChipService:
             qids=qids,
             task_names=task_names,
         ):
-            qid = result.qid if hasattr(result, "qid") else ""
-            name = result.name if hasattr(result, "name") else ""
-            task_results.setdefault(qid, {}).setdefault(name, result)
+            task_results.setdefault(result.qid, {}).setdefault(result.name, result)
         return task_results
 
     def _mux_mapping(self, project_id: str, chip_id: str) -> MuxMapping:
@@ -277,32 +275,22 @@ class ChipService:
                 if result is None:
                     task_result = MuxTask(name=task_name)
                 else:
-                    # Get status with proper default value
-                    status = getattr(result, "status", None)
-                    if status is None:
-                        status = "pending"
-                    elif hasattr(status, "value"):
-                        # Handle enum-like status
-                        status = str(status.value)
-                    else:
-                        status = str(status)
-
                     task_result = MuxTask(
-                        task_id=getattr(result, "task_id", None),
-                        name=getattr(result, "name", task_name),
-                        status=status,
-                        message=getattr(result, "message", None),
-                        input_parameters=getattr(result, "input_parameters", None),
-                        output_parameters=getattr(result, "output_parameters", None),
-                        output_parameter_names=getattr(result, "output_parameter_names", None),
-                        note=getattr(result, "note", None),
-                        figure_path=getattr(result, "figure_path", None),
-                        json_figure_path=getattr(result, "json_figure_path", None),
-                        raw_data_path=getattr(result, "raw_data_path", None),
-                        start_at=getattr(result, "start_at", None),
-                        end_at=getattr(result, "end_at", None),
-                        elapsed_time=getattr(result, "elapsed_time", None),
-                        task_type=getattr(result, "task_type", None),
+                        task_id=result.task_id,
+                        name=result.name,
+                        status=result.status,
+                        message=result.message,
+                        input_parameters=result.input_parameters,
+                        output_parameters=result.output_parameters,
+                        output_parameter_names=result.output_parameter_names,
+                        note=result.note,
+                        figure_path=result.figure_path,
+                        json_figure_path=result.json_figure_path,
+                        raw_data_path=result.raw_data_path,
+                        start_at=result.start_at,
+                        end_at=result.end_at,
+                        elapsed_time=result.elapsed_time,
+                        task_type=result.task_type,
                     )
                 detail[qid][task_name] = task_result
 

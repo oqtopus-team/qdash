@@ -9,7 +9,10 @@ import {
   executionListProblems,
   type CooldownResponse,
   type DownloadedFile,
+  type ExecutionComparisonResponse,
+  type ForumPostResponse,
   type TaskResultFigureOptions,
+  type TaskResultResponse,
 } from "./lib/qdash-connection.js";
 import type { QDashQueryValue } from "@oqtopus-team/qdash-sdk";
 import { Text, truncateToWidth } from "@earendil-works/pi-tui";
@@ -24,7 +27,7 @@ import { forumDetailComponent, forumDetailLines, forumListLines, forumPostTitle,
 import { hostModelIdentity } from "./lib/host-model.js";
 import { investigationContextSummary, validateInvestigationContext, type TimeseriesInvestigationContext } from "./lib/investigation-context.js";
 import { executionPagePath, forumPostPagePath, qdashObjectLinks, qdashWebBaseUrl, qdashWebUrl, safeConfig, withQDashLinks } from "./lib/links.js";
-import { arrayFromPayload, compactItems, firstNumber, firstString, formatItem, payloadTotal, shortId, statusIcon } from "./lib/payload.js";
+import { arrayFromPayload, compactItems, firstString, formatItem, payloadTotal, shortId, statusIcon } from "./lib/payload.js";
 import { toFigureToolResult, toTextToolResult, toToolResult } from "./lib/results.js";
 import { ansi, boxLinesToWidth, boxed, formatNumber, textComponent } from "./lib/render.js";
 import { resolvePipelinePlanPreview } from "./lib/pipeline-plan-preview.js";
@@ -200,10 +203,10 @@ function contextStatusLine(theme?: Theme): string {
   const sessionText = `${dim("agent")} ${currentContext.agentSessionId ? success(session) : dim(session)}`;
   return [
     `${accent("◆")} ${accent("QDash")}`,
-    `👤 ${profileText}`,
+    profileText,
     `${accent("▣")} ${chipText}`,
-    `🎯 ${targetText}`,
-    `🤖 ${sessionText}`,
+    targetText,
+    sessionText,
   ].join(dim("  │  "));
 }
 
@@ -432,12 +435,11 @@ type TaskResultFigureFile = DownloadedFile & {
 async function taskResultFigure(
   client: QDashConnection,
   taskId: string,
-  task: Record<string, unknown>,
+  task: Pick<TaskResultResponse, "figure_path" | "json_figure_path">,
   options: TaskResultFigureOptions = {},
 ): Promise<TaskResultFigureFile> {
-  const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
-  const figurePaths = strings(task.figure_path);
-  const jsonFigurePaths = strings(task.json_figure_path);
+  const figurePaths = task.figure_path;
+  const jsonFigurePaths = task.json_figure_path;
   const paths = options.preferJson && jsonFigurePaths.length > 0 ? jsonFigurePaths : figurePaths;
   const index = options.index ?? 0;
   const path = paths[index];
@@ -477,14 +479,6 @@ function parameterValueRecord(value: unknown): Record<string, number | string | 
     if (typeof candidate === "number" || typeof candidate === "string" || typeof candidate === "boolean" || candidate === null) output[key] = candidate;
   }
   return output;
-}
-
-function firstStringField(object: Record<string, unknown>, keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = object[key];
-    if (typeof value === "string" && value) return value;
-  }
-  return undefined;
 }
 
 /**
@@ -1111,11 +1105,11 @@ function degradationReportLines(report: DegradationReport, color = false): strin
 type CalibrationValidation = {
   context: { profile?: string; chipId?: string; webBaseUrl: string };
   taskId: string;
-  task: Record<string, unknown>;
+  task: TaskResultResponse;
   status: "passed" | "failed" | "needs_review" | "unknown";
   gates: Array<{ name: string; passed: boolean; detail: string }>;
   figurePaths: string[];
-  comparison?: unknown;
+  comparison?: ExecutionComparisonResponse;
   next: string;
   links: Record<string, string>;
 };
@@ -1123,15 +1117,14 @@ type CalibrationValidation = {
 async function buildCalibrationValidation(params: { profile?: string; configPath?: string; useEnv?: boolean; taskId: string; beforeExecutionId?: string }): Promise<CalibrationValidation> {
   params = applyQDashContext(params);
   const client = await makeClient(params);
-  const task = await client.getTaskResult(params.taskId) as unknown as Record<string, unknown>;
-  const status = firstString(task, ["status"])?.toLowerCase() ?? "unknown";
+  const task = await client.getTaskResult(params.taskId);
+  const status = task.status ? task.status.toLowerCase() : "unknown";
   const figurePaths = taskFigurePaths(task, 20);
-  const afterExecutionId = firstString(task, ["execution_id", "executionId"]);
+  const afterExecutionId = task.execution_id;
   const comparison = params.beforeExecutionId && afterExecutionId
     ? await client.compareExecutions(params.beforeExecutionId, afterExecutionId).catch(() => undefined)
     : undefined;
-  const comparisonRecord = comparison as unknown as Record<string, unknown> | undefined;
-  const changedParameters = comparisonRecord ? firstNumber(comparisonRecord, ["changed_count"]) ?? (Array.isArray(comparisonRecord.changed_parameters) ? (comparisonRecord.changed_parameters as unknown[]).length : undefined) : undefined;
+  const changedParameters = comparison?.changed_parameters.length;
   const gates = [
     { name: "task completed", passed: ["completed", "success", "succeeded"].includes(status), detail: status },
     { name: "figures available", passed: figurePaths.length > 0, detail: figurePaths.length ? `${figurePaths.length} figure(s)` : "no figures attached" },
@@ -1146,7 +1139,7 @@ async function buildCalibrationValidation(params: { profile?: string; configPath
       ? "Stop the recovery sequence; inspect the task message and figures before another operational action."
       : "Review the figures and execution comparison before treating this result as authoritative.";
   return {
-    context: { profile: params.profile ?? currentContext.profile, chipId: firstString(task, ["chip_id", "chipId"]) ?? currentContext.chipId, webBaseUrl: qdashWebBaseUrl(client) },
+    context: { profile: params.profile ?? currentContext.profile, chipId: task.chip_id || currentContext.chipId, webBaseUrl: qdashWebBaseUrl(client) },
     taskId: params.taskId,
     task,
     status: validationStatus,
@@ -1154,7 +1147,7 @@ async function buildCalibrationValidation(params: { profile?: string; configPath
     figurePaths,
     comparison,
     next,
-    links: qdashObjectLinks(client, task),
+    links: qdashObjectLinks(client, { task_id: task.task_id, execution_id: task.execution_id, chip_id: task.chip_id }),
   };
 }
 
@@ -1165,14 +1158,14 @@ function calibrationValidationLines(validation: CalibrationValidation, color = f
   const statusText = color ? ansi(statusColor, validation.status) : validation.status;
   return boxed(`QDash Calibration Validation ${shortId(validation.taskId, 16)}`, [
     `${muted("status")} ${statusText}`,
-    `${muted("task")} ${firstString(validation.task, ["task_name", "name"]) ?? "unknown"}`,
+    `${muted("task")} ${validation.task.task_name || "unknown"}`,
     "",
     accent("Gates"),
     ...validation.gates.map((gate) => `${gate.passed ? "✓" : "✗"} ${gate.name}: ${gate.detail}`),
     "",
     `${accent("next")} ${validation.next}`,
     ...(validation.figurePaths.length ? ["", `${muted("figures")} ${validation.figurePaths.length} (use qdash_get_task_figures)`] : []),
-    ...(validation.comparison ? [`${muted("comparison")} ${firstNumber(validation.comparison as Record<string, unknown>, ["unchanged_count"]) ?? 0} unchanged parameter(s)`] : []),
+    ...(validation.comparison ? [`${muted("comparison")} ${validation.comparison.unchanged_count} unchanged parameter(s)`] : []),
     ...(validation.links.task_result ? [`${muted("task url")} ${validation.links.task_result}`] : []),
   ], color);
 }
@@ -1325,9 +1318,8 @@ function figureApiUrl(path: string): string {
   return `/api/executions/figure?path=${encodeURIComponent(path)}`;
 }
 
-function taskFigurePaths(task: Record<string, unknown>, maxFigures: number): string[] {
-  const paths = task.figure_path;
-  return Array.isArray(paths) ? paths.filter((item): item is string => typeof item === "string").slice(0, maxFigures) : [];
+function taskFigurePaths(task: Pick<TaskResultResponse, "figure_path">, maxFigures: number): string[] {
+  return task.figure_path.slice(0, maxFigures);
 }
 
 type ForumImageReplyParams = {
@@ -1338,14 +1330,14 @@ type ForumImageReplyParams = {
 };
 
 type PreparedForumImageReply = {
-  parent: Record<string, unknown>;
+  parent: ForumPostResponse;
   images: LocalForumImage[];
   title: string;
   preview: string;
 };
 
 async function prepareForumImageReply(client: QDashConnection, params: ForumImageReplyParams): Promise<PreparedForumImageReply> {
-  const parent = await client.getForumPost(params.parentPostId) as unknown as Record<string, unknown>;
+  const parent = await client.getForumPost(params.parentPostId);
   const images = loadLocalForumImages(params.imagePaths);
   const title = params.title ?? `${new Date().toISOString().slice(0, 10)} 追加分析画像`;
   const preview = forumImageReplyPreview(title, images, params.interpretation);
@@ -1361,16 +1353,16 @@ async function createForumImageReply(client: QDashConnection, params: ForumImage
   const content = forumImageReplyContent(prepared.title, uploaded, params.interpretation);
   const parent = prepared.parent;
   const request = {
-    category: firstString(parent, ["category"]) ?? "other",
+    category: parent.category || "other",
     title: null,
     content,
     content_blocks: [],
     parent_id: params.parentPostId,
-    chip_id: firstString(parent, ["chip_id", "chipId"]),
-    target_type: firstString(parent, ["target_type", "targetType"]),
-    target_id: firstString(parent, ["target_id", "targetId"]),
-    cooldown_id: firstString(parent, ["cooldown_id", "cooldownId"]),
-    status: firstString(parent, ["status"]) ?? "open",
+    chip_id: parent.chip_id || undefined,
+    target_type: parent.target_type || undefined,
+    target_id: parent.target_id || undefined,
+    cooldown_id: parent.cooldown_id || undefined,
+    status: parent.status || "open",
   };
   const reply = await client.createForumPost(request as never);
   return {
@@ -1382,19 +1374,18 @@ async function createForumImageReply(client: QDashConnection, params: ForumImage
 
 async function buildForumEvidenceReply(client: QDashConnection, params: ForumEvidenceReplyParams) {
   const [parent, task] = await Promise.all([
-    client.getForumPost(params.parentPostId) as unknown as Promise<Record<string, unknown>>,
-    client.getTaskResult(params.taskId) as unknown as Promise<Record<string, unknown>>,
+    client.getForumPost(params.parentPostId),
+    client.getTaskResult(params.taskId),
   ]);
-  const taskName = firstString(task, ["task_name", "taskName"]) ?? "task";
-  const qid = firstString(task, ["qid"]);
-  const couplingId = firstString(task, ["coupling_id", "couplingId"]);
-  const target = couplingId ? `coupling ${couplingId}` : qid ? `Q${qid}` : "target";
-  const executionId = firstString(task, ["execution_id", "executionId"]);
-  const message = firstString(task, ["message"]) ?? "";
-  const chipId = firstString(task, ["chip_id", "chipId"]) ?? firstString(parent, ["chip_id", "chipId"]);
-  const category = firstString(parent, ["category"]) ?? (couplingId ? "coupling" : "qubit");
-  const targetType = firstString(parent, ["target_type", "targetType"]) ?? (couplingId ? "coupling" : qid ? "qubit" : undefined);
-  const targetId = firstString(parent, ["target_id", "targetId"]) ?? couplingId ?? qid;
+  const taskName = task.task_name || "task";
+  const qid = task.qid || undefined;
+  const target = qid ? `Q${qid}` : "target";
+  const executionId = task.execution_id || undefined;
+  const message = task.message ?? "";
+  const chipId = task.chip_id || parent.chip_id || undefined;
+  const category = parent.category || "qubit";
+  const targetType = parent.target_type || (qid ? "qubit" : undefined);
+  const targetId = parent.target_id || qid;
   const title = params.title ?? `${new Date().toISOString().slice(0, 10)} 追加観測: ${target} ${taskName}`;
   const taskUrl = qdashWebUrl(client, `/task-results/${encodeURIComponent(params.taskId)}`);
   const executionUrl = executionId ? qdashWebUrl(client, executionPagePath(executionId, chipId)) : undefined;
@@ -1403,7 +1394,7 @@ async function buildForumEvidenceReply(client: QDashConnection, params: ForumEvi
   const history = params.includeHistory === false ? [] : arrayFromPayload(await client.listTaskResults({
     chipId,
     taskName,
-    qid: qid ?? couplingId,
+    qid,
     limit: params.historyLimit ?? 5,
   })).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
   const historyLines = history
@@ -1443,7 +1434,7 @@ async function buildForumEvidenceReply(client: QDashConnection, params: ForumEvi
     chip_id: chipId,
     target_type: targetType,
     target_id: targetId,
-    status: firstString(parent, ["status"]) ?? "open",
+    status: parent.status || "open",
   };
   return { request, preview: content, parent, task, figures };
 }
@@ -1563,7 +1554,7 @@ async function loadTaskKnowledge(taskName: string, signal?: AbortSignal): Promis
   const client = await makeClient({});
   try {
     return await withAbort(
-      client.getTaskKnowledge(taskName) as unknown as Promise<TaskKnowledgeLike>,
+      client.getTaskKnowledge(taskName),
       signal,
       `Task knowledge for ${taskName}`,
     );
@@ -1983,16 +1974,15 @@ export default function qdashExtension(host: ExtensionAPI) {
     async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; executionIdBefore: string; executionIdAfter: string; color?: boolean }) {
       const client = await makeClient(params);
       const data = await client.compareExecutions(params.executionIdBefore, params.executionIdAfter);
-      const record = data as unknown as Record<string, unknown>;
-      const changed = Array.isArray(record.changed_parameters) ? record.changed_parameters.length : 0;
-      const added = Array.isArray(record.added_parameters) ? record.added_parameters.length : 0;
-      const removed = Array.isArray(record.removed_parameters) ? record.removed_parameters.length : 0;
+      const changed = data.changed_parameters.length;
+      const added = data.added_parameters.length;
+      const removed = data.removed_parameters.length;
       const text = boxed("QDash Execution Comparison", [
         `before ${params.executionIdBefore}`,
         `after  ${params.executionIdAfter}`,
         "",
         `changed ${changed}  added ${added}  removed ${removed}`,
-        `unchanged ${firstNumber(record, ["unchanged_count"]) ?? 0}`,
+        `unchanged ${data.unchanged_count}`,
         "",
         "Read-only comparison. Review changed parameters and validation figures before committing or applying candidates.",
       ], params.color).join("\\n");
@@ -2444,7 +2434,7 @@ export default function qdashExtension(host: ExtensionAPI) {
       const prepared = await prepareForumImageReply(client, params);
       await requireWriteApproval("qdash_create_forum_image_reply", toolCallId, params, ctx, { title: "Upload images and create QDash forum reply?", message: prepared.preview });
       const created = await createForumImageReply(client, params, prepared);
-      const postId = firstString(created.reply as unknown as Record<string, unknown>, ["id"]);
+      const postId = created.reply.id;
       const parentUrl = qdashWebUrl(client, `/forum/posts/${encodeURIComponent(params.parentPostId)}`);
       const text = [`created forum image reply${postId ? ` ${postId}` : ""}`, `parent ${parentUrl}`, "", created.content].join("\n");
       return toTextToolResult(text, created, { tool: "qdash_create_forum_image_reply", url: parentUrl });
@@ -2473,7 +2463,7 @@ export default function qdashExtension(host: ExtensionAPI) {
       const built = await buildForumEvidenceReply(client, params);
       await requireWriteApproval("qdash_create_forum_evidence_reply", toolCallId, params, ctx, { title: "Create QDash forum evidence reply?", message: built.preview });
       const data = await client.createForumPost(built.request as never);
-      const postId = firstString(data as unknown as Record<string, unknown>, ["id"]);
+      const postId = data.id;
       const parentUrl = qdashWebUrl(client, `/forum/posts/${encodeURIComponent(params.parentPostId)}`);
       const text = [`created forum evidence reply${postId ? ` ${postId}` : ""}`, `parent ${parentUrl}`, "", built.preview].join("\n");
       return toTextToolResult(text, { reply: data, preview: built.preview, figures: built.figures }, { tool: "qdash_create_forum_evidence_reply", url: parentUrl });
@@ -2612,7 +2602,7 @@ export default function qdashExtension(host: ExtensionAPI) {
       return toFigureToolResult(figureResultText(details), details, { task, selectedPath: details.path }, details);
     },
     renderResult(result, _options, theme) {
-      return figureComponent(result.details as unknown as FigureDetails, theme);
+      return figureComponent(result.details, theme);
     },
   });
 
@@ -2632,7 +2622,7 @@ export default function qdashExtension(host: ExtensionAPI) {
       return toFigureToolResult(figureResultText(details), details, { path: params.path }, details);
     },
     renderResult(result, _options, theme) {
-      return figureComponent(result.details as unknown as FigureDetails, theme);
+      return figureComponent(result.details, theme);
     },
   });
 
@@ -2653,9 +2643,9 @@ export default function qdashExtension(host: ExtensionAPI) {
       try {
         // The task result is read once for its figure paths and its task name,
         // which evaluation hydration uses to keep figures with their task.
-        const task = await client.getTaskResult(params.taskId) as unknown as Record<string, unknown>;
+        const task = await client.getTaskResult(params.taskId);
         const file = await taskResultFigure(client, params.taskId, task, { index: params.index, preferJson: params.preferJson });
-        const taskName = firstString(task, ["task_name", "taskName", "name"]);
+        const taskName = task.task_name || undefined;
         const bytes = Buffer.from(file.data);
         const mediaType = file.mediaType || mediaTypeForPath(file.path ?? "");
         const details: FigureDetails = {
@@ -2672,15 +2662,16 @@ export default function qdashExtension(host: ExtensionAPI) {
         else details.text = bytes.toString("utf8");
         return toFigureToolResult(figureResultText(details), details, { taskId: params.taskId, figurePaths: details.figurePaths, jsonFigurePaths: details.jsonFigurePaths, selectedPath: details.path }, details);
       } catch (error) {
-        return toTextToolResult(boxed("QDash Task Figures", [
+        const details: FigureDetails = { tool: "qdash_get_task_figures", taskId: params.taskId, path: "", mediaType: "", sizeBytes: 0 };
+        return toFigureToolResult(boxed("QDash Task Figures", [
           `task ${params.taskId}`,
           "",
           errorText(error),
-        ]).join("\n"), { taskId: params.taskId, error: errorText(error) }, { tool: "qdash_get_task_figures", taskId: params.taskId, path: "", mediaType: "", sizeBytes: 0 } satisfies FigureDetails);
+        ]).join("\n"), details, { taskId: params.taskId, error: errorText(error) }, details);
       }
     },
     renderResult(result, _options, theme) {
-      return figureComponent(result.details as unknown as FigureDetails, theme);
+      return figureComponent(result.details, theme);
     },
   });
 
@@ -2741,12 +2732,12 @@ export default function qdashExtension(host: ExtensionAPI) {
     }),
     async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; taskId: string; includeFigures?: boolean; includeFigureAnalysis?: boolean; maxFigures?: number; includeRawTaskResult?: boolean; includeInputs?: boolean; includeMetrics?: boolean }) {
       const client = await makeClient(params);
-      const task = await client.getTaskResult(params.taskId) as unknown as Record<string, unknown>;
+      const task = await client.getTaskResult(params.taskId);
       const figures: Array<Record<string, unknown>> = [];
       const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
       const notes: string[] = [];
-      const figurePaths = Array.isArray(task.figure_path) ? task.figure_path.filter((item): item is string => typeof item === "string") : [];
-      const jsonFigurePaths = Array.isArray(task.json_figure_path) ? task.json_figure_path.filter((item): item is string => typeof item === "string") : [];
+      const figurePaths = task.figure_path;
+      const jsonFigurePaths = task.json_figure_path;
 
       if (params.includeFigureAnalysis !== false) {
         const limit = Math.min(jsonFigurePaths.length, params.maxFigures ?? 1);
@@ -2782,27 +2773,28 @@ export default function qdashExtension(host: ExtensionAPI) {
         }
       }
 
-      const couplingId = firstStringField(task, ["coupling_id", "couplingId", "qid"]);
-      const qid = firstStringField(task, ["qid"]);
+      const qid = task.qid || undefined;
+      const couplingId = qid?.includes("-") ? qid : undefined;
+      const taskName = task.task_name || undefined;
       const runParameters = recordedParameters(task.run_parameters);
       const evidence: CalibrationEvidence = {
         id: params.taskId,
         source: "external",
         target: {
-          kind: couplingId && couplingId.includes("-") ? "coupling" : qid ? "qubit" : "system",
-          id: couplingId ?? qid,
-          couplingId: couplingId && couplingId.includes("-") ? couplingId : undefined,
-          qids: qid && !qid.includes("-") ? [qid] : undefined,
-          chipId: firstStringField(task, ["chip_id", "chipId"]),
+          kind: couplingId ? "coupling" : qid ? "qubit" : "system",
+          id: qid,
+          couplingId,
+          qids: qid && !couplingId ? [qid] : undefined,
+          chipId: task.chip_id || undefined,
         },
         task: {
-          name: firstStringField(task, ["task_name", "taskName", "name"]),
-          objective: `Evaluate QDash calibration task ${firstStringField(task, ["task_name", "taskName", "name"]) ?? params.taskId}`,
-          backend: firstStringField(task, ["backend", "chip_id", "chipId"]),
-          startedAt: firstStringField(task, ["start_at", "startAt"]),
-          completedAt: firstStringField(task, ["end_at", "endAt"]),
-          status: firstStringField(task, ["status"]),
-          message: typeof task.message === "string" && task.message.trim() ? task.message.trim() : undefined,
+          name: taskName,
+          objective: `Evaluate QDash calibration task ${taskName ?? params.taskId}`,
+          backend: task.chip_id || undefined,
+          startedAt: task.start_at || undefined,
+          completedAt: task.end_at || undefined,
+          status: task.status || undefined,
+          message: task.message?.trim() || undefined,
         },
         metrics: parameterValueRecord(task.output_parameters),
         parameters: { ...parameterValueRecord(task.input_parameters), ...parameterValueRecord(task.run_parameters) },
@@ -2812,7 +2804,7 @@ export default function qdashExtension(host: ExtensionAPI) {
         metricRecords: recordedParameters(task.output_parameters),
         figures: figures.length ? figures : undefined,
         notes: [
-          typeof task.message === "string" ? `Task message: ${task.message}` : undefined,
+          task.message !== undefined ? `Task message: ${task.message}` : undefined,
           notes.length ? notes.join("\n") : undefined,
         ].filter(Boolean).join("\n\n") || undefined,
         resultJson: params.includeRawTaskResult ? task : {
@@ -2821,7 +2813,6 @@ export default function qdashExtension(host: ExtensionAPI) {
           flow_name: task.flow_name,
           figure_path: figurePaths,
           json_figure_path: jsonFigurePaths,
-          links: task._links,
         },
       };
 

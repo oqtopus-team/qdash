@@ -35,13 +35,17 @@ export function toTextToolResult(text: string, data: unknown, details: Record<st
  * vision model only reads that a figure exists; with it, it can judge the
  * curve. Non-image figures (JSON) keep a text-only result.
  */
-export function toFigureToolResult(
+export function toFigureToolResult<D extends Record<string, unknown>>(
   text: string,
   figure: { base64?: string; mediaType: string },
   data: unknown,
-  details: Record<string, unknown> = {},
+  details: D,
 ) {
-  const result = toTextToolResult(text, data, details);
+  // Built here rather than by toTextToolResult so the details keep their type for renderResult.
+  const result = {
+    content: [{ type: "text" as const, text }],
+    details: { ...details, data: redact(data) },
+  };
   if (!figure.base64 || !figure.mediaType.startsWith("image/")) return result;
   return {
     ...result,

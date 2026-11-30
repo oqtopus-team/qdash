@@ -371,7 +371,7 @@ class ForumService:
     @staticmethod
     def _defined_label_keys(project_id: str, docs: list[ForumPostDocument]) -> set[str]:
         """Return the stored label keys across docs that have a definition in the project."""
-        keys = {key for doc in docs for key in getattr(doc, "labels", [])}
+        keys = {key for doc in docs for key in doc.labels}
         if not keys:
             return set()
         return {
@@ -390,7 +390,7 @@ class ForumService:
     ) -> ForumPostResponse:
         """Convert a document to an API response, omitting label keys that have no definition."""
         user = UserDocument.find_one({"user_id": doc.user_id}).run() if doc.user_id else None
-        labels = list(getattr(doc, "labels", []))
+        labels = list(doc.labels)
         if labels:
             defined = (
                 defined_label_keys
@@ -401,7 +401,7 @@ class ForumService:
         return ForumPostResponse(
             id=str(doc.id),
             project_id=doc.project_id,
-            number=getattr(doc, "number", None),
+            number=doc.number,
             category=doc.category,
             user_id=doc.user_id,
             username=doc.username,
@@ -411,15 +411,15 @@ class ForumService:
             content_blocks=list(doc.content_blocks),
             parent_id=doc.parent_id,
             labels=labels,
-            assignee_username=getattr(doc, "assignee_username", None),
-            chip_id=getattr(doc, "chip_id", None),
-            target_type=getattr(doc, "target_type", None),
-            target_id=getattr(doc, "target_id", None),
-            cooldown_id=getattr(doc, "cooldown_id", None),
-            task_id=getattr(doc, "task_id", None),
+            assignee_username=doc.assignee_username,
+            chip_id=doc.chip_id,
+            target_type=doc.target_type,
+            target_id=doc.target_id,
+            cooldown_id=doc.cooldown_id,
+            task_id=doc.task_id,
             task_result=task_result,
             reply_count=reply_count,
-            status=_normalize_forum_status(getattr(doc, "status", None)),
+            status=_normalize_forum_status(doc.status),
             is_deleted=doc.is_deleted,
             is_ai_reply=doc.is_ai_reply,
             created_at=doc.system_info.created_at,
@@ -930,9 +930,7 @@ class ForumService:
             .limit(limit)
             .to_list()
         )
-        summaries = self._task_result_summaries(
-            project_id, [getattr(doc, "task_id", None) for doc in docs]
-        )
+        summaries = self._task_result_summaries(project_id, [doc.task_id for doc in docs])
 
         root_ids = [str(doc.id) for doc in docs]
         reply_counts: dict[str, int] = {}
@@ -957,7 +955,7 @@ class ForumService:
                 self._to_response(
                     doc,
                     reply_count=reply_counts.get(str(doc.id), 0),
-                    task_result=summaries.get(getattr(doc, "task_id", None) or ""),
+                    task_result=summaries.get(doc.task_id or ""),
                     defined_label_keys=defined_label_keys,
                 )
                 for doc in docs
@@ -981,9 +979,7 @@ class ForumService:
                 {"project_id": project_id, "parent_id": post_id, "is_deleted": False}
             ).count()
 
-        task_result = self._task_result_summaries(project_id, [getattr(doc, "task_id", None)]).get(
-            getattr(doc, "task_id", None) or ""
-        )
+        task_result = self._task_result_summaries(project_id, [doc.task_id]).get(doc.task_id or "")
         return self._to_response(doc, reply_count=reply_count, task_result=task_result)
 
     def get_replies(
@@ -1051,7 +1047,7 @@ class ForumService:
                 raise HTTPException(status_code=404, detail="Parent forum thread not found")
             if root_doc.parent_id is not None:
                 raise HTTPException(status_code=422, detail="Replies must target a root thread")
-            if not _forum_thread_accepts_replies(getattr(root_doc, "status", None)):
+            if not _forum_thread_accepts_replies(root_doc.status):
                 raise HTTPException(status_code=409, detail="Forum thread is closed")
             category = root_doc.category
         else:
@@ -1072,7 +1068,7 @@ class ForumService:
             )
         )
         normalized_task_id = (
-            getattr(root_doc, "task_id", None)
+            root_doc.task_id
             if root_doc
             else (linked_task.task_id if linked_task is not None else None)
         )
