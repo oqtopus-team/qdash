@@ -61,11 +61,11 @@ def _get_task_names_cached() -> tuple[str, ...]:
         default_backend = "qubex"
 
     service = get_task_file_service()
-    backend_path = service._base_path / default_backend
+    backend_path = service.base_path / default_backend
     if not backend_path.exists() or not backend_path.is_dir():
         logger.warning(f"Backend directory not found: {backend_path}")
         return ()
-    tasks = service._collect_tasks_from_directory(backend_path, backend_path)
+    tasks = service.discover_source_tasks(backend_path)
     return tuple(task.name for task in tasks)
 
 

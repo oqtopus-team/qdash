@@ -3,89 +3,15 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from qdash.api.services.task_file_service import TaskFileService
-from qdash.common.config.backend import get_tasks
+from qdash.api.lib.task_catalog import (
+    TASK_CATALOG_FILENAME,
+    build_task_catalog,
+    render_task_catalog,
+)
 
-if TYPE_CHECKING:
-    from qdash.api.schemas.task_file import TaskInfo
-
-DEFAULT_OUTPUT = Path("src/qdash/workflow/calibtasks/task_catalog.json")
-
-
-def build_catalog(base_path: Path) -> dict[str, object]:
-    """Build deterministic task metadata without importing workflow modules."""
-    service = TaskFileService(calibtasks_base_path=base_path)
-    discovered_backends: dict[str, dict[str, TaskInfo]] = {}
-    for backend_path in sorted(base_path.iterdir()):
-        if not backend_path.is_dir() or backend_path.name.startswith("_"):
-            continue
-        discovered = service._collect_tasks_from_directory(backend_path, backend_path)
-        tasks_by_name: dict[str, TaskInfo] = {}
-        for task in discovered:
-            current = tasks_by_name.get(task.name)
-            task_score = (
-                task.task_type is not None,
-                len(task.input_parameters) + len(task.run_parameters),
-            )
-            current_score = (
-                (
-                    current.task_type is not None,
-                    len(current.input_parameters) + len(current.run_parameters),
-                )
-                if current is not None
-                else (False, -1)
-            )
-            if current is None or task_score > current_score:
-                tasks_by_name[task.name] = task
-        discovered_backends[backend_path.name] = tasks_by_name
-
-    if service.documentation_errors:
-        raise RuntimeError(
-            "Task documentation must be a literal TaskDocumentation(...) call: "
-            + "; ".join(service.documentation_errors)
-        )
-
-    # The fake backend runs the qubex implementation of every configured task that the fake
-    # package does not define itself, so publish those qubex declarations under "fake" too.
-    qubex_tasks = discovered_backends.get("qubex", {})
-    fake_tasks = discovered_backends.setdefault("fake", {})
-    for task_name in get_tasks("fake"):
-        if task_name in fake_tasks:
-            continue
-        inherited = qubex_tasks.get(task_name)
-        if inherited is None:
-            raise RuntimeError(
-                f"backend.yaml lists '{task_name}' for the fake backend, "
-                "but no qubex task defines it"
-            )
-        fake_tasks[task_name] = inherited.model_copy(deep=True)
-
-    unresolved_defaults = [
-        f"{backend}.{task.name}.{name}"
-        for backend, tasks_by_name in discovered_backends.items()
-        for task in tasks_by_name.values()
-        for name, metadata in task.run_parameters.items()
-        if "value" not in metadata
-    ]
-    if unresolved_defaults:
-        unresolved = ", ".join(unresolved_defaults)
-        raise RuntimeError(
-            "Run parameter defaults could not be resolved. Ensure all workspace dependencies "
-            "are available by running this script with `uv run --all-packages`: "
-            f"{unresolved}"
-        )
-
-    backends: dict[str, list[dict[str, object]]] = {}
-    for backend, tasks_by_name in discovered_backends.items():
-        backends[backend] = [
-            task.model_dump(mode="json", exclude={"category", "enabled"})
-            for task in sorted(tasks_by_name.values(), key=lambda task: task.name)
-        ]
-    return {"version": 1, "backends": backends}
+DEFAULT_OUTPUT = Path("src/qdash/workflow/calibtasks") / TASK_CATALOG_FILENAME
 
 
 def main() -> None:
@@ -99,8 +25,7 @@ def main() -> None:
     args = parser.parse_args()
 
     output = args.output.resolve()
-    catalog = build_catalog(DEFAULT_OUTPUT.parent.resolve())
-    rendered = json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    rendered = render_task_catalog(build_task_catalog(DEFAULT_OUTPUT.parent.resolve()))
     if args.check:
         if not output.is_file() or output.read_text(encoding="utf-8") != rendered:
             raise SystemExit(f"Task catalog is stale; run: uv run --all-packages {__file__}")
