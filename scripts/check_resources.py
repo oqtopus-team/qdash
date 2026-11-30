@@ -21,7 +21,15 @@ if TYPE_CHECKING:
 
 GIB = 1024**3
 PROFILES = ("low", "standard", "high")
-FIELDS = ("profile", "cpus", "memory_gib", "lane_concurrency", "pytest_workers", "vitest_workers")
+FIELDS = (
+    "profile",
+    "cpus",
+    "memory_gib",
+    "lane_concurrency",
+    "pytest_workers",
+    "vitest_workers",
+    "agent_runtime_workers",
+)
 # cgroup v1 reports "no memory limit" as a page-aligned number near 2**63.
 _V1_UNLIMITED = 2**60
 
@@ -39,6 +47,8 @@ class Budget:
     lane_concurrency: int
     pytest_workers: int
     vitest_workers: int
+    # Concurrent `bun test` processes for agent-runtime's suites, which mostly wait on I/O.
+    agent_runtime_workers: int
 
 
 @dataclass(frozen=True)
@@ -207,15 +217,17 @@ def classify(cpus: int, memory_gib: float) -> str:
     return "standard"
 
 
-def _profile_budget(profile: str, cpus: int, memory_gib: float) -> tuple[int, int, int]:
+def _profile_budget(profile: str, cpus: int, memory_gib: float) -> tuple[int, int, int, int]:
+    """Return (lane_concurrency, pytest_workers, vitest_workers, agent_runtime_workers)."""
     if profile == "low":
         # Each xdist worker imports the full app, roughly 1-2 GiB at peak; keep 4 GiB for the OS.
         ram_cap = max(1, int((memory_gib - 4) // 2))
-        return 1, max(1, min(cpus, 4, ram_cap)), max(1, min(cpus // 2 or 1, 2))
+        return 1, max(1, min(cpus, 4, ram_cap)), max(1, min(cpus // 2 or 1, 2)), 1
     if profile == "standard":
-        return 2, max(2, min(cpus // 2, 6)), max(2, min(cpus // 2, 4))
+        return 2, max(2, min(cpus // 2, 6)), max(2, min(cpus // 2, 4)), 2
     # Vitest's jsdom suite scales to about 16 workers; 8 made it 1.6x slower on a 32-core host.
-    return 0, max(1, min(cpus, 12)), max(1, min(cpus // 2, 16))
+    # agent-runtime's slowest suite takes about 6 s alone, so more than 6 workers gains nothing.
+    return 0, max(1, min(cpus, 12)), max(1, min(cpus // 2, 16)), max(1, min(cpus // 4, 6))
 
 
 def _int_override(env: Mapping[str, str], name: str, minimum: int) -> int | None:
@@ -238,11 +250,14 @@ def compute(cpus: int, memory_gib: float, env: Mapping[str, str]) -> Budget:
             f"QDASH_CHECK_PROFILE must be one of auto, {', '.join(PROFILES)}; got {requested!r}"
         )
     profile = classify(cpus, memory_gib) if requested == "auto" else requested
-    lanes, pytest_workers, vitest_workers = _profile_budget(profile, cpus, memory_gib)
+    lanes, pytest_workers, vitest_workers, runtime_workers = _profile_budget(
+        profile, cpus, memory_gib
+    )
 
     concurrency = _int_override(env, "QDASH_CHECK_CONCURRENCY", 0)
     pytest_override = _int_override(env, "QDASH_PYTEST_WORKERS", 1)
     vitest_override = _int_override(env, "QDASH_VITEST_WORKERS", 1)
+    runtime_override = _int_override(env, "QDASH_AGENT_RUNTIME_WORKERS", 1)
     return Budget(
         profile=profile,
         cpus=cpus,
@@ -250,6 +265,7 @@ def compute(cpus: int, memory_gib: float, env: Mapping[str, str]) -> Budget:
         lane_concurrency=lanes if concurrency is None else concurrency,
         pytest_workers=pytest_workers if pytest_override is None else pytest_override,
         vitest_workers=vitest_workers if vitest_override is None else vitest_override,
+        agent_runtime_workers=runtime_workers if runtime_override is None else runtime_override,
     )
 
 
@@ -266,7 +282,8 @@ def summary(budget: Budget) -> str:
         f"task check budget: profile={budget.profile} "
         f"(cpus={budget.cpus}, memory={budget.memory_gib:g} GiB) "
         f"concurrency={lanes} pytest_workers={budget.pytest_workers} "
-        f"vitest_workers={budget.vitest_workers}"
+        f"vitest_workers={budget.vitest_workers} "
+        f"agent_runtime_workers={budget.agent_runtime_workers}"
     )
 
 
@@ -276,6 +293,7 @@ def shell_exports(budget: Budget) -> str:
         "QDASH_CHECK_CONCURRENCY": budget.lane_concurrency,
         "QDASH_PYTEST_WORKERS": budget.pytest_workers,
         "QDASH_VITEST_WORKERS": budget.vitest_workers,
+        "QDASH_AGENT_RUNTIME_WORKERS": budget.agent_runtime_workers,
     }
     return "\n".join(f"export {name}={value}" for name, value in values.items())
 
