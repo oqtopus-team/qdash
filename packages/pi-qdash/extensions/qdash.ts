@@ -19,7 +19,7 @@ import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { TaskResultComparison } from "@oqtopus-team/qdash-sdk";
 
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION, configProfiles, connectClient, connectionSource, selectedProfile, shouldUseEnv } from "./lib/connection.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION, configProfiles, connectClient, connectionSource, selectedProfile, shouldUseEnv, usesContextConnection } from "./lib/connection.js";
 import { analyzePlotlyFigure, figureAnalysisText } from "./lib/figure-analysis.js";
 import { fetchFigureDetails, figureComponent, figureResultText, mediaTypeForPath, type FigureDetails } from "./lib/figures.js";
 import { forumImageReplyContent, forumImageReplyPreview, loadLocalForumImages, type LocalForumImage } from "./lib/forum-images.js";
@@ -30,6 +30,7 @@ import { executionPagePath, forumPostPagePath, qdashObjectLinks, qdashWebBaseUrl
 import { arrayFromPayload, compactItems, firstString, formatItem, payloadTotal, shortId, statusIcon } from "./lib/payload.js";
 import { toFigureToolResult, toTextToolResult, toToolResult } from "./lib/results.js";
 import { ansi, boxLinesToWidth, boxed, formatNumber, textComponent } from "./lib/render.js";
+import { resolvePipelinePlanPreview } from "./lib/pipeline-plan-preview.js";
 import { installQDashWriteGate } from "./lib/write-gate.js";
 import { requireWriteApproval } from "./lib/write-approval.js";
 import { installQDashGuidance } from "./lib/guidance-hook.js";
@@ -45,6 +46,7 @@ import { registerCalibrationSessionTools } from "./tools/calibration-session.js"
 import { registerCurrentTimeTool } from "./tools/current-time.js";
 import { registerFlowAuthoringTools } from "./tools/flow-authoring.js";
 import { isMetricScriptQueryAction, metricScriptQuery, registerMetricScriptTools, type MetricScriptQueryAction } from "./tools/metric-scripts.js";
+import { registerReanalysisTools } from "./tools/reanalysis.js";
 import { registerSourceCodeTools } from "./tools/source-code.js";
 import { notFound, registerTaskKnowledgeTool } from "./tools/task-knowledge.js";
 import { registerTaskResultEvidenceTool } from "./tools/task-result-evidence.js";
@@ -1568,7 +1570,13 @@ export default function qdashExtension(host: ExtensionAPI) {
   // Every tool registers through the policy: deferred loading, script data,
   // and model-only exposure for tools scripts must not reach.
   const pi = installQDashToolPolicy(host, { entry: import.meta.url });
-  installQDashWriteGate(pi);
+  // The gate shows a stored plan as QDash returns it, fetched as the call's own connection.
+  installQDashWriteGate(pi, {
+    resolvePreview: async (_toolName, args) => {
+      const client = await makeClient(args as { useEnv?: boolean; profile?: string; configPath?: string });
+      return resolvePipelinePlanPreview(client.qdash.pipelines, args);
+    },
+  });
   installQDashGuidance(pi);
   installQcalHydration(pi, { loadTaskKnowledge });
   registerCurrentTimeTool(pi);
@@ -1581,6 +1589,15 @@ export default function qdashExtension(host: ExtensionAPI) {
       : currentContext.chipId,
   });
   registerSourceCodeTools(pi, { makeClient });
+  registerReanalysisTools(pi, {
+    makeClient,
+    // The context's chip belongs to the context's connection; another profile, the
+    // environment, or another config file resolves that connection's default chip.
+    resolveChipId: async (client, params) =>
+      params.chipId
+      ?? (usesContextConnection(params, currentContext.profile) ? currentContext.chipId : undefined)
+      ?? client.getDefaultChipId(),
+  });
   registerAgentLoopTools(pi, { makeClient });
   registerAgentSessionEndTool(pi, { makeClient });
   registerCalibrationPipelineTools(pi, {
