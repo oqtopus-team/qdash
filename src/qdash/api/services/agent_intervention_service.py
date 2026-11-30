@@ -298,7 +298,7 @@ class AgentInterventionService:
         """The agent channel notifier, shared with the session lifecycle messages."""
         return self._notifier
 
-    # ------------------------------------------------------------------ lookups
+    # Lookups
 
     @staticmethod
     def _load_session(project_id: str, session_id: str) -> AgentSessionDocument:
@@ -350,7 +350,7 @@ class AgentInterventionService:
             raise HTTPException(status_code=500, detail="Agent intervention record disappeared")
         return doc
 
-    # ------------------------------------------------------------------ settling
+    # Settling
 
     # The statuses a stop request closes: nothing answers or resumes them once it ended.
     _CLOSED_BY_STOP = (AgentInterventionStatus.OPEN, AgentInterventionStatus.RESUME_AUTHORIZED)
@@ -471,7 +471,7 @@ class AgentInterventionService:
             return AgentInterventionStatus.RESUMED
         return AgentInterventionStatus.RESUME_AUTHORIZED
 
-    # ------------------------------------------------------------------ resume checks
+    # Resume checks
 
     def _resume_blockers(
         self,
@@ -511,7 +511,7 @@ class AgentInterventionService:
         blockers.extend(in_flight_blockers(doc.project_id, doc.session_id))
         return blockers
 
-    # ------------------------------------------------------------------ responses
+    # Responses
 
     def _resume_options(
         self, doc: AgentInterventionDocument, session: AgentSessionDocument
@@ -579,7 +579,7 @@ class AgentInterventionService:
             }
         )
 
-    # ------------------------------------------------------------------ validation
+    # Validation
 
     @staticmethod
     def _validate_references(
@@ -985,7 +985,7 @@ class AgentInterventionService:
                     f"authorized run, task result, and parameter of plan node {node.id}"
                 )
 
-    # ------------------------------------------------------------------ create
+    # Create
 
     @staticmethod
     def _initial_forum_thread() -> AgentInterventionForumThread:
@@ -1235,7 +1235,7 @@ class AgentInterventionService:
             updated_at=timestamp,
         )
 
-    # ------------------------------------------------------------------ read
+    # Read
 
     def list_interventions(
         self, *, project_id: str, session_id: str
@@ -1260,7 +1260,7 @@ class AgentInterventionService:
         doc = self._settle(self._load(project_id, session_id, intervention_id), session)
         return self._response(doc, session)
 
-    # ------------------------------------------------------------------ respond
+    # Respond
 
     def respond(
         self,
@@ -1415,7 +1415,7 @@ class AgentInterventionService:
         session = self._load_session(project_id, session_id)
         return self._response(self._reload(intervention_id), session)
 
-    # ------------------------------------------------------------------ resume
+    # Resume
 
     def claim_resume(
         self,
@@ -1542,7 +1542,7 @@ class AgentInterventionService:
         )
         return self._response(self._reload(intervention_id), session)
 
-    # ------------------------------------------------------------------ Slack
+    # Slack
 
     def deliver_notification(self, intervention_id: str, *, explicit: bool = False) -> None:
         """Send the Slack root message once, recording every attempt. Never raises.

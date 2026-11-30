@@ -23,7 +23,6 @@ from qdash.dbmodel.user import UserDocument
 @pytest.fixture
 def test_project(init_db):
     """Create a test project with owner membership."""
-    # Create user
     user = UserDocument(
         username="test_user",
         hashed_password="hashed",
@@ -33,7 +32,6 @@ def test_project(init_db):
     )
     user.insert()
 
-    # Create project
     project = ProjectDocument(
         project_id="test_project",
         name="Test Project",
@@ -42,7 +40,6 @@ def test_project(init_db):
     )
     project.insert()
 
-    # Create membership
     membership = ProjectMembershipDocument(
         project_id="test_project",
         user_id=user.user_id,
@@ -117,7 +114,6 @@ class TestChipRouter:
 
     def test_list_chips_with_data(self, test_client, test_project, auth_headers):
         """Test listing chips when chips exist."""
-        # Arrange: Create a chip in the database
         chip = ChipDocument(
             chip_id="test_chip_001",
             username="test_user",
@@ -140,10 +136,8 @@ class TestChipRouter:
             )
             qubit.insert()
 
-        # Act
         response = test_client.get("/chips", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert len(data["chips"]) == 1
@@ -154,7 +148,6 @@ class TestChipRouter:
 
     def test_list_chips_filters_by_project(self, test_client, test_project, auth_headers):
         """Test that listing chips only returns chips for the current project."""
-        # Arrange: Create chips for different projects
         chip1 = ChipDocument(
             chip_id="chip_project1",
             username="test_user",
@@ -173,10 +166,8 @@ class TestChipRouter:
         )
         chip2.insert()
 
-        # Act
         response = test_client.get("/chips", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert len(data["chips"]) == 1
@@ -184,7 +175,6 @@ class TestChipRouter:
 
     def test_get_chip_success(self, test_client, test_project, auth_headers):
         """Test fetching a specific chip by ID."""
-        # Arrange
         chip = ChipDocument(
             chip_id="test_chip_fetch",
             username="test_user",
@@ -194,10 +184,8 @@ class TestChipRouter:
         )
         chip.insert()
 
-        # Act
         response = test_client.get("/chips/test_chip_fetch", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert data["chip_id"] == "test_chip_fetch"
@@ -213,7 +201,6 @@ class TestChipRouter:
 
     def test_get_chip_wrong_project(self, test_client, test_project, auth_headers):
         """Test that fetching another project's chip returns 404."""
-        # Arrange: Create a chip for another project
         chip = ChipDocument(
             chip_id="other_project_chip",
             username="test_user",
@@ -223,10 +210,9 @@ class TestChipRouter:
         )
         chip.insert()
 
-        # Act: Try to fetch from test_project
         response = test_client.get("/chips/other_project_chip", headers=auth_headers)
 
-        # Assert: Should not find the chip (project isolation)
+        # Project isolation hides another project's chip
         assert response.status_code == 404
 
     def test_update_chip_activity_status(self, test_client, test_project, auth_headers):
@@ -635,7 +621,6 @@ class TestChipRouter:
         self, test_client, test_project, auth_headers, config_tree, username, monkeypatch
     ):
         """Test creating a duplicate chip returns 400."""
-        # Arrange: Create initial chip
         chip = ChipDocument(
             chip_id="existing_chip",
             username=username,
@@ -653,7 +638,6 @@ class TestChipRouter:
             unexpected_scaffold,
         )
 
-        # Act: Try to create duplicate
         response = test_client.post(
             "/chips",
             headers=auth_headers,
@@ -694,22 +678,18 @@ class TestChipRouter:
 
     def test_list_chips_requires_authentication(self, test_client, test_project):
         """Test that listing chips without auth returns 401."""
-        # Act: Request without Authorization header
         response = test_client.get("/chips")
 
-        # Assert
         assert response.status_code == 401
 
     def test_list_chips_invalid_token(self, test_client, test_project):
         """Test that listing chips with invalid token returns 401."""
-        # Act: Request with invalid token
         headers = {
             "Authorization": "Bearer invalid_token",
             "X-Project-Id": "test_project",
         }
         response = test_client.get("/chips", headers=headers)
 
-        # Assert
         assert response.status_code == 401
 
     def test_admin_cannot_list_chips_for_project_without_membership(self, test_client, init_db):
