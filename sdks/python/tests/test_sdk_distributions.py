@@ -28,7 +28,12 @@ UV = shutil.which("uv")
 STABLE = "41.2.3"
 BETA = "41.2.4b17"
 
-pytestmark = pytest.mark.skipif(UV is None, reason="uv is not installed")
+pytestmark = [
+    pytest.mark.skipif(UV is None, reason="uv is not installed"),
+    # The module-scoped dists fixture builds once per worker, so pytest-xdist's loadgroup
+    # keeps this module's tests on one worker.
+    pytest.mark.xdist_group("sdk_distributions"),
+]
 
 CHECK_SDK = """
 import importlib.util

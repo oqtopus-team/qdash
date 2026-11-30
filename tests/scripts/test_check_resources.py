@@ -109,7 +109,7 @@ def test_main_reports_invalid_override_without_traceback(
 
 def test_one_pytest_worker_disables_xdist() -> None:
     assert cr.pytest_xdist_args(cr.compute(1, 4.0, {})) == "-p no:xdist"
-    assert cr.pytest_xdist_args(cr.compute(16, 32.0, {})) == "-n 6 --dist loadscope"
+    assert cr.pytest_xdist_args(cr.compute(16, 32.0, {})) == "-n 6 --dist loadgroup"
 
 
 def test_shell_exports_round_trip_through_overrides() -> None:
