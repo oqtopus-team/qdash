@@ -155,4 +155,20 @@ describe("ChipManageModal settings form", () => {
     expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Activity status") as HTMLSelectElement).value).toBe("inactive");
   });
+
+  it("clears a previous chip's server error when the chip changes", async () => {
+    updateMutateAsync.mockRejectedValue(new Error("boom"));
+    const { rerender } = renderModal();
+
+    save();
+    expect((await screen.findByRole("alert")).textContent).toBe("boom");
+
+    chipData = { ...baseChip, chip_id: "chip-2", note: { content: "Other chip" } } as ChipResponse;
+    rerender("chip-2");
+
+    await waitFor(() =>
+      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

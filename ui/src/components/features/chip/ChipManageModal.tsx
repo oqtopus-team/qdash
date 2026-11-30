@@ -89,6 +89,8 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
   useEffect(() => {
     if (chip) {
       reset(toFormValues(chip));
+      // A save failure belongs to the values it was submitted with, not to the reloaded chip.
+      setServerError(null);
     }
   }, [chip, reset]);
 
