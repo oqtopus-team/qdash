@@ -112,9 +112,11 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
 
   // Re-sync the draft when the saved dates change, such as after End now, so a
   // save never sends stale dates. Edits without a saved-date change are kept.
+  // A server error belongs to the replaced draft, so it is cleared with it.
   const savedStartedAt = cooldown.started_at;
   const savedEndedAt = cooldown.ended_at;
   useEffect(() => {
+    setDateServerError(null);
     reset({
       startedAt: isoToDateInput(savedStartedAt),
       endedAt: isoToDateInput(savedEndedAt),

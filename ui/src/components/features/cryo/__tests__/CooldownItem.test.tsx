@@ -116,6 +116,39 @@ describe("CooldownItem date form", () => {
     );
   });
 
+  it("clears a previous server error when the saved dates change", async () => {
+    mocks.updateMutateAsync.mockRejectedValue({
+      response: { data: { detail: "Cooldown overlaps another cooldown" } },
+    });
+    const active = { ...cooldown, ended_at: null };
+    const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
+    const { rerender } = render(<CooldownItem cooldown={active} {...props} />);
+    fireEvent.click(screen.getByTitle("Edit dates"));
+    save();
+    await screen.findByRole("alert");
+
+    // End now succeeds and the parent refresh passes the ended cooldown.
+    rerender(<CooldownItem cooldown={cooldown} {...props} />);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20");
+  });
+
+  it("keeps the server error when a re-render leaves the saved dates unchanged", async () => {
+    mocks.updateMutateAsync.mockRejectedValue({
+      response: { data: { detail: "Cooldown overlaps another cooldown" } },
+    });
+    const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
+    const { rerender } = render(<CooldownItem cooldown={cooldown} {...props} />);
+    fireEvent.click(screen.getByTitle("Edit dates"));
+    save();
+    await screen.findByRole("alert");
+
+    rerender(<CooldownItem cooldown={{ ...cooldown, chip_ids: ["64Q"] }} {...props} />);
+
+    expect(screen.getByRole("alert").textContent).toContain("Cooldown overlaps another cooldown");
+  });
+
   it("keeps the draft when the cooldown re-renders with the same dates", () => {
     const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
     const { rerender } = render(<CooldownItem cooldown={cooldown} {...props} />);
