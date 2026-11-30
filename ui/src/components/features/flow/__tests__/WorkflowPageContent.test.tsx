@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WorkflowPageContent } from "@/components/features/flow/WorkflowPageContent";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 function flow(name: string, created_by: string, folder = "", tags: string[] = []) {
   return {
@@ -122,7 +123,9 @@ describe("WorkflowPageContent", () => {
     expect(mine.queryByText("zoe_flow")).toBeNull();
     expect(within(folders[1]!).queryByText("You")).toBeNull();
     // Each space opens in the editor's Explorer through its first flow.
-    expect(within(folders[1]!).getByRole("link", { name: /Open in editor/ })).toHaveAttribute(
+    // The link sits beside the folder's disclosure, so it stays reachable while the folder is closed.
+    const zoeCard = folders[1]!.parentElement!;
+    expect(within(zoeCard).getByRole("link", { name: /Open in editor/ })).toHaveAttribute(
       "href",
       "/workflow/zoe_flow?space=zoe",
     );
@@ -148,6 +151,24 @@ describe("WorkflowPageContent", () => {
     for (const link of screen.getAllByRole("link", { name: "my_flow" })) {
       expect(link).toHaveAttribute("href", "/workflow/my_flow");
     }
+    // axe reports interactive content nested inside a link (nested-interactive).
+    await expectNoA11yViolations();
+  });
+
+  it("reaches a folder's editor link before the workflows of the open folder", async () => {
+    renderPage();
+    const folder = await screen.findByTestId("flow-folder-mia");
+    const editorLink = within(folder.parentElement!).getByRole("link", { name: "Open in editor" });
+    const summary = folder.querySelector("summary")!;
+    const firstWorkflow = within(folder).getAllByRole("link", { name: /my_flow/ })[0]!;
+
+    expect(editorLink.closest("summary")).toBeNull();
+    // Tab order follows DOM order: header link and folder toggle before the folder's items.
+    expect(editorLink.compareDocumentPosition(summary)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(editorLink.compareDocumentPosition(firstWorkflow)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await expectNoA11yViolations();
   });
 
   it("hides selection and deletion from users who cannot edit", async () => {

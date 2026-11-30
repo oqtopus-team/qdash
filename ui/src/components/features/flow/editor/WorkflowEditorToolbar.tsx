@@ -222,7 +222,12 @@ export function WorkflowEditorMobileActions({
 }: WorkflowEditorActionsProps) {
   return (
     <div className="fab fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
-      <div tabIndex={0} role="button" className="btn btn-circle btn-primary shadow-lg">
+      <div
+        tabIndex={0}
+        role="button"
+        aria-label="Flow actions"
+        className="btn btn-circle btn-primary shadow-lg"
+      >
         <Plus size={20} />
       </div>
       {/* Execution Help Button */}
@@ -245,6 +250,7 @@ export function WorkflowEditorMobileActions({
         <button
           onClick={onOpenProperties}
           className="btn btn-circle btn-outline bg-base-100 shadow-lg"
+          aria-label="Properties"
         >
           <Settings size={20} />
         </button>
@@ -257,6 +263,7 @@ export function WorkflowEditorMobileActions({
         <button
           onClick={onToggleLock}
           className={`btn btn-circle shadow-lg ${isEditorLocked ? "btn-outline bg-base-100" : "btn-warning"}`}
+          aria-label={isEditorLocked ? "Edit" : "Editing"}
         >
           <Pencil size={20} />
         </button>
@@ -267,6 +274,7 @@ export function WorkflowEditorMobileActions({
         <button
           onClick={onExecute}
           className="btn btn-circle btn-success shadow-lg"
+          aria-label="Execute"
           data-coachmark="flow-execute"
           data-coachmark-ready={executeDisabledReason ? undefined : "true"}
           disabled={Boolean(executeDisabledReason)}
@@ -286,6 +294,7 @@ export function WorkflowEditorMobileActions({
           <button
             onClick={onCancel}
             className="btn btn-circle btn-error btn-outline shadow-lg"
+            aria-label="Cancel"
             disabled={isCancelling}
           >
             {isCancelling ? (
@@ -302,6 +311,7 @@ export function WorkflowEditorMobileActions({
         <button
           onClick={onSave}
           className={`btn btn-circle shadow-lg ${isEditorLocked ? "btn-outline bg-base-100" : "btn-success"}`}
+          aria-label="Save"
           disabled={isSaving || isDeleting || isEditorLocked || !ready}
         >
           {isSaving ? (
@@ -317,6 +327,7 @@ export function WorkflowEditorMobileActions({
         <button
           onClick={onDelete}
           className="btn btn-circle btn-error shadow-lg"
+          aria-label="Delete"
           disabled={isSaving || isDeleting || !ready}
         >
           <Trash2 size={20} />
