@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -355,7 +355,9 @@ class ExecutionService:
             chip_id=chip_id,
             skip=skip,
             limit=limit,
-            started_between=_day_window(date, _resolve_zone(timezone)) if date else None,
+            started_between=_day_window(date, _resolve_zone(timezone))
+            if date is not None and date != ""
+            else None,
         )
         if not executions:
             return []
@@ -384,7 +386,9 @@ class ExecutionService:
         return self._history_repo.count_by_chip(
             project_id=project_id,
             chip_id=chip_id,
-            started_between=_day_window(date, _resolve_zone(timezone)) if date else None,
+            started_between=_day_window(date, _resolve_zone(timezone))
+            if date is not None and date != ""
+            else None,
         )
 
     def get_execution(
@@ -541,9 +545,7 @@ class ExecutionService:
                 continue
             tasks = self._fetch_tasks_for_execution(project_id, started.execution_id)
             finished = [t for t in tasks if t.status in ("completed", "failed")]
-            figures = [
-                path for t in finished for path in (t.figure_path or []) if isinstance(path, str)
-            ]
+            figures = [path for t in finished for path in (t.figure_path or [])]
             steps.append(
                 base.model_copy(
                     update={
@@ -816,7 +818,7 @@ class ExecutionService:
 
             for flow_run_id, docs in targets.items():
                 project_id = docs[0].project_id
-                if not project_id:
+                if project_id is None or project_id == "":
                     continue
 
                 state = run_states.get(flow_run_id)
@@ -905,7 +907,8 @@ class ExecutionService:
 
         """
         # Query task_result_history collection directly
-        task_docs: list[TaskResultHistoryDocument] = (
+        task_docs = cast(
+            "list[TaskResultHistoryDocument]",
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -913,7 +916,7 @@ class ExecutionService:
                 }
             )
             .sort([("start_at", SortDirection.ASCENDING)])
-            .run()
+            .run(),
         )
 
         # Convert documents to Task schema objects
@@ -923,7 +926,7 @@ class ExecutionService:
             elapsed = None
             if doc.elapsed_time is not None:
                 try:
-                    if isinstance(doc.elapsed_time, (int, float)) and doc.elapsed_time >= 0:
+                    if doc.elapsed_time >= 0:
                         elapsed = timedelta(seconds=doc.elapsed_time)
                 except (ValueError, OverflowError):
                     pass  # Keep elapsed as None for invalid values

@@ -137,7 +137,7 @@ class CalibContextResolver:
             raise CalibContextError("chip_id is required")
         if project_id is None:
             project_id = self._directory.default_project_id(username)
-            if not project_id:
+            if project_id is None or project_id == "":
                 raise CalibContextError(
                     f"Could not resolve project_id for user={username}. "
                     "default_project_id is not set. Either provide project_id explicitly "

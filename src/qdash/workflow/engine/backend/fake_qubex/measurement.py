@@ -1,6 +1,5 @@
 """Measurement, sweep, readout, and tomography emulation for ``FakeExperiment``."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

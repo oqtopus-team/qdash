@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -48,7 +48,7 @@ class FakeSlack:
         if self.failures:
             self.failures -= 1
             error = RuntimeError("POST https://slack.com/api?token=xoxb-secret failed")
-            error.response = {"error": "ratelimited"}  # type: ignore[attr-defined]
+            error.response = {"error": "ratelimited"}  # ty: ignore[missing-attribute]
             raise error
         self.calls.append({"channel": channel, **kwargs})
         return {"channel": channel, "ts": f"{len(self.calls)}.000"}
@@ -96,7 +96,10 @@ def _create(service: AgentSessionService, *, expires: int = 3600) -> str:
 
 
 def _session(session_id: str) -> AgentSessionDocument:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 

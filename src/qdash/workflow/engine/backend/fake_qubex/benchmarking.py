@@ -1,6 +1,5 @@
 """Randomized benchmarking emulation for ``FakeExperiment``."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

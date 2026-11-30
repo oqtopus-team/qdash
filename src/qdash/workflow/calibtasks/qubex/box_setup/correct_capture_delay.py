@@ -18,11 +18,12 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+from typing_extensions import override
 
 from qdash.analysis.capture_delay import (
     MARGIN_NS,
@@ -211,6 +212,7 @@ class CorrectCaptureDelay(QubexTask):
             )
         return mux
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Record the effective readout tone frequency before the run."""
         super().resolve_run_parameters(backend, qid)
@@ -251,6 +253,7 @@ class CorrectCaptureDelay(QubexTask):
             )
         return [_quel3_setting(value) for value in totals]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Sweep, verify, and remeasure the capture delay of the qubit's MUX."""
         exp = self.get_experiment(backend)
@@ -428,12 +431,13 @@ class CorrectCaptureDelay(QubexTask):
             raise RuntimeError(f"MUX{mux}: capture delay settings were not restored")
         return waveforms
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Publish the final delay of the MUX with the sweep and check figures."""
         del backend, qid
-        result: CaptureDelayRun = run_result.raw_result
+        result = cast("CaptureDelayRun", run_result.raw_result)
         figures = _figures(result)
         final_total = result.final.final_total_ns if result.final is not None else None
         if result.error is not None or final_total is None:

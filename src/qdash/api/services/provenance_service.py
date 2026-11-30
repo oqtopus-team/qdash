@@ -609,7 +609,7 @@ class ProvenanceService:
         parameter_names: list[str] | None,
     ) -> list[ParameterVersionDocument]:
         """Load enough recent versions to satisfy filtering and version checks."""
-        fetch_limit = limit * 5 if parameter_names else limit * 2
+        fetch_limit = limit * 5 if parameter_names not in (None, []) else limit * 2
         return self.parameter_version_repo.get_recent(project_id, limit=fetch_limit)
 
     def _build_recent_changes(
@@ -637,7 +637,7 @@ class ProvenanceService:
         doc: ParameterVersionDocument, parameter_names: list[str] | None
     ) -> bool:
         """Return whether a recent version doc should be diffed against its predecessor."""
-        if parameter_names and doc.parameter_name not in parameter_names:
+        if parameter_names not in (None, []) and doc.parameter_name not in parameter_names:
             return False
         return doc.version > 1
 
@@ -661,9 +661,9 @@ class ProvenanceService:
             version=current_version - 1,
         )
         current_value = doc.value
-        previous_value = previous.value if previous else None
+        previous_value = previous.value if previous is not None else None
         current_error = doc.error
-        previous_error = previous.error if previous else None
+        previous_error = previous.error if previous is not None else None
         delta, delta_percent = self._calculate_recent_change_delta(current_value, previous_value)
 
         return ParameterChangeResponse(
@@ -764,7 +764,7 @@ class ProvenanceService:
     ) -> _DegradationTrendConfig:
         """Resolve metric metadata and the subset of parameters eligible for trend checks."""
         eval_modes, all_metrics = self._load_evaluation_modes(parameter_names)
-        if parameter_names:
+        if parameter_names is not None and len(parameter_names) > 0:
             target_params = [name for name in parameter_names if name in eval_modes]
         else:
             target_params = list(eval_modes.keys())

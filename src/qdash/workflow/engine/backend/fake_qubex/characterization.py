@@ -1,6 +1,5 @@
 """Spectroscopy and coherence (T1, T2, Ramsey) emulation for ``FakeExperiment``."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

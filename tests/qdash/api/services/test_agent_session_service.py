@@ -17,6 +17,7 @@ from qdash.api.schemas.agent_session import (
     AgentCandidateReference,
     AgentCandidateResponse,
     AgentCandidateSetCommitResponse,
+    AgentSessionResponse,
     ApplyAgentCandidateRequest,
     CommitAgentCandidateRequest,
     CommitAgentCandidateSetRequest,
@@ -85,7 +86,7 @@ def _create_session(
     task_quality_gates: dict[str, dict[str, NumericBounds]] | None = None,
     allowed_tasks: list[str] | None = None,
     allowed_overrides: dict[str, NumericBounds] | None = None,
-):
+) -> AgentSessionResponse:
     """Create a session; ``quality_gates`` stores legacy session-wide gates on the record.
 
     New sessions cannot request session-wide gates, so a test of their legacy meaning writes
@@ -113,7 +114,7 @@ def _create_session(
             model=AgentModelIdentity(provider="local", model_id="local-model"),
         ),
     )
-    if quality_gates:
+    if quality_gates is not None and len(quality_gates) > 0:
         _store_legacy_quality_gates(session.session_id, quality_gates)
     return service.get_session(project_id="project-1", session_id=session.session_id)
 

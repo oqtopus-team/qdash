@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -65,8 +65,7 @@ def build(case: dict[str, Any]) -> Any:
 
 
 def ids(case: dict[str, Any]) -> str:
-    name: str = case["name"]
-    return name
+    return cast("str", case["name"])
 
 
 @pytest.mark.parametrize("case", CASES["valid"] + CASES["server_only"], ids=ids)

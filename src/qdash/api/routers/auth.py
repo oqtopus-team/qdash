@@ -190,7 +190,12 @@ def check_prefect_access(
         403 if the headers are missing or the operation requires a system administrator
 
     """
-    if not x_forwarded_method or not x_forwarded_uri:
+    if (
+        x_forwarded_method is None
+        or x_forwarded_method == ""
+        or x_forwarded_uri is None
+        or x_forwarded_uri == ""
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Prefect request context is missing",

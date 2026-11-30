@@ -73,7 +73,7 @@ class ExecutionNote(BaseModel):
         if self.github_push_results:
             data["github_push_results"] = self.github_push_results
 
-        if self.config_commit_id:
+        if self.config_commit_id is not None and self.config_commit_id != "":
             data["config_commit_id"] = self.config_commit_id
 
         # Merge extra fields
@@ -91,7 +91,7 @@ class ExecutionNote(BaseModel):
         Returns:
             ExecutionNote instance
         """
-        if not data:
+        if data is None or len(data) == 0:
             return cls()
 
         stage_results: dict[str, StageResult] = {}

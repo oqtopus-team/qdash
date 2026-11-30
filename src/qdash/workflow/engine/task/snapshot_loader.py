@@ -5,7 +5,7 @@ from a previous execution and provides input/run parameters for snapshot re-exec
 """
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from bunnet import SortDirection
 
@@ -103,7 +103,8 @@ class SnapshotParameterLoader:
                 return
 
             assert self._source_execution_id is not None
-            docs: list[TaskResultHistoryDocument] = (
+            docs = cast(
+                "list[TaskResultHistoryDocument]",
                 TaskResultHistoryDocument.find(
                     {
                         "project_id": self._project_id,
@@ -112,7 +113,7 @@ class SnapshotParameterLoader:
                 )
                 .sort([("start_at", SortDirection.ASCENDING)])
                 .limit(self._limit)
-                .run()
+                .run(),
             )
 
             for doc in docs:

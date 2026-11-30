@@ -1,10 +1,11 @@
 """Tests for TaskExecutor."""
 
-from typing import Any, cast
+from typing import Any
 from unittest.mock import ANY, MagicMock
 
 import plotly.graph_objects as go
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterModel,
@@ -57,32 +58,32 @@ class MockTask:
     def is_coupling_task(self) -> bool:
         return self._task_type == "coupling"
 
-    def preprocess(self, session: Any, qid: str) -> PreProcessResult:
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
         return PreProcessResult(input_parameters={"param1": InputParameterModel(value=1.0)})
 
-    def prepare_run(self, session: Any, qid: str) -> None:
+    def prepare_run(self, backend: Any, qid: str) -> None:
         pass
 
-    def resolve_run_parameters(self, session: Any, qid: str) -> None:
+    def resolve_run_parameters(self, backend: Any, qid: str) -> None:
         if self.resolve_run_parameters_callback is not None:
-            self.resolve_run_parameters_callback(session, qid)
+            self.resolve_run_parameters_callback(backend, qid)
 
-    def run(self, session: Any, qid: str) -> RunResult:
+    def run(self, backend: Any, qid: str) -> RunResult:
         return RunResult(raw_result={"data": [1, 2, 3]}, r2={"0": 0.95})
 
-    def batch_run(self, session: Any, qids: list[str]) -> RunResult:
+    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
         return RunResult(raw_result={qid: {"data": [1, 2, 3]} for qid in qids})
 
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         return []
 
     def extract_batch_raw_data(
-        self, session: Any, run_result: RunResult, qids: list[str]
+        self, backend: Any, run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
         return {qid: [] for qid in qids}
 
     def postprocess(
-        self, session: Any, execution_id: str, run_result: RunResult, qid: str
+        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(
             output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)},
@@ -256,13 +257,15 @@ class TestTaskExecutorExecuteTask:
                 )
             }
 
-            def preprocess(self, session: Any, qid: str) -> PreProcessResult:
+            @override
+            def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
                 self.input_parameters["coarse_control_amplitude"] = InputParameterModel(value=0.2)
                 return PreProcessResult(input_parameters=self.input_parameters)
 
-            def run(self, session: Any, qid: str) -> RunResult:
-                session.used_value = self.input_parameters["coarse_control_amplitude"].value
-                return super().run(session, qid)
+            @override
+            def run(self, backend: Any, qid: str) -> RunResult:
+                backend.used_value = self.input_parameters["coarse_control_amplitude"].value
+                return super().run(backend, qid)
 
         task = DeclaredTask()
         task.input_overrides = {"coarse_control_amplitude": 0.05}
@@ -330,7 +333,9 @@ class TestTaskExecutorExecuteTask:
         import plotly.graph_objects as go
 
         model = mock_state_manager.get_task.return_value
-        model.output_parameters = {"qubit_frequency": ParameterModel(value=5.0)}
+        # The executor replaces each model with its serialized dict on save.
+        output_parameters: dict[str, Any] = {"qubit_frequency": ParameterModel(value=5.0)}
+        model.output_parameters = output_parameters
         executor = TaskExecutor(
             state_manager=mock_state_manager,
             calib_dir="/tmp/calib",
@@ -714,7 +719,7 @@ class TestTaskExecutorExecuteTask:
     ) -> None:
         """Test execute_task does not call put_run_parameters when empty."""
         task = MockTask()
-        MockTask.run_parameters = {}
+        task.run_parameters = {}
         session: Any = MockSession()
 
         executor.execute_task(task, session, "0")
@@ -1066,8 +1071,9 @@ class TestSnapshotOverrides:
                 )
             }
 
-            def prepare_run(self, session: Any, qid: str) -> None:
-                session.applied_value = self.input_parameters["control_amplitude"].value
+            @override
+            def prepare_run(self, backend: Any, qid: str) -> None:
+                backend.applied_value = self.input_parameters["control_amplitude"].value
 
         task = DeclaredTask()
         task.input_parameters["control_amplitude"] = ParameterModel(value=0.1)
@@ -1406,10 +1412,29 @@ class TestPostprocessResultParity:
         return processor
 
     @pytest.fixture
-    def executor(self, state_manager: MagicMock, result_processor: MagicMock) -> TaskExecutor:
+    def saver(self) -> MagicMock:
         saver = MagicMock()
         saver.save_figures.return_value = ([], [])
         saver.save_raw_data.return_value = []
+        return saver
+
+    @pytest.fixture
+    def history_recorder(self) -> MagicMock:
+        return MagicMock()
+
+    @pytest.fixture
+    def backend_saver(self) -> MagicMock:
+        return MagicMock()
+
+    @pytest.fixture
+    def executor(
+        self,
+        state_manager: MagicMock,
+        result_processor: MagicMock,
+        saver: MagicMock,
+        history_recorder: MagicMock,
+        backend_saver: MagicMock,
+    ) -> TaskExecutor:
         executor = TaskExecutor(
             state_manager=state_manager,
             calib_dir="/tmp/calib",
@@ -1418,8 +1443,8 @@ class TestPostprocessResultParity:
             result_processor=result_processor,
             data_saver=saver,
         )
-        executor.history_recorder = MagicMock()
-        executor._backend_saver = MagicMock()
+        executor.history_recorder = history_recorder
+        executor._backend_saver = backend_saver
         return executor
 
     @staticmethod
@@ -1456,6 +1481,7 @@ class TestPostprocessResultParity:
         executor: TaskExecutor,
         state_manager: MagicMock,
         result_processor: MagicMock,
+        backend_saver: MagicMock,
         mode: str,
     ) -> None:
         result_processor.validate_r2.side_effect = R2ValidationError("low")
@@ -1473,13 +1499,16 @@ class TestPostprocessResultParity:
         assert message == "CheckRabi R² value too low: 0.2000 (threshold = 0.7)"
         state_manager.put_output_parameters.assert_called_once()
         state_manager.clear_output_parameters.assert_called_with("CheckRabi", "qubit", "0")
-        cast("MagicMock", executor._backend_saver.save).assert_called_once_with(
-            task, service, "0", ANY, False
-        )
+        backend_saver.save.assert_called_once_with(task, service, "0", ANY, False)
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_validation_error_saves_artifacts_then_fails(
-        self, executor: TaskExecutor, state_manager: MagicMock, mode: str
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        saver: MagicMock,
+        backend_saver: MagicMock,
+        mode: str,
     ) -> None:
         task = self._task(
             RunResult(raw_result={}),
@@ -1494,15 +1523,18 @@ class TestPostprocessResultParity:
         success, message = self._run(executor, task, mode, service)
 
         assert (success, message) == (False, "out of range")
-        cast("MagicMock", executor.data_saver.save_figures).assert_called_once()
+        saver.save_figures.assert_called_once()
         state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
-        backend_save = cast("MagicMock", executor._backend_saver.save)
-        backend_save.assert_called_once()
-        assert backend_save.call_args.args[-1] is False
+        backend_saver.save.assert_called_once()
+        assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_missing_r2_saves_backend_as_failed_without_raising(
-        self, executor: TaskExecutor, state_manager: MagicMock, mode: str
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        backend_saver: MagicMock,
+        mode: str,
     ) -> None:
         task = self._task(
             RunResult(raw_result={}, r2={"4": 0.99}),
@@ -1516,11 +1548,16 @@ class TestPostprocessResultParity:
 
         assert success is True
         state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
-        backend_save = cast("MagicMock", executor._backend_saver.save)
-        assert backend_save.call_args.args[-1] is False
+        assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
-    def test_start_is_recorded_with_source_task_id(self, executor: TaskExecutor, mode: str) -> None:
+    def test_start_is_recorded_with_source_task_id(
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        history_recorder: MagicMock,
+        mode: str,
+    ) -> None:
         executor._source_task_id = "parent-task"
         task = self._task(
             RunResult(raw_result={}),
@@ -1531,7 +1568,7 @@ class TestPostprocessResultParity:
         success, _ = self._run(executor, task, mode, self._execution_service())
 
         assert success is True
-        cast("MagicMock", executor.state_manager.put_run_parameters).assert_called_once()
-        cast("MagicMock", executor.history_recorder.set_source_task_id).assert_called_once_with(
+        state_manager.put_run_parameters.assert_called_once()
+        history_recorder.set_source_task_id.assert_called_once_with(
             project_id="proj-1", task_id="task-001", source_task_id="parent-task"
         )

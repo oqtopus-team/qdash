@@ -11,6 +11,7 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -183,6 +184,7 @@ class CheckQuantumEfficiency(QubexTask):
             "save_image": False,
         }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run Qubex quantum-efficiency measurement with calibrated context."""
         from qubex.contrib import quantum_efficiency_measurement
@@ -210,6 +212,7 @@ class CheckQuantumEfficiency(QubexTask):
             raise TypeError(f"Quantum-efficiency result field {name!r} must be a mapping")
         return value
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a compact NetCDF artifact from stable numerical result fields."""
         data = self._mapping(run_result.raw_result.data, "data")
@@ -262,6 +265,7 @@ class CheckQuantumEfficiency(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

@@ -140,7 +140,7 @@ class ExecutionCoordinator:
             flow_run_id = await self._prefect.create_flow_run(
                 deployment_id=deployment_id,
                 parameters=parameters,
-                **({"context": context} if context else {}),
+                **({"context": context} if context is not None and len(context) > 0 else {}),
             )
         except Exception as exc:
             # Nothing reached Prefect, so the flow will never adopt the lock.
@@ -276,7 +276,7 @@ class ExecutionCoordinator:
         flow run ID for the response, so the only thing lost is the
         ``scheduled`` row that would have been visible before the flow started.
         """
-        if not chip_id:
+        if chip_id is None or chip_id == "":
             logger.warning(
                 f"Skipping scheduled execution pre-creation for flow run "
                 f"{flow_run_id}: no chip_id could be resolved"
@@ -333,8 +333,8 @@ def _flow_run_url(public_url: str, flow_run_id: str) -> str:
 def _qdash_ui_url(public_url: str, chip_id: str | None, execution_id: str | None) -> str:
     """Build the QDash UI URL of an execution."""
     base = f"{public_url}/execution"
-    if not chip_id:
+    if chip_id is None or chip_id == "":
         return base
-    if not execution_id:
+    if execution_id is None or execution_id == "":
         return f"{base}/{chip_id}"
     return f"{base}/{chip_id}/{execution_id}"

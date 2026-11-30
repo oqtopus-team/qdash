@@ -52,7 +52,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import pairwise
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
@@ -276,8 +276,19 @@ def _collection() -> Any:
     return AgentChatSessionDocument.get_motor_collection()
 
 
+def _find_one(*criteria: Any) -> AgentChatSessionDocument | None:
+    return cast(
+        "AgentChatSessionDocument | None", AgentChatSessionDocument.find_one(*criteria).run()
+    )
+
+
+def _find_limited(query: dict[str, Any]) -> list[AgentChatSessionDocument]:
+    docs = AgentChatSessionDocument.find(query).limit(RECLAIM_LIMIT).to_list()
+    return cast("list[AgentChatSessionDocument]", docs)
+
+
 def _reload(doc_id: Any) -> AgentChatSessionDocument:
-    doc = AgentChatSessionDocument.find_one({"_id": doc_id}).run()
+    doc = _find_one({"_id": doc_id})
     if doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat session not found")
     return doc
@@ -647,11 +658,11 @@ class AgentChatSessionService:
         self, username: str, session_id: str, *, pending: bool = False
     ) -> AgentChatSessionDocument | None:
         """A session that is not deleted; a pending branch only with ``pending``."""
-        return AgentChatSessionDocument.find_one(
+        return _find_one(
             AgentChatSessionDocument.username == username,
             AgentChatSessionDocument.session_id == session_id,
             _LIVE if pending else _VISIBLE,
-        ).run()
+        )
 
     # ------------------------------------------------------------ store removal
 
@@ -661,9 +672,7 @@ class AgentChatSessionService:
         if doc is not None:
             _collection().update_one({"_id": doc.id, **_LIVE}, {"$set": {"deleted_at": now()}})
             return doc
-        kept = AgentChatSessionDocument.find_one(
-            {"username": username, "session_id": session_id, **_TOMBSTONE}
-        ).run()
+        kept = _find_one({"username": username, "session_id": session_id, **_TOMBSTONE})
         if kept is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -739,20 +748,10 @@ class AgentChatSessionService:
 
     def _unstopped(self, username: str) -> list[AgentChatSessionDocument]:
         """Deleted chats whose turn was not confirmed stopped."""
-        return (
-            AgentChatSessionDocument.find(
-                {"username": username, **_TOMBSTONE, "stop_pending": True}
-            )
-            .limit(RECLAIM_LIMIT)
-            .to_list()
-        )
+        return _find_limited({"username": username, **_TOMBSTONE, "stop_pending": True})
 
     def _tombstoned_stores(self, username: str) -> list[str]:
-        docs = (
-            AgentChatSessionDocument.find({"username": username, **_TOMBSTONE})
-            .limit(RECLAIM_LIMIT)
-            .to_list()
-        )
+        docs = _find_limited({"username": username, **_TOMBSTONE})
         return list(dict.fromkeys(store_of(doc) for doc in docs))
 
     # ------------------------------------------------------------------ branches
@@ -852,7 +851,7 @@ class AgentChatSessionService:
         same_request = existing is not None and _requested_as(
             existing, source_session_id, request.entry_id
         )
-        if same_request and existing is not None and existing.branch is not None:
+        if same_request and existing.branch is not None:
             if existing.branch.status == "ready":
                 # A replay: the branch is the user's own, whatever the source's history is now.
                 return _BegunBranch(existing)
@@ -1018,20 +1017,16 @@ class AgentChatSessionService:
             await self._settle_store(target.username, store_of(target), release_store)
 
     def _expired_pending(self, username: str) -> list[AgentChatSessionDocument]:
-        return (
-            AgentChatSessionDocument.find(
-                {
-                    "username": username,
-                    "branch.status": "pending",
-                    **_LIVE,
-                    "$or": [
-                        {"branch.lease_expires_at": None},
-                        {"branch.lease_expires_at": {"$lte": now()}},
-                    ],
-                }
-            )
-            .limit(RECLAIM_LIMIT)
-            .to_list()
+        return _find_limited(
+            {
+                "username": username,
+                "branch.status": "pending",
+                **_LIVE,
+                "$or": [
+                    {"branch.lease_expires_at": None},
+                    {"branch.lease_expires_at": {"$lte": now()}},
+                ],
+            }
         )
 
 
@@ -1147,8 +1142,13 @@ def _keyed_run(run: list[tuple[int, AgentChatMessage]]) -> list[_Keyed]:
             )
         else:
             positional = None
-        keyed.append(_Keyed(at, m, ("entry", m.entry_id) if m.entry_id else None, positional))
+        entry = ("entry", m.entry_id) if m.entry_id is not None and m.entry_id != "" else None
+        keyed.append(_Keyed(at, m, entry, positional))
     return keyed
+
+
+def _has_entry(m: AgentChatMessage) -> bool:
+    return m.entry_id is not None and m.entry_id != ""
 
 
 def _stored_copy(run: list[_Keyed], client: _Keyed) -> _Keyed | None:
@@ -1165,10 +1165,10 @@ def _stored_copy(run: list[_Keyed], client: _Keyed) -> _Keyed | None:
     same_role = [s for s in run if s.message.role == m.role]
     if m.role == "user":
         found = [s for s in same_role if s.intrinsic == client.intrinsic]
-    elif m.entry_id and any(s.message.entry_id == m.entry_id for s in same_role):
+    elif _has_entry(m) and any(s.message.entry_id == m.entry_id for s in same_role):
         found = [s for s in same_role if s.message.entry_id == m.entry_id]
     else:
-        unlike = [s for s in same_role if not (s.message.entry_id and m.entry_id)]
+        unlike = [s for s in same_role if not (_has_entry(s.message) and _has_entry(m))]
         found = [s for s in unlike if _comparable(s.message) == _comparable(m)]
         if len(found) != 1:
             found = [
@@ -1195,9 +1195,9 @@ def _comparable(m: AgentChatMessage) -> tuple[Any, ...]:
             and set(block) <= {"type", "content", "chart"}
             and block.get("type") == "text"
             and block.get("chart") is None
-            and isinstance(block.get("content"), str)
+            and isinstance(text := block.get("content"), str)
         ):
-            content = block["content"]
+            content = text
         else:
             content = to_json(payload)
     return (m.role, content, m.steer.request_id if m.steer else None, m.turn_request_id)
@@ -1310,7 +1310,7 @@ def merge_saved_messages(
             unmatched.setdefault(_comparable(x), []).append(at)
     in_copy: dict[int, int] = {}
     for i, m in enumerate(incoming):
-        if m.turn_request_id not in recorded and (equal := unmatched.get(_comparable(m))):
+        if m.turn_request_id not in recorded and (equal := unmatched.get(_comparable(m), [])):
             in_copy[equal.pop(0)] = i
 
     merged: list[AgentChatMessage | None] = []

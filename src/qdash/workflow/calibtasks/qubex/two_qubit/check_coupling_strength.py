@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -237,6 +238,7 @@ class CheckCouplingStrength(QubexTask):
             "plot": False,
         }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -283,6 +285,7 @@ class CheckCouplingStrength(QubexTask):
             ),
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         control_qid, target_qid = qid.split("-", maxsplit=1)

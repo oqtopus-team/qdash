@@ -4,6 +4,7 @@ from typing import Any, ClassVar
 import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -367,6 +368,7 @@ class CreateZX90(QubexTask):
     # The pair's CR note entry before this run's fit, put back when the fit is rejected.
     _previous_cr_entry: dict[str, Any] | None = None
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -413,7 +415,7 @@ class CreateZX90(QubexTask):
         start = finite_number(raw[0], "amplitude_range start")
         stop = finite_number(raw[1], "amplitude_range stop")
         num = finite_number(raw[2], "amplitude_range num")
-        if not num.is_integer() or num < _MIN_SCAN_POINTS:
+        if num != int(num) or num < _MIN_SCAN_POINTS:
             raise ValueError(
                 f"amplitude_range num must be an integer of at least {_MIN_SCAN_POINTS}, "
                 f"got {raw[2]!r}"
@@ -485,6 +487,7 @@ class CreateZX90(QubexTask):
             ) from exc
         return math.nan if root is None else float(root)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         kwargs = self._qubex_kwargs()
         explicit_range = self._amplitude_range()

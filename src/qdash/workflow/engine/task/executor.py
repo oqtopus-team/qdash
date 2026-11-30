@@ -564,7 +564,9 @@ class TaskExecutor:
             ):
                 run_result = self._run_batch_task(task, backend, qids)
             for qid, result in results.items():
-                r2_value = run_result.r2.get(qid) if run_result and run_result.r2 else None
+                r2_value = (
+                    run_result.r2.get(qid) if run_result and run_result.r2 is not None else None
+                )
                 result.r2 = {qid: r2_value} if r2_value is not None else None
                 self._record_r2_metric(task_name, task_type, qid, r2_value)
 
@@ -663,7 +665,7 @@ class TaskExecutor:
             return
         executed_task = self.state_manager.get_task(task_name, task_type, qid)
         self.history_recorder.record_task_result(executed_task, execution_service.to_datamodel())
-        if self._source_task_id:
+        if self._source_task_id is not None and self._source_task_id != "":
             self.history_recorder.set_source_task_id(
                 project_id=execution_service.project_id,
                 task_id=executed_task.task_id,
@@ -739,12 +741,13 @@ class TaskExecutor:
         self._save_artifacts(postprocess_result, task_name, task_type, qid)
 
         # Postprocess validation error (after artifacts are saved)
-        if postprocess_result.validation_error:
+        validation_error = postprocess_result.validation_error
+        if validation_error is not None and validation_error != "":
             if postprocess_result.output_parameters:
                 self.state_manager.clear_output_parameters(task_name, task_type, qid)
             if execution_service is not None:
                 self._backend_saver.save(task, execution_service, qid, backend, False)
-            raise PostprocessValidationError(postprocess_result.validation_error)
+            raise PostprocessValidationError(validation_error)
 
         # Validate R² (rollback output params on failure)
         backend_success = True

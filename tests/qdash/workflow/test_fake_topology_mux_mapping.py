@@ -96,7 +96,7 @@ def topologies(
 def lock_claims(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """Every execution lock claim, recorded while the real lock document takes it."""
     claims: list[dict[str, Any]] = []
-    original = ExecutionLockDocument.try_lock.__func__  # type: ignore[attr-defined]
+    original = ExecutionLockDocument.try_lock.__func__
 
     def recording(cls: Any, /, **kwargs: Any) -> bool:
         claims.append(kwargs)

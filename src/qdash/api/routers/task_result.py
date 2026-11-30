@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 def _parameter_value(parameters: dict[str, Any] | None, name: str) -> Any:
     """Return a persisted or override parameter value."""
-    if not parameters:
+    if parameters is None:
         return None
     value = parameters.get(name)
     if isinstance(value, dict):
@@ -65,7 +65,7 @@ def _validated_reexecution_overrides(
     ``readout_duration`` configures the Qubex session, so it is kept as a run
     override only for tasks that declare it.
     """
-    if not parameter_overrides:
+    if parameter_overrides is None or len(parameter_overrides) == 0:
         return parameter_overrides
     unknown_keys = set(parameter_overrides) - {"input", "run"}
     if unknown_keys:

@@ -53,8 +53,8 @@ def test_mux_task_skip_uses_the_session_mapping() -> None:
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
         # Non-MUX tasks never consult the mapping.
-        broken = SimpleNamespace()
-        assert not _should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)  # type: ignore[arg-type]
+        broken = cast("ExecutionRuntime", SimpleNamespace())
+        assert not _should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)
 
 
 def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
@@ -87,9 +87,9 @@ def test_all_mux_targets_use_topology_mux_ids() -> None:
 def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping())
+    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
 
-    mux_ids = ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "3", "30"]))  # type: ignore[arg-type]
+    mux_ids = ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "3", "30"]))
 
     assert mux_ids == [4, 9]
 
@@ -97,10 +97,10 @@ def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
 def test_qubit_targets_outside_the_topology_fail() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping())
+    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
 
     with pytest.raises(MuxMappingError):
-        ConfigureAll()._resolve_mux_ids(service, QubitTargets(["1"]))  # type: ignore[arg-type]
+        ConfigureAll()._resolve_mux_ids(service, QubitTargets(["1"]))
 
 
 def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:

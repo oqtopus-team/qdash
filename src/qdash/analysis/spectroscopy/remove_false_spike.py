@@ -54,7 +54,7 @@ def remove_false_spike(
                 idx_min = i
             if x_str == x_max:
                 idx_max = i
-            if idx_min and idx_max:
+            if idx_min is not None and idx_min != 0 and idx_max is not None and idx_max != 0:
                 break
 
         if idx_min is None or idx_max is None:

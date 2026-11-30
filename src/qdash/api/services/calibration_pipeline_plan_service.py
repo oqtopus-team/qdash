@@ -205,7 +205,7 @@ class PipelinePlanService:
         stricter than ``/validate``: an omitted task list whose default names a task the
         backend does not provide is a problem here and not there.
         """
-        if not isinstance(spec, dict) or spec.get("spec_version", 1) != SPEC_VERSION:
+        if spec.get("spec_version", 1) != SPEC_VERSION:
             return spec
         try:
             parsed = CalibrationPipelineSpec.model_validate(spec)

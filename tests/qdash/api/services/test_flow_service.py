@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
+from typing_extensions import override
 
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
@@ -157,9 +158,9 @@ class _StubDeploymentClient:
 def _ui_url(chip_id: str | None, execution_id: str | None) -> str:
     """Mirror the QDash UI URL the coordinator builds."""
     base = "http://localhost:3000/execution"
-    if not chip_id:
+    if chip_id is None or chip_id == "":
         return base
-    if not execution_id:
+    if execution_id is None or execution_id == "":
         return f"{base}/{chip_id}"
     return f"{base}/{chip_id}/{execution_id}"
 
@@ -989,6 +990,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
 class _StatefulFlowRepository(_FakeFlowRepository):
     """Flow repository stub whose lookups see the flows it created."""
 
+    @override
     def find_by_project_and_name(self, project_id: str, name: str) -> SimpleNamespace | None:
         """Return the flow created under this name, if any."""
         for created in self.created:
@@ -1000,6 +1002,7 @@ class _StatefulFlowRepository(_FakeFlowRepository):
 class _SlowDeploymentClient(_StubDeploymentClient):
     """Deployment client stub that yields to the event loop while registering."""
 
+    @override
     async def register(self, **kwargs: Any) -> str:
         """Pause, so a concurrent save can run while this one is in flight."""
         await asyncio.sleep(0.05)

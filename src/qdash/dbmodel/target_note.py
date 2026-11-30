@@ -6,7 +6,7 @@ per-metric dashboard notes.
 """
 
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -29,25 +29,33 @@ TargetNoteScopeSource = Literal[
 class TargetNoteDocument(Document):
     """Current pinned summary for one target in one operational scope."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    chip_id: str = Field(..., description="Chip identifier")
-    target_type: str = Field(..., description="qubit | coupling")
-    target_id: str = Field(..., description="Qubit id or coupling id")
-    note: NoteModel = Field(default_factory=NoteModel, description="Current note value")
-    comments: list[NoteCommentModel] = Field(
-        default_factory=list, description="User-authored comments on this target summary"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    chip_id: Annotated[str, Field(description="Chip identifier")]
+    target_type: Annotated[str, Field(description="qubit | coupling")]
+    target_id: Annotated[str, Field(description="Qubit id or coupling id")]
+    note: Annotated[NoteModel, Field(default_factory=NoteModel, description="Current note value")]
+    comments: Annotated[
+        list[NoteCommentModel],
+        Field(default_factory=list, description="User-authored comments on this target summary"),
+    ]
 
-    scope_type: str = Field(..., description="cooldown | time_range | global")
-    scope_key: str = Field(..., description="Stable key unique within the scope")
-    cooldown_id: str | None = Field(default=None, description="Cooldown identifier if known")
-    scope_started_at: datetime | None = Field(default=None, description="Scope start time in UTC")
-    scope_ended_at: datetime | None = Field(default=None, description="Scope end time in UTC")
-    scope_source: str = Field(..., description="How the scope was resolved")
+    scope_type: Annotated[str, Field(description="cooldown | time_range | global")]
+    scope_key: Annotated[str, Field(description="Stable key unique within the scope")]
+    cooldown_id: Annotated[
+        str | None, Field(default=None, description="Cooldown identifier if known")
+    ]
+    scope_started_at: Annotated[
+        datetime | None, Field(default=None, description="Scope start time in UTC")
+    ]
+    scope_ended_at: Annotated[
+        datetime | None, Field(default=None, description="Scope end time in UTC")
+    ]
+    scope_source: Annotated[str, Field(description="How the scope was resolved")]
 
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="Created/updated timestamps"
-    )
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="Created/updated timestamps"),
+    ]
 
     class Settings:
         """Settings for the document."""

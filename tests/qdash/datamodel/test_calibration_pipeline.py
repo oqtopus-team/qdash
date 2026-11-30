@@ -16,7 +16,10 @@ from qdash.datamodel.calibration_pipeline import (
     STEP_CATALOG,
     BringUpStep,
     CalibrationPipelineSpec,
+    CustomOneQubitStep,
+    FilterByStatusStep,
     LegacyExecutionModeError,
+    OneQubitCheckStep,
     migrate_pipeline_spec,
     pipeline_spec_json_schema,
     pipeline_warnings,
@@ -226,7 +229,9 @@ def test_custom_steps_need_tasks_and_unique_names() -> None:
             {"type": "CustomOneQubit", "tasks": [{"name": "CheckRamsey"}]},
         ]
     )
-    assert [step.step_name for step in parsed.steps] == ["coh", "custom_one_qubit"]  # type: ignore[union-attr]
+    custom_steps = [step for step in parsed.steps if isinstance(step, CustomOneQubitStep)]
+    assert len(custom_steps) == len(parsed.steps)
+    assert [step.step_name for step in custom_steps] == ["coh", "custom_one_qubit"]
 
 
 def test_task_names_are_not_calls() -> None:
@@ -610,7 +615,7 @@ def test_version_1_spec_migrates_without_changing_what_runs() -> None:
     assert migrated.default_run_parameters == {"interval": 1024}
     assert any("CheckT1_2" in note for note in migration.notes)
     # The input is not modified, and the conversion is deterministic.
-    assert v1["steps"][0]["tasks"] == ["CheckRabi", "CreateHPIPulse"]  # type: ignore[index]
+    assert v1["steps"][0]["tasks"] == ["CheckRabi", "CreateHPIPulse"]
     assert migrate_pipeline_spec(v1).spec == migration.spec
 
 
@@ -664,7 +669,9 @@ def test_migration_gives_repeated_builtin_steps_unique_step_ids() -> None:
         None,
     ]
     # Filters keep reading the latest built-in one-qubit step, as in version 1.
-    assert migrated.steps[3].step is None  # type: ignore[union-attr]
+    status_filter = migrated.steps[3]
+    assert isinstance(status_filter, FilterByStatusStep)
+    assert status_filter.step is None
     assert sum("assigned step_id" in note for note in migration.notes) == 2
     assert migrate_pipeline_spec(v1).spec == migration.spec
 
@@ -736,7 +743,9 @@ def test_version_1_current_execution_mode_still_migrates() -> None:
     }
     migration = migrate_pipeline_spec(v1)
     migrated = CalibrationPipelineSpec.model_validate(migration.spec)
-    assert migrated.steps[0].execution_mode == "parallel_by_mux"  # type: ignore[union-attr]
+    step = migrated.steps[0]
+    assert isinstance(step, OneQubitCheckStep)
+    assert step.execution_mode == "parallel_by_mux"
 
 
 def test_version_2_spec_is_returned_unchanged() -> None:

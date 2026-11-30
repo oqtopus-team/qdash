@@ -185,7 +185,9 @@ def _plan_step(
             summary = _generate_summary(step, target_type)
         else:
             summary = _OTHER_SUMMARIES.get(step.type) or (
-                f"Scheduled automatically at run time. {mode_summary}" if mode_summary else ""
+                f"Scheduled automatically at run time. {mode_summary}"
+                if mode_summary is not None
+                else ""
             )
         return ExecutionPlanStep(
             **base,

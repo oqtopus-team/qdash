@@ -3,6 +3,7 @@
 from typing import ClassVar
 
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec, RunParameterSpec
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
@@ -110,6 +111,7 @@ class CheckJAZZ(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -125,6 +127,7 @@ class CheckJAZZ(QubexTask):
             validation_error=finite_value_error(data.get("zeta"), "static_zz_interaction"),
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         measured, spectator = (exp.get_qubit_label(int(q)) for q in qid.split("-"))

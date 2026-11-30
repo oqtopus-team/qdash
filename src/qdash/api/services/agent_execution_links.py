@@ -132,7 +132,7 @@ def _measurement_query(project_id: str) -> dict[str, Any]:
 def _execution_keys(actions: Iterable[dict[str, Any]]) -> tuple[list[str], list[str]]:
     operation_ids = sorted({a["operation_id"] for a in actions if a.get("operation_id")})
     execution_ids = sorted({a["execution_id"] for a in actions if a.get("execution_id")})
-    return operation_ids, execution_ids
+    return cast("list[str]", operation_ids), cast("list[str]", execution_ids)
 
 
 def _find_executions(

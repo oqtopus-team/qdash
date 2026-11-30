@@ -4,7 +4,7 @@
 The changed files are the branch's commits since its merge base with ``--base``, plus staged,
 unstaged, and untracked (non-ignored) files. A deleted file still picks the checks of its area,
 but only existing files are passed to tools. Each kind of file gets only the checks it can
-affect: Ruff, mypy, and the matching pytest files for Python; typecheck, lint,
+affect: Ruff, ty, and the matching pytest files for Python; typecheck, lint,
 format, and related Vitest tests for ui/; and the package task for a TypeScript package.
 ``task check`` stays required before every push. Stdlib only.
 """
@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -23,12 +22,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-import tomllib
-
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE = "origin/develop"
-# The paths task ci-typecheck passes to mypy; test_check_fast keeps them in step.
-MYPY_ROOTS = (
+# The paths task ci-typecheck passes to ty; test_check_fast keeps them in step.
+TYPECHECK_ROOTS = (
     "src/qdash/common",
     "src/qdash/datamodel",
     "src/qdash/dbmodel",
@@ -42,7 +39,7 @@ MYPY_ROOTS = (
     "sdks/python/tests",
     "tests",
 )
-PYTEST_FLAGS = ("-q", "-p", "no:cov", "-p", "no:mypy", "-p", "no:typeguard", "--tb=short")
+PYTEST_FLAGS = ("-q", "-p", "no:cov", "-p", "no:typeguard", "--tb=short")
 # Up to this many test files run in one process; more start xdist workers, which take about
 # 5 s to start but share the work.
 XDIST_THRESHOLD = 3
@@ -162,18 +159,11 @@ def related_tests(python_files: Iterable[str], exists: Exists) -> tuple[list[str
     return sorted(tests), unmatched
 
 
-def _mypy_excludes() -> list[re.Pattern[str]]:
-    # Explicit paths bypass mypy's exclude, so apply it here as CI's recursive run does.
-    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    return [re.compile(pattern) for pattern in config["tool"]["mypy"].get("exclude", [])]
-
-
-def _mypy_files(python_files: list[str], excludes: list[re.Pattern[str]]) -> list[str]:
+def _typecheck_files(python_files: list[str]) -> list[str]:
     return [
         path
         for path in python_files
-        if any(path == root or path.startswith(f"{root}/") for root in MYPY_ROOTS)
-        and not any(pattern.search(path) for pattern in excludes)
+        if any(path == root or path.startswith(f"{root}/") for root in TYPECHECK_ROOTS)
     ]
 
 
@@ -181,7 +171,6 @@ def build_plan(
     files: list[str],
     exists: Exists,
     xdist_args: Callable[[], list[str]],
-    mypy_excludes: list[re.Pattern[str]],
 ) -> Plan:
     steps: list[Step] = []
     notes: list[str] = []
@@ -196,9 +185,10 @@ def build_plan(
         steps.append(
             Step("Ruff format", (*ruff, "format", "--check", "--force-exclude", *python_files))
         )
-        typed = _mypy_files(python_files, mypy_excludes)
+        typed = _typecheck_files(python_files)
         if typed:
-            steps.append(Step("mypy", ("uv", "run", "mypy", *typed)))
+            # --force-exclude applies [tool.ty.src] exclude to the explicit paths as well.
+            steps.append(Step("ty", ("uv", "run", "ty", "check", "--force-exclude", *typed)))
     if changed_python:
         tests, unmatched = related_tests(changed_python, exists)
         if tests:
@@ -293,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Changed files ({len(files)}) against {args.base}:")
     for path in files:
         print(f"  {path}{'' if exists(path) else ' (deleted)'}")
-    plan = build_plan(files, exists, _xdist_args, _mypy_excludes())
+    plan = build_plan(files, exists, _xdist_args)
     for note in (*notes, *plan.notes):
         print(f"Note: {note}")
     if not plan.steps:

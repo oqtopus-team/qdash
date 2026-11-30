@@ -7,7 +7,7 @@ abstracting away the repository layer from the routers.
 import logging
 from datetime import datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from starlette.exceptions import HTTPException
 
@@ -402,21 +402,27 @@ class ChipService:
 
     @staticmethod
     def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
-        doc = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        doc = cast(
+            "ChipDocument | None",
+            ChipDocument.find_one(
+                ChipDocument.project_id == project_id,
+                ChipDocument.chip_id == chip_id,
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(status_code=404, detail="Chip not found")
         return doc
 
     @staticmethod
     def _find_chip_note(project_id: str, chip_id: str, scope_key: str) -> ChipNoteDocument | None:
-        return ChipNoteDocument.find_one(
-            ChipNoteDocument.project_id == project_id,
-            ChipNoteDocument.chip_id == chip_id,
-            ChipNoteDocument.scope_key == scope_key,
-        ).run()
+        return cast(
+            "ChipNoteDocument | None",
+            ChipNoteDocument.find_one(
+                ChipNoteDocument.project_id == project_id,
+                ChipNoteDocument.chip_id == chip_id,
+                ChipNoteDocument.scope_key == scope_key,
+            ).run(),
+        )
 
     def get_chip_note(
         self,

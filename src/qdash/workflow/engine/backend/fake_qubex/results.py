@@ -1,6 +1,5 @@
 """Qubex-like result and calibration containers returned by the fake experiment."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

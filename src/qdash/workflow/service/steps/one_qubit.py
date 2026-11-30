@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.common.manual_rounds import QubitRounds, qubit_rounds_for_mode
 from qdash.datamodel.calibration_pipeline import (
@@ -245,25 +246,31 @@ class CustomOneQubit(_OneQubitStep):
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.step_name}.tasks"))
 
     @property
+    @override
     def name(self) -> str:
         return self.step_name
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {self.step_name, "candidate_qids"}
 
     @property
+    @override
     def connect_parent_backend(self) -> bool:
         """parallel_by_round and manual qubit tasks connect in isolated workers."""
         return self.execution_mode not in ("parallel_by_round", "manual")
 
+    @override
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         _preflight_manual(self, session)
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         return tuple(self.tasks)
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -323,6 +330,7 @@ class CustomOneQubit(_OneQubitStep):
         )
         return ctx
 
+    @override
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from raw result.
 
@@ -359,20 +367,25 @@ class OneQubitCheck(_OneQubitStep):
         return calls_with_configure(calls, configure=self.configure, where=f"{self.name}.tasks")
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "one_qubit_check"
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"one_qubit_check", "candidate_qids"}
 
+    @override
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         _preflight_manual(self, session)
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         return self._calls
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -420,6 +433,7 @@ class OneQubitCheck(_OneQubitStep):
         )
         return ctx
 
+    @override
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""
         metrics = {}
@@ -456,20 +470,25 @@ class OneQubitFineTune(_OneQubitStep):
         )
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "one_qubit_fine_tune"
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"one_qubit_fine_tune", "candidate_qids"}
 
+    @override
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         _preflight_manual(self, session)
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         return self._calls
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -522,6 +541,7 @@ class OneQubitFineTune(_OneQubitStep):
         )
         return ctx
 
+    @override
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""
         metrics = {}

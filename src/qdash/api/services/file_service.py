@@ -96,8 +96,8 @@ class FileService:
         remote URL (which ``.git/config`` would keep in plain text on the mount).
         """
         entries = [("safe.directory", str(self._base_path))]
-        github_user = os.getenv("GITHUB_USER")
-        github_token = os.getenv("GITHUB_TOKEN")
+        github_user = os.getenv("GITHUB_USER", "")
+        github_token = os.getenv("GITHUB_TOKEN", "")
         env = {"GIT_TERMINAL_PROMPT": "0"}
         if github_user and github_token:
             env["QDASH_GIT_USER"] = github_user
@@ -550,7 +550,7 @@ class FileService:
             try:
                 # Private repositories need the credentials; without them the
                 # fetch would fail on every status poll.
-                if not os.getenv("GITHUB_TOKEN"):
+                if not os.getenv("GITHUB_TOKEN", ""):
                     raise RuntimeError("no GitHub credentials configured")
                 repo.remotes.origin.fetch()
                 local_sha = repo.head.commit.hexsha

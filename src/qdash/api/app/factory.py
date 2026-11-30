@@ -130,7 +130,7 @@ def _configure_openapi_schema(app: FastAPI) -> None:
             raise
         return schema
 
-    app.openapi = openapi  # type: ignore[method-assign]
+    app.openapi = openapi
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

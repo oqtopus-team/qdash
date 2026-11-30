@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
-from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
+from qdash.datamodel.task_call import OnFailure, StepCalls, TaskCall, normalize_calls
 from qdash.workflow.service._internal.scheduling_tasks import (
     _execute_coupling_pair_with_session,
     _execute_mux_qubits_with_session,
@@ -49,13 +49,13 @@ class FakeSession:
         )
         if fails:
             error = ValueError("fit failed")
-            error.qdash_task_ids = {qid: f"{invocation.call_id}-{qid}"}  # type: ignore[attr-defined]
+            error.qdash_task_ids = {qid: f"{invocation.call_id}-{qid}"}  # ty: ignore[missing-attribute]
             raise error
         return {"task_id": f"{invocation.call_id}-{qid}", "value": 1.0}
 
 
-def plan(*names: str, continue_on_failure: bool = False, **on_failure: str) -> StepCalls:
-    calls = normalize_calls(TaskCall(name=name, on_failure=on_failure.get(name)) for name in names)  # type: ignore[arg-type]
+def plan(*names: str, continue_on_failure: bool = False, **on_failure: OnFailure) -> StepCalls:
+    calls = normalize_calls(TaskCall(name=name, on_failure=on_failure.get(name)) for name in names)
     return StepCalls(step_id="step", calls=calls, continue_on_failure=continue_on_failure)
 
 

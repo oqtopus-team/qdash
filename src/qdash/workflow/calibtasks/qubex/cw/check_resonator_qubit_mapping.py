@@ -8,9 +8,10 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
+from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     ResonatorCandidate,
@@ -299,6 +300,7 @@ class CheckResonatorQubitMapping(QubexTask):
             )
         return drive_power, min_response_score, min_margin_ratio
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Record the effective drive sweep and stored candidates before the run."""
         super().resolve_run_parameters(backend, qid)
@@ -553,6 +555,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 simultaneous_drive=self._run_value("simultaneous_drive"),
             )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
         drive_power, min_response_score, min_margin_ratio = self._validated_settings()
@@ -624,7 +627,8 @@ class CheckResonatorQubitMapping(QubexTask):
         )
         # Unpublished qubits keep their stored resonator, so a mapped qubit must not
         # publish a resonator that one of them still holds.
-        retained: dict[str, float | None] = dict.fromkeys(mux_qids)
+        retained: dict[str, float | None] = {}
+        retained.update(dict.fromkeys(mux_qids))
         retained.update({readout.qid: readout.readout_frequency for readout in stored})
         withheld = withheld_mapped_qids(mapping, retained, tolerance=DUPLICATE_CANDIDATE_TOLERANCE)
         figure = create_mapping_grid_figure(
@@ -659,6 +663,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
     # ------------------------------------------------------------------ results
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -672,8 +677,8 @@ class CheckResonatorQubitMapping(QubexTask):
         does not publish, so two qubits never end up on one resonator.
         """
         raw = run_result.raw_result
-        mapping: ResonatorQubitMappingResult = raw["mapping"]
-        figure: go.Figure = raw["fig"]
+        mapping = cast("ResonatorQubitMappingResult", raw["mapping"])
+        figure = cast("go.Figure", raw["fig"])
         figures = [figure]
         member = canonical_qid(qid)
 

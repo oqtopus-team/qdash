@@ -10,7 +10,7 @@ import os
 import uuid as uuid_module
 from logging import getLogger
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from prefect.client.orchestration import get_client
@@ -121,7 +121,7 @@ def _parameter_openapi_schema(flow_obj: Any, deployment_name: str) -> dict[str, 
             f"Could not build the parameter schema of '{deployment_name}': {type(e).__name__}: {e}"
         )
         return None
-    return schema if isinstance(schema, dict) else None
+    return schema
 
 
 @app.post("/register-deployment", response_model=RegisterDeploymentResponse)
@@ -187,7 +187,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
         # practice, so this is accepted rather than locked.
         preserved_schedules: list[DeploymentScheduleCreate] = []
         preserved_parameters: dict[str, Any] | None = None
-        if request.old_deployment_id:
+        if request.old_deployment_id is not None and request.old_deployment_id != "":
             # Parse to UUID up front so a malformed id fails fast and validated,
             # rather than being passed downstream as an unchecked string.
             old_deployment_id = uuid_module.UUID(request.old_deployment_id)
@@ -376,7 +376,7 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 logger.info(f"Successfully created deployment schedule: {schedule_id}")
 
                 # Update parameters via direct API call if provided
-                if request.parameters:
+                if request.parameters is not None and len(request.parameters) > 0:
                     logger.info(f"Updating deployment parameters: {request.parameters}")
                     response = await client._client.patch(
                         f"/deployments/{request.deployment_id}",
@@ -439,7 +439,7 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
 
         async with get_client() as client:
             try:
-                deployment_id = cast("uuid_module.UUID", request.deployment_id)
+                deployment_id = uuid_module.UUID(request.deployment_id)
                 flow_run = await client.create_flow_run_from_deployment(
                     deployment_id=deployment_id,
                     state=Scheduled(scheduled_time=scheduled_time),

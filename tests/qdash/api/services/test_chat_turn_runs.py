@@ -8,7 +8,7 @@ of streaming it again; a stale save cannot replace what the server recorded.
 import asyncio
 import json
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -79,7 +79,10 @@ def _request(
 
 
 def _stored() -> AgentChatSessionDocument:
-    doc = AgentChatSessionDocument.find_one({"username": USER, "session_id": SESSION}).run()
+    doc = cast(
+        "AgentChatSessionDocument | None",
+        AgentChatSessionDocument.find_one({"username": USER, "session_id": SESSION}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -749,7 +752,7 @@ async def test_a_claim_that_fails_reports_that_the_chat_was_not_saved(
     assert chat_turn_runs.running(USER, SESSION, "r1") is None
     [record] = [r for r in caplog.records if r.name == chat_turn_runs.logger.name]
     assert record.getMessage() == "Could not record the start of turn r1"
-    assert record.exc_info is not None
+    assert isinstance(record.exc_info, tuple)
     assert isinstance(record.exc_info[1], RuntimeError)
 
 

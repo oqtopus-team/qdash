@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
 from qdash.workflow.service._internal.session import ExecutionRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
@@ -42,10 +43,12 @@ class RecordingSession(ExecutionRuntime):
             setattr(self, name, handler)
         RecordingSession.instances.append(self)
 
+    @override
     def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
         self.initialized_qids = qids
         self._initialized = True
 
+    @override
     def execute_task(
         self, task_name: str, qid: str, upstream_id: Any = None, *, parameters: Any = None, **_: Any
     ) -> dict[str, Any]:
@@ -54,6 +57,7 @@ class RecordingSession(ExecutionRuntime):
             raise RecordingSession.error
         return {"task_name": task_name, "qid": qid}
 
+    @override
     def finish_calibration(self, *args: Any, **kwargs: Any) -> None:
         self.finished = True
 

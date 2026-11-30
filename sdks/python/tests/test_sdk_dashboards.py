@@ -68,7 +68,7 @@ def script_body(
         "status": "invalid" if invalid else "valid",
         "revision": revision,
         "active_revision": active,
-        "metrics": [ZX90, FREQ] if active else [],
+        "metrics": [ZX90, FREQ] if active is not None and active != 0 else [],
         "template_id": None,
         "owner_username": "alice",
         "owner_user_id": "u1",

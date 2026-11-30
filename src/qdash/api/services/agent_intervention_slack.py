@@ -153,12 +153,14 @@ class AgentInterventionSlackNotifier:
 
     def post_reply(self, doc: AgentInterventionDocument, text: str) -> None:
         """Reply in the intervention's thread. Raises on failure."""
-        if not doc.notification.channel_id or not doc.notification.message_ts:
+        channel_id = doc.notification.channel_id
+        message_ts = doc.notification.message_ts
+        if channel_id is None or channel_id == "" or message_ts is None or message_ts == "":
             return
         url = escape(self.intervention_url(doc), quote=False)
         self.client().chat_postMessage(
-            channel=doc.notification.channel_id,
-            thread_ts=doc.notification.message_ts,
+            channel=channel_id,
+            thread_ts=message_ts,
             text=f"{escape(text, quote=False)} <{url}|Open in QDash>",
             unfurl_links=False,
         )

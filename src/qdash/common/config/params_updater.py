@@ -19,7 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +33,6 @@ def represent_none(representer: Any, _: Any) -> Any:
 
 def _load_params_updater_settings() -> dict[str, Any]:
     workflow_settings = ConfigLoader.load_workflow()
-    if not isinstance(workflow_settings, dict):
-        return {}
     settings = workflow_settings.get("params_updater", {})
     if not isinstance(settings, dict):
         return {}
@@ -195,7 +193,7 @@ class YamlParamsUpdater:
     def _resolve_params_dir(self) -> Path | None:
         return self._params_dir
 
-    def _resolve_qubit_label(self, _qid: str) -> str | None:
+    def _resolve_qubit_label(self, qid: str) -> str | None:
         return self._label
 
     def _file_lock(self, path: Path) -> FileLock:
@@ -205,7 +203,7 @@ class YamlParamsUpdater:
         return self._locks[path]
 
     @contextlib.contextmanager
-    def applied(self, qid: str, parameters: dict[str, Any]) -> Iterator[None]:
+    def applied(self, qid: str, parameters: dict[str, Any]) -> Generator[None, None, None]:
         """Hold target locks through verification and the caller's DB commit.
 
         Unmapped diagnostic outputs stay in the database. Restore the original
@@ -243,7 +241,7 @@ class YamlParamsUpdater:
                     raise RuntimeError("Manual update failed and YAML rollback failed") from exc
                 raise
 
-    def snapshot(self, _qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
+    def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
         """Capture mapped files, using None for files that do not yet exist."""
         params_dir = self._resolve_params_dir()
         if params_dir is None:
@@ -452,8 +450,7 @@ class YamlParamsUpdater:
         )
 
     def _atomic_dump(self, file_path: Path, data: Any) -> None:
-        tmp_path: Path | None = None
-        try:
+        with contextlib.ExitStack() as cleanup:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 dir=file_path.parent,
@@ -461,12 +458,9 @@ class YamlParamsUpdater:
                 delete=False,
             ) as tmp_fp:
                 tmp_path = Path(tmp_fp.name)
+                cleanup.callback(tmp_path.unlink, missing_ok=True)
                 self._yaml.dump(data, tmp_fp)
             os.replace(tmp_path, file_path)
-        finally:
-            if tmp_path is not None:
-                with contextlib.suppress(FileNotFoundError):
-                    tmp_path.unlink()
 
     def _resolve_file_names(self, output_parameters: dict[str, Any]) -> set[str]:
         file_names: set[str] = set()
@@ -574,7 +568,7 @@ class YamlParamsUpdater:
 
             meta = data.get("meta")
             existing_unit = meta.get("unit") if isinstance(meta, dict) else None
-            if unit and existing_unit and str(existing_unit) != unit:
+            if unit is not None and unit != "" and existing_unit and str(existing_unit) != unit:
                 raise ValueError(
                     f"{file_path.name} declares meta.unit={existing_unit!r}, "
                     f"but the parameter uses {unit!r}"
@@ -599,10 +593,7 @@ class YamlParamsUpdater:
                     data.insert(0, "meta", meta)
                 meta["unit"] = unit
 
-            if isinstance(section, CommentedMap):
-                self._set_ordered(section, qubit_label, value)
-            else:
-                section[qubit_label] = value
+            self._set_ordered(section, qubit_label, value)
 
             self._atomic_dump(file_path, data)
             if record is not None:

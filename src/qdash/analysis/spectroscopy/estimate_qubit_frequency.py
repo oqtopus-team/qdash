@@ -584,7 +584,7 @@ def compute_coarse_control_amplitude(
         is the amplitude expressed in dB for drawing on the spectroscopy figure.
     """
     raw_amplitude = float(10 ** (repr_db / 20))
-    uplifted_amplitude = raw_amplitude * (10 ** (headroom_db / 20))
+    uplifted_amplitude = raw_amplitude * float(10 ** (headroom_db / 20))
     coarse_control_amplitude = min(uplifted_amplitude, max_amplitude)
     marker_db = float(20 * math.log10(coarse_control_amplitude))
     return coarse_control_amplitude, marker_db

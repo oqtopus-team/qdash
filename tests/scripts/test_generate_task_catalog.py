@@ -45,7 +45,7 @@ def test_static_documentation_matches_the_runtime_declaration() -> None:
     import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
 
     catalog = _load_generator().build_catalog(ROOT / "src/qdash/workflow/calibtasks")
-    entries = {task["name"]: task for task in catalog["backends"]["qubex"]}  # type: ignore[index]
+    entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
     documented = {
         name: cls

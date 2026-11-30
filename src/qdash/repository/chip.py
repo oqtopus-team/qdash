@@ -5,7 +5,7 @@ data persistence operations.
 """
 
 import logging
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from pymongo import DESCENDING
 
@@ -19,6 +19,13 @@ from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
 logger = logging.getLogger(__name__)
+
+
+class _ChipCountRow(TypedDict):
+    """One ``$group`` row of a per-chip document count."""
+
+    _id: str
+    count: int
 
 
 class MongoChipRepository:
@@ -128,7 +135,7 @@ class MongoChipRepository:
             The chip document if found, None otherwise
 
         """
-        return ChipDocument.find_one(query).run()
+        return cast("ChipDocument | None", ChipDocument.find_one(query).run())
 
     def get_current_chip(self, username: str) -> ChipModel | None:
         """Get the most recently installed chip for a user.
@@ -251,7 +258,9 @@ class MongoChipRepository:
             {"$match": {"project_id": project_id, "chip_id": {"$in": chip_ids}}},
             {"$group": {"_id": "$chip_id", "count": {"$sum": 1}}},
         ]
-        qubit_results = list(QubitDocument.aggregate(qubit_pipeline).run())
+        qubit_results = list(
+            cast("list[_ChipCountRow]", QubitDocument.aggregate(qubit_pipeline).run())
+        )
         qubit_counts = {r["_id"]: r["count"] for r in qubit_results}
 
         # Aggregate coupling counts by chip_id in one query
@@ -259,7 +268,9 @@ class MongoChipRepository:
             {"$match": {"project_id": project_id, "chip_id": {"$in": chip_ids}}},
             {"$group": {"_id": "$chip_id", "count": {"$sum": 1}}},
         ]
-        coupling_results = list(CouplingDocument.aggregate(coupling_pipeline).run())
+        coupling_results = list(
+            cast("list[_ChipCountRow]", CouplingDocument.aggregate(coupling_pipeline).run())
+        )
         coupling_counts = {r["_id"]: r["count"] for r in coupling_results}
 
         return qubit_counts, coupling_counts
@@ -371,7 +382,7 @@ class MongoChipRepository:
 
         """
         query: dict[str, Any] = {"project_id": project_id, "chip_id": chip_id}
-        if qids:
+        if qids is not None and len(qids) > 0:
             query["qid"] = {"$in": qids}
 
         total = QubitDocument.find(query).count()
@@ -544,7 +555,7 @@ class MongoChipRepository:
         }
 
         # Add dynamic metric aggregations
-        if metric_keys:
+        if metric_keys is not None:
             for key in metric_keys:
                 group_stage[f"avg_{key}"] = {"$avg": f"$data.{key}.value"}
 
@@ -563,7 +574,7 @@ class MongoChipRepository:
         result = dict(results[0])
         # Extract averages into a separate dict
         averages = {}
-        if metric_keys:
+        if metric_keys is not None:
             for key in metric_keys:
                 avg_key = f"avg_{key}"
                 if avg_key in result:
@@ -626,7 +637,7 @@ class MongoChipRepository:
             if qid:
                 values[qid] = r.get("value")
                 if unit is None and r.get("unit"):
-                    unit = r.get("unit")
+                    unit = cast("str", r.get("unit"))
 
         return {"values": values, "unit": unit}
 
@@ -818,7 +829,9 @@ class MongoChipRepository:
             Number of qubits
 
         """
-        count: int = QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).count()
+        count: int = cast(
+            "int", QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).count()
+        )
         return count
 
     def get_coupling_count(self, project_id: str, chip_id: str) -> int:
@@ -837,7 +850,9 @@ class MongoChipRepository:
             Number of couplings
 
         """
-        count: int = CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).count()
+        count: int = cast(
+            "int", CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).count()
+        )
         return count
 
     # Historical data methods (using QubitHistoryDocument/CouplingHistoryDocument)

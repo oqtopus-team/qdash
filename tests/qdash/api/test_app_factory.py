@@ -113,7 +113,7 @@ def test_openapi_publishes_optional_list_queries_as_plain_arrays(
 
     def query(path: str, name: str) -> dict[str, Any]:
         parameters = paths[path]["get"]["parameters"]
-        return cast("dict[str, Any]", next(p for p in parameters if p["name"] == name))
+        return next(p for p in parameters if p["name"] == name)
 
     status = query("/agent-sessions", "status")
     assert status["required"] is False

@@ -256,7 +256,7 @@ class CalibrationPipelineService:
         backend, backend_problem = self.resolve_backend(backend_name)
         problems: list[PipelineProblem] = [backend_problem] if backend_problem else []
 
-        version = spec.get("spec_version", 1) if isinstance(spec, dict) else None
+        version = spec.get("spec_version", 1)
         if version != SPEC_VERSION:
             return self._reject_old_version(spec, version, backend, problems)
 
@@ -317,9 +317,9 @@ class CalibrationPipelineService:
         dropping it would run fewer qubits than were reviewed.
         """
         targets = spec.targets
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             return list(targets.qids), None
-        if targets.pairs:
+        if targets.pairs is not None and len(targets.pairs) > 0:
             return targets.pair_qids(), None
         model = self._chip_round_model(project_id, chip_id)
         if model.mapping_error is not None:
@@ -388,9 +388,9 @@ class CalibrationPipelineService:
         model = self._chip_round_model(project_id, chip_id)
         targets = spec.targets
         initial: list[str] | None
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             initial = list(targets.qids)
-        elif targets.pairs:
+        elif targets.pairs is not None and len(targets.pairs) > 0:
             initial = targets.pair_qids()
         elif model.wiring is not None:
             initial = mux_target_qids(
@@ -565,9 +565,9 @@ class CalibrationPipelineService:
             for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
         }
         targets = spec.targets
-        if targets.pairs:
+        if targets.pairs is not None and len(targets.pairs) > 0:
             return self._validate_pair_targets(project_id, chip_id, chip, spec, known, problems)
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             try:
                 mapping = resolve_topology_mux_mapping(chip.topology_id)
             except MuxMappingError as exc:

@@ -103,7 +103,7 @@ def test_series_declaration_and_metadata():
     def trend(pair, ctx):
         return None
 
-    assert trend.__qdash_metric__.metadata()["result"] == "series"  # type: ignore[attr-defined]
+    assert trend.__qdash_metric__.metadata()["result"] == "series"  # ty: ignore[missing-attribute]
     with pytest.raises(ValueError, match="result"):
         sdk.metric(title="x", unit="%", result="chart")
     with pytest.raises(ValueError, match="legend"):
@@ -184,8 +184,8 @@ def test_serialize_series_caps_points():
 # --- target selection ------------------------------------------------------------
 
 
-def _definition(target: str = "pair", hops: tuple[int, ...] = (1,)) -> sdk.Metric:
-    return sdk.Metric("m", "M", "%", lambda *_: None, target, hops, result="series")  # type: ignore[arg-type]
+def _definition(target: sdk.MetricTarget = "pair", hops: tuple[int, ...] = (1,)) -> sdk.Metric:
+    return sdk.Metric("m", "M", "%", lambda *_: None, target, hops, result="series")
 
 
 def test_select_targets_validates_topology_hops_and_direction():

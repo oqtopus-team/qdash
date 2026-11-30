@@ -138,14 +138,14 @@ class FlowService:
         flow_function_name = request.flow_function_name or request.name
         file_path_str = str(file_path)
         existing_flow = self._flow_repo.find_by_project_and_name(project_id, request.name)
-        if request.create_only and existing_flow:
+        if request.create_only and existing_flow is not None:
             raise _flow_exists(request.name)
-        old_deployment_id = existing_flow.deployment_id if existing_flow else None
+        old_deployment_id = existing_flow.deployment_id if existing_flow is not None else None
 
         # Read the old source on an update path, so we can restore it if the
         # registration or the metadata write fails later.
         old_source: str | None = None
-        if existing_flow and self._sources.exists(file_path):
+        if existing_flow is not None and self._sources.exists(file_path):
             old_source = self._sources.read(file_path)
 
         if request.create_only:
@@ -168,7 +168,7 @@ class FlowService:
             logger.info(f"Registered deployment: {deployment_id}")
         except Exception as exc:
             logger.error(f"Failed to register deployment: {exc}")
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -178,7 +178,7 @@ class FlowService:
             ) from exc
 
         try:
-            if existing_flow:
+            if existing_flow is not None:
                 logger.info(
                     f"[TRACE] save_flow default_run_parameters={request.default_run_parameters}"
                 )
@@ -221,7 +221,7 @@ class FlowService:
         except DuplicateKeyError as exc:
             # Another writer created the flow after the lookup above.
             logger.error(f"Flow '{request.name}' was created concurrently: {exc}")
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -233,7 +233,7 @@ class FlowService:
             # new path, so removing it would leave a dangling registration.
             # On a create, discard the file so a half-saved flow never keeps
             # a source that is not registered.
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -284,7 +284,7 @@ class FlowService:
     async def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
         file_path = Path(flow.file_path)
@@ -321,7 +321,7 @@ class FlowService:
         instant and cannot break a running or scheduled flow.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         normalized = normalize_folder(folder)
         self._flow_repo.update_flow(flow=flow, folder=normalized)
@@ -335,10 +335,10 @@ class FlowService:
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
         """Delete a flow's deployment, source file and metadata."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if flow.deployment_id:
+        if flow.deployment_id is not None and flow.deployment_id != "":
             await self._coordinator.delete_deployment(str(flow.deployment_id))
 
         file_path = Path(flow.file_path)
@@ -382,10 +382,10 @@ class FlowService:
         flow cannot take) is raised here, before a run is recorded or a flow run created.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if not flow.deployment_id:
+        if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -505,7 +505,7 @@ class FlowService:
         scheduled, written or sent to hardware.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         file_path = Path(flow.file_path)
         if not self._sources.exists(file_path):

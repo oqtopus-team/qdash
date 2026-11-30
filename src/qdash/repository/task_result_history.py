@@ -6,13 +6,16 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from bunnet import SortDirection
 
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+if TYPE_CHECKING:
+    from pymongo.results import UpdateResult
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +60,7 @@ def _metric_match_stage(
         "$or": [{f"output_parameters.{m}": {"$exists": True}} for m in metric_keys],
     }
     start_at_filter = _build_start_at_filter(cutoff_time, end_time)
-    if start_at_filter:
+    if start_at_filter is not None:
         match_stage["start_at"] = start_at_filter
     return match_stage
 
@@ -213,9 +216,9 @@ class MongoTaskResultHistoryRepository:
             finder = TaskResultHistoryDocument.find(query, max_time_ms=max_time_ms)
         else:
             finder = TaskResultHistoryDocument.find(query)
-        if sort:
+        if sort is not None and len(sort) > 0:
             finder = finder.sort(sort)
-        if limit:
+        if limit is not None and limit != 0:
             finder = finder.limit(limit)
         return list(finder.run())
 
@@ -243,7 +246,7 @@ class MongoTaskResultHistoryRepository:
 
         """
         finder = TaskResultHistoryDocument.find(query)
-        if sort:
+        if sort is not None and len(sort) > 0:
             finder = finder.sort(sort)
         return list(finder.project(projection_model).run())
 
@@ -282,7 +285,8 @@ class MongoTaskResultHistoryRepository:
 
         # Use bulk update for better performance instead of individual saves
         # This updates all matching documents in a single database operation
-        result = (
+        result = cast(
+            "UpdateResult | None",
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -299,11 +303,11 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run()
+            .run(),
         )
 
         # Return the number of documents modified
-        return result.modified_count if result else 0
+        return result.modified_count if result is not None else 0
 
     def finalize_tasks_on_cancel(
         self,
@@ -336,7 +340,8 @@ class MongoTaskResultHistoryRepository:
 
         end_time = now()
 
-        result = (
+        result = cast(
+            "UpdateResult | None",
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -353,10 +358,10 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run()
+            .run(),
         )
 
-        return result.modified_count if result else 0
+        return result.modified_count if result is not None else 0
 
     def aggregate_latest_metrics(
         self,

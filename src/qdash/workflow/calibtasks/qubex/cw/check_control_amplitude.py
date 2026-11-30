@@ -1,10 +1,11 @@
 import copy
 import logging
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 from qubex.experiment.experiment_constants import DEFAULT_RABI_FREQUENCY
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -151,6 +152,7 @@ class CheckControlAmplitude(QubexTask):
         step = float(self.run_parameters["frequency_step"].get_value())
         return np.arange(qubit_frequency - span, qubit_frequency + span, step)
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -162,7 +164,7 @@ class CheckControlAmplitude(QubexTask):
         rabi_rate = result.get("rabi_rate")
         f0 = result.get("f0")
         r2 = result.get("r2")
-        fig: go.Figure | None = result.get("fig")
+        fig = cast("go.Figure | None", result.get("fig"))
 
         figures: list[go.Figure] = []
         if fig is not None:
@@ -171,14 +173,12 @@ class CheckControlAmplitude(QubexTask):
         output_params_copy = copy.deepcopy(self.output_parameters)
         coarse_input_param = self.input_parameters["coarse_control_amplitude"]
         coarse_floor = (
-            float(coarse_input_param.value)
-            if coarse_input_param is not None and coarse_input_param.value is not None
-            else None
+            float(coarse_input_param.value) if coarse_input_param.value is not None else None
         )
         control_frequency_param = self.input_parameters["control_frequency"]
         coarse_frequency = (
             float(control_frequency_param.value)
-            if control_frequency_param is not None and control_frequency_param.value is not None
+            if control_frequency_param.value is not None
             else None
         )
         if estimated_amplitude is not None:
@@ -234,6 +234,7 @@ class CheckControlAmplitude(QubexTask):
             figures=figures,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)

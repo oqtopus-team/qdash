@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import anyio
 from starlette.responses import StreamingResponse
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from starlette.types import Send
@@ -63,6 +64,7 @@ class ClosingStreamingResponse(StreamingResponse):
     as the response ends, whether it finished, failed, or was cancelled.
     """
 
+    @override
     async def stream_response(self, send: Send) -> None:
         try:
             await super().stream_response(send)

@@ -43,6 +43,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.common.mux_mapping import MuxMapping, resolve_topology_mux_mapping
 from qdash.workflow.engine.scheduler.cr_utils import (
     build_mux_conflict_map,
@@ -103,6 +105,7 @@ class CRScheduleResult:
             "filtering_stats": self.filtering_stats,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         total_pairs = self.metadata.get("scheduled_pairs", 0)
@@ -199,12 +202,16 @@ class CRScheduler:
         """Load chip data from database."""
         if self._chip is None:
             chip_repo = self._ensure_chip_repo()
-            if self.project_id:
+            if self.project_id is not None and self.project_id != "":
                 chip = chip_repo.find_by_id(self.project_id, self.chip_id)
             else:
                 chip = chip_repo.get_current_chip(self.username)
             if chip is None:
-                scope = f"project {self.project_id}" if self.project_id else f"user {self.username}"
+                scope = (
+                    f"project {self.project_id}"
+                    if self.project_id is not None and self.project_id != ""
+                    else f"user {self.username}"
+                )
                 raise ValueError(f"Chip {self.chip_id} not found for {scope}")
             self._chip = chip
         return self._chip
@@ -237,7 +244,7 @@ class CRScheduler:
         """Load topology from chip's topology_id."""
         if self._topology is None:
             chip = self._load_chip_data()
-            if chip.topology_id:
+            if chip.topology_id is not None and chip.topology_id != "":
                 try:
                     from qdash.common.config.topology import load_topology
 

@@ -421,7 +421,7 @@ class TaskFileService:
                             elif target.id in {"output_parameters", "output_spec"}:
                                 output_parameters = self._extract_parameter_names(item.value)
 
-            if name_value and isinstance(name_value, str):
+            if name_value is not None and name_value != "":
                 documentation = None
                 if documentation_node is not None:
                     try:
@@ -715,7 +715,7 @@ class TaskFileService:
             assignments: list[tuple[str, ast.expr]] = []
             imports: list[ast.ImportFrom] = []
             for node in module_tree.body:
-                if isinstance(node, ast.ImportFrom) and node.module:
+                if isinstance(node, ast.ImportFrom) and node.module is not None:
                     imports.append(node)
                     continue
                 if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -750,7 +750,7 @@ class TaskFileService:
                     continue
                 if all(name.name in collected for name in requested_names):
                     continue
-                if node.module:
+                if node.module is not None:
                     module_parts = Path(*node.module.split("."))
                     candidates: list[Path] = []
                     if node.level and current_path is not None:

@@ -74,9 +74,9 @@ def build_targets(spec: CalibrationPipelineSpec) -> Target:
 
 def build_target(targets: PipelineTargets) -> Target:
     """The runtime Target of a spec's ``targets``; pairs keep their direction."""
-    if targets.mux_ids:
+    if targets.mux_ids is not None and len(targets.mux_ids) > 0:
         return MuxTargets(mux_ids=list(targets.mux_ids), exclude_qids=list(targets.exclude_qids))
-    if targets.pairs:
+    if targets.pairs is not None and len(targets.pairs) > 0:
         return CouplingTargets(pairs=[(control, target) for control, target in targets.pairs])
     assert targets.qids is not None  # the spec validator guarantees exactly one kind
     return QubitTargets(qids=list(targets.qids))
@@ -258,7 +258,11 @@ def calibration_pipeline(
             (see ``qdash.workflow.service.plan_approval``).
     """
     logger = get_run_logger()
-    approval = ApprovedPipelinePlan.model_validate(approved_plan) if approved_plan else None
+    approval = (
+        ApprovedPipelinePlan.model_validate(approved_plan)
+        if approved_plan is not None and len(approved_plan) > 0
+        else None
+    )
     parsed = parse_dispatched_spec(spec, logger)
     targets = build_targets(parsed)
     steps = build_steps(parsed)

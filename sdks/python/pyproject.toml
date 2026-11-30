@@ -20,7 +20,7 @@ qdash = "qdash.sdk._cli:entrypoint"
 
 [dependency-groups]
 dev = [
-    "mypy==2.3.0",
+    "ty==0.0.115",
     "pytest==9.0.3",
     "pytest-asyncio==1.3.0",
     "ruff==0.15.14",

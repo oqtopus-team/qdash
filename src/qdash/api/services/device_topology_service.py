@@ -44,7 +44,7 @@ assert POSITION_DIVISOR != 0, "POSITION_DIVISOR must not be zero"
 
 def _is_within_24h(calibrated_at: str | None) -> bool:
     """Check if the calibrated timestamp is within 24 hours."""
-    if not calibrated_at:
+    if calibrated_at is None or calibrated_at == "":
         return False
     try:
         cutoff = now() - timedelta(hours=24)

@@ -1,7 +1,7 @@
 """Tests for task API routes."""
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -126,7 +126,7 @@ async def test_catalog_run_source_is_provenance_only(
         "task_file_service": _task_file_service(_task_info()),
         "sessions": _Sessions(),
     }
-    if source_error:
+    if source_error is not None:
         with pytest.raises(HTTPException) as exc:
             await quick_run_task(**kwargs)
         assert exc.value.status_code == {"owner": 403, "target": 400, "missing": 404}[source_error]
@@ -736,7 +736,9 @@ def _recorded() -> tuple[int, int]:
     from qdash.dbmodel.calibration_session import CalibrationSessionDocument
     from qdash.dbmodel.run import RunDocument
 
-    return CalibrationSessionDocument.find_all().count(), RunDocument.find_all().count()
+    sessions = cast("int", CalibrationSessionDocument.find_all().count())
+    runs = cast("int", RunDocument.find_all().count())
+    return sessions, runs
 
 
 @pytest.mark.parametrize("key", [None, "quick-1"])

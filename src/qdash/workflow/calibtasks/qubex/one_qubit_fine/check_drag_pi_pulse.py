@@ -2,6 +2,7 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -85,6 +86,7 @@ class CheckDRAGPIPulse(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -96,12 +98,12 @@ class CheckDRAGPIPulse(QubexTask):
             output_parameters=self.attach_execution_id(execution_id), figures=figures
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
         drag_pi_pulse = {qubit: exp.drag_pi_pulse[qubit] for qubit in labels}
         result = exp.repeat_sequence(
             sequence=drag_pi_pulse,

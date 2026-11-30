@@ -1,6 +1,7 @@
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -106,7 +107,7 @@ async def test_capture_deployment_state_preserves_cron_and_parameters(
     # Stand in a recording factory to assert the schedule + active flag are carried over.
     # Assert on the recorded calls rather than the typed return value: the declared
     # return type's `schedule` is a prefect schedule union with no `.cron` attribute,
-    # which mypy would reject (the SimpleNamespace records type as `Any`).
+    # which the type checker would reject (the SimpleNamespace records type as `Any`).
     recorded: list[SimpleNamespace] = []
 
     def fake_schedule_create(schedule: object, active: bool) -> SimpleNamespace:
@@ -158,7 +159,7 @@ class _FullFakeClient:
     def __init__(self, deployment: object, new_deployment_id: uuid.UUID) -> None:
         self._new_deployment_id = new_deployment_id
         self.deleted: list[object] = []
-        self.create_deployment_kwargs: dict[str, object] | None = None
+        self.create_deployment_kwargs: dict[str, Any] | None = None
         self.read_work_pool = AsyncMock(return_value=SimpleNamespace(id="pool-id"))
         self.create_flow = AsyncMock(return_value="flow-id")
         self.read_deployment = AsyncMock(return_value=deployment)
@@ -239,8 +240,8 @@ async def test_register_deployment_preserves_schedules_from_old_deployment(
     assert client.create_deployment_kwargs is not None
     kwargs = client.create_deployment_kwargs
     assert kwargs["parameters"] == {"chip_id": "X", "username": "u"}
-    assert len(kwargs["schedules"]) == 1  # type: ignore[arg-type]
-    assert kwargs["schedules"][0].schedule is cron  # type: ignore[index]
+    assert len(kwargs["schedules"]) == 1
+    assert kwargs["schedules"][0].schedule is cron
 
 
 @pytest.mark.asyncio

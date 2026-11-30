@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -39,7 +39,7 @@ from qdash.dbmodel.user import UserDocument
 from tests.qdash.api.routers.test_calibration_pipeline import calibrated_qubit_data, good_spec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 CHIP = "64Qv3"
 OTHER_CHIP = "16Qv1"
@@ -150,7 +150,7 @@ def prefect(
     *,
     side_effect: Any = None,
     parameter_schema: Any = PLAN_READY_SCHEMA,
-) -> Iterator[AsyncMock]:
+) -> Generator[AsyncMock, None, None]:
     """Patch Prefect so each created flow run gets the next ID from ``flow_run_ids``.
 
     The pipeline deployment reports ``parameter_schema`` as its registered parameter schema;
@@ -704,7 +704,10 @@ POLICY = {"qids": ["0"], "allowed_tasks": ["CheckRabi"]}
 
 
 def _session_doc(session_id: str) -> CalibrationSessionDocument:
-    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
+    doc = cast(
+        "CalibrationSessionDocument | None",
+        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -1116,13 +1119,16 @@ class TestEndedAgentInFlight:
 
 
 def _agent_doc(session_id: str) -> AgentSessionDocument:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 
 
 def _only_agent() -> AgentSessionDocument:
-    [agent] = AgentSessionDocument.find_all().to_list()
+    [agent] = cast("list[AgentSessionDocument]", AgentSessionDocument.find_all().to_list())
     return agent
 
 

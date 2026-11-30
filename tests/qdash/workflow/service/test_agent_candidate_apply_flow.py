@@ -1,5 +1,6 @@
 """Tests for worker-side agent candidate backend application."""
 
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -311,7 +312,7 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
     return backend, params_file
 
 
-def _run_granted() -> dict[str, object]:
+def _run_granted() -> dict[str, Any]:
     return agent_candidate_apply_flow.agent_candidate_apply(
         project_id="project-1",
         session_id="session-1",
@@ -323,11 +324,14 @@ def _run_granted() -> dict[str, object]:
 def _lock_count() -> int:
     from qdash.dbmodel.agent_session import AgentBackendApplyLockDocument
 
-    return AgentBackendApplyLockDocument.find({}).count()
+    return cast("int", AgentBackendApplyLockDocument.find({}).count())
 
 
 def _saved_granted() -> AgentCandidateCommitDocument:
-    saved = AgentCandidateCommitDocument.find_one({"commit_id": "commit-granted"}).run()
+    saved = cast(
+        "AgentCandidateCommitDocument | None",
+        AgentCandidateCommitDocument.find_one({"commit_id": "commit-granted"}).run(),
+    )
     assert saved is not None
     return saved
 
@@ -367,7 +371,7 @@ def _interleave_after_apply(monkeypatch, backend, write_between) -> None:
         write_between()
         return changed
 
-    updater.apply = apply_then_someone_writes  # type: ignore[method-assign]
+    monkeypatch.setattr(updater, "apply", apply_then_someone_writes)
     monkeypatch.setattr(
         agent_candidate_apply_flow, "get_params_updater", lambda _backend, _chip: updater
     )
@@ -462,7 +466,7 @@ def test_rollback_after_verification_failure_keeps_an_unrelated_write(
         _ordinary_yaml_write(backend, "Q01", 0.25)
         return set()
 
-    updater.verify = verify_fails_after_unrelated_write  # type: ignore[method-assign]
+    monkeypatch.setattr(updater, "verify", verify_fails_after_unrelated_write)
     monkeypatch.setattr(
         agent_candidate_apply_flow, "get_params_updater", lambda _backend, _chip: updater
     )

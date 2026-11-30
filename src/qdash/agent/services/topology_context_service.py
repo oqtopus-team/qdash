@@ -102,9 +102,9 @@ class TopologyContextLoader:
         param_names: list[str] | None = None,
     ) -> dict[str, Any] | list[dict[str, Any]]:
         """Load coupling parameters by coupling_id or qubit_id."""
-        if coupling_id:
+        if coupling_id is not None and coupling_id != "":
             coupling_ids = [coupling_id]
-        elif qubit_id:
+        elif qubit_id is not None and qubit_id != "":
             resolved_coupling_ids = self._resolve_related_coupling_ids(
                 chip_id=chip_id,
                 qubit_id=qubit_id,
@@ -125,7 +125,7 @@ class TopologyContextLoader:
             if doc is None:
                 continue
             data = dict(doc.data)
-            if param_names:
+            if param_names is not None and len(param_names) > 0:
                 data = {key: value for key, value in data.items() if key in param_names}
             results.append(
                 {
@@ -153,7 +153,7 @@ class TopologyContextLoader:
                 comparison[qid] = {"error": f"Qubit {qid} not found"}
                 continue
             data = dict(doc.data)
-            if param_names:
+            if param_names is not None and len(param_names) > 0:
                 data = {key: value for key, value in data.items() if key in param_names}
 
             compact: dict[str, Any] = {}

@@ -1,6 +1,5 @@
 """Qubex-compatible ``FakeExperiment`` assembled from domain mixins."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

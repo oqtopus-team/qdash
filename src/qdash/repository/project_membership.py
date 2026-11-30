@@ -1,6 +1,6 @@
 """Project membership repository implementation."""
 
-from typing import Any
+from typing import Any, cast
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -33,7 +33,9 @@ class MongoProjectMembershipRepository:
         Returns:
             ProjectMembershipDocument if found, None otherwise
         """
-        return ProjectMembershipDocument.find_one(query).run()
+        return cast(
+            "ProjectMembershipDocument | None", ProjectMembershipDocument.find_one(query).run()
+        )
 
     def find_for_user(
         self,
@@ -53,14 +55,14 @@ class MongoProjectMembershipRepository:
         if status is not None:
             query["status"] = status
         membership = self.find_one(query)
-        if membership:
+        if membership is not None:
             return membership
 
         fallback_query: dict[str, Any] = {"project_id": project_id, "username": username}
         if status is not None:
             fallback_query["status"] = status
         membership = self.find_one(fallback_query)
-        if membership and membership.user_id != user_id:
+        if membership is not None and membership.user_id != user_id:
             membership.user_id = user_id
             membership.system_info.update_time()
             self.save(membership)
@@ -81,7 +83,7 @@ class MongoProjectMembershipRepository:
         self, user_id: str | None, status: str = "active"
     ) -> list[ProjectMembershipDocument]:
         """Find all memberships for a user."""
-        if not user_id:
+        if user_id is None or user_id == "":
             return []
         query: dict[str, Any] = {"user_id": user_id, "status": status}
         return list(ProjectMembershipDocument.find(query).run())

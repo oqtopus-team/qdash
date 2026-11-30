@@ -3,6 +3,7 @@
 from typing import Any, ClassVar
 
 import plotly.graph_objects as go
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -62,10 +63,12 @@ class FakeBringUp(FakeTask):
         ),
     }
 
+    @override
     def preprocess(self, backend: FakeBackend, qid: str) -> PreProcessResult:
         """Nothing to resolve: the seed task has no inputs."""
         return PreProcessResult(input_parameters=self.input_parameters)
 
+    @override
     def run(self, backend: FakeBackend, qid: str) -> RunResult:
         """Read the simulated device's parameters for one qubit."""
         exp: Any = backend.get_instance()
@@ -85,6 +88,7 @@ class FakeBringUp(FakeTask):
             }
         )
 
+    @override
     def postprocess(
         self, backend: FakeBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

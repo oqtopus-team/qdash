@@ -4,6 +4,7 @@ import numpy as np
 import plotly.graph_objects as go
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -239,7 +240,9 @@ class CheckCrossResonance(QubexTask):
 
     def _plot_coeffs_history(self, coeffs_history: dict[str, Any], label: str) -> go.Figure:
         fig = go.Figure()
+        n_steps = 0
         for key, value in coeffs_history.items():
+            n_steps = len(value)
             fig.add_trace(
                 go.Scatter(
                     x=np.arange(1, len(value) + 1),
@@ -252,10 +255,11 @@ class CheckCrossResonance(QubexTask):
             title=f"CR Hamiltonian coefficients : {label}",
             xaxis_title="Number of steps",
             yaxis_title="Coefficient (MHz)",
-            xaxis={"tickmode": "array", "tickvals": np.arange(len(value))},
+            xaxis={"tickmode": "array", "tickvals": np.arange(n_steps)},
         )
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -337,6 +341,7 @@ class CheckCrossResonance(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         adiabatic_safe_factor = validate_fraction(
             self.run_parameters["adiabatic_safe_factor"].get_value(), "adiabatic_safe_factor"

@@ -145,7 +145,7 @@ class TestNormalizeDefaultRunParameters:
 
     def test_rejects_non_mapping(self) -> None:
         with pytest.raises(ValueError, match="must be a mapping"):
-            normalize_default_run_parameters([("shots", 1024)])  # type: ignore[arg-type]
+            normalize_default_run_parameters([("shots", 1024)])  # ty: ignore[invalid-argument-type]
 
     def test_wrapped_values_keep_extra_keys(self) -> None:
         """Flow documents saved from the UI carry ``unit`` beside the value."""
@@ -167,7 +167,7 @@ class TestSweepDeclarations:
         [
             lambda: sweep.linspace(0, 1, 0),
             lambda: sweep.logspace(2, 6, -1),
-            lambda: sweep.linspace(0, 1, 2.5),  # type: ignore[arg-type]
+            lambda: sweep.linspace(0, 1, 2.5),  # ty: ignore[invalid-argument-type]
             lambda: sweep.arange(0, 10, 0),
             lambda: sweep.range(0, 10, 0),
         ],
@@ -179,9 +179,9 @@ class TestSweepDeclarations:
     @pytest.mark.parametrize(
         "make",
         [
-            lambda: sweep.linspace("0", 1, 5),  # type: ignore[arg-type]
+            lambda: sweep.linspace("0", 1, 5),  # ty: ignore[invalid-argument-type]
             lambda: sweep.arange(0, 10, True),
-            lambda: sweep.range(0, 10.0, 2),  # type: ignore[arg-type]
+            lambda: sweep.range(0, 10.0, 2),  # ty: ignore[invalid-argument-type]
         ],
     )
     def test_rejects_non_numeric_arguments(self, make: Any) -> None:
@@ -243,7 +243,7 @@ class TestSweepValueTypes:
 
     def test_rejects_non_numeric_values(self) -> None:
         with pytest.raises(TypeError, match=r"points\[1\] must be a number"):
-            sweep.values(0, "4")  # type: ignore[arg-type]
+            sweep.values(0, "4")  # ty: ignore[invalid-argument-type]
 
     @pytest.mark.parametrize(
         ("declared", "expected_type", "expected_points"),

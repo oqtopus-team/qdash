@@ -47,7 +47,7 @@ remain silent until they finish. For focused troubleshooting, `task check-lanes`
 the parallel checks; it does not replace the full pre-push check.
 
 While you work, `task check-fast` checks only the files changed on your branch, including
-staged, unstaged, and untracked files, in seconds. Python files get Ruff, mypy, and the test
+staged, unstaged, and untracked files, in seconds. Python files get Ruff, ty, and the test
 files that match them, such as `tests/qdash/api/services/test_run_ledger.py` for
 `src/qdash/api/services/run_ledger.py`. Files under `ui/` get the UI typecheck, lint, format
 check, and the Vitest tests that import them. A changed TypeScript package runs its own task.

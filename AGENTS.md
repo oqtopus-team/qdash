@@ -94,12 +94,12 @@ regardless of change size, including documentation-only changes.
 - Python supports `>=3.11,<3.13`.
 - Use `uv run ...` for Python tooling when invoking commands directly.
 - Ruff line length is 100. The project uses Ruff for linting and formatting.
-- Mypy is strict for application code. Keep types explicit when adding public helpers or cross-module interfaces.
+- Type checking uses Astral's `ty` (`task ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
 - Tests use pytest. Many tests are designed to run in memory without MongoDB.
 - Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
 - Trust typed schemas and Beanie documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
 - In API and workflow services, re-raise `HTTPException` before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
-- Give every `# type: ignore` an explicit error code, such as `# type: ignore[attr-defined]` (Ruff rule `PGH003`).
+- Suppress a `ty` diagnostic only with a rule-scoped `# ty: ignore[<rule>]`, such as `# ty: ignore[missing-attribute]`. `ty` does not honor mypy-style `# type: ignore[<code>]`, and Ruff rule `PGH003` rejects a blanket `# type: ignore`.
 
 ## UI Conventions
 

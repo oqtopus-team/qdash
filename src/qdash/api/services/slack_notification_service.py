@@ -42,7 +42,7 @@ def _excerpt(content: str, *, limit: int = MAX_EXCERPT_CHARS) -> str:
 
 def _format_field(label: str, value: str | None) -> dict[str, Any]:
     """Build a Slack mrkdwn field block, showing "-" when the value is empty."""
-    display = value if value else "-"
+    display = value if value is not None and value != "" else "-"
     return {"type": "mrkdwn", "text": f"*{label}:*\n{display}"}
 
 
@@ -223,6 +223,11 @@ class SlackNotificationService:
     @staticmethod
     def _target_label(post: ForumPostDocument) -> str | None:
         """Return a "type:id" label for the post target, or None if unset."""
-        if not (post.target_type and post.target_id):
+        if (
+            post.target_type is None
+            or post.target_type == ""
+            or post.target_id is None
+            or post.target_id == ""
+        ):
             return None
         return f"{post.target_type}:{post.target_id}"

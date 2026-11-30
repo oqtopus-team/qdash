@@ -83,7 +83,7 @@ def test_targets_serialize_like_the_workflow_targets() -> None:
     with pytest.raises(TypeError):
         MuxTargets([0], exclude_qids="5")
     with pytest.raises(ValidationError):
-        MuxTargets(["a"])  # type: ignore[list-item]
+        MuxTargets(["a"])  # ty: ignore[invalid-argument-type]
 
 
 def test_chip_binds_the_session_without_requests() -> None:
@@ -386,9 +386,9 @@ def test_targets_without_steps_are_rejected_locally() -> None:
     chip = server.session().chip(CHIP)
 
     with pytest.raises(TypeError, match="steps is required"):
-        chip.validate_calibration(QubitTargets(["0"]))
+        chip.validate_calibration(QubitTargets(["0"]))  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="steps is required"):
-        chip.calibrate(QubitTargets(["0"]))
+        chip.calibrate(QubitTargets(["0"]))  # ty: ignore[invalid-argument-type]
     assert server.requests == []
 
 

@@ -4,6 +4,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -27,7 +28,10 @@ cr = _load()
 
 def _budget(cpus: int, memory_gib: float, **env: str) -> tuple[str, int, int, int]:
     b = cr.compute(cpus, memory_gib, env)
-    return b.profile, b.lane_concurrency, b.pytest_workers, b.vitest_workers
+    return cast(
+        "tuple[str, int, int, int]",
+        (b.profile, b.lane_concurrency, b.pytest_workers, b.vitest_workers),
+    )
 
 
 @pytest.mark.parametrize(
@@ -161,10 +165,10 @@ def _meminfo(tmp_path: Path, gib: int) -> Path:
 
 def _detect(tmp_path: Path, cgroup: Path, host_gib: int = 64, cpus: int = 32) -> tuple[int, float]:
     # Without /proc/self files the probe falls back to the usual /sys/fs/cgroup layout.
-    detected: tuple[int, float] = cr.detect(
-        cgroup, _meminfo(tmp_path, host_gib), cpus, proc_self=tmp_path / "noproc"
+    return cast(
+        "tuple[int, float]",
+        cr.detect(cgroup, _meminfo(tmp_path, host_gib), cpus, proc_self=tmp_path / "noproc"),
     )
-    return detected
 
 
 def _proc_self(tmp_path: Path, cgroup: str, mountinfo: str) -> Path:

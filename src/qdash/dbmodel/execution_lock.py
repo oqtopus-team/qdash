@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Annotated, ClassVar, cast
 
 from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,24 +14,26 @@ class ExecutionLockClaim(BaseModel):
 
     execution_id: str | None = None
     chip_id: str = ""
-    resources: list[str] = Field(default_factory=list)
+    resources: Annotated[list[str], Field(default_factory=list)]
     exclusive: bool = False
 
 
 class ExecutionLockDocument(Document):
     """Document for the execution lock."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    locked: bool = Field(default=False, description="Whether the execution is locked")
-    execution_id: str | None = Field(
-        default=None, description="Execution that currently owns the lock"
-    )
-    claims: list[ExecutionLockClaim] = Field(
-        default_factory=list, description="Concurrent hardware-resource claims"
-    )
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="The system information"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    locked: Annotated[bool, Field(default=False, description="Whether the execution is locked")]
+    execution_id: Annotated[
+        str | None, Field(default=None, description="Execution that currently owns the lock")
+    ]
+    claims: Annotated[
+        list[ExecutionLockClaim],
+        Field(default_factory=list, description="Concurrent hardware-resource claims"),
+    ]
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="The system information"),
+    ]
 
     class Settings:
         """Settings for the document."""
@@ -48,7 +50,7 @@ class ExecutionLockDocument(Document):
     @classmethod
     def get_lock_status(cls, project_id: str) -> bool:
         """Get the lock status for a project, creating an unlocked record if absent."""
-        doc = cls.find_one({"project_id": project_id}).run()
+        doc = cast("ExecutionLockDocument | None", cls.find_one({"project_id": project_id}).run())
         if doc is None:
             doc = cls(project_id=project_id, locked=False)
             doc.save()

@@ -62,7 +62,7 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 from bunnet import SortDirection
@@ -214,7 +214,8 @@ class CalibrationSessionLifecycle:
         self, *, limit: int = SWEEP_BATCH, stop: threading.Event | None = None
     ) -> list[LifecycleCheck]:
         """Check the ``limit`` open automatic sessions checked least recently."""
-        docs: list[CalibrationSessionDocument] = (
+        docs = cast(
+            "list[CalibrationSessionDocument]",
             CalibrationSessionDocument.find(
                 {
                     "status": CalibrationSessionStatus.OPEN.value,
@@ -228,7 +229,7 @@ class CalibrationSessionLifecycle:
                 ]
             )
             .limit(limit)
-            .run()
+            .run(),
         )
         return self.reconcile(docs, stop=stop)
 
@@ -523,11 +524,13 @@ def _children(doc: CalibrationSessionDocument) -> tuple[list[str], _Ended, list[
         kind = "run" if reservation.kind == CalibrationChildKind.PIPELINE_RUN else "agent session"
         waiting.append(f"{kind} {reservation.child_id} is being started")
     scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-    runs: list[RunDocument] = (
-        RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run()
+    runs = cast(
+        "list[RunDocument]",
+        RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run(),
     )
-    agents: list[AgentSessionDocument] = (
-        AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run()
+    agents = cast(
+        "list[AgentSessionDocument]",
+        AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run(),
     )
     if not runs and not agents and not waiting:
         waiting.append("nothing has been recorded in it yet")
@@ -567,7 +570,7 @@ def _run_waiting(run: RunDocument) -> str | None:
         return f"run {run.run_id} is being dispatched"
     if state == RunDispatchStatus.UNKNOWN:
         return f"run {run.run_id} has an unknown dispatch outcome; it may be running"
-    if not run.flow_run_id:
+    if run.flow_run_id is None or run.flow_run_id == "":
         return f"run {run.run_id} has no recorded flow run, so whether it ended is unknown"
     return None
 

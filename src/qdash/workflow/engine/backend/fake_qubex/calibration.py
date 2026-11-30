@@ -1,6 +1,5 @@
 """Single-qubit pulse calibration, Rabi, and gate helpers for ``FakeExperiment``."""
 
-# mypy: ignore-errors
 # ruff: noqa
 
 from __future__ import annotations

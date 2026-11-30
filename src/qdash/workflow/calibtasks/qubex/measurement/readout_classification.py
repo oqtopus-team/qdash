@@ -5,6 +5,7 @@ import numpy.typing as npt
 import plotly.graph_objs as go
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -158,6 +159,7 @@ class ReadoutClassification(QubexTask):
         )
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -207,6 +209,7 @@ class ReadoutClassification(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
@@ -214,12 +217,12 @@ class ReadoutClassification(QubexTask):
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
         result = exp.build_classifier(
             targets=label,
             save_dir=exp.classifier_dir,

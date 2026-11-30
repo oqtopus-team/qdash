@@ -50,7 +50,7 @@ def _attach_task_ids(exc: Exception, task_ids: Mapping[str, str]) -> None:
     """Record the failed runs' task ids on the exception for the call result."""
     # Some builtin exceptions reject attributes; the result then lacks the id.
     with contextlib.suppress(AttributeError, TypeError):
-        exc.qdash_task_ids = dict(task_ids)  # type: ignore[attr-defined]
+        vars(exc)["qdash_task_ids"] = dict(task_ids)
 
 
 def _workflow_key(
@@ -247,7 +247,7 @@ class CalibOrchestrator:
 
         if GitHubIntegration.check_credentials() and self.github_integration is not None:
             commit_id = self.github_integration.pull_config()
-            if commit_id and self.config.note is not None:
+            if commit_id is not None and commit_id != "" and self.config.note is not None:
                 self.config.note["config_commit_id"] = commit_id
         else:
             logger.warning("GitHub credentials not configured, skipping pull")
@@ -722,7 +722,7 @@ class CalibOrchestrator:
         execution_service, executed_context = result
         self._execution_service = execution_service
 
-        return cast("TaskContext", executed_context)
+        return executed_context
 
     def _run_prefect_batch_task(
         self,
@@ -747,7 +747,7 @@ class CalibOrchestrator:
         execution_service, executed_context = result
         self._execution_service = execution_service
 
-        return cast("TaskContext", executed_context)
+        return executed_context
 
     def _merge_and_extract_results(
         self,
