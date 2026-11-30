@@ -1766,9 +1766,9 @@
       },
       {
         "class_name": "CheckAdaptiveFHChevron",
-        "description": "Prepares the second excited state with the session's GE and EF pulses and runs an adaptive chevron on the f-to-h transition. It writes fh_frequency (also published as control_frequency_fh).",
+        "description": "Prepares the second excited state with the session's GE and EF pulses and runs an adaptive chevron on the f-to-h transition. It writes fh_frequency (also published as control_frequency_fh) and estimates EC, EJ1, and EJ2 from the GE, EF, and FH frequencies when the fit meets the residual limit. It skips the energy outputs when different energies reproduce the same transition spectrum.",
         "documentation": {
-          "description": "Prepares the second excited state with the session's GE and EF pulses and runs an adaptive chevron on the f-to-h transition. It writes fh_frequency (also published as control_frequency_fh).",
+          "description": "Prepares the second excited state with the session's GE and EF pulses and runs an adaptive chevron on the f-to-h transition. It writes fh_frequency (also published as control_frequency_fh) and estimates EC, EJ1, and EJ2 from the GE, EF, and FH frequencies when the fit meets the residual limit. It skips the energy outputs when different energies reproduce the same transition spectrum.",
           "prerequisites": [
             "GE, EF, and FH drive targets in the current session: configuration_mode ge-ef-fh.",
             "control_frequency, control_amplitude, readout_frequency, and readout_amplitude are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -1804,6 +1804,13 @@
             "unit": "GHz",
             "user_override": "allowed"
           },
+          "ef_frequency": {
+            "default_value": null,
+            "description": "Measured EF resonance preferred for the harmonic fit",
+            "resolution": "database_optional",
+            "unit": "GHz",
+            "user_override": "forbidden"
+          },
           "ef_pi_amplitude": {
             "default_value": null,
             "resolution": "database_required",
@@ -1828,6 +1835,13 @@
             "unit": "ns",
             "user_override": "allowed"
           },
+          "qubit_frequency": {
+            "default_value": null,
+            "description": "Measured GE resonance preferred for the harmonic fit",
+            "resolution": "database_optional",
+            "unit": "GHz",
+            "user_override": "forbidden"
+          },
           "readout_amplitude": {
             "default_value": null,
             "resolution": "database_required",
@@ -1846,7 +1860,10 @@
         },
         "name": "CheckAdaptiveFHChevron",
         "output_parameters": [
-          "fh_frequency"
+          "fh_frequency",
+          "charging_energy",
+          "josephson_energy_first_harmonic",
+          "josephson_energy_second_harmonic"
         ],
         "run_parameters": {
           "detuning_range": {
@@ -1863,6 +1880,12 @@
             "description": "Time interval between shots",
             "unit": "ns",
             "value": 153600.0,
+            "value_type": "float"
+          },
+          "maximum_harmonic_fit_residual": {
+            "description": "Maximum absolute GE, EF, or FH residual for publishing EC, EJ1, and EJ2",
+            "unit": "GHz",
+            "value": 0.005,
             "value_type": "float"
           },
           "minimum_peak_background_rms_ratio": {
@@ -5657,6 +5680,88 @@
         "task_type": "qubit"
       },
       {
+        "class_name": "CheckQubitFrequencyWindow",
+        "description": "Fast coarse few-power qubit spectroscopy that locates the qubit response and publishes a narrowed [qubit_frequency_window_min, qubit_frequency_window_max] search range for downstream 2D CheckQubitSpectroscopy.",
+        "documentation": {
+          "description": "Fast coarse few-power qubit spectroscopy that locates the qubit response and publishes a narrowed [qubit_frequency_window_min, qubit_frequency_window_max] search range for downstream 2D CheckQubitSpectroscopy.",
+          "prerequisites": [
+            "readout_frequency (or resonator_frequency) and readout_amplitude are stored."
+          ],
+          "when_to_use": "Run after CheckResonatorQubitMapping (or CheckResonatorSpectroscopy) and before CheckQubitSpectroscopy to avoid scanning empty frequencies across the full 2D grid."
+        },
+        "file_path": "cw/check_qubit_frequency_window.py",
+        "input_parameters": {
+          "readout_amplitude": {
+            "default_value": null,
+            "resolution": "database_required",
+            "user_override": "allowed"
+          },
+          "readout_frequency": {
+            "default_value": null,
+            "fallback_parameter_names": [
+              "resonator_frequency"
+            ],
+            "resolution": "database_required",
+            "user_override": "allowed"
+          }
+        },
+        "name": "CheckQubitFrequencyWindow",
+        "output_parameters": [
+          "qubit_frequency_window_min",
+          "qubit_frequency_window_max",
+          "window_center_frequency"
+        ],
+        "run_parameters": {
+          "frequency_range": {
+            "description": "Drive frequency range as [start, stop, step] in GHz. Leave blank to use the connected control box's qubex default band with frequency_step.",
+            "unit": "GHz",
+            "value": null,
+            "value_type": "np.arange"
+          },
+          "frequency_step": {
+            "description": "Coarse drive frequency step in GHz used when frequency_range is blank.",
+            "unit": "GHz",
+            "value": 0.01,
+            "value_type": "float"
+          },
+          "interval": {
+            "description": "Time interval between shots",
+            "unit": "ns",
+            "value": 1024.0,
+            "value_type": "float"
+          },
+          "power_range": {
+            "description": "Few-power sweep as [start, stop, step] in dB (stop is exclusive). Default [-25, 0, 10] measures -25, -15, and -5 dB.",
+            "unit": "dB",
+            "value": [
+              -25,
+              0,
+              10
+            ],
+            "value_type": "np.arange"
+          },
+          "shots": {
+            "description": "Number of shots per drive frequency and power point",
+            "unit": "a.u.",
+            "value": 512,
+            "value_type": "int"
+          },
+          "simultaneous_drive": {
+            "description": "Whether control and readout pulses start together. False starts readout after the control pulse ends.",
+            "unit": "a.u.",
+            "value": true,
+            "value_type": "bool"
+          },
+          "window_width": {
+            "description": "Width of the narrowed frequency window in GHz centered on the detected qubit response (default 0.6 GHz, covering both f01 and f02/2).",
+            "unit": "GHz",
+            "value": 0.6,
+            "value_type": "float"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
         "class_name": "CheckQubitSpectroscopy",
         "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures.",
         "documentation": {
@@ -5668,6 +5773,16 @@
         },
         "file_path": "cw/check_qubit_spectroscopy.py",
         "input_parameters": {
+          "qubit_frequency_window_max": {
+            "default_value": null,
+            "resolution": "database_optional",
+            "user_override": "allowed"
+          },
+          "qubit_frequency_window_min": {
+            "default_value": null,
+            "resolution": "database_optional",
+            "user_override": "allowed"
+          },
           "readout_amplitude": {
             "default_value": null,
             "resolution": "database_required",
@@ -6135,6 +6250,96 @@
             "unit": "a.u.",
             "value": 4096,
             "value_type": "int"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
+        "class_name": "CheckResonatorQubitMapping",
+        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D high-power qubit spectroscopy for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power. It does not estimate qubit frequencies.",
+        "documentation": {
+          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D high-power qubit spectroscopy for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power. It does not estimate qubit frequencies.",
+          "prerequisites": [
+            "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
+          ],
+          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. A qubit with no response or an ambiguous response fails and keeps its stored values."
+        },
+        "file_path": "cw/check_resonator_qubit_mapping.py",
+        "input_parameters": {
+          "readout_amplitude": {
+            "default_value": null,
+            "resolution": "database_optional",
+            "user_override": "allowed"
+          },
+          "readout_frequency": {
+            "default_value": null,
+            "fallback_parameter_names": [
+              "resonator_frequency"
+            ],
+            "resolution": "database_optional",
+            "user_override": "allowed"
+          }
+        },
+        "name": "CheckResonatorQubitMapping",
+        "output_parameters": [
+          "resonator_frequency",
+          "readout_amplitude",
+          "optimal_power"
+        ],
+        "run_parameters": {
+          "drive_power": {
+            "description": "Drive power in dB, at most 0 dB. The default 0 dB is control amplitude 1.0.",
+            "unit": "dB",
+            "value": 0.0,
+            "value_type": "float"
+          },
+          "frequency_range": {
+            "description": "Drive frequency range as [start, stop, step] in GHz. Leave blank to use the connected control box's qubex default band with frequency_step as the step.",
+            "unit": "GHz",
+            "value": null,
+            "value_type": "np.arange"
+          },
+          "frequency_step": {
+            "description": "Drive frequency step in GHz used when frequency_range is blank. The default 0.020 GHz is coarse because the high-power response is broad.",
+            "unit": "GHz",
+            "value": 0.02,
+            "value_type": "float"
+          },
+          "interval": {
+            "description": "Time interval between shots",
+            "unit": "ns",
+            "value": 1024.0,
+            "value_type": "float"
+          },
+          "min_margin_ratio": {
+            "description": "Minimum ratio by which a qubit's selected assignment must beat every alternative that moves the qubit. Lower margins are reported as ambiguous.",
+            "unit": "a.u.",
+            "value": 2.0,
+            "value_type": "float"
+          },
+          "min_response_score": {
+            "description": "Minimum trace score of a significant response. The score is the area of the robust phase z-score above 3 sigma, so pure noise scores near 0.",
+            "unit": "a.u.",
+            "value": 5.0,
+            "value_type": "float"
+          },
+          "resonator_candidates": {
+            "description": "Readout settings of the MUX qubits as a JSON array of objects with qid, readout_frequency (GHz), readout_amplitude (a.u.) and optional optimal_power (dB). Leave blank to read them from the stored calibration before the run; the resolved list is recorded, so a re-execution measures the same candidates.",
+            "unit": "",
+            "value": null,
+            "value_type": "str"
+          },
+          "shots": {
+            "description": "Number of shots per drive frequency",
+            "unit": "a.u.",
+            "value": 512,
+            "value_type": "int"
+          },
+          "simultaneous_drive": {
+            "description": "Whether control and readout pulses start together. False starts readout after the control pulse ends.",
+            "unit": "a.u.",
+            "value": true,
+            "value_type": "bool"
           }
         },
         "task_type": "qubit"

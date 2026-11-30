@@ -25,6 +25,14 @@ from .agent_chat_branch_schema import AgentChatBranchSchema
 from .agent_chat_message_schema import AgentChatMessageSchema
 from .agent_chat_session_response import AgentChatSessionResponse
 from .agent_chat_session_summary import AgentChatSessionSummary
+from .agent_chat_share_block_schema import AgentChatShareBlockSchema
+from .agent_chat_share_block_type import AgentChatShareBlockType
+from .agent_chat_share_message_schema import AgentChatShareMessageSchema
+from .agent_chat_share_message_schema_incomplete import AgentChatShareMessageSchemaIncomplete
+from .agent_chat_share_message_schema_role import AgentChatShareMessageSchemaRole
+from .agent_chat_share_response import AgentChatShareResponse
+from .agent_chat_share_status_response import AgentChatShareStatusResponse
+from .agent_chat_share_summary import AgentChatShareSummary
 from .agent_chat_steer_schema import AgentChatSteerSchema
 from .agent_chat_steer_schema_placement import AgentChatSteerSchemaPlacement
 from .agent_chat_turn_schema import AgentChatTurnSchema
@@ -34,9 +42,11 @@ from .agent_decision_assessment import AgentDecisionAssessment
 from .agent_decision_next_action import AgentDecisionNextAction
 from .agent_decision_response import AgentDecisionResponse
 from .agent_evaluation_mode import AgentEvaluationMode
+from .agent_forum_thread_status import AgentForumThreadStatus
 from .agent_intervention_attempt import AgentInterventionAttempt
 from .agent_intervention_decision import AgentInterventionDecision
 from .agent_intervention_event import AgentInterventionEvent
+from .agent_intervention_forum_thread_response import AgentInterventionForumThreadResponse
 from .agent_intervention_reason import AgentInterventionReason
 from .agent_intervention_response import AgentInterventionResponse
 from .agent_intervention_response_record import AgentInterventionResponseRecord
@@ -418,7 +428,11 @@ from .parameter_version_response import ParameterVersionResponse
 from .parameter_version_response_value import ParameterVersionResponseValue
 from .password_reset_response import PasswordResetResponse
 from .pipeline_catalog_response import PipelineCatalogResponse
+from .pipeline_plan_response import PipelinePlanResponse
+from .pipeline_plan_unprocessable_response import PipelinePlanUnprocessableResponse
+from .pipeline_plan_unprocessable_response_detail import PipelinePlanUnprocessableResponseDetail
 from .pipeline_problem import PipelineProblem
+from .pipeline_problems_detail import PipelineProblemsDetail
 from .pipeline_progress import PipelineProgress
 from .pipeline_step_progress import PipelineStepProgress
 from .pipeline_step_type_info import PipelineStepTypeInfo
@@ -451,6 +465,8 @@ from .recent_executions_response import RecentExecutionsResponse
 from .recommended_task_response import RecommendedTaskResponse
 from .relative_period import RelativePeriod
 from .reported_launch_origin import ReportedLaunchOrigin
+from .request_field_error import RequestFieldError
+from .request_field_error_loc_item import RequestFieldErrorLocItem
 from .requested_parameter_change_model import RequestedParameterChangeModel
 from .requested_parameter_change_model_previous import RequestedParameterChangeModelPrevious
 from .requested_parameter_change_model_value import RequestedParameterChangeModelValue
@@ -583,6 +599,14 @@ __all__ = [
     "AgentChatMessageSchema",
     "AgentChatSessionResponse",
     "AgentChatSessionSummary",
+    "AgentChatShareBlockSchema",
+    "AgentChatShareBlockType",
+    "AgentChatShareMessageSchema",
+    "AgentChatShareMessageSchemaIncomplete",
+    "AgentChatShareMessageSchemaRole",
+    "AgentChatShareResponse",
+    "AgentChatShareStatusResponse",
+    "AgentChatShareSummary",
     "AgentChatSteerSchema",
     "AgentChatSteerSchemaPlacement",
     "AgentChatTurnSchema",
@@ -592,9 +616,11 @@ __all__ = [
     "AgentDecisionNextAction",
     "AgentDecisionResponse",
     "AgentEvaluationMode",
+    "AgentForumThreadStatus",
     "AgentInterventionAttempt",
     "AgentInterventionDecision",
     "AgentInterventionEvent",
+    "AgentInterventionForumThreadResponse",
     "AgentInterventionReason",
     "AgentInterventionResponse",
     "AgentInterventionResponseRecord",
@@ -962,7 +988,11 @@ __all__ = [
     "ParameterVersionResponseValue",
     "PasswordResetResponse",
     "PipelineCatalogResponse",
+    "PipelinePlanResponse",
+    "PipelinePlanUnprocessableResponse",
+    "PipelinePlanUnprocessableResponseDetail",
     "PipelineProblem",
+    "PipelineProblemsDetail",
     "PipelineProgress",
     "PipelineStepProgress",
     "PipelineStepTypeInfo",
@@ -993,6 +1023,8 @@ __all__ = [
     "RecommendedTaskResponse",
     "RelativePeriod",
     "ReportedLaunchOrigin",
+    "RequestFieldError",
+    "RequestFieldErrorLocItem",
     "RequestedParameterChangeModel",
     "RequestedParameterChangeModelPrevious",
     "RequestedParameterChangeModelValue",

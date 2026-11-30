@@ -25,6 +25,7 @@ from qdash.common.utils.datetime import local_now, now, to_datetime
 if TYPE_CHECKING:
     from io import BytesIO
 
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,7 @@ def _extract_metric_output_info(
 
     if hasattr(metric_data, "value"):
         return (
-            getattr(metric_data, "value", None),
+            metric_data.value,
             _parse_calibrated_at(getattr(metric_data, "calibrated_at", None)),
             getattr(metric_data, "task_id", None),
         )
@@ -139,38 +140,9 @@ def _parse_date_range(
     return start_dt, end_dt
 
 
-def _get_task_timestamp(task_doc: Any) -> datetime:
+def _get_task_timestamp(task_doc: TaskResultHistoryDocument) -> datetime:
     """Get the best available timestamp for a task history document."""
-
-    timestamp = getattr(task_doc, "start_at", None) or getattr(task_doc, "end_at", None)
-    if timestamp is not None:
-        if isinstance(timestamp, datetime):
-            return timestamp
-        parsed = to_datetime(timestamp)
-        if parsed is not None:
-            return parsed
-
-    system_info = getattr(task_doc, "system_info", None)
-    if isinstance(system_info, dict):
-        created_at = system_info.get("created_at")
-        if created_at is not None:
-            if isinstance(created_at, datetime):
-                return created_at
-            parsed = to_datetime(str(created_at))
-            if parsed is not None:
-                return parsed
-        return now()
-
-    if system_info is not None:
-        created_at = getattr(system_info, "created_at", None)
-        if created_at is not None:
-            if isinstance(created_at, datetime):
-                return created_at
-            parsed = to_datetime(str(created_at))
-            if parsed is not None:
-                return parsed
-
-    return now()
+    return task_doc.start_at or task_doc.end_at or task_doc.system_info.created_at
 
 
 class MetricsService:
@@ -365,11 +337,11 @@ class MetricsService:
                     name=task_doc.name,
                     input_parameters=task_doc.input_parameters or None,
                     output_parameters=task_doc.output_parameters or None,
-                    excluded=getattr(task_doc, "excluded", False),
-                    excluded_reason=getattr(task_doc, "excluded_reason", "") or "",
-                    excluded_by_user_id=getattr(task_doc, "excluded_by_user_id", None),
-                    excluded_by=getattr(task_doc, "excluded_by", None),
-                    excluded_at=getattr(task_doc, "excluded_at", None),
+                    excluded=task_doc.excluded,
+                    excluded_reason=task_doc.excluded_reason,
+                    excluded_by_user_id=task_doc.excluded_by_user_id,
+                    excluded_by=task_doc.excluded_by,
+                    excluded_at=task_doc.excluded_at,
                 )
             )
 

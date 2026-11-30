@@ -249,9 +249,19 @@ export function ChipPageContent() {
       // Check if current task is valid for 1q view
       const currentTaskValid = availableTasks.some((task: TaskInfo) => task.name === selectedTask);
 
-      if (!currentTaskValid && !selectedTask) {
-        // Only set default if no task is selected
-        setSelectedTask("CheckRabi");
+      // A coupling task can remain selected when a chip without MUXes falls back from the
+      // MUX view to 1q; replace it as well as an empty selection.
+      const isCouplingTask = taskList.some(
+        (task: TaskInfo) => task.name === selectedTask && task.task_type === "coupling",
+      );
+
+      if (!currentTaskValid && (!selectedTask || isCouplingTask)) {
+        const hasCheckRabi = availableTasks.some((task: TaskInfo) => task.name === "CheckRabi");
+        const fallbackTask =
+          hasCheckRabi || !isCouplingTask ? "CheckRabi" : availableTasks[0]?.name;
+        if (fallbackTask) {
+          setSelectedTask(fallbackTask);
+        }
       }
     }
   }, [activeViewMode, taskInfoData?.data?.tasks, isInitialized, selectedTask, setSelectedTask]);
@@ -783,6 +793,7 @@ export function ChipPageContent() {
       <CreateChipModal
         isOpen={isCreateChipModalOpen}
         onClose={closeCreateChipModal}
+        existingChipIds={projectChips?.map((chip) => chip.chip_id) ?? []}
         guidedByJourney={journey.adoptsCreatedChip}
         captureSubmission={journey.captureCreateSubmission}
         onSuccess={(chipId, _config, submission) => {

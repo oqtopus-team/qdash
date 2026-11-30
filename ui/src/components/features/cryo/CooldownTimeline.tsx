@@ -51,7 +51,9 @@ const CHIP_STYLES = [
   },
   {
     bar: "bg-cyan-700/85 hover:bg-cyan-700",
-    dot: "bg-cyan-700",
+    // No single cyan shade reaches 3:1 on the badge tint in both light and dark themes, so the
+    // dot shifts toward base-content: darker on light themes, lighter on dark ones.
+    dot: "bg-[color-mix(in_oklab,var(--color-cyan-600)_70%,var(--color-base-content))]",
     badge: "border-cyan-500/35 bg-cyan-500/15 text-base-content",
   },
 ] as const;
