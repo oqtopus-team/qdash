@@ -575,6 +575,11 @@ tasks:
     cmds:
       - task: check
 
+  check-fast:
+    desc: Run fast checks on changed files only (dev loop; run 'task check' before push)
+    cmds:
+      - python3 "{{.ROOT_DIR}}/scripts/check_fast.py" {{.CLI_ARGS}}
+
   check-lanes:
     desc: Run the checks of task check in parallel lanes (no auto-fix or leak scan)
     cmds:
