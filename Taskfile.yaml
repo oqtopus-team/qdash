@@ -4,10 +4,11 @@ env:
   UV_LINK_MODE: copy
 
 vars:
-  # pytest-xdist: one worker per core up to 12, so task check's parallel lanes keep cores for
-  # mypy and the UI and TypeScript checks. loadscope keeps each module's and class's tests on
+  # Worker counts come from scripts/check_resources.py, which sizes them to the host's CPUs and
+  # RAM (and container cgroup limits) and honours the QDASH_*_WORKERS overrides. Task-level vars
+  # call it so unrelated tasks never run it. loadscope keeps each module's and class's tests on
   # one worker so their module- and class-scoped fixtures are built once.
-  PYTEST_XDIST: -n auto --maxprocesses=12 --dist loadscope
+  CHECK_RESOURCES: python3 "{{.ROOT_DIR}}/scripts/check_resources.py"
 
 tasks:
   default:
@@ -274,11 +275,17 @@ tasks:
 
   test:
     desc: Run all Python tests
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v
 
   test-fast:
     desc: Run tests, stop on first failure
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
 
@@ -505,9 +512,7 @@ tasks:
       - task: check-betterleaks-version
       # Auto-fixes write files, so they finish before any read-only check starts.
       - task: lint
-      # Checks run in parallel lanes. Grouped output keeps each task's log
-      # contiguous; the run continues after a failure and exits non-zero if any check fails.
-      - '"{{.TASK_EXE}}" --output group check-lanes'
+      - task: check-lanes
       # Scan the tree last so no check is still writing files while it is copied.
       - task: scan-leaks-local
 
@@ -518,6 +523,22 @@ tasks:
 
   check-lanes:
     desc: Run the checks of task check in parallel lanes (no auto-fix or leak scan)
+    cmds:
+      # Lanes are bounded by the host's CPU and RAM budget: low-spec hosts run one task at a
+      # time, standard hosts two, high-spec hosts all at once. Grouped output keeps each task's
+      # log contiguous; the run continues after a failure and exits non-zero if any check fails.
+      - |
+        exports="$({{.CHECK_RESOURCES}} --shell)" || exit 1
+        eval "$exports"
+        {{.CHECK_RESOURCES}} --summary
+        if [ "$QDASH_CHECK_CONCURRENCY" -gt 0 ]; then
+          "{{.TASK_EXE}}" --output group --concurrency "$QDASH_CHECK_CONCURRENCY" check-lanes-run
+        else
+          "{{.TASK_EXE}}" --output group check-lanes-run
+        fi
+
+  # Not internal: check-lanes starts it in a new Task process to apply --concurrency.
+  check-lanes-run:
     deps: [check-lane-python, check-lane-typescript, ci-ui]
 
   check-lane-python:
@@ -551,6 +572,9 @@ tasks:
 
   check-test-python:
     internal: true
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
       # Same tests and flags as ci-test, without coverage instrumentation or reports.
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short
@@ -593,6 +617,9 @@ tasks:
 
   ci-test:
     desc: Run all tests with coverage
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
 
@@ -611,8 +638,11 @@ tasks:
   ci-ui:
     desc: Run all UI CI checks
     dir: ui
+    vars:
+      VITEST_WORKERS:
+        sh: '{{.CHECK_RESOURCES}} --field vitest_workers'
     cmds:
-      - bun run test:run
+      - bun run test:run --maxWorkers={{.VITEST_WORKERS}}
       - bunx next typegen
       - bunx tsc --noEmit
       - bun run lint
