@@ -564,11 +564,26 @@ tasks:
     cmds:
       # Fail fast on the wrong scanner before the slower checks run.
       - task: check-betterleaks-version
+      # On failure, name a stale Bun install as the likely cause after all other output.
+      - defer:
+          task: hint-stale-deps-on-failure
+          vars:
+            CHECK_EXIT_CODE: "{{.EXIT_CODE}}"
       # Auto-fixes write files, so they finish before any read-only check starts.
       - task: lint
       - task: check-lanes
       # Scan the tree last so no check is still writing files while it is copied.
       - task: scan-leaks-local
+
+  hint-stale-deps-on-failure:
+    internal: true
+    silent: true
+    cmds:
+      # Read-only and always exits 0, so the failing check keeps its own exit status.
+      - |
+        if [ -n "{{.CHECK_EXIT_CODE}}" ] && [ "{{.CHECK_EXIT_CODE}}" != "0" ]; then
+          python3 "{{.ROOT_DIR}}/scripts/check_bun_deps.py" --hint-only || true
+        fi
 
   check-all:
     desc: Run the full local check suite
