@@ -5,7 +5,7 @@ history snapshot operations.
 """
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.chip_history import ChipHistoryDocument
@@ -73,4 +73,4 @@ class MongoChipHistoryRepository:
             The matching document, or None if not found
 
         """
-        return ChipHistoryDocument.find_one(query).run()
+        return cast("ChipHistoryDocument | None", ChipHistoryDocument.find_one(query).run())

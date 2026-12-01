@@ -22,7 +22,7 @@ from qdash.workflow.engine.task_parameters import (
     task_settings_from_task_details,
     validate_task_names,
 )
-from qdash.workflow.service._internal.session import CalibSession
+from qdash.workflow.service._internal.session import ExecutionRuntime
 from qdash.workflow.service._internal.settings import SessionSettings
 from qdash.workflow.service.calib_service import CalibService
 
@@ -145,7 +145,7 @@ class TestNormalizeDefaultRunParameters:
 
     def test_rejects_non_mapping(self) -> None:
         with pytest.raises(ValueError, match="must be a mapping"):
-            normalize_default_run_parameters([("shots", 1024)])  # type: ignore[arg-type]
+            normalize_default_run_parameters([("shots", 1024)])  # ty: ignore[invalid-argument-type]
 
     def test_wrapped_values_keep_extra_keys(self) -> None:
         """Flow documents saved from the UI carry ``unit`` beside the value."""
@@ -167,7 +167,7 @@ class TestSweepDeclarations:
         [
             lambda: sweep.linspace(0, 1, 0),
             lambda: sweep.logspace(2, 6, -1),
-            lambda: sweep.linspace(0, 1, 2.5),  # type: ignore[arg-type]
+            lambda: sweep.linspace(0, 1, 2.5),  # ty: ignore[invalid-argument-type]
             lambda: sweep.arange(0, 10, 0),
             lambda: sweep.range(0, 10, 0),
         ],
@@ -179,9 +179,9 @@ class TestSweepDeclarations:
     @pytest.mark.parametrize(
         "make",
         [
-            lambda: sweep.linspace("0", 1, 5),  # type: ignore[arg-type]
+            lambda: sweep.linspace("0", 1, 5),  # ty: ignore[invalid-argument-type]
             lambda: sweep.arange(0, 10, True),
-            lambda: sweep.range(0, 10.0, 2),  # type: ignore[arg-type]
+            lambda: sweep.range(0, 10.0, 2),  # ty: ignore[invalid-argument-type]
         ],
     )
     def test_rejects_non_numeric_arguments(self, make: Any) -> None:
@@ -243,7 +243,7 @@ class TestSweepValueTypes:
 
     def test_rejects_non_numeric_values(self) -> None:
         with pytest.raises(TypeError, match=r"points\[1\] must be a number"):
-            sweep.values(0, "4")  # type: ignore[arg-type]
+            sweep.values(0, "4")  # ty: ignore[invalid-argument-type]
 
     @pytest.mark.parametrize(
         ("declared", "expected_type", "expected_points"),
@@ -407,7 +407,7 @@ class TestPerTaskDefaultsAreInternal:
             task_defaults={"CheckRabi": {"run": {"shots": 256}}},
         )
 
-        assert CalibSession(settings).task_parameters == {
+        assert ExecutionRuntime(settings).task_parameters == {
             "CheckRabi": {"run": {"shots": {"value": 256}}, "input": {}}
         }
         assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
@@ -481,7 +481,7 @@ class TestValidateTaskNames:
 
     def test_session_rejects_misspelled_task_before_starting(self) -> None:
         with pytest.raises(ValueError, match="did you mean 'CheckRabi'"):
-            CalibSession(
+            ExecutionRuntime(
                 SessionSettings(
                     username="alice",
                     chip_id="chip-1",

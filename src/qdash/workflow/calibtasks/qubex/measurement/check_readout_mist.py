@@ -11,8 +11,14 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
-from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec, RunParameterSpec
+from qdash.datamodel.task import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    RunParameterSpec,
+    TaskDocumentation,
+)
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.validation import require_ef_configuration
@@ -53,6 +59,30 @@ class CheckReadoutMIST(QubexTask):
 
     name: str = "CheckReadoutMIST"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Prepares g, e, and f, applies repeated readout cycles, and fits an effective GEF "
+            "transition matrix per readout cycle, optionally against a blank reference. It "
+            "stores a data artifact and figures but no calibration values."
+        ),
+        when_to_use=(
+            "Run it during characterization to check whether the readout drive causes "
+            "measurement-induced state transitions or leakage."
+        ),
+        prerequisites=(
+            (
+                "GE and EF drive targets configured in the current session: run ConfigureEF, or"
+                " start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh."
+            ),
+            "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
+            "pi_amplitude and pi_duration stored by CreatePIPulse.",
+            "ef_pi_amplitude and ef_pi_duration stored by CreateEFPIPulse.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
@@ -164,6 +194,7 @@ class CheckReadoutMIST(QubexTask):
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target readout MIST characterization."""
         from qubex.contrib import characterize_readout_mist
@@ -211,6 +242,7 @@ class CheckReadoutMIST(QubexTask):
             raise TypeError(f"Readout MIST result field {name!r} must be a dataclass")
         return asdict(cast("Any", value))
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ and schedules."""
         payload = self._payload(run_result)
@@ -231,6 +263,7 @@ class CheckReadoutMIST(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

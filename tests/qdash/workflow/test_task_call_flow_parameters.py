@@ -17,6 +17,10 @@ from typing import Any
 
 import pytest
 
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("task_call_flow_parameters")
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = Path(__file__).with_name("task_call_flow_contract.py")
 # Every built-in template with a ``tasks: list[TaskCall] | None`` flow parameter.
@@ -70,7 +74,9 @@ def test_structured_calls_reach_the_step_unchanged(contract: dict[str, Any], tem
             "on_failure": "continue",
         },
     ]
-    assert result["validated"] == expected
+    # The flow parameter is the shared qdash.calibration.TaskCall, which keeps the calls as
+    # written; the worker's step normalizes them exactly as before.
+    assert result["validated"] == contract["calls"]
     # The same task twice in one step, each call with its own id and settings.
     assert result["step_type"] in {"CustomOneQubit", "CustomTwoQubit"}
     assert result["step_calls"] == expected

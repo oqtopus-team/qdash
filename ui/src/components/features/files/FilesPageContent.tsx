@@ -110,7 +110,11 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
     queryFn: workspace.getTree,
   });
 
-  const { data: savedFileContent, isLoading: isContentLoading } = useQuery({
+  const {
+    data: savedFileContent,
+    isLoading: isContentLoading,
+    error: contentError,
+  } = useQuery({
     queryKey: workspaceQueryKeys.content(workspace, selectedFile),
     queryFn: () => workspace.getContent(selectedFile || ""),
     enabled: !!selectedFile,
@@ -506,6 +510,15 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
                   <div className="flex items-center justify-center h-full">
                     <span className="loading loading-spinner loading-lg"></span>
                   </div>
+                ) : contentError ? (
+                  <div className="p-4">
+                    <div role="alert" className="alert alert-error">
+                      <span>
+                        Failed to load {selectedFile}:{" "}
+                        {getApiErrorMessage(contentError, "Unknown error")}
+                      </span>
+                    </div>
+                  </div>
                 ) : isMarkdown && markdownView !== "code" ? (
                   <div className="flex h-full min-h-0">
                     {markdownView === "split" && (
@@ -607,7 +620,12 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
 
         {/* Mobile FAB */}
         <div className="fab fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
-          <div tabIndex={0} role="button" className="btn btn-circle btn-primary shadow-lg">
+          <div
+            tabIndex={0}
+            role="button"
+            aria-label="File actions"
+            className="btn btn-circle btn-primary shadow-lg"
+          >
             <Plus size={20} />
           </div>
           <div className="flex items-center gap-2">
@@ -617,6 +635,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
             <button
               onClick={toggleEditorLock}
               className={`btn btn-circle shadow-lg ${isEditorLocked ? "btn-outline bg-base-100" : "btn-warning"}`}
+              aria-label={isEditorLocked ? "Edit" : "Editing"}
             >
               <Pencil size={20} />
             </button>
@@ -626,6 +645,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
             <button
               onClick={handlePull}
               className={`btn btn-circle shadow-lg ${git.status?.has_remote_updates ? "btn-warning" : "btn-info"}`}
+              aria-label="Pull"
               disabled={git.isPulling}
             >
               {git.isPulling ? (
@@ -642,6 +662,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
             <button
               onClick={handlePush}
               className="btn btn-circle btn-secondary shadow-lg"
+              aria-label="Create PR"
               disabled={git.isPushing}
             >
               {git.isPushing ? (
@@ -656,6 +677,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
             <button
               onClick={handleSave}
               className={`btn btn-circle shadow-lg ${isEditorLocked ? "btn-outline bg-base-100" : "btn-success"}`}
+              aria-label="Save"
               disabled={
                 !selectedFile || !hasUnsavedChanges || saveMutation.isPending || isEditorLocked
               }

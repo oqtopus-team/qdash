@@ -1,102 +1,133 @@
 # Development Flow
 
-Develop changes on branches from `develop`; release from `main`.
+Branch from `develop`, test your change, and open a pull request back to `develop`.
+Releases go from `develop` to `main`.
 
 ## Branch Strategy
 
-Create feature, bug-fix, and hotfix branches from `develop`, which contains the latest merged code.
+Use `feature/<topic>`, `bugfix/<topic>`, or `hotfix/<topic>`. From a clean checkout:
 
-<Diagram name="development-flow" caption="Work branches off develop and returns by squash-merged PR; releases go from develop to main through the release PR and a version tag." />
+<Diagram name="development-flow" caption="Work branches off develop and returns by squash-merged PR; releases go from develop to main through the release PR and tag." />
 
-### Branch Naming
+```bash
+git fetch origin develop
+git switch -c feature/your-topic origin/develop
+```
 
-Use `feature/<topic>`, `bugfix/<topic>`, or `hotfix/<topic>`.
+If the checkout has work in progress, commit or stash it before switching branches.
+
+<a id="commit-message-format"></a>
 
 ## Conventional Commits
 
-Use `<type>(<scope>): <summary>` with a short English summary and no trailing period, following
-[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Use `api`, `workflow`,
-`ui`, `docs`, `infra`, or `repo` as the scope when applicable.
-
-### Commit Message Format
-
-Enable the repository template locally:
-
-```bash
-git config --local commit.template .gitmessage
-```
-
-The template opens in your Git editor when you commit. For example:
+Write `<type>(<scope>): <summary>` with a short English summary and no trailing period:
 
 ```text
 docs(docs): simplify workflow authoring guide
 ```
 
-On the host, commit with `nix develop -c git commit` so hooks use the pinned scanner; see
-[Before Pushing](#before-pushing).
-
-## Correspondence between Commit Messages and Labels
-
-When creating a PR to the `main` branch, labels are automatically assigned based on the commit messages.
-Below is the correspondence between prefixes and labels:
-
-| Prefix | Label | Description |
-| --- | --- | --- |
-| feat: | `feature` | Adding a new feature |
-| fix: | `bugfix` | Bug fixes |
-| docs: | `documentation` | Documentation only changes |
-| style: | `style` | Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc) |
-| refactor: | `refactor` | Code changes that neither fix a bug nor add a feature |
-| test: | `test` | Adding or correcting existing tests |
-| ci: | `ci` | Adding or updating CI configuration and scripts |
-| chore: | `chore` | Minor changes or maintenance tasks |
-
-## Secret Scanning
-
-Betterleaks runs on every commit via a Lefthook-managed pre-commit hook and blocks the commit on any finding. Trufflehog scans git history in CI for verified leaks. See [Credential Scanning](./conventions/credential-scan.md) for tool roles, output reading, and false-positive handling.
-
-`task check` includes the local leak scan. See
-[Credential Scanning](./conventions/credential-scan.md#running-locally) for scan commands,
-file coverage, and target-branch configuration.
+Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `ci`, `chore`.
+Scopes: `api`, `workflow`, `ui`, `docs`, `infra`, or `repo` when applicable.
+Set the optional template with `git config --local commit.template .gitmessage`.
 
 ## Pull Requests
 
-Open pull requests against `develop` unless the release process requires another base branch.
-Use the repository pull request template and keep the description focused on the behavior change,
-important implementation notes, and verification performed.
+Use `.github/pull_request_template.md`. Describe the problem, changed behavior, and verification.
+Keep the PR focused on one change. After the check below passes, stage and review the intended
+diff, commit inside Nix or the DevContainer, and push your branch. On GitHub, choose `develop`
+as the PR base. Contributors without repository write access push to their own fork instead.
+A submitted PR should show the intended files and a recorded successful check command.
 
 ### Before Pushing
 
-Every push requires a successful `task check` on the content being pushed, including
-documentation-only changes and updates to existing PRs. Focused tests during development,
-pre-commit hooks, and CI supplement this gate.
+Every push requires a successful full `task check`, including docs-only changes and PR updates.
+Focused tests and CI do not replace this gate.
 
-On the host, run `task check` and commits inside the Nix shell, which provides the
-pinned Betterleaks release. In the DevContainer, run the same commands directly.
-`task check` first runs `task check-betterleaks-version` and stops if the `betterleaks`
-on `PATH` is a different release; see
-[scanner version](./conventions/credential-scan.md#scanner-version).
+`task check` completes auto-fixes before running independent checks in parallel, then runs
+the leak scan after those checks pass. Output is grouped by task, so long-running tests can
+remain silent until they finish. For focused troubleshooting, `task check-lanes` runs only
+the parallel checks; it does not replace the full pre-push check.
 
-Stage intended new files so the leak scan includes them. Fetch the PR target branch
-to refresh its local reference, then run the check from the repository root:
+When `task check` fails and the installed Bun packages differ from `bun.lock` or
+`ui/bun.lock`, it prints the packages that differ and the `bun install --frozen-lockfile`
+command that syncs each affected workspace after the failing check output. It does not change
+`node_modules`; run the printed command, then rerun the check. See [Install Dependencies](./setup.md#refresh-dependencies).
 
-```bash
-git fetch origin develop
-nix develop -c task check
-```
+While you work, `task check-fast` checks only the files changed on your branch, including
+staged, unstaged, and untracked files, in seconds. Python files get Ruff, ty, and the test
+files that match them, such as `tests/qdash/api/services/test_run_ledger.py` for
+`src/qdash/api/services/run_ledger.py`. Files under `ui/` get the UI typecheck, lint, format
+check, and the Vitest tests that import them. A changed TypeScript package runs its own task.
+`task check-fast -- --dry-run` prints the checks without running them, and
+`task check-fast -- --base origin/main` compares with another branch. It does not replace
+`task check`, which every push still requires.
 
-For a different PR target, fetch that branch and set `LEAKS_BASE`, for example:
+Local checks run the full Python test suite without coverage instrumentation. CI collects
+coverage with the flags of `task ci-test`, split into two jobs by `scripts/pytest_shard.py`;
+run `task ci-test` locally when you need a coverage report. Both spread the tests over up to
+14 pytest-xdist workers, so a test must not depend on the order or the process in which other
+tests run. The workers take tests one at a time
+(`--dist loadgroup`). A module with a `scope="module"` fixture must add
+`pytestmark = pytest.mark.xdist_group("<name>")` so that its tests share one worker and the
+fixture is built once.
 
-```bash
-git fetch origin main
-nix develop -c task check LEAKS_BASE=origin/main
-```
+`task check` and `task check-lanes` scale their parallelism to the host's CPUs and RAM,
+capped by container cgroup limits, and print the chosen budget before the checks start.
+Hosts with 16 GiB or less, or four CPUs or fewer, use the `low` profile and run one check at
+a time. Hosts with more than 40 GiB and more than 12 CPUs use the `high` profile and run every
+check at once. Other hosts use the `standard` profile and run two checks at a time.
+`task test`, `task test-fast`, `task ci-test`, `task ci-ui`, and `task ci-agent-runtime` use
+the same worker counts when you run them on their own, except that a `high` host gives Vitest
+more workers when it does not share the CPUs with pytest.
+To override the budget, set these environment variables:
 
-Commit with `nix develop -c git commit` so the pre-commit hook uses the same scanner.
+| Variable | Values | Effect |
+| --- | --- | --- |
+| `QDASH_CHECK_PROFILE` | `auto` (default), `low`, `standard`, `high` | Selects the profile instead of detecting it |
+| `QDASH_CHECK_CONCURRENCY` | Integer of 0 or more; 0 means unlimited | Sets how many checks run at once |
+| `QDASH_PYTEST_WORKERS` | Integer of 1 or more; 1 disables pytest-xdist | Sets the pytest worker count |
+| `QDASH_VITEST_WORKERS` | Integer of 1 or more | Sets the Vitest worker count |
+| `QDASH_AGENT_RUNTIME_WORKERS` | Integer of 1 or more | Sets how many `bun test` processes run the agent-runtime tests |
 
-`task check` runs auto-fixing linters. Review the resulting diff and include intended
-fixes in the commit. If you edit files after the check, rerun it before pushing.
-Require exit status 0; if the check fails or cannot run, resolve the failure before
-pushing. Report the failed command and reason if blocked, and do not push.
+For example, `QDASH_CHECK_PROFILE=low nix develop -c task check` runs the checks one at a
+time on any host. Run `python3 scripts/check_resources.py` to print the budget for the
+current host and environment.
 
-Record the check command and result in the PR description and the agent's final handoff.
+The Fern SDK generation checks and the TypeScript client and SDK builds record their inputs
+under `.task/` after they succeed, and they skip on a later run when those inputs, including
+the committed generated SDK files, have not changed. The builds also rerun when any file
+they emitted under `dist/` is missing or changed. A fresh checkout, as in CI, always runs
+them. To force a rerun, delete `.task/` or pass `--force`, for example
+`task --force check-python-sdk-generated`.
+
+1. Stage intended new files so the leak scan includes them.
+2. Fetch the PR target and run the checks from the repository root:
+
+   ```bash
+   git fetch origin develop
+   nix develop -c task check
+   ```
+
+   For another target, fetch it and set `LEAKS_BASE`, for example:
+
+   ```bash
+   git fetch origin main
+   nix develop -c task check LEAKS_BASE=origin/main
+   ```
+
+3. Review auto-fixes and include intended changes. If you edit afterward, rerun the check.
+4. Require exit status 0 before pushing. Fix failures; never bypass them.
+5. Record the command and result in the PR and handoff.
+
+## Publish a Release
+
+Each push to `develop` updates the release PR targeting `main`. Merge it with **Create a
+merge commit**, then tag the merged commit on `main` with the intended `vX.Y.Z` version
+and push that tag. Verify the GitHub Release and the [six package publications](./agent/packages.md#distribution).
+That guide also covers registry setup and retrying a partial publication.
+
+## Secret Scanning
+
+On the host, run checks and commits inside Nix (`nix develop -c git commit`). Inside the
+DevContainer, run them directly. Both provide the pinned Betterleaks release required by the
+pre-commit hook. See [Credential Scanning](./conventions/credential-scan.md) for failures and findings.

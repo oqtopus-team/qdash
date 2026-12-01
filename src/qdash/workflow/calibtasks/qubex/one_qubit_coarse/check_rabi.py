@@ -6,11 +6,13 @@ import plotly.graph_objects as go
 from qubex.analysis import IQPlotter
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -119,6 +121,29 @@ class CheckRabi(QubexTask):
 
     name: str = "CheckRabi"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Measures a Rabi oscillation at a fixed control amplitude and fits it to record the"
+            " Rabi parameters, the maximum Rabi frequency per unit amplitude, and the control "
+            "amplitude estimated for a 12.5 MHz Rabi frequency."
+        ),
+        when_to_use=(
+            "Run it once control and readout frequencies are known, and again whenever readout "
+            "conditions change. Pulse calibrations and measurements that normalize IQ data, "
+            "such as CreateHPIPulse, CheckT1, and CheckRamsey, require the Rabi parameters it "
+            "stores."
+        ),
+        prerequisites=(
+            (
+                "control_frequency (or qubit_frequency) and readout_frequency (or "
+                "resonator_frequency) are stored for the qubit."
+            ),
+            (
+                "control_amplitude and readout_amplitude use stored values when present and "
+                "task defaults otherwise."
+            ),
+        ),
+    )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
@@ -183,6 +208,7 @@ class CheckRabi(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -221,7 +247,7 @@ class CheckRabi(QubexTask):
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
         self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
         output_parameters = self.attach_execution_id(execution_id)
-        figures = [result.data[label].fit()["fig"]]
+        figures = [result.data[label].fit().figure]
         exp = self.get_experiment(backend)
         iq_plotter = IQPlotter(state_centers=exp.state_centers)
         iq_plotter.update({label: result.data[label].data})
@@ -232,6 +258,7 @@ class CheckRabi(QubexTask):
             validation_error=_rabi_validation_error(result, label),
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)

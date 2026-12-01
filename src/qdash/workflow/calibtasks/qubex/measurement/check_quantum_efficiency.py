@@ -11,8 +11,14 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
-from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec, RunParameterSpec
+from qdash.datamodel.task import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    RunParameterSpec,
+    TaskDocumentation,
+)
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
@@ -65,6 +71,25 @@ class CheckQuantumEfficiency(QubexTask):
 
     name: str = "CheckQuantumEfficiency"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Sweeps readout amplitude and measures both the readout signal-to-noise ratio and "
+            "the measurement-induced dephasing of a Ramsey superposition, then writes the "
+            "quantum_efficiency from the fitted scalings."
+        ),
+        when_to_use="Run it during characterization to assess the readout amplifier chain.",
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
@@ -159,6 +184,7 @@ class CheckQuantumEfficiency(QubexTask):
             "save_image": False,
         }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run Qubex quantum-efficiency measurement with calibrated context."""
         from qubex.contrib import quantum_efficiency_measurement
@@ -186,6 +212,7 @@ class CheckQuantumEfficiency(QubexTask):
             raise TypeError(f"Quantum-efficiency result field {name!r} must be a mapping")
         return value
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a compact NetCDF artifact from stable numerical result fields."""
         data = self._mapping(run_result.raw_result.data, "data")
@@ -238,6 +265,7 @@ class CheckQuantumEfficiency(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

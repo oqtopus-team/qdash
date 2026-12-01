@@ -1,15 +1,17 @@
 import copy
 import logging
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 from qubex.experiment.experiment_constants import DEFAULT_RABI_FREQUENCY
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -38,6 +40,26 @@ class CheckControlAmplitude(QubexTask):
 
     name: str = "CheckControlAmplitude"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the "
+            "phase response to a square-root Lorentzian whose width gives the Rabi rate. It "
+            "rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and "
+            "refines coarse_qubit_frequency and coarse_control_amplitude."
+        ),
+        when_to_use=(
+            "Run it after CheckQubitSpectroscopy to improve the amplitude and frequency seeds "
+            "for CheckAdaptiveChevron. The values remain coarse and are not calibrated "
+            "control_amplitude or qubit_frequency."
+        ),
+        prerequisites=(
+            (
+                "control_frequency (or coarse_qubit_frequency), readout_frequency (or "
+                "resonator_frequency), readout_amplitude, and coarse_control_amplitude are "
+                "stored, normally by CheckQubitSpectroscopy."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # Coarse f01 from CheckQubitSpectroscopy (5 MHz grid). The sqrt-Lorentzian
         # fit refines this to sub-MHz precision. New workflows pass it through
@@ -130,6 +152,7 @@ class CheckControlAmplitude(QubexTask):
         step = float(self.run_parameters["frequency_step"].get_value())
         return np.arange(qubit_frequency - span, qubit_frequency + span, step)
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -141,7 +164,7 @@ class CheckControlAmplitude(QubexTask):
         rabi_rate = result.get("rabi_rate")
         f0 = result.get("f0")
         r2 = result.get("r2")
-        fig: go.Figure | None = result.get("fig")
+        fig = cast("go.Figure | None", result.get("fig"))
 
         figures: list[go.Figure] = []
         if fig is not None:
@@ -150,14 +173,12 @@ class CheckControlAmplitude(QubexTask):
         output_params_copy = copy.deepcopy(self.output_parameters)
         coarse_input_param = self.input_parameters["coarse_control_amplitude"]
         coarse_floor = (
-            float(coarse_input_param.value)
-            if coarse_input_param is not None and coarse_input_param.value is not None
-            else None
+            float(coarse_input_param.value) if coarse_input_param.value is not None else None
         )
         control_frequency_param = self.input_parameters["control_frequency"]
         coarse_frequency = (
             float(control_frequency_param.value)
-            if control_frequency_param is not None and control_frequency_param.value is not None
+            if control_frequency_param.value is not None
             else None
         )
         if estimated_amplitude is not None:
@@ -213,6 +234,7 @@ class CheckControlAmplitude(QubexTask):
             figures=figures,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)

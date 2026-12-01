@@ -8,11 +8,13 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -35,6 +37,28 @@ class CheckT1Average(QubexTask):
 
     name: str = "CheckT1Average"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Repeats the CheckT1 measurement n_runs times (10 by default) and writes the mean "
+            "t1_average and its standard deviation t1_std, with a fluctuation figure."
+        ),
+        when_to_use=(
+            "Run it when T1 must be compared over time or across qubits, or before "
+            "Check1QGateCoherenceLimit, which reads t1_average. It takes about n_runs times as "
+            "long as CheckT1."
+        ),
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
 
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # RabiParam normalizes measured IQ values; its readout duration is validated.
@@ -83,13 +107,13 @@ class CheckT1Average(QubexTask):
         "t1_std": OutputParameterSpec(unit="μs", description="T1 standard deviation"),
     }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         label = labels[0]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
 
         n_runs = int(self.run_parameters["n_runs"].get_value())
 
@@ -124,6 +148,7 @@ class CheckT1Average(QubexTask):
             r2={qid: r2_avg},
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

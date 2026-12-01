@@ -1,12 +1,12 @@
 from datetime import datetime, timedelta
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
-from qdash.common.utils.datetime import ensure_timezone, parse_elapsed_time
 from qdash.datamodel.execution import ExecutionModel
+from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import (
@@ -17,7 +17,7 @@ from qdash.datamodel.task import (
     validate_task_result_output_parameters,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
 
 
 class TaskResultHistoryDocument(Document):
@@ -42,113 +42,112 @@ class TaskResultHistoryDocument(Document):
     """
 
     project_id: str | None = Field(None, description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    task_id: str = Field(..., description="The task ID")
-    name: str = Field(..., description="The task name")
-    upstream_id: str = Field(..., description="The upstream task ID")
-    status: str = Field(..., description="The status of the execution")
-    message: str = Field(..., description="The message")
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    task_id: Annotated[str, Field(description="The task ID")]
+    name: Annotated[str, Field(description="The task name")]
+    upstream_id: Annotated[str, Field(description="The upstream task ID")]
+    status: Annotated[str, Field(description="The status of the execution")]
+    message: Annotated[str, Field(description="The message")]
     stack_trace: str = Field("", description="The stack trace")
-    input_parameters: dict[str, TaskResultInputParameter] = Field(
-        ..., description="Validated input parameter snapshots"
-    )
-    output_parameters: dict[str, TaskResultOutputParameter] = Field(
-        ..., description="Output parameters, including database update comparison metadata"
-    )
-    output_parameter_names: list[str] = Field(..., description="The output parameter names")
-    run_parameters: dict[str, Any] = Field(default_factory=dict, description="The run parameters")
-    quality_metrics: dict[str, float] = Field(
-        default_factory=dict, description="Normalized quantitative result-quality metrics"
-    )
-    note: dict[str, Any] = Field(..., description="The note")
+    input_parameters: Annotated[
+        dict[str, TaskResultInputParameter],
+        Field(description="Validated input parameter snapshots"),
+    ]
+    output_parameters: Annotated[
+        dict[str, TaskResultOutputParameter],
+        Field(description="Output parameters, including database update comparison metadata"),
+    ]
+    output_parameter_names: Annotated[list[str], Field(description="The output parameter names")]
+    run_parameters: Annotated[
+        dict[str, Any], Field(default_factory=dict, description="The run parameters")
+    ]
+    quality_metrics: Annotated[
+        dict[str, float],
+        Field(default_factory=dict, description="Normalized quantitative result-quality metrics"),
+    ]
+    note: Annotated[dict[str, Any], Field(description="The note")]
     # NOTE: ``note`` above is the workflow's calibration metadata.
     # ``user_note`` is the dashboard-facing free-form note attached to this task result.
-    user_note: NoteModel = Field(
-        default_factory=NoteModel,
-        description="Free-form user note attached to this task result (dashboard)",
-    )
-    figure_path: list[str] = Field(..., description="The path to the figure")
+    user_note: Annotated[
+        NoteModel,
+        Field(
+            default_factory=NoteModel,
+            description="Free-form user note attached to this task result (dashboard)",
+        ),
+    ]
+    figure_path: Annotated[list[str], Field(description="The path to the figure")]
     json_figure_path: list[str] = Field([], description="The path to the JSON figure")
     raw_data_path: list[str] = Field([], description="The path to the raw data")
-    start_at: datetime | None = Field(..., description="The time when the execution started")
-    end_at: datetime | None = Field(..., description="The time when the execution ended")
-    elapsed_time: float | None = Field(..., description="The elapsed time in seconds")
-    task_type: str = Field(..., description="The task type")
-    system_info: SystemInfoModel = Field(..., description="The system information")
+    start_at: Annotated[
+        TimezoneAwareDatetime, Field(description="The time when the execution started")
+    ]
+    end_at: Annotated[TimezoneAwareDatetime, Field(description="The time when the execution ended")]
+    elapsed_time: Annotated[ElapsedSeconds, Field(description="The elapsed time in seconds")]
+    task_type: Annotated[str, Field(description="The task type")]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
     qid: str = Field("", description="The qubit ID")
-    invocation: TaskInvocation | None = Field(
-        default=None,
-        description="Planned step and call this result executed; absent on older results.",
-    )
-
-    execution_id: str = Field(..., description="The execution ID")
-    tags: list[str] = Field(..., description="The tags")
-    chip_id: str = Field(..., description="The chip ID")
-    cooldown_id: str = Field(
-        default="",
-        description=(
-            "Cool-down cycle this task ran in (denormalized from chip.current_cooldown_id "
-            "at write time). Empty if the chip wasn't assigned to a cool-down."
+    invocation: Annotated[
+        TaskInvocation | None,
+        Field(
+            default=None,
+            description="Planned step and call this result executed; absent on older results.",
         ),
-    )
+    ]
+
+    execution_id: Annotated[str, Field(description="The execution ID")]
+    tags: Annotated[list[str], Field(description="The tags")]
+    chip_id: Annotated[str, Field(description="The chip ID")]
+    cooldown_id: Annotated[
+        str,
+        Field(
+            default="",
+            description=(
+                "Cool-down cycle this task ran in (denormalized from chip.current_cooldown_id "
+                "at write time). Empty if the chip wasn't assigned to a cool-down."
+            ),
+        ),
+    ]
 
     source_task_id: str | None = Field(
         None,
         description="Task result ID that triggered this re-execution (cross-reference to parent)",
     )
 
-    excluded: bool = Field(
-        default=False,
-        description=(
-            "True if this measurement has been manually excluded from metrics aggregations "
-            "(dashboard / metrics screens). Raw data is preserved."
+    excluded: Annotated[
+        bool,
+        Field(
+            default=False,
+            description=(
+                "True if this measurement has been manually excluded from metrics aggregations "
+                "(dashboard / metrics screens). Raw data is preserved."
+            ),
         ),
-    )
-    excluded_reason: str = Field(
-        default="",
-        description="Free-form reason recorded when the measurement was excluded.",
-    )
-    excluded_by: str | None = Field(
-        default=None,
-        description="Username of the user who toggled exclusion most recently.",
-    )
-    excluded_by_user_id: str | None = Field(
-        default=None,
-        description="User ID of the user who toggled exclusion most recently.",
-    )
-    excluded_at: datetime | None = Field(
-        default=None,
-        description="Timestamp of the most recent exclusion toggle.",
-    )
+    ]
+    excluded_reason: Annotated[
+        str,
+        Field(
+            default="", description="Free-form reason recorded when the measurement was excluded."
+        ),
+    ]
+    excluded_by: Annotated[
+        str | None,
+        Field(
+            default=None, description="Username of the user who toggled exclusion most recently."
+        ),
+    ]
+    excluded_by_user_id: Annotated[
+        str | None,
+        Field(default=None, description="User ID of the user who toggled exclusion most recently."),
+    ]
+    excluded_at: Annotated[
+        datetime | None,
+        Field(default=None, description="Timestamp of the most recent exclusion toggle."),
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,
     )
-
-    @field_validator("start_at", "end_at", mode="before")
-    @classmethod
-    def _ensure_timezone(cls, v: Any) -> datetime | Any:
-        """Ensure datetime fields are timezone-aware."""
-        if v is None:
-            return None
-        if isinstance(v, datetime):
-            return ensure_timezone(v)
-        # For other inputs (e.g., strings), let pydantic handle the conversion
-        return v
-
-    @field_validator("elapsed_time", mode="before")
-    @classmethod
-    def _parse_elapsed_time(cls, v: Any) -> float | None:
-        """Parse elapsed_time from various formats and return seconds."""
-        if v is None:
-            return None
-        if isinstance(v, (int, float)):
-            return float(v)
-        if isinstance(v, timedelta):
-            return v.total_seconds()
-        td = parse_elapsed_time(v)
-        return td.total_seconds() if td else None
 
     class Settings:
         """Settings for the document."""
@@ -232,33 +231,12 @@ class TaskResultHistoryDocument(Document):
         ]
 
     @classmethod
-    def _user_id_for_username(cls, username: str) -> str | None:
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
-
-    @classmethod
-    def _resolve_cooldown_id(cls, *, project_id: str | None, chip_id: str) -> str:
-        """Look up the chip's current_cooldown_id at write time.
-
-        Empty string if the chip has no active cool-down or isn't found.
-        """
-        if not project_id:
-            return ""
-        # Local import to avoid circular dependency at module import time.
-        from qdash.dbmodel.chip import ChipDocument
-
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-        if chip is None:
-            return ""
-        return getattr(chip, "current_cooldown_id", None) or ""
-
-    @classmethod
     def from_datamodel(
         cls, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> "TaskResultHistoryDocument":
         return cls(
             project_id=execution_model.project_id,
-            user_id=cls._user_id_for_username(execution_model.username),
+            user_id=user_id_for_username(execution_model.username),
             username=execution_model.username,
             task_id=task.task_id,
             name=task.name,
@@ -285,7 +263,7 @@ class TaskResultHistoryDocument(Document):
             execution_id=execution_model.execution_id,
             tags=execution_model.tags,
             chip_id=execution_model.chip_id,
-            cooldown_id=cls._resolve_cooldown_id(
+            cooldown_id=current_cooldown_id(
                 project_id=execution_model.project_id,
                 chip_id=execution_model.chip_id,
             ),
@@ -295,15 +273,16 @@ class TaskResultHistoryDocument(Document):
     def upsert_document(
         cls, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> "TaskResultHistoryDocument":
-        doc = cls.find_one(
-            {"project_id": execution_model.project_id, "task_id": task.task_id}
-        ).run()
+        doc = cast(
+            "TaskResultHistoryDocument | None",
+            cls.find_one({"project_id": execution_model.project_id, "task_id": task.task_id}).run(),
+        )
         if doc is None:
             doc = cls.from_datamodel(task=task, execution_model=execution_model)
             doc.save()
             return doc
         doc.project_id = execution_model.project_id
-        doc.user_id = cls._user_id_for_username(execution_model.username)
+        doc.user_id = user_id_for_username(execution_model.username)
         doc.username = execution_model.username
         doc.name = task.name
         doc.upstream_id = task.upstream_id
@@ -321,7 +300,11 @@ class TaskResultHistoryDocument(Document):
         doc.raw_data_path = task.raw_data_path
         doc.start_at = task.start_at
         doc.end_at = task.end_at
-        doc.elapsed_time = task.elapsed_time.total_seconds() if task.elapsed_time else None
+        doc.elapsed_time = (
+            task.elapsed_time.total_seconds()
+            if task.elapsed_time is not None and task.elapsed_time != timedelta(0)
+            else None
+        )
         doc.task_type = task.task_type
         doc.system_info = task.system_info
         doc.qid = getattr(task, "qid", "")
@@ -330,7 +313,7 @@ class TaskResultHistoryDocument(Document):
         doc.tags = execution_model.tags
         doc.chip_id = execution_model.chip_id
         # Refresh the cool-down tag in case it changed between writes.
-        doc.cooldown_id = cls._resolve_cooldown_id(
+        doc.cooldown_id = current_cooldown_id(
             project_id=execution_model.project_id,
             chip_id=execution_model.chip_id,
         )

@@ -9,6 +9,7 @@ Used by workflow components for managing calibration execution state.
 import logging
 import os
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 from pymongo import MongoClient, ReturnDocument
@@ -49,9 +50,10 @@ class MongoExecutionRepository:
         Parameters
         ----------
         host : str | None
-            MongoDB host (defaults to 'mongo' for Docker)
+            MongoDB host (defaults to MONGO_HOST env var or 'mongo' for Docker)
         port : int | None
-            MongoDB port (defaults to 27017)
+            MongoDB port (defaults to 27017 inside Docker, otherwise MONGO_PORT
+            env var or 27017)
         username : str | None
             MongoDB username (defaults to env var)
         password : str | None
@@ -60,11 +62,19 @@ class MongoExecutionRepository:
             Database name (defaults to MONGO_DB_NAME env var or 'qdash')
 
         """
-        self._host = host or "mongo"
-        self._port = port or 27017
+        self._host = host or os.getenv("MONGO_HOST", "mongo")
+        # MONGO_PORT is for host-side port mapping. Inside the Docker network,
+        # MongoDB always listens on 27017.
+        self._port = port or (
+            27017 if self._host == "mongo" else int(os.getenv("MONGO_PORT", "27017"))
+        )
         self._username = username or os.getenv("MONGO_INITDB_ROOT_USERNAME")
         self._password = password or os.getenv("MONGO_INITDB_ROOT_PASSWORD")
-        self._database: str = database if database else os.getenv("MONGO_DB_NAME") or "qdash"
+        self._database: str = (
+            database
+            if database is not None and database != ""
+            else os.getenv("MONGO_DB_NAME") or "qdash"
+        )
 
     def _get_client(self) -> MongoClient[Any]:
         """Get MongoDB client.
@@ -109,7 +119,7 @@ class MongoExecutionRepository:
         """
         ExecutionHistoryDocument.upsert_document(execution)
         # Auto-register tags
-        if execution.tags and execution.project_id:
+        if execution.tags and execution.project_id is not None and execution.project_id != "":
             TagDocument.insert_tags(execution.tags, execution.username, execution.project_id)
 
     def find_by_id(self, execution_id: str) -> ExecutionModel | None:
@@ -223,12 +233,8 @@ class MongoExecutionRepository:
                     update_func(model)
 
                     # Update system_info timestamp
-                    if hasattr(model, "system_info"):
-                        if isinstance(model.system_info, SystemInfoModel):
-                            model.system_info = model.system_info.model_copy()
-                            model.system_info.updated_at = SystemInfoModel().updated_at
-                        elif isinstance(model.system_info, dict):
-                            model.system_info["updated_at"] = SystemInfoModel().updated_at
+                    model.system_info = model.system_info.model_copy()
+                    model.system_info.updated_at = SystemInfoModel().updated_at
 
                     # Prepare update operations
                     update_ops = self._build_update_ops(model)
@@ -321,7 +327,11 @@ class MongoExecutionRepository:
 
         # Convert elapsed_time to seconds for MongoDB storage
         elapsed_time = model.elapsed_time
-        elapsed_seconds = elapsed_time.total_seconds() if elapsed_time else None
+        elapsed_seconds = (
+            elapsed_time.total_seconds()
+            if elapsed_time is not None and elapsed_time != timedelta(0)
+            else None
+        )
 
         return {
             "$set": {

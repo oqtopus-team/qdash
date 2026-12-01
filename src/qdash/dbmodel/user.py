@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -32,37 +32,42 @@ class UserDocument(Document):
 
     """
 
-    user_id: str = Field(default_factory=generate_user_id, description="Internal user ID")
-    username: Username = Field(description=USERNAME_PATTERN_DESCRIPTION)
-    hashed_password: str = Field(description="The hashed password")
-    access_token: str = Field(description="The API access token for authentication")
-    display_name: str | None = Field(default=None, description="The display name of the user")
-    organization: str | None = Field(
+    user_id: Annotated[str, Field(default_factory=generate_user_id, description="Internal user ID")]
+    username: Annotated[Username, Field(description=USERNAME_PATTERN_DESCRIPTION)]
+    hashed_password: Annotated[str, Field(description="The hashed password")]
+    access_token: Annotated[str, Field(description="The API access token for authentication")]
+    display_name: Annotated[
+        str | None, Field(default=None, description="The display name of the user")
+    ]
+    organization: Annotated[
+        str | None, Field(default=None, description="The user's organization or affiliation")
+    ]
+    avatar_key: Annotated[
+        str | None, Field(default=None, description="The selected avatar preset key")
+    ]
+    agent_instructions: str | None = Field(
         default=None,
-        description="The user's organization or affiliation",
+        # Legacy stored field name from the Copilot era, so saved instructions stay readable.
+        alias="copilot_instructions",
+        description="The user's own instructions for Agent chat, appended to its system prompt",
     )
-    avatar_key: str | None = Field(default=None, description="The selected avatar preset key")
-    copilot_instructions: str | None = Field(
-        default=None,
-        description="The user's own instructions for Copilot chat, appended to its system prompt",
-    )
-    default_project_id: str | None = Field(
-        default=None,
-        description="Project ID automatically provisioned for the user",
-    )
-    must_change_password: bool = Field(
-        default=False,
-        description="Whether the user must change password on next login",
-    )
-    disabled: bool = Field(default=False, description="Whether the user is disabled")
-    system_role: SystemRole = Field(
-        default=SystemRole.USER,
-        description="System-level role (admin/user)",
-    )
-    system_info: SystemInfoModel = Field(description="The system information")
+    default_project_id: Annotated[
+        str | None,
+        Field(default=None, description="Project ID automatically provisioned for the user"),
+    ]
+    must_change_password: Annotated[
+        bool,
+        Field(default=False, description="Whether the user must change password on next login"),
+    ]
+    disabled: Annotated[bool, Field(default=False, description="Whether the user is disabled")]
+    system_role: Annotated[
+        SystemRole, Field(default=SystemRole.USER, description="System-level role (admin/user)")
+    ]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     model_config = ConfigDict(
         from_attributes=True,
+        populate_by_name=True,
     )
 
     class Settings:

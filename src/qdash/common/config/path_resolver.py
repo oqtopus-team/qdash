@@ -21,7 +21,7 @@ REPO_QUBEX_CONFIG_BASE = Path("config/qubex-config")
 def _env_path(name: str) -> Path | None:
     """Resolve the env var to an absolute Path, or None if it is unset."""
     value = os.getenv(name)
-    return Path(value).expanduser().resolve() if value else None
+    return Path(value).expanduser().resolve() if value is not None and value != "" else None
 
 
 def _first_existing_env_path(*names: str) -> Path | None:
@@ -40,7 +40,7 @@ def _resolve_runtime_base_path(
     repo_local_path: Path | None = None,
 ) -> Path:
     """Resolve a base path with explicit env, container, then repo-local fallback."""
-    if env_name:
+    if env_name is not None and len(env_name) > 0:
         env_names = (env_name,) if isinstance(env_name, str) else env_name
         env_value = _first_existing_env_path(*env_names)
         if env_value is not None:

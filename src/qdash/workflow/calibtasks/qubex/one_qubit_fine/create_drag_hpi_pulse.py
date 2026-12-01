@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, ClassVar
 
+from typing_extensions import override
+
 if TYPE_CHECKING:
     import plotly.graph_objs as go
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, DRAG_HPI_DURATION
@@ -9,6 +11,7 @@ from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -28,6 +31,29 @@ class CreateDRAGHPIPulse(QubexTask):
 
     name: str = "CreateDRAGHPIPulse"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Calibrates a 16 ns DRAG half-pi pulse: two iterations of amplitude calibration and"
+            " a DRAG beta sweep whose zero crossing cancels the phase error amplified by "
+            "repeated X90 and -X90 pairs. It writes drag_hpi_amplitude, drag_hpi_beta, and "
+            "drag_hpi_duration."
+        ),
+        when_to_use=(
+            "Run it after CheckRabi when gates must be short or high fidelity. "
+            "RandomizedBenchmarking, ReadoutClassification, and the two-qubit tasks use the "
+            "DRAG half-pi pulse."
+        ),
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.
         **required_rabi_normalization_inputs(),
@@ -70,6 +96,7 @@ class CreateDRAGHPIPulse(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -101,15 +128,14 @@ class CreateDRAGHPIPulse(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
         control_amp_param = self.input_parameters["control_amplitude"]
-        if control_amp_param is not None:
-            exp.params.control_amplitude[labels[0]] = control_amp_param.value
+        exp.params.control_amplitude[labels[0]] = control_amp_param.value
         self._restore_rabi_context(backend, qid)
         result = exp.calibrate_drag_hpi_pulse(
             targets=labels,

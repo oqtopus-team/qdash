@@ -32,7 +32,7 @@ describe("RegionZoomToggle", () => {
     expect(onToggle).toHaveBeenCalledWith(false);
   });
 
-  // jsdom has no layout, so these tests check that both states render the same
+  // happy-dom has no layout, so these tests check that both states render the same
   // content; the pixel width itself must be checked in a browser.
   it("keeps the same content mounted in both states", () => {
     const { container, rerender } = render(<RegionZoomToggle enabled={false} onToggle={vi.fn()} />);

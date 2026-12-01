@@ -39,4 +39,4 @@ def test_bring_up_refuses_a_non_fake_experiment() -> None:
             return object()
 
     with pytest.raises(RuntimeError, match="only runs on the fake backend"):
-        FakeBringUp().run(HardwareBackend(), "0")  # type: ignore[arg-type]
+        FakeBringUp().run(HardwareBackend(), "0")  # ty: ignore[invalid-argument-type]

@@ -2,11 +2,13 @@ from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -21,6 +23,18 @@ class CheckWaveform(QubexTask):
 
     name: str = "CheckWaveform"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Captures and plots the averaged readout waveform for each target qubit with Qubex "
+            "check_waveform. It writes no calibration values."
+        ),
+        when_to_use=(
+            "Run it to inspect readout timing and signal level, for example after capture delay"
+            " correction or when readout looks wrong. Readout amplitude, duration, and margins "
+            "default to the Qubex session values."
+        ),
+        prerequisites=("None from calibration storage.",),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "shots": RunParameterSpec(
@@ -80,6 +94,7 @@ class CheckWaveform(QubexTask):
             readout_post_margin=self._optional_run_parameter("readout_post_margin"),
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -92,6 +107,7 @@ class CheckWaveform(QubexTask):
         figures = [figure] if figure is not None else []
         return PostProcessResult(output_parameters={}, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         label = self.get_qubit_label(backend, qid)
@@ -99,6 +115,7 @@ class CheckWaveform(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits."""
         labels = [self.get_qubit_label(backend, qid) for qid in qids]

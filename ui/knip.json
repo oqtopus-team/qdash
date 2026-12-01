@@ -1,18 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": ["src/app/**/*.{ts,tsx}"],
-  "project": ["src/**/*.{ts,tsx,js,jsx}"],
+  "project": ["src/**/*.{ts,tsx,js,jsx,css}"],
   "ignore": [
     "src/client/**/*.ts",
     "src/schemas/**/*.ts"
   ],
-  "ignoreDependencies": [
-    "sharp",
-    "daisyui",
-    "tailwindcss",
-    "autoprefixer",
-    "@tailwindcss/typography"
-  ],
+  "ignoreDependencies": ["sharp", "autoprefixer"],
   "next": {
     "entry": [
       "next.config.js",

@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 if TYPE_CHECKING:
     from qdash.datamodel.chip import ChipModel
 
@@ -75,6 +77,7 @@ class CRPairFilter(ABC):
             Dictionary containing filter-specific statistics
         """
 
+    @override
     def __repr__(self) -> str:
         """String representation of the filter."""
         return f"{self.__class__.__name__}()"
@@ -107,6 +110,7 @@ class CRSchedulingStrategy(ABC):
             Dictionary containing scheduler-specific metadata
         """
 
+    @override
     def __repr__(self) -> str:
         """String representation of the scheduler."""
         return f"{self.__class__.__name__}()"

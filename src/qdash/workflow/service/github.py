@@ -11,7 +11,7 @@ with the established merge strategy for props.yaml files.
 import os
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from prefect import get_run_logger
 from pydantic import BaseModel, Field
@@ -39,8 +39,6 @@ class ConfigFileType(Enum):
 def _load_default_params_file_names() -> list[str] | None:
     """Load default params batch allowlist from QDash settings."""
     workflow_settings = ConfigLoader.load_workflow()
-    if not isinstance(workflow_settings, dict):
-        return None
     github_settings = workflow_settings.get("github", {})
     if not isinstance(github_settings, dict):
         return None
@@ -49,7 +47,7 @@ def _load_default_params_file_names() -> list[str] | None:
         return None
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise ValueError("workflow.github.params_file_names must be a list of strings")
-    return value
+    return cast("list[str]", value)
 
 
 class GitHubPushConfig(BaseModel):
@@ -229,17 +227,16 @@ class GitHubIntegration:
                     result = self._push_props(push_config)
                 elif file_type == ConfigFileType.PARAMS:
                     result = self._push_params_file(push_config)
-                elif file_type == ConfigFileType.ALL_PARAMS:
-                    result = self._push_all_params(push_config)
                 else:
-                    continue
+                    # Exhaustive: the remaining member is ConfigFileType.ALL_PARAMS.
+                    result = self._push_all_params(push_config)
 
                 results[file_type.value] = result
                 if self._push_result_has_commit(result):
                     pushed_any = True
                 if isinstance(result, dict) and "error" in result:
                     had_error = True
-            except Exception as e:
+            except Exception as e:  # noqa: PERF203
                 self.logger.error(f"Failed to push {file_type.value}: {e}")
                 results[file_type.value] = f"Error: {e}"
                 had_error = True
@@ -285,14 +282,15 @@ class GitHubIntegration:
 
         # 1. Fetch master note from MongoDB
         repo = MongoCalibrationNoteRepository()
+        has_project = self.project_id is not None and self.project_id != ""
         latest_note = repo.find_latest_master(
             chip_id=self.chip_id,
             project_id=self.project_id,
-            username=None if self.project_id else self.username,
+            username=None if has_project else self.username,
         )
 
         if latest_note is None:
-            scope = f"project {self.project_id}" if self.project_id else f"user {self.username}"
+            scope = f"project {self.project_id}" if has_project else f"user {self.username}"
             msg = f"No master calibration note found in MongoDB for {scope}"
             raise FileNotFoundError(msg)
 

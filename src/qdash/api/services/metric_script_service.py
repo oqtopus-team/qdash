@@ -193,16 +193,16 @@ def normalize_targets(metric: MetricInfo | None, targets: list[str] | None) -> l
         ValueError: With a message for the caller.
     """
     if metric is not None and metric.result == "scalar":
-        if targets:
+        if targets is not None and len(targets) > 0:
             raise ValueError(
                 f"targets apply only to series metrics; '{metric.id}' is evaluated for every "
                 "qubit or pair of the chip"
             )
         return None
     if metric is None:
-        if not targets:
+        if targets is None or len(targets) == 0:
             return None
-    elif not targets:
+    elif targets is None or len(targets) == 0:
         kind = "qubits" if metric.target == "qubit" else "directed pairs"
         raise ValueError(
             f"Series metric '{metric.id}' needs targets: select 1 to {MAX_SERIES_TARGETS} {kind}"
@@ -633,7 +633,7 @@ class MetricScriptService:
         chip = self._chips.find_one_document({"project_id": project_id, "chip_id": chip_id})
         if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip '{chip_id}' not found")
-        if not chip.topology_id:
+        if chip.topology_id is None or chip.topology_id == "":
             raise HTTPException(
                 status_code=409,
                 detail=f"Chip '{chip_id}' has no topology; set its topology to evaluate metrics",

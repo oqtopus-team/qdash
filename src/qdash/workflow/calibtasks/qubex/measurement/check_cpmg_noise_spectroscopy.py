@@ -10,8 +10,14 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
-from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec, RunParameterSpec
+from qdash.datamodel.task import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    RunParameterSpec,
+    TaskDocumentation,
+)
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
@@ -58,6 +64,29 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
 
     name: str = "CheckCPMGNoiseSpectroscopy"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Measures CPMG coherence decays for a sweep of effective filter frequencies (0.5 to"
+            " 4 MHz by default) and selectable pi-pulse sign patterns. It stores the T2 and "
+            "Gamma2 matrices as a data artifact and figures but no calibration values."
+        ),
+        when_to_use=(
+            "Run it during characterization to estimate low-frequency dephasing noise. It uses "
+            "the DRAG pi pulse as a Y pulse when calibrated, otherwise the plain pi pulse."
+        ),
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
+            "pi_amplitude and pi_duration stored by CreatePIPulse.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
@@ -200,6 +229,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         pulse = exp.drag_pi_pulse[label] if self._has_drag_pi_calibration() else exp.pi_pulse[label]
         return pulse.shifted(np.pi / 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target CPMG noise spectroscopy without Qubex file output."""
         from qubex.contrib import cpmg_noise_spectroscopy
@@ -240,6 +270,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             raise ValueError("CPMG result must contain exactly one target")
         return str(targets[0]), data
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a NetCDF artifact retaining CPMG curves and fit diagnostics."""
         target, data = self._target_payload(run_result.raw_result)
@@ -275,6 +306,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

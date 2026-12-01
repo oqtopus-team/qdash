@@ -2,11 +2,13 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -24,6 +26,25 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
     name: str = "CheckOptimalReadoutAmplitude"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Sweeps readout amplitude (0.01 to 0.25 by default), measures single-shot IQ data "
+            "for prepared 0 and 1 states, and writes the smallest readout_amplitude whose GMM "
+            "assignment fidelity reaches 99% of the peak."
+        ),
+        when_to_use=(
+            "Run it during fine calibration once pi pulses exist, together with "
+            "CheckOptimalReadoutFrequency, then re-run Configure so later tasks use the new "
+            "value."
+        ),
+        prerequisites=(
+            (
+                "No declared inputs: it uses the frequencies and pi pulse already in the Qubex "
+                "session, so run it after Configure and the pulse calibrations in the same "
+                "flow."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
@@ -52,6 +73,7 @@ class CheckOptimalReadoutAmplitude(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -66,6 +88,7 @@ class CheckOptimalReadoutAmplitude(QubexTask):
         figures = [fig1, fig2, fig3]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)

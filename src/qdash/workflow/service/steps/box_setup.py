@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.calibration_pipeline import configure_all_call
 from qdash.datamodel.task_settings import merge_task_parameters, normalize_task_settings
@@ -14,7 +15,7 @@ from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service._internal.session import CalibSession
+    from qdash.workflow.service._internal.session import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -36,20 +37,24 @@ class ConfigureAll(CalibrationStep):
         configure_all_call(self.call)
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "configure_all"
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         """The one ConfigureAll call; ``execute`` sets its mux_ids from the targets."""
         return (configure_all_call(self.call),)
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"configure_all"}
 
+    @override
     def execute(
         self,
-        session: CalibSession,
+        session: ExecutionRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -74,7 +79,7 @@ class ConfigureAll(CalibrationStep):
         logger.info(f"[{self.name}] Completed")
         return ctx
 
-    def _resolve_mux_ids(self, session: CalibSession, targets: Target) -> list[int]:
+    def _resolve_mux_ids(self, session: ExecutionRuntime, targets: Target) -> list[int]:
         """The MUXes to configure: the step's own, or the targets'."""
         if self.mux_ids is not None:
             return list(self.mux_ids)

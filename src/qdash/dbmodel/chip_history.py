@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta
-from typing import ClassVar
+from typing import Annotated, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -31,18 +31,21 @@ class ChipHistoryDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    chip_id: str = Field(..., description="The chip ID")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    size: int = Field(..., description="The size of the chip")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    chip_id: Annotated[str, Field(description="The chip ID")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    size: Annotated[int, Field(description="The size of the chip")]
     topology_id: str | None = Field(None, description="Topology template ID")
-    installed_at: datetime = Field(..., description="The time when the chip was installed")
-    system_info: SystemInfoModel = Field(..., description="The system information")
-    recorded_date: str = Field(
-        default_factory=lambda: local_now().strftime("%Y%m%d"),
-        description="The date when this history record was created",
-    )
+    installed_at: Annotated[datetime, Field(description="The time when the chip was installed")]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
+    recorded_date: Annotated[
+        str,
+        Field(
+            default_factory=lambda: local_now().strftime("%Y%m%d"),
+            description="The date when this history record was created",
+        ),
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -91,13 +94,16 @@ class ChipHistoryDocument(Document):
 
         """
         yesterday = (local_now() - timedelta(days=1)).strftime("%Y%m%d")
-        return cls.find_one(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "recorded_date": yesterday,
-            }
-        ).run()
+        return cast(
+            "ChipHistoryDocument | None",
+            cls.find_one(
+                {
+                    "project_id": project_id,
+                    "chip_id": chip_id,
+                    "recorded_date": yesterday,
+                }
+            ).run(),
+        )
 
     @classmethod
     def create_history(cls, chip_doc: ChipDocument) -> "ChipHistoryDocument":
@@ -131,8 +137,7 @@ class ChipHistoryDocument(Document):
                 system_info=chip_doc.system_info,
                 recorded_date=today,
             )
-            inserted: ChipHistoryDocument = history_doc.insert()
-            return inserted
+            return cast("ChipHistoryDocument", history_doc.insert())
 
         except DuplicateKeyError:
             # If duplicate key error occurs, find and update the existing document
@@ -154,8 +159,7 @@ class ChipHistoryDocument(Document):
                 existing_doc.topology_id = chip_doc.topology_id
                 existing_doc.installed_at = chip_doc.installed_at
                 existing_doc.system_info = chip_doc.system_info
-                saved: ChipHistoryDocument = existing_doc.save()
-                return saved
+                return cast("ChipHistoryDocument", existing_doc.save())
             else:
                 # This shouldn't happen, but handle it gracefully
                 raise RuntimeError("Document not found after DuplicateKeyError")

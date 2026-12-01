@@ -4,11 +4,13 @@ from typing import Any, ClassVar, cast
 import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron_adaptive
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -31,6 +33,27 @@ class CheckAdaptiveChevron(QubexTask):
 
     name: str = "CheckAdaptiveChevron"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Measures a coarse chevron (drive detuning versus pulse duration) over a wide "
+            "window, extends the search to the side bands when the peak is weak, then "
+            "remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform "
+            "analysis gives qubit_frequency (also published as control_frequency) and "
+            "control_amplitude."
+        ),
+        when_to_use=(
+            "Run it at the end of bring-up when the qubit frequency is known only to tens of "
+            "MHz. Use CheckChevron instead when the frequency is already within its fixed ±50 "
+            "MHz window."
+        ),
+        prerequisites=(
+            (
+                "control_frequency (or coarse_qubit_frequency), readout_frequency (or "
+                "resonator_frequency), readout_amplitude, and coarse_control_amplitude are "
+                "stored, normally by CheckQubitSpectroscopy and CheckControlAmplitude."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("coarse_qubit_frequency",)
@@ -81,6 +104,7 @@ class CheckAdaptiveChevron(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -157,6 +181,7 @@ class CheckAdaptiveChevron(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = exp.get_qubit_label(int(qid))
@@ -310,5 +335,6 @@ class CheckAdaptiveChevron(QubexTask):
 
         return []
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError(f"{self.name} does not support batch execution")

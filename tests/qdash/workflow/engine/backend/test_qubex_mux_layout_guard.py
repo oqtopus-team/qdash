@@ -344,7 +344,9 @@ def _calib_config(backend_name: str, mapping: MuxMapping | None) -> Any:
     )
 
 
-def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: MagicMock) -> None:
+def test_orchestrator_passes_the_session_mapping_to_the_backend(
+    experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from types import SimpleNamespace
 
     from qdash.workflow.engine.orchestrator import CalibOrchestrator
@@ -352,7 +354,7 @@ def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: Magi
     orchestrator = CalibOrchestrator(
         _calib_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP))
     )
-    orchestrator._task_context = SimpleNamespace(id="manager-1")  # type: ignore[assignment]
+    monkeypatch.setattr(orchestrator, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
         patch.object(QubexBackend, "save_note") as save_note,
@@ -365,14 +367,14 @@ def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: Magi
 
 
 def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
-    experiment: MagicMock,
+    experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
 
     from qdash.workflow.engine.orchestrator import CalibOrchestrator
 
     orchestrator = CalibOrchestrator(_calib_config("qubex", None))
-    orchestrator._task_context = SimpleNamespace(id="manager-1")  # type: ignore[assignment]
+    monkeypatch.setattr(orchestrator, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
         patch(
@@ -388,7 +390,7 @@ def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
     experiment.assert_not_called()
 
 
-# ------------------------------------------------------------- CalibSession
+# ------------------------------------------------------------- ExecutionRuntime
 
 SESSION = "qdash.workflow.service._internal.session"
 
@@ -400,7 +402,7 @@ def _calib_session(
     lock_repo: MagicMock | None = None,
 ) -> tuple[Any, MagicMock]:
     """An owner session whose chip topology resolves to ``mapping``."""
-    from qdash.workflow.service._internal.session import CalibSession, SessionRepositories
+    from qdash.workflow.service._internal.session import ExecutionRuntime, SessionRepositories
     from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
 
     orchestrator = MagicMock()
@@ -410,7 +412,7 @@ def _calib_session(
     monkeypatch.setattr(f"{SESSION}.CalibOrchestrator", orchestrator)
     monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{SESSION}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
-    session = CalibSession(
+    session = ExecutionRuntime(
         SessionSettings(
             username="alice",
             chip_id="chip-1",

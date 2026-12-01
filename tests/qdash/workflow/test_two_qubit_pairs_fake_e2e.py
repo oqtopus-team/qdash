@@ -21,7 +21,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -43,6 +43,9 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
+    from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow_service.execution import ExecutionCoordinator
+
 FLOW_NAME = "pairs_2q"
 TEMPLATES_DIR = REPO_ROOT / "src" / "qdash" / "workflow" / "templates"
 TEMPLATE_ID = "two_qubit_pairs"
@@ -62,13 +65,18 @@ class _RecordingCoordinator:
     def __init__(self) -> None:
         self.runs: list[dict[str, Any]] = []
 
+    def ensure_available(self, **_: Any) -> None:
+        """No execution holds any hardware here, so every launch passes the preflight."""
+
     async def dispatch_run(self, **kwargs: Any) -> DispatchResult:
         self.runs.append(kwargs)
+        # Each launch is its own flow run, as Prefect creates it: flow-run-1, flow-run-2, ...
+        index = len(self.runs)
         return DispatchResult(
-            flow_run_id="flow-run-1",
-            flow_run_url="http://localhost:4200/runs/flow-run/flow-run-1",
-            execution_id="exec-1",
-            qdash_ui_url="http://localhost:5714/execution/exec-1",
+            flow_run_id=f"flow-run-{index}",
+            flow_run_url=f"http://localhost:4200/runs/flow-run/flow-run-{index}",
+            execution_id=f"exec-{index}",
+            qdash_ui_url=f"http://localhost:5714/execution/exec-{index}",
         )
 
     async def delete_deployment(self, *_: Any) -> None:
@@ -86,9 +94,9 @@ def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
     recorder = _RecordingCoordinator()
     service = FlowService(
         flow_repository=get_flow_repository(),
-        coordinator=recorder,  # type: ignore[arg-type]
+        coordinator=cast("ExecutionCoordinator", recorder),
         source_store=FlowSourceStore(tmp_path / "user_flows"),
-        deployment_client=_RecordingDeployment(),  # type: ignore[arg-type]
+        deployment_client=cast("DeploymentServiceClient", _RecordingDeployment()),
         chip_repository=get_chip_repository(),
         templates=TemplateCatalog(TEMPLATES_DIR),
     )
@@ -280,7 +288,8 @@ def test_without_an_override_the_saved_pairs_are_grouped_automatically(
         test_client, coordinator, monkeypatch, {"parameters": {"coupling_pairs": pairs}}
     )
 
-    assert "context" not in run
+    # No target override; the context carries only the run QDash recorded for the launch.
+    assert set(run.get("context") or {}) == {"qdash_calibration_run"}
     # Only the listed pairs run; 0-1 and 4-5 share a group, 5-4 shares qubits with 4-5.
     assert _executed(executed_pairs) == ["0-1", "4-5", "5-4"]
     assert len(executed_pairs) == 2

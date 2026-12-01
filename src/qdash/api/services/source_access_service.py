@@ -1,6 +1,6 @@
-"""Read-only access to QDash and dependency source code for Copilot investigations.
+"""Read-only access to QDash and dependency source code for Agent investigations.
 
-The Copilot investigates a failed execution by reading the code that raised the
+The Agent investigates a failed execution by reading the code that raised the
 error. This service exposes a fixed set of source roots (the QDash package and
 allowlisted dependencies installed in the API process) for searching and
 reading, and nothing else: paths are resolved inside a root, hidden files,
@@ -19,7 +19,7 @@ import subprocess
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -57,7 +57,7 @@ class SourceAccessError(Exception):
 
 @dataclass(frozen=True)
 class SourceRoot:
-    """One directory of source the Copilot may read."""
+    """One directory of source the Agent may read."""
 
     name: str
     path: Path
@@ -133,11 +133,11 @@ def _qdash_root() -> SourceRoot | None:
         return None
 
     revision = os.getenv("QDASH_SOURCE_REVISION", "").strip() or None
-    revision_source = "QDASH_SOURCE_REVISION" if revision else None
+    revision_source = "QDASH_SOURCE_REVISION" if revision is not None else None
     dirty: bool | None = None
     if revision is None:
         revision, dirty = _git_revision(path)
-        revision_source = "git" if revision else None
+        revision_source = "git" if revision is not None else None
     return SourceRoot(
         name="qdash",
         path=path.resolve(),
@@ -173,11 +173,13 @@ def _dependency_root(module: str) -> SourceRoot | None:
         version = dist.version
         # PEP 610: a VCS install records the exact commit it was built from.
         direct_url = dist.read_text("direct_url.json")
-        if direct_url:
+        if direct_url is not None and direct_url != "":
             try:
                 vcs = json.loads(direct_url).get("vcs_info") or {}
-                revision = vcs.get("commit_id")
-                revision_source = "direct_url.json" if revision else None
+                revision = cast("str | None", vcs.get("commit_id"))
+                revision_source = (
+                    "direct_url.json" if revision is not None and revision != "" else None
+                )
             except ValueError:
                 pass
     return SourceRoot(
@@ -307,7 +309,7 @@ class SourceAccessService:
         end_line: int | None = None,
     ) -> SourceFile:
         """Read a line range of one file; at most ``MAX_READ_LINES`` lines."""
-        if root_name:
+        if root_name is not None and root_name != "":
             root = self._root(root_name)
             relative_path = path
         else:
@@ -342,7 +344,7 @@ class SourceAccessService:
         self, root: SourceRoot, prefix: str | None
     ) -> Iterator[tuple[Path, PurePosixPath]]:
         base = root.path
-        if prefix:
+        if prefix is not None and prefix != "":
             clean = PurePosixPath(prefix.strip().strip("/"))
             if ".." in clean.parts:
                 raise SourceAccessError("path_prefix must stay inside the source root")
@@ -394,7 +396,11 @@ class SourceAccessService:
             raise SourceAccessError("mode must be 'content' or 'path'")
         limit = max(1, min(limit, MAX_SEARCH_RESULTS))
         folded = needle if case_sensitive else needle.lower()
-        roots = [self._root(root_name)] if root_name else list(self.roots)
+        roots = (
+            [self._root(root_name)]
+            if root_name is not None and root_name != ""
+            else list(self.roots)
+        )
 
         matches: list[SearchMatch] = []
         scanned = 0

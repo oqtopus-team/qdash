@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import secrets
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from bson import ObjectId
@@ -29,6 +30,7 @@ from qdash.api.schemas.success import SuccessResponse
 from qdash.common.config.paths import CALIB_DATA_BASE
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
+from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.forum import (
     FORUM_THREAD_STATUSES,
     ForumCategoryDocument,
@@ -36,6 +38,7 @@ from qdash.dbmodel.forum import (
     ForumLabelDocument,
     ForumPostDocument,
 )
+from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.user import UserDocument
@@ -89,6 +92,46 @@ DEFAULT_FORUM_CATEGORIES = [
     },
 ]
 
+# Created once per project. They are ordinary labels afterwards: users can edit or
+# delete them, and a deleted default is never recreated (see ForumLabelDocument.is_deleted).
+DEFAULT_FORUM_LABELS = [
+    {
+        "key": "agent",
+        "name": "agent",
+        "description": "Calibration agent activity and interventions",
+        "color": "#8b5cf6",
+    },
+    {
+        "key": "calibration",
+        "name": "calibration",
+        "description": "Calibration results, tasks, and parameters",
+        "color": "#0ea5e9",
+    },
+    {
+        "key": "hardware",
+        "name": "hardware",
+        "description": "Chip, wiring, control devices, and fridge",
+        "color": "#f97316",
+    },
+    {
+        "key": "software",
+        "name": "software",
+        "description": "QDash, workflows, and tooling",
+        "color": "#22c55e",
+    },
+    {
+        "key": "question",
+        "name": "question",
+        "description": "Questions for the team",
+        "color": "#eab308",
+    },
+]
+
+DEFAULT_FORUM_LABEL_KEYS = frozenset(item["key"] for item in DEFAULT_FORUM_LABELS)
+
+# Matches labels that are not deleted; rows created before ``is_deleted`` lack the field.
+LIVE_LABEL_FILTER: dict[str, Any] = {"is_deleted": {"$ne": True}}
+
 CATEGORY_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 LABEL_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 FORUM_IMAGE_DIR = CALIB_DATA_BASE / "forum"
@@ -109,7 +152,7 @@ def _normalize_forum_target(
     target = target_id.strip() if isinstance(target_id, str) and target_id.strip() else None
     if kind not in {"qubit", "coupling", None}:
         kind = None
-    if not (chip and kind and target):
+    if chip is None or kind is None or target is None:
         return None, None, None
     return chip[:128], kind, target[:128]
 
@@ -120,23 +163,19 @@ def _linked_task_result(project_id: str, task_id: str | None) -> TaskResultHisto
     if value is None:
         return None
     doc = TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": value}).run()
-    if doc is None:
+    if not isinstance(doc, TaskResultHistoryDocument):
         raise HTTPException(status_code=404, detail=f"Task result {value} not found")
     return doc
 
 
 def _normalize_forum_cooldown(cooldown_id: str | None) -> str | None:
     value = cooldown_id.strip() if isinstance(cooldown_id, str) and cooldown_id.strip() else None
-    return value[:128] if value else None
+    return value[:128] if value is not None else None
 
 
 def _normalize_forum_assignee(assignee_username: str | None) -> str | None:
-    value = (
-        assignee_username.strip()
-        if isinstance(assignee_username, str) and assignee_username.strip()
-        else None
-    )
-    return value[:64] if value else None
+    value = assignee_username.strip() if isinstance(assignee_username, str) else ""
+    return value[:64] if value != "" else None
 
 
 def _dedupe_forum_label_keys(labels: list[str] | None) -> list[str]:
@@ -144,7 +183,7 @@ def _dedupe_forum_label_keys(labels: list[str] | None) -> list[str]:
     normalized: list[str] = []
     seen: set[str] = set()
     for label in labels or []:
-        value = label.strip().lower() if isinstance(label, str) else ""
+        value = label.strip().lower()
         if not value or value in seen:
             continue
         seen.add(value)
@@ -158,7 +197,7 @@ def _normalize_forum_status(
     value = status.strip().lower() if isinstance(status, str) and status.strip() else default
     if value not in FORUM_THREAD_STATUSES:
         raise HTTPException(status_code=422, detail="Unknown forum status")
-    return value  # type: ignore[return-value]
+    return cast("ForumThreadStatus", value)
 
 
 def _forum_thread_accepts_replies(status: str | None) -> bool:
@@ -193,12 +232,6 @@ class ForumService:
         """Initialize the service with an optional notification dependency."""
         self._notifications = notification_service
         self._slack_notifications = slack_notification_service
-
-    @staticmethod
-    def _user_id_for_username(username: str) -> str | None:
-        """Return the user ID for *username*, or None when the user is unknown."""
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
 
     @staticmethod
     def _is_author(doc: ForumPostDocument, *, user_id: str | None) -> bool:
@@ -286,7 +319,7 @@ class ForumService:
         existing = ForumPostDocument.find_one(
             {"_id": doc.id, "project_id": doc.project_id, "parent_id": None}
         ).run()
-        if existing is not None and existing.number is not None:
+        if isinstance(existing, ForumPostDocument) and existing.number is not None:
             doc.number = existing.number
             return existing.number
         raise RuntimeError("Failed to persist forum thread number")
@@ -311,7 +344,7 @@ class ForumService:
         project_id: str, task_ids: list[str | None]
     ) -> dict[str, ForumTaskResultSummary]:
         """Summaries of the task results the given threads are about, in one query."""
-        wanted = sorted({task_id for task_id in task_ids if task_id})
+        wanted = sorted({task_id for task_id in task_ids if task_id is not None and task_id != ""})
         if not wanted:
             return {}
         docs = TaskResultHistoryDocument.find(
@@ -334,13 +367,13 @@ class ForumService:
     @staticmethod
     def _defined_label_keys(project_id: str, docs: list[ForumPostDocument]) -> set[str]:
         """Return the stored label keys across docs that have a definition in the project."""
-        keys = {key for doc in docs for key in getattr(doc, "labels", [])}
+        keys = {key for doc in docs for key in doc.labels}
         if not keys:
             return set()
         return {
             label.key
             for label in ForumLabelDocument.find(
-                {"project_id": project_id, "key": {"$in": list(keys)}}
+                {"project_id": project_id, "key": {"$in": list(keys)}, **LIVE_LABEL_FILTER}
             ).to_list()
         }
 
@@ -352,8 +385,9 @@ class ForumService:
         defined_label_keys: set[str] | None = None,
     ) -> ForumPostResponse:
         """Convert a document to an API response, omitting label keys that have no definition."""
-        user = UserDocument.find_one({"user_id": doc.user_id}).run() if doc.user_id else None
-        labels = list(getattr(doc, "labels", []))
+        user_id = doc.user_id or ""
+        user = UserDocument.find_one({"user_id": user_id}).run() if user_id != "" else None
+        labels = list(doc.labels)
         if labels:
             defined = (
                 defined_label_keys
@@ -364,7 +398,7 @@ class ForumService:
         return ForumPostResponse(
             id=str(doc.id),
             project_id=doc.project_id,
-            number=getattr(doc, "number", None),
+            number=doc.number,
             category=doc.category,
             user_id=doc.user_id,
             username=doc.username,
@@ -374,15 +408,15 @@ class ForumService:
             content_blocks=list(doc.content_blocks),
             parent_id=doc.parent_id,
             labels=labels,
-            assignee_username=getattr(doc, "assignee_username", None),
-            chip_id=getattr(doc, "chip_id", None),
-            target_type=getattr(doc, "target_type", None),
-            target_id=getattr(doc, "target_id", None),
-            cooldown_id=getattr(doc, "cooldown_id", None),
-            task_id=getattr(doc, "task_id", None),
+            assignee_username=doc.assignee_username,
+            chip_id=doc.chip_id,
+            target_type=doc.target_type,
+            target_id=doc.target_id,
+            cooldown_id=doc.cooldown_id,
+            task_id=doc.task_id,
             task_result=task_result,
             reply_count=reply_count,
-            status=_normalize_forum_status(getattr(doc, "status", None)),
+            status=_normalize_forum_status(doc.status),
             is_deleted=doc.is_deleted,
             is_ai_reply=doc.is_ai_reply,
             created_at=doc.system_info.created_at,
@@ -411,7 +445,7 @@ class ForumService:
         Falls back to a JSON code block when the conversion returns empty.
         Returns ``None`` only if even the fallback fails.
         """
-        from qdash.copilot.blocks import blocks_to_markdown
+        from qdash.agent.blocks import blocks_to_markdown
 
         markdown_content = blocks_to_markdown(result)
         if markdown_content:
@@ -500,14 +534,14 @@ class ForumService:
             raise HTTPException(status_code=422, detail="Invalid category key")
 
         if sort_order is None:
-            max_docs = (
+            max_docs = cast(
+                "list[ForumCategoryDocument]",
                 ForumCategoryDocument.find({"project_id": project_id})
                 .sort("-sort_order")
                 .limit(1)
-                .to_list()
+                .to_list(),
             )
-            max_doc = max_docs[0] if max_docs else None
-            sort_order = (max_doc.sort_order + 10) if max_doc else 10
+            sort_order = (max_docs[0].sort_order + 10) if max_docs else 10
 
         doc = ForumCategoryDocument(
             project_id=project_id,
@@ -616,14 +650,51 @@ class ForumService:
                 return candidate
         raise HTTPException(status_code=500, detail="Failed to generate a unique label key")
 
+    @staticmethod
+    def _ensure_default_labels(project_id: str) -> None:
+        """Insert the default labels whose key has never had a row in the project.
+
+        Each default key gets at most one row per project, enforced by the unique
+        project/key index, and this method only ever inserts. A row with the key, live
+        or deleted, therefore makes the insert fail with ``DuplicateKeyError`` and keeps
+        that row unchanged. Because ``delete_label`` keeps a deleted default as a row
+        with ``is_deleted`` set, no seeder, however delayed, can recreate it.
+
+        A default whose name (ignoring case) is already used by a label with another
+        key is inserted as a deleted row, so it stays out of the project for good, like
+        a deleted default. A request that fails part way leaves the remaining defaults
+        to a later request.
+        """
+        rows = ForumLabelDocument.get_motor_collection().find(
+            {"project_id": project_id}, {"key": 1, "name": 1, "is_deleted": 1}
+        )
+        present_keys: set[str] = set()
+        live_names: set[str] = set()
+        for row in rows:
+            present_keys.add(row["key"])
+            if not row.get("is_deleted"):
+                live_names.add(str(row.get("name", "")).strip().lower())
+
+        for item in DEFAULT_FORUM_LABELS:
+            if item["key"] in present_keys:
+                continue
+            doc = ForumLabelDocument(
+                project_id=project_id,
+                is_deleted=item["name"].lower() in live_names,
+                **item,
+            )
+            with contextlib.suppress(DuplicateKeyError):
+                doc.insert()
+
     def _normalize_forum_labels(self, project_id: str, labels: list[str] | None) -> list[str]:
         """Normalize user-provided labels and require each to exist for the project."""
         normalized = _dedupe_forum_label_keys(labels)
         if not normalized:
             return []
 
+        self._ensure_default_labels(project_id)
         docs = ForumLabelDocument.find(
-            {"project_id": project_id, "key": {"$in": normalized}}
+            {"project_id": project_id, "key": {"$in": normalized}, **LIVE_LABEL_FILTER}
         ).to_list()
         existing_keys = {doc.key for doc in docs}
         if any(value not in existing_keys for value in normalized):
@@ -632,9 +703,15 @@ class ForumService:
 
     def list_labels(self, *, project_id: str) -> ListForumLabelsResponse:
         """List forum labels for a project."""
+        self._ensure_default_labels(project_id)
         docs = (
-            ForumLabelDocument.find({"project_id": project_id})
-            .sort("system_info.created_at")
+            ForumLabelDocument.find({"project_id": project_id, **LIVE_LABEL_FILTER})
+            .sort(
+                [
+                    ("system_info.created_at", SortDirection.ASCENDING),
+                    ("_id", SortDirection.ASCENDING),
+                ]
+            )
             .to_list()
         )
         return ListForumLabelsResponse(labels=[self._label_to_response(doc) for doc in docs])
@@ -648,25 +725,62 @@ class ForumService:
         color: str,
     ) -> ForumLabelResponse:
         """Create a forum label; the key is always generated from the name, never from a client."""
+        self._ensure_default_labels(project_id)
         existing = ForumLabelDocument.find({"project_id": project_id}).to_list()
         normalized_name = name.strip().lower()
-        if any(doc.name.strip().lower() == normalized_name for doc in existing):
+        if any(
+            not doc.is_deleted and doc.name.strip().lower() == normalized_name for doc in existing
+        ):
             raise HTTPException(status_code=409, detail="Forum label already exists")
-
-        label_key = self._make_label_key(name, {doc.key for doc in existing})
 
         doc = ForumLabelDocument(
             project_id=project_id,
-            key=label_key,
+            key="",
             name=name,
             description=description,
             color=color.lower(),
         )
+        deleted_keys = {row.key for row in existing if row.is_deleted}
+        live_keys = {row.key for row in existing if not row.is_deleted}
+        preferred_key = self._make_label_key(name, live_keys)
+        if preferred_key in deleted_keys and self._restore_deleted_label(doc, preferred_key):
+            return self._label_to_response(doc)
+
+        # Deleted rows keep their key taken, so a new row needs a key no row has.
+        doc.key = self._make_label_key(name, live_keys | deleted_keys)
         try:
             doc.insert()
         except DuplicateKeyError as e:
             raise HTTPException(status_code=409, detail="Forum label already exists") from e
         return self._label_to_response(doc)
+
+    @staticmethod
+    def _restore_deleted_label(doc: ForumLabelDocument, key: str) -> bool:
+        """Turn the deleted row with ``key`` into the label described by ``doc``.
+
+        A user recreating a deleted default by name gets its key back. The single
+        conditional update either finds the row still deleted and restores it, or
+        changes nothing (another request restored it first) and returns False. No
+        thread is changed, so threads tagged with the restored label keep the tag.
+        """
+        doc.key = key
+        doc.system_info = SystemInfoModel()
+        result = ForumLabelDocument.get_motor_collection().update_one(
+            {"project_id": doc.project_id, "key": key, "is_deleted": True},
+            {
+                "$set": {
+                    "name": doc.name,
+                    "description": doc.description,
+                    "color": doc.color,
+                    "is_deleted": False,
+                    "system_info": {
+                        "created_at": doc.system_info.created_at,
+                        "updated_at": doc.system_info.updated_at,
+                    },
+                }
+            },
+        )
+        return cast("int", result.modified_count) == 1
 
     def update_label(
         self,
@@ -678,13 +792,18 @@ class ForumService:
         color: str | None,
     ) -> ForumLabelResponse:
         """Update a forum label. The label key is immutable."""
-        doc = ForumLabelDocument.find_one({"project_id": project_id, "key": key}).run()
+        self._ensure_default_labels(project_id)
+        doc = ForumLabelDocument.find_one(
+            {"project_id": project_id, "key": key, **LIVE_LABEL_FILTER}
+        ).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum label not found")
 
         if name is not None:
             normalized_name = name.strip().lower()
-            others = ForumLabelDocument.find({"project_id": project_id}).to_list()
+            others = ForumLabelDocument.find(
+                {"project_id": project_id, **LIVE_LABEL_FILTER}
+            ).to_list()
             if any(
                 other.key != key and other.name.strip().lower() == normalized_name
                 for other in others
@@ -696,16 +815,40 @@ class ForumService:
         if color is not None:
             doc.color = color.lower()
         doc.system_info.update_time()
-        doc.save()
+        # A conditional $set instead of save(): replacing the whole row could undo a
+        # delete that ran after the read above.
+        result = ForumLabelDocument.get_motor_collection().update_one(
+            {"_id": doc.id, **LIVE_LABEL_FILTER},
+            {
+                "$set": {
+                    "name": doc.name,
+                    "description": doc.description,
+                    "color": doc.color,
+                    "system_info.updated_at": doc.system_info.updated_at,
+                }
+            },
+        )
+        if result.matched_count == 0:
+            raise HTTPException(status_code=404, detail="Forum label not found")
         return self._label_to_response(doc)
 
     def delete_label(self, *, project_id: str, key: str) -> SuccessResponse:
         """Delete a forum label and remove it from every thread that used it."""
-        doc = ForumLabelDocument.find_one({"project_id": project_id, "key": key}).run()
-        if doc is None:
+        self._ensure_default_labels(project_id)
+        labels = ForumLabelDocument.get_motor_collection()
+        label_filter = {"project_id": project_id, "key": key, **LIVE_LABEL_FILTER}
+        if key in DEFAULT_FORUM_LABEL_KEYS:
+            # Keep the row so its key stays taken and seeding cannot recreate the default.
+            result = labels.update_one(
+                label_filter,
+                {"$set": {"is_deleted": True, "system_info.updated_at": now()}},
+            )
+            found = result.matched_count == 1
+        else:
+            found = labels.delete_one(label_filter).deleted_count == 1
+        if not found:
             raise HTTPException(status_code=404, detail="Forum label not found")
 
-        doc.delete()
         ForumPostDocument.get_motor_collection().update_many(
             {"project_id": project_id, "labels": key},
             {"$pull": {"labels": key}},
@@ -735,29 +878,29 @@ class ForumService:
             "parent_id": None,
             "is_deleted": False,
         }
-        if task_id:
+        if task_id is not None and task_id != "":
             query["task_id"] = task_id
         if isinstance(status, str) and status.strip().lower() == "all":
             status = None
-        if category:
+        if category is not None and category != "":
             query["category"] = category
-        if label:
+        if label is not None and label != "":
             normalized_labels = _dedupe_forum_label_keys([label])
             query["labels"] = normalized_labels[0] if normalized_labels else label
-        if chip_id:
+        if chip_id is not None and chip_id != "":
             query["chip_id"] = chip_id
-        if target_type:
+        if target_type is not None and target_type != "":
             query["target_type"] = target_type
-        if target_id:
+        if target_id is not None and target_id != "":
             query["target_id"] = target_id
-        if cooldown_id:
+        if cooldown_id is not None and cooldown_id != "":
             query["cooldown_id"] = cooldown_id
         if number is not None:
             query["number"] = number
         if status is not None:
-            normalized_status = status.strip().lower() if isinstance(status, str) else ""
+            normalized_status = status.strip().lower()
             query["status"] = _normalize_forum_status(normalized_status)
-        if q and q.strip():
+        if q is not None and q.strip():
             term = q.strip()[:128]
             regex = {"$regex": re.escape(term.lstrip("#")), "$options": "i"}
             search_clauses: list[dict[str, object]] = [
@@ -784,9 +927,7 @@ class ForumService:
             .limit(limit)
             .to_list()
         )
-        summaries = self._task_result_summaries(
-            project_id, [getattr(doc, "task_id", None) for doc in docs]
-        )
+        summaries = self._task_result_summaries(project_id, [doc.task_id for doc in docs])
 
         root_ids = [str(doc.id) for doc in docs]
         reply_counts: dict[str, int] = {}
@@ -811,7 +952,7 @@ class ForumService:
                 self._to_response(
                     doc,
                     reply_count=reply_counts.get(str(doc.id), 0),
-                    task_result=summaries.get(getattr(doc, "task_id", None) or ""),
+                    task_result=summaries.get(doc.task_id or ""),
                     defined_label_keys=defined_label_keys,
                 )
                 for doc in docs
@@ -835,9 +976,7 @@ class ForumService:
                 {"project_id": project_id, "parent_id": post_id, "is_deleted": False}
             ).count()
 
-        task_result = self._task_result_summaries(project_id, [getattr(doc, "task_id", None)]).get(
-            getattr(doc, "task_id", None) or ""
-        )
+        task_result = self._task_result_summaries(project_id, [doc.task_id]).get(doc.task_id or "")
         return self._to_response(doc, reply_count=reply_count, task_result=task_result)
 
     def get_replies(
@@ -893,32 +1032,34 @@ class ForumService:
         target are then taken from that result unless given explicitly, and
         replies inherit the link.
         """
-        if parent_id is None and not title:
+        if parent_id is None and (title is None or title == ""):
             raise HTTPException(status_code=422, detail="Title is required for forum threads")
 
-        root_doc: ForumPostDocument | None = None
+        root_doc = None
         if parent_id is not None:
             root_doc = ForumPostDocument.find_one(
                 {"_id": ObjectId(parent_id), "project_id": project_id, "is_deleted": False}
             ).run()
-            if root_doc is None:
+            if not isinstance(root_doc, ForumPostDocument):
                 raise HTTPException(status_code=404, detail="Parent forum thread not found")
             if root_doc.parent_id is not None:
                 raise HTTPException(status_code=422, detail="Replies must target a root thread")
-            if not _forum_thread_accepts_replies(getattr(root_doc, "status", None)):
+            if not _forum_thread_accepts_replies(root_doc.status):
                 raise HTTPException(status_code=409, detail="Forum thread is closed")
             category = root_doc.category
         else:
             self._ensure_active_category(project_id, category)
 
-        linked_task = None if root_doc else _linked_task_result(project_id, task_id)
-        if linked_task is not None and not (chip_id and target_id):
+        linked_task = None if root_doc is not None else _linked_task_result(project_id, task_id)
+        if linked_task is not None and (
+            chip_id is None or chip_id == "" or target_id is None or target_id == ""
+        ):
             chip_id = linked_task.chip_id
             target_id = linked_task.qid or None
             target_type = "coupling" if "-" in (linked_task.qid or "") else "qubit"
         normalized_chip_id, normalized_target_type, normalized_target_id = (
             (root_doc.chip_id, root_doc.target_type, root_doc.target_id)
-            if root_doc
+            if root_doc is not None
             else _normalize_forum_target(
                 chip_id=chip_id,
                 target_type=target_type,
@@ -926,13 +1067,13 @@ class ForumService:
             )
         )
         normalized_task_id = (
-            getattr(root_doc, "task_id", None)
-            if root_doc
+            root_doc.task_id
+            if root_doc is not None
             else (linked_task.task_id if linked_task is not None else None)
         )
         thread_number = (
             self._ensure_root_thread_number(root_doc)
-            if root_doc
+            if root_doc is not None
             else self._next_thread_number(project_id)
         )
 
@@ -940,24 +1081,24 @@ class ForumService:
             project_id=project_id,
             number=thread_number,
             category=category,
-            user_id=self._user_id_for_username(username),
+            user_id=user_id_for_username(username),
             username=username,
             title=title if parent_id is None else None,
             content=content,
             content_blocks=content_blocks or [],
             labels=list(root_doc.labels)
-            if root_doc
+            if root_doc is not None
             else self._normalize_forum_labels(project_id, labels),
-            status=_normalize_forum_status(root_doc.status if root_doc else status),
+            status=_normalize_forum_status(root_doc.status if root_doc is not None else status),
             chip_id=normalized_chip_id,
             target_type=normalized_target_type,
             target_id=normalized_target_id,
             cooldown_id=root_doc.cooldown_id
-            if root_doc
+            if root_doc is not None
             else _normalize_forum_cooldown(cooldown_id),
             task_id=normalized_task_id,
             assignee_username=root_doc.assignee_username
-            if root_doc
+            if root_doc is not None
             else self._ensure_project_assignee(project_id, assignee_username),
             parent_id=parent_id,
         )
@@ -965,7 +1106,7 @@ class ForumService:
 
         if self._notifications:
             root_post = root_doc or doc
-            parent_author = root_doc.username if root_doc else None
+            parent_author = root_doc.username if root_doc is not None else None
             try:
                 self._notifications.notify_forum_event(
                     project_id=project_id,
@@ -1189,7 +1330,7 @@ class ForumService:
         ).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum post not found")
-        user_id = self._user_id_for_username(username)
+        user_id = user_id_for_username(username)
         can_edit_content = self._is_author(doc, user_id=user_id) or role == ProjectRole.OWNER
         can_edit_metadata = doc.parent_id is None and role == ProjectRole.EDITOR
         content_blocks_changed = content_blocks is not None and content_blocks != doc.content_blocks
@@ -1295,7 +1436,7 @@ class ForumService:
         ).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum post not found")
-        user_id = self._user_id_for_username(username)
+        user_id = user_id_for_username(username)
         if not self._is_author(doc, user_id=user_id) and role != ProjectRole.OWNER:
             raise HTTPException(
                 status_code=403, detail="Only the author or project owner can delete this post"
@@ -1334,7 +1475,7 @@ class ForumService:
         ).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum thread not found")
-        user_id = self._user_id_for_username(username)
+        user_id = user_id_for_username(username)
         if not self._is_author(doc, user_id=user_id) and role != ProjectRole.OWNER:
             raise HTTPException(
                 status_code=403, detail="Only the author or project owner can close this thread"
@@ -1381,7 +1522,7 @@ class ForumService:
         ).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum thread not found")
-        user_id = self._user_id_for_username(username)
+        user_id = user_id_for_username(username)
         if not self._is_author(doc, user_id=user_id) and role != ProjectRole.OWNER:
             raise HTTPException(
                 status_code=403, detail="Only the author or project owner can reopen this thread"

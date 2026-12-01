@@ -21,7 +21,7 @@ def figure_role_suffix(fig: Any) -> str:
     if not isinstance(meta, dict):
         return ""
 
-    role = meta.get(FIGURE_ROLE_META_KEY)
+    role: object = meta.get(FIGURE_ROLE_META_KEY)
     if not isinstance(role, str):
         return ""
 

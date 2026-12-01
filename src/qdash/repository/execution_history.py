@@ -6,7 +6,7 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from bunnet import SortDirection
 from pydantic import BaseModel
@@ -69,16 +69,16 @@ class MongoExecutionHistoryRepository:
         the half-open window ``[start, end)``; executions without a start time are
         excluded by it.
         """
-        results: list[ExecutionHistoryDocument] = (
+        return cast(
+            "list[ExecutionHistoryDocument]",
             ExecutionHistoryDocument.find(
                 self._chip_query(project_id, chip_id, started_between),
                 sort=[("start_at", SortDirection.DESCENDING)],
             )
             .skip(skip)
             .limit(limit)
-            .run()
+            .run(),
         )
-        return results
 
     def count_by_chip(
         self,
@@ -88,9 +88,12 @@ class MongoExecutionHistoryRepository:
         started_between: tuple[datetime, datetime] | None = None,
     ) -> int:
         """Count a chip's executions, with the same optional window as ``list_by_chip``."""
-        return ExecutionHistoryDocument.find(
-            self._chip_query(project_id, chip_id, started_between)
-        ).count()
+        return cast(
+            "int",
+            ExecutionHistoryDocument.find(
+                self._chip_query(project_id, chip_id, started_between)
+            ).count(),
+        )
 
     def list_started_since(
         self,
@@ -108,25 +111,26 @@ class MongoExecutionHistoryRepository:
         query: dict[str, Any] = {"project_id": project_id, "start_at": {"$gte": since}}
         if chip_id is not None:
             query["chip_id"] = chip_id
-        results: list[ExecutionStartRow] = (
+        return cast(
+            "list[ExecutionStartRow]",
             ExecutionHistoryDocument.find(
                 query,
                 sort=[("start_at", SortDirection.ASCENDING)],
             )
             .project(ExecutionStartRow)
-            .run()
+            .run(),
         )
-        return results
 
     def find_latest_by_project(self, project_id: str) -> ExecutionHistoryDocument | None:
         """Find the most recently started execution for a project."""
-        results: list[ExecutionHistoryDocument] = (
+        results = cast(
+            "list[ExecutionHistoryDocument]",
             ExecutionHistoryDocument.find(
                 {"project_id": project_id},
                 sort=[("start_at", SortDirection.DESCENDING)],
             )
             .limit(1)
-            .run()
+            .run(),
         )
         return results[0] if results else None
 
@@ -150,9 +154,12 @@ class MongoExecutionHistoryRepository:
             The execution document if found, None otherwise
 
         """
-        return ExecutionHistoryDocument.find_one(
-            {"project_id": project_id, "execution_id": execution_id}
-        ).run()
+        return cast(
+            "ExecutionHistoryDocument | None",
+            ExecutionHistoryDocument.find_one(
+                {"project_id": project_id, "execution_id": execution_id}
+            ).run(),
+        )
 
     def list_by_flow_run_id(
         self,
@@ -161,17 +168,17 @@ class MongoExecutionHistoryRepository:
     ) -> list[ExecutionHistoryDocument]:
         """Every execution of one Prefect flow run, oldest first.
 
-        A pipeline run creates one execution per calibration step; they share
+        A pipeline run creates one execution per step it reaches; they share
         ``note.flow_run_id``.
         """
-        docs: list[ExecutionHistoryDocument] = (
+        return cast(
+            "list[ExecutionHistoryDocument]",
             ExecutionHistoryDocument.find(
                 {"project_id": project_id, "note.flow_run_id": flow_run_id}
             )
             .sort([("start_at", SortDirection.ASCENDING)])
-            .run()
+            .run(),
         )
-        return docs
 
     def find_by_flow_run_id(
         self,
@@ -179,6 +186,9 @@ class MongoExecutionHistoryRepository:
         flow_run_id: str,
     ) -> ExecutionHistoryDocument | None:
         """Find the QDash execution created by a Prefect flow run."""
-        return ExecutionHistoryDocument.find_one(
-            {"project_id": project_id, "note.flow_run_id": flow_run_id}
-        ).run()
+        return cast(
+            "ExecutionHistoryDocument | None",
+            ExecutionHistoryDocument.find_one(
+                {"project_id": project_id, "note.flow_run_id": flow_run_id}
+            ).run(),
+        )

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from qdash.datamodel.task_call import StepCalls, TaskCall
-    from qdash.workflow.service._internal.session import CalibSession
+    from qdash.workflow.service._internal.session import ExecutionRuntime
 
 SUCCESS = "success"
 FAILED = "failed"
@@ -52,9 +52,10 @@ _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 
 def format_exception_details(e: BaseException) -> str:
     """Format exception details, including sub-exceptions for ExceptionGroup."""
-    if hasattr(e, "exceptions"):
+    sub_exceptions = getattr(e, "exceptions", None)
+    if sub_exceptions is not None:
         parts = [f"{e}"]
-        for i, sub_exc in enumerate(e.exceptions, 1):
+        for i, sub_exc in enumerate(sub_exceptions, 1):
             tb_str = "".join(
                 traceback.format_exception(type(sub_exc), sub_exc, sub_exc.__traceback__)
             )
@@ -104,7 +105,7 @@ def summarize_target(calls: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_target_calls(
-    session: CalibSession,
+    session: ExecutionRuntime,
     target: str,
     plan: StepCalls,
     logger: Any,
@@ -194,7 +195,7 @@ def batch_preflight_problems(
 
 
 def run_batch_calls(
-    session: CalibSession,
+    session: ExecutionRuntime,
     qids: list[str],
     plan: StepCalls,
     logger: Any,

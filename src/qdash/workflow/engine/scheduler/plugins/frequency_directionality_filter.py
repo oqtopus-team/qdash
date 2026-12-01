@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.workflow.engine.scheduler.cr_utils import infer_direction_from_design
 from qdash.workflow.engine.scheduler.plugins.base import CRPairFilter, FilterContext
 
@@ -46,6 +48,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
         self._total_count = 0
         self._method_used = "unknown"
 
+    @override
     def filter(self, pairs: list[str], context: FilterContext) -> list[str]:
         """Filter pairs by frequency directionality."""
         self._total_count = len(pairs)
@@ -106,6 +109,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
             and context.qubit_frequency[qubits[0]] < context.qubit_frequency[qubits[1]]
         ]
 
+    @override
     def get_stats(self) -> dict[str, Any]:
         """Return filtering statistics."""
         return {
@@ -116,6 +120,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
             "inverse": self.inverse,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         method = "design" if self.use_design_based else "measured"

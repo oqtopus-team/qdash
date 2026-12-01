@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from qdash.client.services.models import (
+from typing_extensions import override
+
+from qdash.sdk._generated._authoring import (
     AbsolutePeriod,
     DashboardCreateRequest,
     DashboardPanelModel,
     DashboardUpdateRequest,
-    MetricInfo,
     MetricScriptCreateRequest,
     MetricScriptPanelConfig,
     MetricScriptUpdateRequest,
@@ -34,7 +35,8 @@ from qdash.client.services.models import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from qdash.client.services.models import DashboardResponse
+    from qdash.sdk._generated.types.dashboard_response import DashboardResponse
+    from qdash.sdk._generated.types.metric_info import MetricInfo
 
 Visibility = Literal["private", "project"]
 PeriodInput = int | RelativePeriod | AbsolutePeriod
@@ -152,7 +154,7 @@ class ScriptMetric:
 
     @property
     def target(self) -> str:
-        return str(self.info.target.value)
+        return str(self.info.target)
 
     @property
     def hops(self) -> list[int]:
@@ -163,7 +165,7 @@ class ScriptMetric:
     @property
     def result(self) -> str:
         """``scalar`` (one value per target, a map or table) or ``series`` (a chart)."""
-        return str(self.info.result.value) if self.info.result is not None else "scalar"
+        return str(self.info.result) if self.info.result is not None else "scalar"
 
 
 def _period(period: PeriodInput | None) -> RelativePeriod | AbsolutePeriod:
@@ -215,7 +217,7 @@ class Dashboard:
         return cls(
             response.name,
             description=response.description,
-            visibility=response.visibility.value,
+            visibility=response.visibility,
             chip_id=response.chip_id,
             panels=[
                 DashboardPanelModel.model_validate(panel.model_dump(include=fields))
@@ -223,6 +225,7 @@ class Dashboard:
             ],
         )
 
+    @override
     def __repr__(self) -> str:
         return f"Dashboard(name={self.name!r}, panels={len(self.panels)})"
 
@@ -301,9 +304,9 @@ class Dashboard:
             metric_id=metric.id,
             period=_period(period),
             params=dict(params or {}),
-            view=view,  # type: ignore[arg-type]
+            view=view,
             targets=selected or None,
-            direction=direction,  # type: ignore[arg-type]
+            direction=direction,
             hops=list(hops) if hops is not None else metric.hops,
         )
         payload = config.model_dump(mode="json")
@@ -314,7 +317,7 @@ class Dashboard:
         return self._add(
             DashboardPanelModel(
                 panel_id=panel_id if panel_id is not None else self._panel_id(metric.id),
-                type="metric_script",  # type: ignore[arg-type]
+                type="metric_script",
                 title=title if title is not None else metric.title,
                 layout=_layout(layout)
                 if layout is not None
@@ -335,7 +338,7 @@ class Dashboard:
         return self._add(
             DashboardPanelModel(
                 panel_id=panel_id if panel_id is not None else self._panel_id("markdown"),
-                type="markdown",  # type: ignore[arg-type]
+                type="markdown",
                 title=title,
                 layout=_layout(layout) if layout is not None else self._next_layout("markdown"),
                 config={"content": content},

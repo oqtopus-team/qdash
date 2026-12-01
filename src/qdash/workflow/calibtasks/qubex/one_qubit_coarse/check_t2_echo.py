@@ -5,11 +5,13 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -28,6 +30,29 @@ class CheckT2Echo(QubexTask):
 
     name: str = "CheckT2Echo"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Measures the Hahn echo coherence time with a half-pi pulse, a Y pi pulse at mid "
+            "delay, and a final half-pi pulse over a logarithmic delay sweep, then writes "
+            "t2_echo in microseconds."
+        ),
+        when_to_use=(
+            "Run it to characterize dephasing with low-frequency noise refocused; compare with "
+            "CheckRamsey's T2*. Use CheckT2EchoAverage for repeated statistics."
+        ),
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
+            "pi_amplitude and pi_duration stored by CreatePIPulse.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
@@ -68,6 +93,7 @@ class CheckT2Echo(QubexTask):
         "t2_echo": OutputParameterSpec(unit="μs", description="T2 echo time"),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -80,12 +106,12 @@ class CheckT2Echo(QubexTask):
         figures = [result.data[label].fit()["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
 
         # Apply frequency override if qubit_frequency was explicitly provided
         with self._apply_frequency_override(backend, qid):

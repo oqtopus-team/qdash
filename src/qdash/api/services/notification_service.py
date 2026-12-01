@@ -15,6 +15,7 @@ from qdash.api.schemas.notification import (
     UnreadNotificationCountResponse,
 )
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.notification import NotificationDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
@@ -77,12 +78,6 @@ class NotificationService:
             read_at=doc.read_at,
             created_at=doc.created_at,
         )
-
-    def _user_id_for_username(self, username: str | None) -> str | None:
-        if not username:
-            return None
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
 
     def _active_project_recipients(
         self, project_id: str, usernames: Iterable[str], actor_username: str
@@ -151,9 +146,9 @@ class NotificationService:
         """Create a notification unless an equivalent one already exists."""
         doc = NotificationDocument(
             project_id=project_id,
-            recipient_user_id=self._user_id_for_username(recipient_username),
+            recipient_user_id=user_id_for_username(recipient_username),
             recipient_username=recipient_username,
-            actor_user_id=self._user_id_for_username(actor_username),
+            actor_user_id=user_id_for_username(actor_username),
             actor_username=actor_username,
             kind=kind,
             source_type=source_type,
@@ -226,7 +221,8 @@ class NotificationService:
 
         mentioned_usernames = {recipient.username for recipient in mentioned}
         if (
-            parent_author
+            parent_author is not None
+            and parent_author != ""
             and parent_author != actor_username
             and parent_author not in mentioned_usernames
         ):
@@ -254,17 +250,17 @@ class NotificationService:
     ) -> ListNotificationsResponse:
         """List notifications for a user."""
         identity_query: dict[str, object] = {
-            "recipient_user_id": self._user_id_for_username(username) or ""
+            "recipient_user_id": user_id_for_username(username) or ""
         }
         query: dict[str, object] = dict(identity_query)
-        if project_id:
+        if project_id is not None and project_id != "":
             query["project_id"] = project_id
         if unread_only:
             query["read_at"] = None
 
         unread_query: dict[str, object] = dict(identity_query)
         unread_query["read_at"] = None
-        if project_id:
+        if project_id is not None and project_id != "":
             unread_query["project_id"] = project_id
 
         total = NotificationDocument.find(query).count()
@@ -285,10 +281,10 @@ class NotificationService:
     ) -> UnreadNotificationCountResponse:
         """Return unread notification count for a user."""
         query: dict[str, object] = {
-            "recipient_user_id": self._user_id_for_username(username) or "",
+            "recipient_user_id": user_id_for_username(username) or "",
             "read_at": None,
         }
-        if project_id:
+        if project_id is not None and project_id != "":
             query["project_id"] = project_id
         return UnreadNotificationCountResponse(
             unread_count=NotificationDocument.find(query).count()
@@ -298,7 +294,7 @@ class NotificationService:
         """Mark one notification as read."""
         identity_query: dict[str, object] = {
             "_id": ObjectId(notification_id),
-            "recipient_user_id": self._user_id_for_username(username) or "",
+            "recipient_user_id": user_id_for_username(username) or "",
         }
         doc = NotificationDocument.find_one(identity_query).run()
         if doc is None:
@@ -313,10 +309,10 @@ class NotificationService:
     def mark_all_read(self, *, username: str, project_id: str | None) -> dict[str, int]:
         """Mark all matching notifications as read."""
         query: dict[str, object] = {
-            "recipient_user_id": self._user_id_for_username(username) or "",
+            "recipient_user_id": user_id_for_username(username) or "",
             "read_at": None,
         }
-        if project_id:
+        if project_id is not None and project_id != "":
             query["project_id"] = project_id
         read_at = now()
         result = NotificationDocument.find(query).update_many({"$set": {"read_at": read_at}}).run()

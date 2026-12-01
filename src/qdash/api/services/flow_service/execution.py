@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.prefect_gateway import PrefectGateway
+from qdash.api.services.flow_service.prefect_gateway import PrefectGateway, SystemDeployment
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
     resolve_execution_resource_scope,
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from uuid import UUID
 
+    from qdash.common.execution_resources import ExecutionResourceScope
     from qdash.repository import MongoExecutionLockRepository
 
 logger = logging.getLogger("uvicorn.app")
@@ -67,11 +68,19 @@ class ExecutionCoordinator:
         execution_repository: MongoExecutionRepository | None = None,
         prefect: PrefectGateway | None = None,
         id_factory: Callable[..., str] = generate_execution_id,
+        reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
+        """Wire the lock and execution stores.
+
+        ``reconcile_locks`` releases a project's stale claims; it runs only after a conflict,
+        so a claim left by a run that already ended does not refuse a launch until a later
+        lock-status read or sweep would have released it.
+        """
         self._locks = lock_repository
         self._executions = execution_repository
         self._prefect = prefect or PrefectGateway()
         self._new_execution_id = id_factory
+        self._reconcile_locks = reconcile_locks
 
     def availability(
         self,
@@ -85,14 +94,34 @@ class ExecutionCoordinator:
         if self._locks is None:
             raise HTTPException(status_code=503, detail="Execution availability is unavailable")
 
-        scope = (
-            resolve_workflow_resource_scope(chip_id)
-            if workflow
-            else resolve_execution_resource_scope(chip_id, parameters, project_id=project_id)
-        )
+        scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
         if self._locks.has_conflict(project_id, scope):
             return False, _WHOLE_CHIP_REASON if workflow else _SCOPED_CONFLICT_REASON
         return True, None
+
+    def ensure_available(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        parameters: dict[str, Any],
+        workflow: bool,
+    ) -> None:
+        """Refuse a run whose hardware an existing claim already holds, claiming nothing.
+
+        A launch checks this before it records its run, so a request the lock would refuse
+        leaves no run, session or execution behind. It answers the same 409 as the claim at
+        dispatch and skips exactly where the claim does (no lock repository, no chip). It is
+        only a preflight: a claim made between this check and the dispatch still makes the
+        claim itself refuse the run, before any flow run is created.
+        """
+        if self._locks is None or not chip_id:
+            return
+        scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
+        if self._locks.has_conflict(project_id, scope) and (
+            not self._reconciled(project_id) or self._locks.has_conflict(project_id, scope)
+        ):
+            raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
 
     async def dispatch_run(
         self,
@@ -106,6 +135,7 @@ class ExecutionCoordinator:
         tags: list[str] | None = None,
         workflow: bool = False,
         context: dict[str, Any] | None = None,
+        note: dict[str, Any] | None = None,
     ) -> DispatchResult:
         """Dispatch a run that owns the execution lock until the flow adopts it."""
         claimed_execution_id = self._claim(
@@ -120,7 +150,7 @@ class ExecutionCoordinator:
             flow_run_id = await self._prefect.create_flow_run(
                 deployment_id=deployment_id,
                 parameters=parameters,
-                **({"context": context} if context else {}),
+                context=context,
             )
         except Exception as exc:
             # Nothing reached Prefect, so the flow will never adopt the lock.
@@ -135,6 +165,7 @@ class ExecutionCoordinator:
             flow_run_id=flow_run_id,
             execution_id=claimed_execution_id,
             tags=tags,
+            note=note,
         )
         if execution_id is None:
             self._release(project_id, claimed_execution_id)
@@ -152,12 +183,14 @@ class ExecutionCoordinator:
         *,
         deployment_id: UUID | str,
         parameters: dict[str, Any],
+        idempotency_key: str | None = None,
     ) -> str:
         """Dispatch a run that owns no execution lock and records no execution row."""
         try:
             flow_run_id = await self._prefect.create_flow_run(
                 deployment_id=deployment_id,
                 parameters=parameters,
+                idempotency_key=idempotency_key,
             )
         except Exception as exc:
             raise FlowDispatchError(str(exc)) from exc
@@ -167,6 +200,10 @@ class ExecutionCoordinator:
     async def read_deployment_id(self, deployment_name: str) -> UUID:
         """Resolve the deployment ID of a system deployment."""
         return await self._prefect.read_deployment_id(deployment_name)
+
+    async def read_deployment(self, deployment_name: str) -> SystemDeployment:
+        """Resolve a system deployment with the parameter schema it was registered with."""
+        return await self._prefect.read_deployment(deployment_name)
 
     async def delete_deployment(self, deployment_id: str) -> None:
         """Drop the Prefect deployment of a flow that is being deleted."""
@@ -193,20 +230,37 @@ class ExecutionCoordinator:
             return None
 
         execution_id = self._new_execution_id(username, chip_id, project_id=project_id)
-        scope = (
-            resolve_workflow_resource_scope(chip_id)
-            if workflow
-            else resolve_execution_resource_scope(chip_id, parameters, project_id=project_id)
-        )
-        if not self._locks.try_lock(
-            project_id=project_id,
-            execution_id=execution_id,
-            chip_id=scope.chip_id,
-            resources=scope.resources,
-            exclusive=scope.exclusive,
-        ):
+        scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
+        locks = self._locks
+
+        def claim() -> bool:
+            return locks.try_lock(
+                project_id=project_id,
+                execution_id=execution_id,
+                chip_id=scope.chip_id,
+                resources=scope.resources,
+                exclusive=scope.exclusive,
+            )
+
+        if not claim() and (not self._reconciled(project_id) or not claim()):
             raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
         return execution_id
+
+    def _reconciled(self, project_id: str) -> bool:
+        """Try to release the project's stale claims after a conflict; False when not wired.
+
+        A reconciliation failure is logged, not raised: it may have released some claims
+        before failing, so the caller still checks again and answers the conflict it finds.
+        """
+        if self._reconcile_locks is None:
+            return False
+        try:
+            self._reconcile_locks(project_id)
+        except Exception:
+            logger.warning(
+                "Reconciling execution locks for project %s failed", project_id, exc_info=True
+            )
+        return True
 
     def _release(self, project_id: str, execution_id: str | None) -> None:
         """Release a lock claimed for a run that never reached the flow process.
@@ -237,6 +291,7 @@ class ExecutionCoordinator:
         flow_run_id: str,
         execution_id: str | None = None,
         tags: list[str] | None = None,
+        note: dict[str, Any] | None = None,
     ) -> str | None:
         """Pre-create a scheduled execution row for a freshly created flow run.
 
@@ -254,7 +309,7 @@ class ExecutionCoordinator:
         flow run ID for the response, so the only thing lost is the
         ``scheduled`` row that would have been visible before the flow started.
         """
-        if not chip_id:
+        if chip_id is None or chip_id == "":
             logger.warning(
                 f"Skipping scheduled execution pre-creation for flow run "
                 f"{flow_run_id}: no chip_id could be resolved"
@@ -272,7 +327,8 @@ class ExecutionCoordinator:
                 name=name,
                 execution_id=execution_id,
                 calib_data_path=calib_data_path,
-                note={"flow_run_id": flow_run_id},
+                # ``note`` names the run's calibration session and run, as the worker will.
+                note={**(note or {}), "flow_run_id": flow_run_id},
                 status=ExecutionStatusModel.SCHEDULED,
                 tags=tags or [],
                 chip_id=chip_id,
@@ -293,6 +349,15 @@ class ExecutionCoordinator:
             return None
 
 
+def _resource_scope(
+    project_id: str, chip_id: str, parameters: dict[str, Any], *, workflow: bool
+) -> ExecutionResourceScope:
+    """The hardware a run claims: the whole chip for a workflow, else its targets' scope."""
+    if workflow:
+        return resolve_workflow_resource_scope(chip_id)
+    return resolve_execution_resource_scope(chip_id, parameters, project_id=project_id)
+
+
 def _flow_run_url(public_url: str, flow_run_id: str) -> str:
     """Build the Prefect UI URL of a flow run, served under /prefect of the QDash URL."""
     return f"{public_url}/prefect/runs/flow-run/{flow_run_id}"
@@ -301,8 +366,8 @@ def _flow_run_url(public_url: str, flow_run_id: str) -> str:
 def _qdash_ui_url(public_url: str, chip_id: str | None, execution_id: str | None) -> str:
     """Build the QDash UI URL of an execution."""
     base = f"{public_url}/execution"
-    if not chip_id:
+    if chip_id is None or chip_id == "":
         return base
-    if not execution_id:
+    if execution_id is None or execution_id == "":
         return f"{base}/{chip_id}"
     return f"{base}/{chip_id}/{execution_id}"

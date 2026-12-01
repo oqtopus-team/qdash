@@ -6,8 +6,9 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
-from qdash.workflow.service._internal.session import CalibSession
+from qdash.workflow.service._internal.session import ExecutionRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 
@@ -23,8 +24,8 @@ class TerminationSignal(ExternalSignal):
     """Stand-in for prefect.exceptions.TerminationSignal."""
 
 
-class RecordingSession(CalibSession):
-    """A real CalibSession lifecycle with hardware, database and handlers stubbed."""
+class RecordingSession(ExecutionRuntime):
+    """A real ExecutionRuntime lifecycle with hardware, database and handlers stubbed."""
 
     instances: list[RecordingSession] = []
     error: BaseException | None = None
@@ -42,10 +43,12 @@ class RecordingSession(CalibSession):
             setattr(self, name, handler)
         RecordingSession.instances.append(self)
 
+    @override
     def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
         self.initialized_qids = qids
         self._initialized = True
 
+    @override
     def execute_task(
         self, task_name: str, qid: str, upstream_id: Any = None, *, parameters: Any = None, **_: Any
     ) -> dict[str, Any]:
@@ -54,6 +57,7 @@ class RecordingSession(CalibSession):
             raise RecordingSession.error
         return {"task_name": task_name, "qid": qid}
 
+    @override
     def finish_calibration(self, *args: Any, **kwargs: Any) -> None:
         self.finished = True
 
@@ -65,7 +69,7 @@ def sessions(monkeypatch: pytest.MonkeyPatch) -> type[RecordingSession]:
     RecordingSession.error = None
     RecordingSession.failing_handler = None
     grant_all_contexts(monkeypatch)
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.CalibSession", RecordingSession)
+    monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", RecordingSession)
     monkeypatch.setattr("qdash.workflow.service.single_task_flow.get_run_logger", MagicMock)
     return RecordingSession
 
@@ -248,7 +252,7 @@ def test_single_task_executor_rejects_an_unauthorized_context(monkeypatch):
         "qdash.workflow.service.context.MongoProjectAccessDirectory", DenyingDirectory
     )
     opened = MagicMock()
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.CalibSession", opened)
+    monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", opened)
 
     with pytest.raises(CalibContextError, match="editor or owner"):
         single_task_executor(username="mallory", chip_id="chip-1", qid="0", task_name="CheckRabi")
@@ -345,10 +349,6 @@ def test_single_task_executor_resolves_one_writeback_control(
             "reconfigure": True,
             "task_run_parameters": {"Configure": {"update_calibration_parameters": True}},
         },
-        {
-            "persist_output_parameters": True,
-            "parameter_overrides": {"update_calibration_parameters": False},
-        },
         # Without a top-level control, nested values must agree across executed calls.
         {
             "reconfigure": True,
@@ -380,6 +380,31 @@ def test_single_task_executor_rejects_conflicts_before_hardware(sessions, reques
         )
 
     # No calibration session, hence no hardware connection or lock, was created.
+    assert sessions.instances == []
+
+
+def test_single_task_executor_rejects_legacy_alias_conflicting_with_nested_value(sessions):
+    from qdash.workflow.service.single_task_flow import single_task_executor
+
+    request_fields: dict[str, Any] = {
+        "persist_output_parameters": True,
+        "parameter_overrides": {"update_calibration_parameters": False},
+    }
+    # The legacy alias resolves on its own, so it warns before the nested conflict raises.
+    with (
+        pytest.warns(DeprecationWarning, match="persist_output_parameters"),
+        pytest.raises(ValueError, match="update_calibration_parameters"),
+    ):
+        single_task_executor(
+            username="alice",
+            chip_id="chip-1",
+            qid="0",
+            task_name="CheckRabi",
+            project_id="project-1",
+            backend_name="fake",
+            **request_fields,
+        )
+
     assert sessions.instances == []
 
 

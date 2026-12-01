@@ -28,7 +28,7 @@ def is_mux_task(task_name: str, backend: str) -> bool:
     if task_class is None:
         return False
 
-    return getattr(task_class, "is_mux_level", False)
+    return bool(getattr(task_class, "is_mux_level", False))
 
 
 def generate_task_instances(

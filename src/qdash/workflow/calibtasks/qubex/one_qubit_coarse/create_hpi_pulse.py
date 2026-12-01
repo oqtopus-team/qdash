@@ -2,11 +2,13 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, HPI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -27,6 +29,27 @@ class CreateHPIPulse(QubexTask):
 
     name: str = "CreateHPIPulse"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Calibrates the amplitude of a 32 ns flat-top half-pi pulse by sweeping amplitude "
+            "around the Rabi-model estimate over a train of repeated pulses. It writes "
+            "hpi_amplitude and hpi_duration."
+        ),
+        when_to_use=(
+            "Run it after CheckRabi. Most later single-qubit measurements require the half-pi "
+            "pulse, and CheckHPIPulse verifies it."
+        ),
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.
         **required_rabi_normalization_inputs(),
@@ -63,6 +86,7 @@ class CreateHPIPulse(QubexTask):
         ),
     }
 
+    @override
     def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
         """Load and explicitly validate every input needed to restore Rabi context."""
         result = super().preprocess(backend, qid)
@@ -75,6 +99,7 @@ class CreateHPIPulse(QubexTask):
             )
         return result
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -99,16 +124,15 @@ class CreateHPIPulse(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         label = labels[0]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
         control_amp_param = self.input_parameters["control_amplitude"]
-        if control_amp_param is not None:
-            exp.params.control_amplitude[label] = control_amp_param.value
+        exp.params.control_amplitude[label] = control_amp_param.value
 
         self._restore_rabi_context(backend, qid)
         result = exp.calibrate_hpi_pulse(

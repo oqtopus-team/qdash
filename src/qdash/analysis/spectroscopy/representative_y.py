@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -75,6 +76,7 @@ class HorizontalRunLengthEstimator(WidthEstimator):
 
     _width_cache_by_row: dict[int, npt.NDArray[np.int_]] = field(default_factory=dict, init=False)
 
+    @override
     def estimate(self, mask: npt.NDArray[np.bool_], x: int, y: int) -> int:
         if not mask[y, x]:
             return 0
@@ -117,8 +119,9 @@ class FirstPointMeetingWidthFromTipStrategy(PeakRepresentativeYStrategy):
     width_estimator: WidthEstimator
     min_width: int = 2
 
+    @override
     def compute_representative_y(self, mask: npt.NDArray[np.bool_], tip_x: int, tip_y: int) -> int:
         for x, y in walk_connected_pixels(mask=mask, tip_x=tip_x, tip_y=tip_y):
             if self.width_estimator.estimate(mask, x, y) >= self.min_width:
                 return y
-        return mask.shape[0]
+        return int(mask.shape[0])

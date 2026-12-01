@@ -11,13 +11,17 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
+from typing_extensions import override
 
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
 from qdash.api.services.flow_service import service as flow_service_module
 from qdash.api.services.flow_service.deployment_client import DeploymentRegistrationError
 from qdash.api.services.flow_service.execution import DispatchResult, FlowDispatchError
-from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+from qdash.api.services.flow_service.prefect_gateway import (
+    SystemDeployment,
+    SystemDeploymentUnavailable,
+)
 from qdash.api.services.flow_service.service import FlowService
 from qdash.api.services.flow_service.source_store import FlowSourceStore
 
@@ -73,6 +77,9 @@ class _FakeFlowRepository:
         self.deleted.append((project_id, name))
 
 
+FENCED_APPLY_SCHEMA: dict[str, Any] = {"properties": {"commit_id": {}, "dispatch_token": {}}}
+
+
 class _StubCoordinator:
     """Execution coordinator stub with configurable results."""
 
@@ -85,7 +92,9 @@ class _StubCoordinator:
         background_failure: Exception | None = None,
         unavailable: bool = False,
         available: tuple[bool, str | None] = (True, None),
+        parameter_schema: dict[str, Any] | None = None,
     ) -> None:
+        self.parameter_schema = parameter_schema
         self.execution_id = execution_id
         self.flow_run_id = flow_run_id
         self.dispatch_failure = dispatch_failure
@@ -123,6 +132,14 @@ class _StubCoordinator:
             raise SystemDeploymentUnavailable(deployment_name)
         return "deployment-1"
 
+    async def read_deployment(self, deployment_name: str) -> SystemDeployment:
+        """Return a stub deployment with the configured schema, or report it unavailable."""
+        if self.unavailable:
+            raise SystemDeploymentUnavailable(deployment_name)
+        return SystemDeployment(
+            id=cast("Any", "deployment-1"), parameter_schema=self.parameter_schema
+        )
+
     async def delete_deployment(self, deployment_id: str) -> None:
         """Record the deleted deployment."""
         self.deleted_deployments.append(deployment_id)
@@ -157,9 +174,9 @@ class _StubDeploymentClient:
 def _ui_url(chip_id: str | None, execution_id: str | None) -> str:
     """Mirror the QDash UI URL the coordinator builds."""
     base = "http://localhost:3000/execution"
-    if not chip_id:
+    if chip_id is None or chip_id == "":
         return base
-    if not execution_id:
+    if execution_id is None or execution_id == "":
         return f"{base}/{chip_id}"
     return f"{base}/{chip_id}/{execution_id}"
 
@@ -702,8 +719,8 @@ async def test_execute_single_task_reports_a_dispatch_failure(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_adds_the_pipeline_tag(tmp_path: Path) -> None:
-    """Pipeline runs merge their own tags, request tags and the pipeline marker."""
+async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path: Path) -> None:
+    """Pipeline runs merge their own tags and request tags, adding no marker of their own."""
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
     spec = {"name": "pipe", "steps": [{"task": "CheckRabi"}], "tags": ["auto"]}
@@ -718,10 +735,71 @@ async def test_execute_calibration_pipeline_adds_the_pipeline_tag(tmp_path: Path
 
     call = coordinator.run_calls[0]
     assert call["name"] == "pipe"
-    assert call["tags"] == ["auto", "manual", "pipeline"]
+    assert call["parameters"]["flow_name"] == "pipe"
+    assert call["tags"] == ["auto", "manual"]
+    assert call["parameters"]["tags"] == ["auto", "manual"]
     assert call["parameters"]["spec"] == spec
     assert call["workflow"] is True
     assert response.message == "Calibration pipeline 'pipe' started"
+
+
+def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
+    return {
+        "spec_version": 2,
+        "targets": {"qids": ["0"]},
+        "steps": [
+            {"type": "CustomOneQubit", "step_name": "t1", "tasks": [{"name": "CheckT1"}]},
+            {"type": "CustomOneQubit", "step_name": "t2", "tasks": [{"name": "CheckT2Echo"}]},
+        ],
+        **extra,
+    }
+
+
+@pytest.mark.asyncio
+async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
+    tmp_path: Path,
+) -> None:
+    """An unnamed run reaches the worker without a name and adds no pipeline tag.
+
+    The scheduled row carries the first step's name, the name the worker gives
+    that step's execution when it adopts the row.
+    """
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, coordinator=coordinator)
+
+    await service.execute_calibration_pipeline(
+        spec=_unnamed_pipeline_spec(),
+        chip_id="chip-1",
+        username="operator",
+        project_id="project-1",
+    )
+
+    call = coordinator.run_calls[0]
+    assert call["name"] == "t1"
+    assert call["parameters"]["flow_name"] is None
+    assert call["tags"] == []
+    assert call["parameters"]["tags"] == []
+
+
+@pytest.mark.asyncio
+async def test_execute_calibration_pipeline_keeps_an_explicit_pipeline_name_and_tag(
+    tmp_path: Path,
+) -> None:
+    """A caller's own 'pipeline' name and tag are kept as given."""
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, coordinator=coordinator)
+
+    await service.execute_calibration_pipeline(
+        spec=_unnamed_pipeline_spec(name="pipeline", tags=["pipeline", "nightly"]),
+        chip_id="chip-1",
+        username="operator",
+        project_id="project-1",
+    )
+
+    call = coordinator.run_calls[0]
+    assert call["name"] == "pipeline"
+    assert call["parameters"]["flow_name"] == "pipeline"
+    assert call["tags"] == ["nightly", "pipeline"]
 
 
 @pytest.mark.asyncio
@@ -769,6 +847,66 @@ async def test_execute_agent_candidate_apply_dispatches_in_the_background(
     assert response.execution_id == "flow-run-7"
     assert response.flow_run_id == "flow-run-7"
     assert response.flow_run_url.endswith("/prefect/runs/flow-run/flow-run-7")
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_fences_the_run_with_its_dispatch_token(
+    tmp_path: Path,
+) -> None:
+    coordinator = _StubCoordinator(parameter_schema=FENCED_APPLY_SCHEMA)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    await service.execute_agent_candidate_apply(
+        project_id="project-1",
+        session_id="session-1",
+        commit_id="commit-1",
+        push_to_github=False,
+        dispatch_token="token-1",
+    )
+
+    call = coordinator.background_calls[0]
+    assert call["parameters"].get("dispatch_token") == "token-1"
+    assert call["idempotency_key"] == "agent-candidate-apply:commit-1:token-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema", [{"properties": {"commit_id": {}}}, None])
+async def test_execute_agent_candidate_apply_refuses_a_deployment_that_cannot_fence_it(
+    tmp_path: Path, schema: dict[str, Any] | None
+) -> None:
+    """A deployment registered before the token existed would run the apply unfenced."""
+    coordinator = _StubCoordinator(parameter_schema=schema)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+            dispatch_token="token-1",
+        )
+
+    assert exc_info.value.status_code == 503
+    assert "restarted" in str(exc_info.value.detail)
+    assert coordinator.background_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_reports_an_unregistered_deployment(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path, coordinator=_StubCoordinator(unavailable=True))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+        )
+
+    assert exc_info.value.status_code == 503
 
 
 @pytest.mark.asyncio
@@ -928,6 +1066,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
 class _StatefulFlowRepository(_FakeFlowRepository):
     """Flow repository stub whose lookups see the flows it created."""
 
+    @override
     def find_by_project_and_name(self, project_id: str, name: str) -> SimpleNamespace | None:
         """Return the flow created under this name, if any."""
         for created in self.created:
@@ -939,6 +1078,7 @@ class _StatefulFlowRepository(_FakeFlowRepository):
 class _SlowDeploymentClient(_StubDeploymentClient):
     """Deployment client stub that yields to the event loop while registering."""
 
+    @override
     async def register(self, **kwargs: Any) -> str:
         """Pause, so a concurrent save can run while this one is in flight."""
         await asyncio.sleep(0.05)

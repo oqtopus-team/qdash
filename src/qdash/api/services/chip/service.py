@@ -7,7 +7,7 @@ abstracting away the repository layer from the routers.
 import logging
 from datetime import datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from starlette.exceptions import HTTPException
 
@@ -61,11 +61,11 @@ def _get_task_names_cached() -> tuple[str, ...]:
         default_backend = "qubex"
 
     service = get_task_file_service()
-    backend_path = service._base_path / default_backend
+    backend_path = service.base_path / default_backend
     if not backend_path.exists() or not backend_path.is_dir():
         logger.warning(f"Backend directory not found: {backend_path}")
         return ()
-    tasks = service._collect_tasks_from_directory(backend_path, backend_path)
+    tasks = service.discover_source_tasks(backend_path)
     return tuple(task.name for task in tasks)
 
 
@@ -190,25 +190,23 @@ class ChipService:
             )
         qids = list(mapping.qids_of(mux_id))
 
-        # Fetch task results
-        all_results = self._task_result_repo.find_latest_by_chip_and_qids(
+        task_results = self._latest_results_by_qid(project_id, chip_id, qids, task_names)
+
+        return self._build_mux_detail(mux_id, qids, task_names, task_results)
+
+    def _latest_results_by_qid(
+        self, project_id: str, chip_id: str, qids: list[str], task_names: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Latest task results of the qubits, keyed by qid and task name (first result wins)."""
+        task_results: dict[str, dict[str, Any]] = {}
+        for result in self._task_result_repo.find_latest_by_chip_and_qids(
             project_id=project_id,
             chip_id=chip_id,
             qids=qids,
             task_names=task_names,
-        )
-
-        # Organize results by qid and task name
-        task_results: dict[str, dict[str, Any]] = {}
-        for result in all_results:
-            qid = result.qid if hasattr(result, "qid") else ""
-            name = result.name if hasattr(result, "name") else ""
-            if qid not in task_results:
-                task_results[qid] = {}
-            if name not in task_results[qid]:
-                task_results[qid][name] = result
-
-        return self._build_mux_detail(mux_id, qids, task_names, task_results)
+        ):
+            task_results.setdefault(result.qid, {}).setdefault(result.name, result)
+        return task_results
 
     def _mux_mapping(self, project_id: str, chip_id: str) -> MuxMapping:
         """MUX membership from the chip topology (legacy ``qid // 4`` without one)."""
@@ -249,23 +247,7 @@ class ChipService:
         groups = self._mux_mapping(project_id, chip_id).groups_for_qubit_count(chip_size)
         qids = [qid for members in groups.values() for qid in members]
 
-        # Fetch all task results in one query
-        all_results = self._task_result_repo.find_latest_by_chip_and_qids(
-            project_id=project_id,
-            chip_id=chip_id,
-            qids=qids,
-            task_names=task_names,
-        )
-
-        # Organize results by qid and task name
-        task_results: dict[str, dict[str, Any]] = {}
-        for result in all_results:
-            qid = result.qid if hasattr(result, "qid") else ""
-            name = result.name if hasattr(result, "name") else ""
-            if qid not in task_results:
-                task_results[qid] = {}
-            if name not in task_results[qid]:
-                task_results[qid][name] = result
+        task_results = self._latest_results_by_qid(project_id, chip_id, qids, task_names)
 
         # Build mux details
         muxes: dict[int, MuxDetailResponse] = {}
@@ -293,32 +275,22 @@ class ChipService:
                 if result is None:
                     task_result = MuxTask(name=task_name)
                 else:
-                    # Get status with proper default value
-                    status = getattr(result, "status", None)
-                    if status is None:
-                        status = "pending"
-                    elif hasattr(status, "value"):
-                        # Handle enum-like status
-                        status = str(status.value)
-                    else:
-                        status = str(status)
-
                     task_result = MuxTask(
-                        task_id=getattr(result, "task_id", None),
-                        name=getattr(result, "name", task_name),
-                        status=status,
-                        message=getattr(result, "message", None),
-                        input_parameters=getattr(result, "input_parameters", None),
-                        output_parameters=getattr(result, "output_parameters", None),
-                        output_parameter_names=getattr(result, "output_parameter_names", None),
-                        note=getattr(result, "note", None),
-                        figure_path=getattr(result, "figure_path", None),
-                        json_figure_path=getattr(result, "json_figure_path", None),
-                        raw_data_path=getattr(result, "raw_data_path", None),
-                        start_at=getattr(result, "start_at", None),
-                        end_at=getattr(result, "end_at", None),
-                        elapsed_time=getattr(result, "elapsed_time", None),
-                        task_type=getattr(result, "task_type", None),
+                        task_id=result.task_id,
+                        name=result.name,
+                        status=result.status,
+                        message=result.message,
+                        input_parameters=result.input_parameters,
+                        output_parameters=result.output_parameters,
+                        output_parameter_names=result.output_parameter_names,
+                        note=result.note,
+                        figure_path=result.figure_path,
+                        json_figure_path=result.json_figure_path,
+                        raw_data_path=result.raw_data_path,
+                        start_at=result.start_at,
+                        end_at=result.end_at,
+                        elapsed_time=result.elapsed_time,
+                        task_type=result.task_type,
                     )
                 detail[qid][task_name] = task_result
 
@@ -403,12 +375,7 @@ class ChipService:
         body: UpdateChipRequest,
         username: str,
     ) -> ChipResponse:
-        doc = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
-        if doc is None:
-            raise HTTPException(status_code=404, detail="Chip not found")
+        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
         if body.topology_id is not None:
             try:
                 ChipInitializer.ensure_topology_documents(
@@ -435,13 +402,27 @@ class ChipService:
 
     @staticmethod
     def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
-        doc = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        doc = cast(
+            "ChipDocument | None",
+            ChipDocument.find_one(
+                ChipDocument.project_id == project_id,
+                ChipDocument.chip_id == chip_id,
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(status_code=404, detail="Chip not found")
         return doc
+
+    @staticmethod
+    def _find_chip_note(project_id: str, chip_id: str, scope_key: str) -> ChipNoteDocument | None:
+        return cast(
+            "ChipNoteDocument | None",
+            ChipNoteDocument.find_one(
+                ChipNoteDocument.project_id == project_id,
+                ChipNoteDocument.chip_id == chip_id,
+                ChipNoteDocument.scope_key == scope_key,
+            ).run(),
+        )
 
     def get_chip_note(
         self,
@@ -465,11 +446,7 @@ class ChipService:
         if scope.scope_type == "global":
             return doc.note
 
-        scoped_doc = ChipNoteDocument.find_one(
-            ChipNoteDocument.project_id == project_id,
-            ChipNoteDocument.chip_id == chip_id,
-            ChipNoteDocument.scope_key == scope.scope_key,
-        ).run()
+        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
         if scoped_doc is None:
             return NoteModel()
         return scoped_doc.note
@@ -502,31 +479,18 @@ class ChipService:
             doc.save()
             return note
 
-        scoped_doc = ChipNoteDocument.find_one(
-            ChipNoteDocument.project_id == project_id,
-            ChipNoteDocument.chip_id == chip_id,
-            ChipNoteDocument.scope_key == scope.scope_key,
-        ).run()
+        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
         if scoped_doc is None:
             scoped_doc = ChipNoteDocument(
                 project_id=project_id,
                 chip_id=chip_id,
                 note=note,
-                scope_type=scope.scope_type,
-                scope_key=scope.scope_key,
-                cooldown_id=scope.cooldown_id,
-                scope_started_at=scope.started_at,
-                scope_ended_at=scope.ended_at,
-                scope_source=scope.source,
+                **NoteService._scope_fields(scope),
             )
             scoped_doc.insert()
         else:
             scoped_doc.note = note
-            scoped_doc.scope_type = scope.scope_type
-            scoped_doc.cooldown_id = scope.cooldown_id
-            scoped_doc.scope_started_at = scope.started_at
-            scoped_doc.scope_ended_at = scope.ended_at
-            scoped_doc.scope_source = scope.source
+            NoteService._apply_scope(scoped_doc, scope)
             scoped_doc.system_info.update_time()
             scoped_doc.save()
         return note
@@ -556,11 +520,7 @@ class ChipService:
             doc.save()
             return SuccessResponse(message="Chip note cleared")
 
-        scoped_doc = ChipNoteDocument.find_one(
-            ChipNoteDocument.project_id == project_id,
-            ChipNoteDocument.chip_id == chip_id,
-            ChipNoteDocument.scope_key == scope.scope_key,
-        ).run()
+        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
         if scoped_doc is not None:
             scoped_doc.delete()
         return SuccessResponse(message="Chip note cleared")
@@ -568,12 +528,7 @@ class ChipService:
     # ---------- chip deletion ----------
 
     def get_deletion_impact(self, *, project_id: str, chip_id: str) -> ChipDeletionImpactResponse:
-        doc = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
-        if doc is None:
-            raise HTTPException(status_code=404, detail="Chip not found")
+        self._get_chip_document(project_id=project_id, chip_id=chip_id)
 
         scope = {"project_id": project_id, "chip_id": chip_id}
         qubit_count = QubitDocument.find(scope).count()
@@ -597,12 +552,7 @@ class ChipService:
         )
 
     def delete_chip(self, *, project_id: str, chip_id: str, force: bool) -> SuccessResponse:
-        doc = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
-        if doc is None:
-            raise HTTPException(status_code=404, detail="Chip not found")
+        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
 
         scope = {"project_id": project_id, "chip_id": chip_id}
         qubit_count = QubitDocument.find(scope).count()

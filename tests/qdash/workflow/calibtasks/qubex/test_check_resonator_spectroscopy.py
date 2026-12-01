@@ -12,10 +12,12 @@ from qdash.workflow.calibtasks.qubex.cw.check_resonator_spectroscopy import (
 )
 
 
-def test_postprocess_outputs_optimal_power_from_resonator_analysis() -> None:
+def test_postprocess_outputs_optimal_power_from_resonator_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(
         data=[
             go.Heatmap(
@@ -61,10 +63,12 @@ def test_postprocess_outputs_optimal_power_from_resonator_analysis() -> None:
     assert result.output_parameters["readout_amplitude"].execution_id == "exec-1"
 
 
-def test_postprocess_uses_custom_resonator_assignment_order() -> None:
+def test_postprocess_uses_custom_resonator_assignment_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     task.run_parameters["resonator_assignment_order"].value = [0, 3, 1, 2]
     raw_fig = go.Figure(
         data=[
@@ -108,10 +112,12 @@ def test_postprocess_uses_custom_resonator_assignment_order() -> None:
     assert result.output_parameters["resonator_frequency"].value == 6.2
 
 
-def test_postprocess_rejects_invalid_resonator_result_without_outputs() -> None:
+def test_postprocess_rejects_invalid_resonator_result_without_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(
         data=[
             go.Heatmap(
@@ -156,10 +162,12 @@ def test_postprocess_rejects_invalid_resonator_result_without_outputs() -> None:
     assert "detected_slots=[0, 1, 2]" in result.validation_error
 
 
-def test_postprocess_allows_partial_mux_success_when_qid_slot_is_available() -> None:
+def test_postprocess_allows_partial_mux_success_when_qid_slot_is_available(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(
         data=[
             go.Heatmap(
@@ -203,10 +211,12 @@ def test_postprocess_allows_partial_mux_success_when_qid_slot_is_available() -> 
     assert result.output_parameters["optimal_power"].value == -35.0
 
 
-def test_postprocess_rejects_partial_mux_when_qid_slot_is_missing() -> None:
+def test_postprocess_rejects_partial_mux_when_qid_slot_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(
         data=[
             go.Heatmap(
@@ -251,9 +261,11 @@ def test_postprocess_rejects_partial_mux_when_qid_slot_is_missing() -> None:
     assert "detected_slots=[0, 1, 2]" in result.validation_error
 
 
-def test_postprocess_preserves_analysis_exception_in_validation_error() -> None:
+def test_postprocess_preserves_analysis_exception_in_validation_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(go.Heatmap(x=[6.0, 6.1], y=[-30.0], z=[[1.0, 2.0]]))
 
     with (
@@ -287,10 +299,12 @@ def test_guess_sorted_slots_for_partial_mux_prefers_left_edge_missing_for_right_
     assert mode == "left-edge-missing-cluster-right"
 
 
-def test_postprocess_allows_left_edge_missing_partial_mux_when_qid_slot_is_available() -> None:
+def test_postprocess_allows_left_edge_missing_partial_mux_when_qid_slot_is_available(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(
         data=[
             go.Heatmap(
@@ -339,10 +353,12 @@ def test_postprocess_allows_left_edge_missing_partial_mux_when_qid_slot_is_avail
     assert "Q01 / s3" in texts
 
 
-def test_postprocess_rejects_left_edge_missing_partial_mux_when_qid_slot_is_missing() -> None:
+def test_postprocess_rejects_left_edge_missing_partial_mux_when_qid_slot_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)
-    task._bare_shift_estimator_type = "config"
+    monkeypatch.setattr(task, "_bare_shift_estimator_type", "config")
     raw_fig = go.Figure(
         data=[
             go.Heatmap(
@@ -420,7 +436,7 @@ def test_invalid_assignment_order_is_rejected_before_hardware(
     task = CheckResonatorSpectroscopy()
     task.run_parameters["resonator_assignment_order"].value = tuple(assignment_order)
     get_experiment = MagicMock()
-    task.get_experiment = get_experiment  # type: ignore[method-assign]
+    task.get_experiment = get_experiment
 
     with pytest.raises(ValueError, match="must contain each qubit offset"):
         if batch:

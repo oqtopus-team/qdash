@@ -7,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from qdash.api.services.flow_service.execution import (
+    EXECUTION_IN_PROGRESS_DETAIL,
     ExecutionCoordinator,
     FlowDispatchError,
 )
@@ -25,12 +26,13 @@ def _lock(*, granted: bool = True, conflict: bool = False) -> MagicMock:
     )
 
 
-def _coordinator(*, lock=None, executions=None, prefect=None, id_factory=None):
+def _coordinator(*, lock=None, executions=None, prefect=None, id_factory=None, reconcile=None):
     return ExecutionCoordinator(
         lock_repository=lock,
         execution_repository=executions,
         prefect=prefect or AsyncMock(),
         id_factory=id_factory or MagicMock(return_value="20240101-001"),
+        reconcile_locks=reconcile,
     )
 
 
@@ -95,6 +97,115 @@ class TestExecutionCoordinatorAvailability:
             )
 
         assert exc_info.value.status_code == 503
+
+
+class TestExecutionCoordinatorEnsureAvailable:
+    """ensure_available() refuses a run an existing claim would refuse, claiming nothing."""
+
+    def test_passes_when_the_hardware_is_free(self):
+        lock = _lock()
+
+        _coordinator(lock=lock).ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={"qid": "0"}, workflow=False
+        )
+
+        lock.has_conflict.assert_called_once()
+        lock.try_lock.assert_not_called()
+
+    def test_refuses_a_conflict_with_the_claims_409(self):
+        lock = _lock(conflict=True)
+
+        with pytest.raises(HTTPException) as exc_info:
+            _coordinator(lock=lock).ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+            )
+
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.detail == EXECUTION_IN_PROGRESS_DETAIL
+        lock.try_lock.assert_not_called()
+
+    def test_checks_the_scope_the_claim_would_take(self):
+        lock = _lock()
+        scope = ExecutionResourceScope("chip-1", ("mux:0",), exclusive=False)
+        with patch(
+            "qdash.api.services.flow_service.execution.resolve_execution_resource_scope",
+            return_value=scope,
+        ) as resolve_scope:
+            _coordinator(lock=lock).ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters={"qid": "0"}, workflow=False
+            )
+
+        resolve_scope.assert_called_once_with("chip-1", {"qid": "0"}, project_id="proj-1")
+        lock.has_conflict.assert_called_once_with("proj-1", scope)
+
+    def test_a_workflow_checks_the_whole_chip(self):
+        lock = _lock()
+
+        _coordinator(lock=lock).ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={"qid": "0"}, workflow=True
+        )
+
+        lock.has_conflict.assert_called_once_with(
+            "proj-1", ExecutionResourceScope("chip-1", (), exclusive=True)
+        )
+
+    def test_skips_where_the_claim_skips(self):
+        # Without a lock repository or a chip the claim takes no lock either.
+        _coordinator(lock=None).ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+        lock = _lock(conflict=True)
+        _coordinator(lock=lock).ensure_available(
+            project_id="proj-1", chip_id="", parameters={}, workflow=True
+        )
+        lock.has_conflict.assert_not_called()
+
+    def test_a_lock_store_failure_is_raised_not_ignored(self):
+        lock = _lock()
+        lock.has_conflict.side_effect = RuntimeError("mongo down")
+
+        with pytest.raises(RuntimeError, match="mongo down"):
+            _coordinator(lock=lock).ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+            )
+
+    def test_disjoint_targets_pass_and_overlapping_ones_are_refused(self, init_db):
+        locks = MongoExecutionLockRepository()
+        assert locks.try_lock(
+            project_id="proj-1",
+            execution_id="running",
+            chip_id="chip-1",
+            resources=("mux:0", "channel:Q00"),
+            exclusive=False,
+        )
+        coordinator = _coordinator(lock=locks)
+
+        def check(resources: tuple[str, ...]) -> None:
+            with patch(
+                "qdash.api.services.flow_service.execution.resolve_execution_resource_scope",
+                return_value=ExecutionResourceScope("chip-1", resources, exclusive=False),
+            ):
+                coordinator.ensure_available(
+                    project_id="proj-1", chip_id="chip-1", parameters={}, workflow=False
+                )
+
+        check(("mux:1", "channel:Q04"))
+        with pytest.raises(HTTPException) as exc_info:
+            check(("mux:0", "channel:Q01"))
+        assert exc_info.value.status_code == 409
+        # Unknown hardware is the whole chip, and the whole chip overlaps every claim.
+        with pytest.raises(HTTPException):
+            coordinator.ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+            )
+        # Checking claimed nothing: only the running execution holds the lock.
+        assert locks.try_lock(
+            project_id="proj-1",
+            execution_id="next",
+            chip_id="chip-1",
+            resources=("mux:1",),
+            exclusive=False,
+        )
 
 
 class TestExecutionCoordinatorClaim:
@@ -171,6 +282,133 @@ class TestExecutionCoordinatorClaim:
         _, kwargs = lock.try_lock.call_args
         assert kwargs["exclusive"] is True
         assert kwargs["resources"] == ()
+
+
+class TestExecutionCoordinatorConflictReconciliation:
+    """A conflict reconciles stale claims once and checks again before refusing the run."""
+
+    def test_a_free_launch_never_reconciles(self):
+        reconcile = MagicMock()
+        coordinator = _coordinator(lock=_lock(), reconcile=reconcile)
+
+        coordinator.ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+        coordinator._claim(
+            project_id="proj-1",
+            username="alice",
+            chip_id="chip-1",
+            parameters={},
+            workflow=True,
+        )
+
+        reconcile.assert_not_called()
+
+    def test_ensure_available_passes_once_a_stale_claim_is_released(self):
+        lock = _lock()
+        lock.has_conflict.side_effect = [True, False]
+        reconcile = MagicMock()
+
+        _coordinator(lock=lock, reconcile=reconcile).ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.has_conflict.call_count == 2
+
+    def test_ensure_available_refuses_a_claim_still_held_after_reconciling(self):
+        lock = _lock(conflict=True)
+        reconcile = MagicMock()
+
+        with pytest.raises(HTTPException) as exc_info:
+            _coordinator(lock=lock, reconcile=reconcile).ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+            )
+
+        assert exc_info.value.status_code == 409
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.has_conflict.call_count == 2
+
+    def test_claim_retries_once_a_stale_claim_is_released(self):
+        lock = _lock()
+        lock.try_lock.side_effect = [False, True]
+        reconcile = MagicMock()
+
+        execution_id = _coordinator(lock=lock, reconcile=reconcile)._claim(
+            project_id="proj-1",
+            username="alice",
+            chip_id="chip-1",
+            parameters={},
+            workflow=True,
+        )
+
+        assert execution_id == "20240101-001"
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.try_lock.call_count == 2
+
+    def test_claim_refuses_a_claim_still_held_after_reconciling(self):
+        lock = _lock(granted=False)
+        reconcile = MagicMock()
+
+        with pytest.raises(HTTPException) as exc_info:
+            _coordinator(lock=lock, reconcile=reconcile)._claim(
+                project_id="proj-1",
+                username="alice",
+                chip_id="chip-1",
+                parameters={},
+                workflow=True,
+            )
+
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.detail == EXECUTION_IN_PROGRESS_DETAIL
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.try_lock.call_count == 2
+
+    def test_a_reconciliation_failure_still_answers_the_conflict(self, caplog):
+        lock = _lock(conflict=True, granted=False)
+        reconcile = MagicMock(side_effect=RuntimeError("prefect down"))
+        coordinator = _coordinator(lock=lock, reconcile=reconcile)
+
+        with caplog.at_level(logging.WARNING, logger="uvicorn.app"):
+            with pytest.raises(HTTPException) as checked:
+                coordinator.ensure_available(
+                    project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+                )
+            with pytest.raises(HTTPException) as claimed:
+                coordinator._claim(
+                    project_id="proj-1",
+                    username="alice",
+                    chip_id="chip-1",
+                    parameters={},
+                    workflow=True,
+                )
+
+        assert checked.value.status_code == 409
+        assert claimed.value.status_code == 409
+        assert "Reconciling execution locks for project proj-1 failed" in caplog.text
+
+    def test_a_stale_claim_of_an_ended_run_no_longer_refuses_a_launch(self, init_db):
+        locks = MongoExecutionLockRepository()
+        assert locks.try_lock(project_id="proj-1", execution_id="crashed", chip_id="chip-1")
+
+        def reconcile(project_id: str) -> None:
+            locks.unlock(project_id, "crashed")
+
+        coordinator = _coordinator(lock=locks, reconcile=reconcile)
+        coordinator.ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+        assert (
+            coordinator._claim(
+                project_id="proj-1",
+                username="alice",
+                chip_id="chip-1",
+                parameters={},
+                workflow=True,
+            )
+            == "20240101-001"
+        )
+        assert locks.list_owner_execution_ids("proj-1") == ["20240101-001"]
 
 
 class TestExecutionCoordinatorRelease:
@@ -334,12 +572,14 @@ class TestExecutionCoordinatorDispatchBackground:
         result = await _coordinator(prefect=prefect, executions=executions).dispatch_background(
             deployment_id="dep-1",
             parameters={"qid": "0"},
+            idempotency_key="key-1",
         )
 
         assert result == "run-1"
         prefect.create_flow_run.assert_called_once_with(
             deployment_id="dep-1",
             parameters={"qid": "0"},
+            idempotency_key="key-1",
         )
         executions.save.assert_not_called()
 

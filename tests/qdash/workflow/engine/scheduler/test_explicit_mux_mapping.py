@@ -212,7 +212,7 @@ def test_cr_scheduler_resolves_the_chip_topology(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(cr_module, "resolve_topology_mux_mapping", resolve)
     scheduler = CRScheduler("alice", "chip-x", project_id="project-1")
-    scheduler._chip = SimpleNamespace(topology_id="synthetic-sparse-layout")  # type: ignore[assignment]
+    monkeypatch.setattr(scheduler, "_chip", SimpleNamespace(topology_id="synthetic-sparse-layout"))
 
     assert scheduler._resolve_mux_mapping().mux_of("17") == 9
     assert calls == ["synthetic-sparse-layout"]
@@ -229,7 +229,7 @@ def test_cr_scheduler_propagates_unusable_topology(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(cr_module, "resolve_topology_mux_mapping", resolve)
     scheduler = CRScheduler("alice", "chip-x", project_id="project-1")
-    scheduler._chip = SimpleNamespace(topology_id="gone")  # type: ignore[assignment]
+    monkeypatch.setattr(scheduler, "_chip", SimpleNamespace(topology_id="gone"))
 
     with pytest.raises(MuxMappingError):
         scheduler._resolve_mux_mapping()

@@ -4,11 +4,13 @@ from typing import Any, ClassVar, cast
 import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
@@ -27,6 +29,30 @@ class CheckChevron(QubexTask):
 
     name: str = "CheckChevron"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Sweeps drive detuning and pulse duration on a fixed grid around control_frequency,"
+            " then estimates the qubit frequency with Qubex's matched-transform chevron "
+            "analysis and the control amplitude for a 12.5 MHz Rabi frequency."
+        ),
+        when_to_use=(
+            "Run it when the qubit frequency is known to within the sweep window, for example "
+            "from an earlier calibration or the fake bring-up. The estimated qubit_frequency is"
+            " also published as control_frequency, which drive tasks such as CheckRabi read. "
+            "Use CheckAdaptiveChevron when the frequency is less certain."
+        ),
+        prerequisites=(
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit; "
+                "control_amplitude uses the stored value or 0.0625 otherwise."
+            ),
+            (
+                "The true qubit frequency lies inside the detuning_range sweep, which spans ±50"
+                " MHz by default."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",)
@@ -97,6 +123,7 @@ class CheckChevron(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -213,6 +240,7 @@ class CheckChevron(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = exp.get_qubit_label(int(qid))
@@ -274,5 +302,6 @@ class CheckChevron(QubexTask):
             raise ValueError(f"{name} input parameter is required")
         return float(parameter.value)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError(f"{self.name} does not support batch execution")

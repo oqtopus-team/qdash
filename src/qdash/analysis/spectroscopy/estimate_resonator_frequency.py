@@ -12,7 +12,7 @@ import itertools
 from collections import Counter
 from dataclasses import dataclass, field
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -24,6 +24,7 @@ from scipy.ndimage import convolve1d
 from scipy.signal import find_peaks as scipy_find_peaks
 
 from qdash.analysis.spectroscopy.bare_shift import BareShiftBoundary
+from qdash.analysis.spectroscopy.mux import qid_for_sorted_slot
 
 
 class Peak(NamedTuple):
@@ -528,9 +529,7 @@ def _nearby_resonance_score(resonance: Resonance) -> tuple[bool, float, bool, fl
     )
 
 
-def _refill_resonance_score(
-    resonance: Resonance,
-) -> tuple[bool, float, float | bool, bool | float, float, float]:
+def _refill_resonance_score(resonance: Resonance) -> tuple[bool | float, ...]:
     if resonance.high_power_x_span == 0:
         return (
             resonance.has_high_power_peaks,
@@ -641,13 +640,8 @@ def _select_diverse_resonances(
         if any(x1 - x0 <= x_distance_max for x0, x1 in itertools.pairwise(xs)):
             continue
 
-        score = tuple(
-            sum(score_part for score_part in score_parts)
-            for score_parts in zip(
-                *(_diverse_resonance_score(resonance) for resonance in candidates),
-                strict=False,
-            )
-        )
+        scores = [_diverse_resonance_score(resonance) for resonance in candidates]
+        score = cast("tuple[float, ...]", tuple(sum(parts) for parts in zip(*scores, strict=False)))
         if best_score is None or score > best_score:
             best_score = score
             best_resonances = candidates
@@ -842,7 +836,9 @@ class CorrelationBasedMinimumUsablePowerEstimator:
     coef_min: float
 
     def estimate_idx(self, zs: Sequence[Sequence[float]], idx_base: int) -> int:
-        correlation_rel = [np.corrcoef(zs)[i][i + 1] for i in range(len(zs) - 1)]
+        # corrcoef collapses to a scalar for a single row; keep the matrix shape.
+        correlation = np.atleast_2d(np.corrcoef(zs))
+        correlation_rel = [correlation[i][i + 1] for i in range(len(zs) - 1)]
         correlated_rightmost = _find_first_left(
             correlation_rel, idx_base, lambda x: x >= self.coef_min
         )
@@ -1056,7 +1052,7 @@ def create_marked_figure(
     ys = list(trace.y)
 
     all_resonances = list(resonances)
-    if rejected_resonances:
+    if rejected_resonances is not None:
         all_resonances.extend(rejected_resonances)
 
     x_diff = float(xs[1] - xs[0]) if len(xs) > 1 else 0.0
@@ -1110,7 +1106,7 @@ def create_marked_figure(
                 )
             )
 
-        if local_boundaries and i < len(local_boundaries):
+        if local_boundaries is not None and i < len(local_boundaries):
             marked_fig.add_trace(
                 pgo.Scatter(
                     x=[xs[resonance.x] + x_diff * 8],
@@ -1121,7 +1117,7 @@ def create_marked_figure(
                 )
             )
 
-        if optimal_powers and i < len(optimal_powers):
+        if optimal_powers is not None and i < len(optimal_powers):
             marked_fig.add_trace(
                 pgo.Scatter(
                     x=[xs[resonance.x]],
@@ -1145,7 +1141,7 @@ def create_marked_figure(
             line_dash="dash",
         )
 
-    if rejected_resonances:
+    if rejected_resonances is not None:
         for resonance in rejected_resonances:
             marked_fig.add_vline(
                 x=xs[resonance.x],
@@ -1163,6 +1159,61 @@ def create_marked_figure(
         )
 
     return marked_fig
+
+
+def annotate_resonator_assignments(
+    fig: go.Figure,
+    *,
+    mux_index: int,
+    sorted_slots: Sequence[int | None],
+    frequencies: Sequence[float],
+    peak_positions: dict[int, int],
+    assignment_mode: str,
+) -> go.Figure:
+    """Label each assigned resonance with its qubit and sorted slot.
+
+    Each resonance with a sorted slot gets a ``Qnn / sK`` label above the plot,
+    and a partial assignment mode is noted in the top-left corner.
+
+    Args:
+        fig: Marked figure to annotate in place.
+        mux_index: Index of the MUX (``qid // NUM_RESONATORS``).
+        sorted_slots: Sorted resonator slot per detected frequency, as returned by
+            ``guess_sorted_slots_for_partial_mux``.
+        frequencies: Detected resonance frequencies (GHz).
+        peak_positions: Mapping from qubit offset in the MUX to its sorted slot.
+        assignment_mode: Assignment mode from ``guess_sorted_slots_for_partial_mux``.
+
+    Returns:
+        The annotated ``fig``.
+    """
+    assigned_slots = set(peak_positions.values())
+    for sorted_slot, frequency in zip(sorted_slots, frequencies, strict=False):
+        # Extra resonances beyond the MUX's slots have no qubit to label.
+        if sorted_slot is None or sorted_slot not in assigned_slots:
+            continue
+        qubit = qid_for_sorted_slot(mux_index, sorted_slot, peak_positions)
+        fig.add_annotation(
+            x=frequency,
+            y=1.02,
+            yref="paper",
+            text=f"Q{qubit:02d} / s{sorted_slot}",
+            showarrow=False,
+            font={"color": "red", "size": 11},
+            align="center",
+        )
+    if assignment_mode != "full":
+        fig.add_annotation(
+            xref="paper",
+            yref="paper",
+            x=0.01,
+            y=1.08,
+            text=assignment_mode,
+            showarrow=False,
+            font={"color": "red", "size": 11},
+            align="left",
+        )
+    return fig
 
 
 def estimate_and_mark_figure(

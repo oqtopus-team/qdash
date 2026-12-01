@@ -5,11 +5,13 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
+    TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
@@ -28,6 +30,29 @@ class CheckRamsey(QubexTask):
 
     name: str = "CheckRamsey"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Runs Ramsey interference at a fixed detuning with X and Y second rotations, fits "
+            "the axis with the better R², and writes the Ramsey frequency, the qubit frequency,"
+            " and T2*."
+        ),
+        when_to_use=(
+            "Run it to refine the qubit frequency and measure T2* once a half-pi pulse is "
+            "calibrated. The qubit_frequency it writes is also published as control_frequency; "
+            "repeat it with a longer time range and smaller detuning for a finer estimate."
+        ),
+        prerequisites=(
+            "Rabi parameters stored by CheckRabi, used to normalize the measured IQ data.",
+            (
+                "hpi_amplitude and hpi_duration stored by a half-pi pulse calibration such as "
+                "CreateHPIPulse."
+            ),
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
@@ -138,6 +163,7 @@ class CheckRamsey(QubexTask):
 
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -228,10 +254,7 @@ class CheckRamsey(QubexTask):
         #    and let the R2 check in TaskManager raise the error later
         if x_fit_success and y_fit_success:
             # Both succeeded - choose based on R2
-            if x_r2 is not None and y_r2 is not None:
-                use_x = x_r2 >= y_r2
-            else:
-                use_x = True  # Default to X if R2 not available
+            use_x = x_r2 >= y_r2
         elif x_fit_success:
             use_x = True
         elif y_fit_success:
@@ -300,13 +323,13 @@ class CheckRamsey(QubexTask):
             output_parameters=output_parameters, figures=figures, raw_data=raw_data
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
 
         # Apply frequency override if qubit_frequency was explicitly provided
         with self._apply_frequency_override(backend, qid):

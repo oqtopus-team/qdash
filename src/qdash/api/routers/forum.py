@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -401,11 +401,11 @@ async def forum_ai_reply_stream(
 
     async def event_generator() -> AsyncGenerator[str, None]:
         """Yield SSE-formatted events as the AI reply is generated."""
-        from qdash.copilot.config import load_copilot_config
+        from qdash.agent.config import load_agent_config
 
-        config = load_copilot_config()
+        config = load_agent_config()
         if not config.enabled:
-            yield sse_event("error", {"step": "init", "detail": "Copilot is not enabled"})
+            yield sse_event("error", {"step": "init", "detail": "Agent is not enabled"})
             return
 
         yield sse_event("status", {"step": "load_forum", "message": "Forumを読み込み中..."})
@@ -419,8 +419,10 @@ async def forum_ai_reply_stream(
         yield sse_event("status", {"step": "build_history", "message": "スレッド履歴を構築中..."})
         await asyncio.sleep(0)
 
-        conversation_history: list[dict[str, str]] = ai_context["conversation_history"]
-        actual_root_id: str = ai_context["actual_root_id"]
+        conversation_history: list[dict[str, str]] = cast(
+            "list[dict[str, str]]", ai_context["conversation_history"]
+        )
+        actual_root_id: str = cast("str", ai_context["actual_root_id"])
         conversation_history = ForumService.deduplicate_last_message(
             conversation_history,
             body.user_message,
@@ -454,7 +456,7 @@ async def forum_ai_reply_stream(
         await asyncio.sleep(0)
 
         markdown_content = ForumService.format_ai_response_as_markdown(result)
-        if not markdown_content:
+        if markdown_content is None or markdown_content == "":
             yield sse_event(
                 "error",
                 {"step": "save_reply", "detail": "AIが空の応答を返しました"},

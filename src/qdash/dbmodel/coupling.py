@@ -1,4 +1,4 @@
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -8,7 +8,7 @@ from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.lookups import user_id_for_username
 
 
 class CouplingDocument(Document):
@@ -25,22 +25,24 @@ class CouplingDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    qid: str = Field(..., description="The coupling ID")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    qid: Annotated[str, Field(description="The coupling ID")]
     status: str = Field("pending", description="The status of the coupling")
-    chip_id: str = Field(..., description="The chip ID")
-    data: dict[str, Any] = Field(..., description="The data of the coupling")
-    note: NoteModel = Field(
-        default_factory=NoteModel,
-        description="Free-form user note attached to this coupling",
-    )
-    metric_notes: dict[str, NoteModel] = Field(
-        default_factory=dict,
-        description="Per-metric notes keyed by metric_key",
-    )
-    system_info: SystemInfoModel = Field(..., description="The system information")
+    chip_id: Annotated[str, Field(description="The chip ID")]
+    data: Annotated[dict[str, Any], Field(description="The data of the coupling")]
+    note: Annotated[
+        NoteModel,
+        Field(
+            default_factory=NoteModel, description="Free-form user note attached to this coupling"
+        ),
+    ]
+    metric_notes: Annotated[
+        dict[str, NoteModel],
+        Field(default_factory=dict, description="Per-metric notes keyed by metric_key"),
+    ]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -86,11 +88,11 @@ class CouplingDocument(Document):
             query = {"project_id": project_id, "qid": qid, "chip_id": chip_id}
         else:
             query = {"username": username, "qid": qid, "chip_id": chip_id}
-        coupling_doc = cls.find_one(query).run()
+        coupling_doc = cast("CouplingDocument | None", cls.find_one(query).run())
 
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
-        coupling_doc.user_id = cls._user_id_for_username(username)
+        coupling_doc.user_id = user_id_for_username(username)
         coupling_doc.username = username
         coupling_doc.data = CouplingDocument.merge_calib_data(coupling_doc.data, output_parameters)
         coupling_doc.system_info.update_time()
@@ -122,13 +124,13 @@ class CouplingDocument(Document):
             if project_id is not None
             else {"username": username, "qid": qid, "chip_id": chip_id}
         )
-        coupling_doc = cls.find_one(query).run()
+        coupling_doc = cast("CouplingDocument | None", cls.find_one(query).run())
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
         if parameter_name not in coupling_doc.data:
             raise ValueError(f"Parameter {parameter_name} not found for coupling {qid}")
 
-        coupling_doc.user_id = cls._user_id_for_username(username)
+        coupling_doc.user_id = user_id_for_username(username)
         coupling_doc.username = username
         coupling_doc.data.pop(parameter_name)
         coupling_doc.system_info.update_time()
@@ -148,14 +150,11 @@ class CouplingDocument(Document):
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "CouplingDocument":
         """Update the CouplingDocument's status."""
-        coupling_doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
+        coupling_doc = cast(
+            "CouplingDocument | None", cls.find_one({"qid": qid, "chip_id": chip_id}).run()
+        )
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
         coupling_doc.status = status
         coupling_doc.save()
         return coupling_doc
-
-    @staticmethod
-    def _user_id_for_username(username: str) -> str | None:
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None

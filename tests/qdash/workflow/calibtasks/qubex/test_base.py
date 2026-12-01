@@ -5,6 +5,7 @@ from typing import Any, ClassVar, cast
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterModel as ParameterModel
 from qdash.datamodel.task import InputParameterSpec
@@ -24,9 +25,11 @@ class ConcreteQubexTask(QubexTask):
     name: str = "TestTask"
     task_type: str = "qubit"
 
+    @override
     def run(self, backend: Any, qid: str) -> RunResult:
         return RunResult(raw_result={})
 
+    @override
     def postprocess(self, backend: Any, qid: str, result: RunResult) -> None:
         pass
 

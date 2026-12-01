@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.calibration_pipeline import BRINGUP_METRICS
 from qdash.datamodel.one_qubit_execution_mode import (
@@ -35,7 +36,7 @@ from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import CalibSession
+    from qdash.workflow.service._internal.session import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -92,9 +93,11 @@ class BringUp(CalibrationStep):
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "bringup"
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         """The calls, with ``resonator_assignment_order`` on resonator spectroscopy.
 
@@ -117,12 +120,14 @@ class BringUp(CalibrationStep):
         )
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"bringup"}
 
+    @override
     def execute(
         self,
-        session: CalibSession,
+        session: ExecutionRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -186,7 +191,7 @@ class BringUp(CalibrationStep):
 
     def _execute_direct(
         self,
-        session: CalibSession,
+        session: ExecutionRuntime,
         qids: list[str],
         plan: StepCalls | None = None,
     ) -> dict[str, Any]:

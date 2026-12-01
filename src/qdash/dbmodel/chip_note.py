@@ -6,7 +6,7 @@ cool-down without overwriting chip-wide metadata.
 """
 
 from datetime import datetime
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -19,20 +19,27 @@ from qdash.datamodel.system_info import SystemInfoModel
 class ChipNoteDocument(Document):
     """Current pinned summary for one chip in one operational scope."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    chip_id: str = Field(..., description="Chip identifier")
-    note: NoteModel = Field(default_factory=NoteModel, description="Current note value")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    chip_id: Annotated[str, Field(description="Chip identifier")]
+    note: Annotated[NoteModel, Field(default_factory=NoteModel, description="Current note value")]
 
-    scope_type: str = Field(..., description="cooldown | time_range | global")
-    scope_key: str = Field(..., description="Stable key unique within the scope")
-    cooldown_id: str | None = Field(default=None, description="Cooldown identifier if known")
-    scope_started_at: datetime | None = Field(default=None, description="Scope start time in UTC")
-    scope_ended_at: datetime | None = Field(default=None, description="Scope end time in UTC")
-    scope_source: str = Field(..., description="How the scope was resolved")
+    scope_type: Annotated[str, Field(description="cooldown | time_range | global")]
+    scope_key: Annotated[str, Field(description="Stable key unique within the scope")]
+    cooldown_id: Annotated[
+        str | None, Field(default=None, description="Cooldown identifier if known")
+    ]
+    scope_started_at: Annotated[
+        datetime | None, Field(default=None, description="Scope start time in UTC")
+    ]
+    scope_ended_at: Annotated[
+        datetime | None, Field(default=None, description="Scope end time in UTC")
+    ]
+    scope_source: Annotated[str, Field(description="How the scope was resolved")]
 
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="Created/updated timestamps"
-    )
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="Created/updated timestamps"),
+    ]
 
     class Settings:
         """Settings for the document."""

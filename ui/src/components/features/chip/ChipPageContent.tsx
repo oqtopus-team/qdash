@@ -33,6 +33,7 @@ import { PageContainer } from "@/components/ui/PageContainer";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
+import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
 import { ChipPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useProject } from "@/contexts/ProjectContext";
@@ -101,7 +102,21 @@ export function ChipPageContent() {
     projectId !== null &&
     searchParams.get("project") === projectId;
 
-  const [gridSize, setGridSize] = useState<number>(8);
+  // Use lightweight endpoints (~0.3KB vs ~300KB with embedded data)
+  const { data: chipData } = useGetChip(selectedChip, {
+    query: { enabled: !!selectedChip },
+  });
+
+  // Get topology config to check if MUX is enabled
+  const topologyId =
+    chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`;
+  const { hasMux = true } = useTopologyConfig(topologyId) ?? {};
+
+  const chipSize = chipData?.data?.size;
+  const gridSize = chipSize ? Math.sqrt(chipSize) : 8;
+  // A MUX view kept in the URL falls back to the default qubit view on a topology without MUXes.
+  const activeViewMode = !hasMux && viewMode === "mux" ? "1q" : viewMode;
+
   const [isEvaluateOpen, setIsEvaluateOpen] = useState(false);
   const selectedDate = useMemo(() => {
     if (selectedCooldownId || hasTimeRangeParams) return dateTimeLocalToDateKey(endDate);
@@ -114,31 +129,24 @@ export function ChipPageContent() {
   // request can offer the entities with a result to pick from.
   const qubitResults = useQubitTaskResults({
     chipId: selectedChip,
-    task: viewMode === "1q" ? selectedTask : "",
+    task: activeViewMode === "1q" ? selectedTask : "",
     selectedDate,
     startAt: taskResultStartAt,
     endAt: taskResultEndAt,
   });
   const couplingResults = useCouplingTaskResults({
     chipId: selectedChip,
-    task: viewMode === "2q" ? selectedTask : "",
+    task: activeViewMode === "2q" ? selectedTask : "",
     selectedDate,
     startAt: taskResultStartAt,
     endAt: taskResultEndAt,
   });
-  const evaluationResults = (viewMode === "2q" ? couplingResults : qubitResults).data?.data?.result;
+  const evaluationResults = (activeViewMode === "2q" ? couplingResults : qubitResults).data?.data
+    ?.result;
   const evaluationTargetList = useMemo(
     () => evaluationTargets(evaluationResults),
     [evaluationResults],
   );
-
-  // Use lightweight endpoints (~0.3KB vs ~300KB with embedded data)
-  const { data: chipData } = useGetChip(selectedChip, { query: { enabled: !!selectedChip } });
-
-  // Get topology config to check if MUX is enabled
-  const topologyId =
-    chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`;
-  const { hasMux = true } = useTopologyConfig(topologyId) ?? {};
 
   const [isCreateChipModalOpen, setIsCreateChipModalOpen] = useState(false);
   const openJourneyCreateChip = useCallback(() => setIsCreateChipModalOpen(true), []);
@@ -179,19 +187,6 @@ export function ChipPageContent() {
     journey.leavingForGuide,
   ]);
 
-  useEffect(() => {
-    if (chipData?.data?.size) {
-      setGridSize(Math.sqrt(chipData.data.size));
-    }
-  }, [chipData?.data?.size]);
-
-  // Reset viewMode to "grid" if MUX is disabled but viewMode is "mux"
-  useEffect(() => {
-    if (!hasMux && viewMode === "mux") {
-      setViewMode("grid");
-    }
-  }, [hasMux, viewMode, setViewMode]);
-
   const [expandedMuxes, setExpandedMuxes] = useState<{
     [key: string]: boolean;
   }>({});
@@ -206,9 +201,6 @@ export function ChipPageContent() {
     setIsCreateChipModalOpen(false);
     journey.onCreateChipClosed();
   };
-
-  // Track previous date to distinguish modal navigation from external navigation
-  const [previousDate, setPreviousDate] = useState(selectedDate);
 
   // Get task file settings to determine default backend
   const { data: taskFileSettings } = useGetTaskFileSettings();
@@ -237,7 +229,7 @@ export function ChipPageContent() {
     const taskList = taskInfoData?.data?.tasks || [];
 
     // Only set defaults if no task is selected or if the current task doesn't match the view mode
-    if (viewMode === "2q" && taskList.length > 0) {
+    if (activeViewMode === "2q" && taskList.length > 0) {
       const availableTasks = taskList.filter((task: TaskInfo) => task.task_type === "coupling");
       // Check if current task is valid for 2q view
       const currentTaskValid = availableTasks.some((task: TaskInfo) => task.name === selectedTask);
@@ -252,17 +244,27 @@ export function ChipPageContent() {
           setSelectedTask(availableTasks[0].name);
         }
       }
-    } else if (viewMode === "1q" && taskList.length > 0) {
+    } else if (activeViewMode === "1q" && taskList.length > 0) {
       const availableTasks = taskList.filter((task: TaskInfo) => task.task_type === "qubit");
       // Check if current task is valid for 1q view
       const currentTaskValid = availableTasks.some((task: TaskInfo) => task.name === selectedTask);
 
-      if (!currentTaskValid && !selectedTask) {
-        // Only set default if no task is selected
-        setSelectedTask("CheckRabi");
+      // A coupling task can remain selected when a chip without MUXes falls back from the
+      // MUX view to 1q; replace it as well as an empty selection.
+      const isCouplingTask = taskList.some(
+        (task: TaskInfo) => task.name === selectedTask && task.task_type === "coupling",
+      );
+
+      if (!currentTaskValid && (!selectedTask || isCouplingTask)) {
+        const hasCheckRabi = availableTasks.some((task: TaskInfo) => task.name === "CheckRabi");
+        const fallbackTask =
+          hasCheckRabi || !isCouplingTask ? "CheckRabi" : availableTasks[0]?.name;
+        if (fallbackTask) {
+          setSelectedTask(fallbackTask);
+        }
       }
     }
-  }, [viewMode, taskInfoData?.data?.tasks, isInitialized, selectedTask, setSelectedTask]);
+  }, [activeViewMode, taskInfoData?.data?.tasks, isInitialized, selectedTask, setSelectedTask]);
   const {
     data: muxData,
     isLoading: isLoadingMux,
@@ -274,17 +276,6 @@ export function ChipPageContent() {
       staleTime: 30000, // 30 seconds
     },
   });
-
-  // Reset modal only when date changes externally (not from modal navigation)
-  React.useEffect(() => {
-    if (previousDate !== selectedDate && !selectedTaskInfo) {
-      // External navigation - no modal open, safe to update
-      setPreviousDate(selectedDate);
-    } else if (previousDate !== selectedDate && selectedTaskInfo) {
-      // Date changed while modal is open - update previous date but keep modal
-      setPreviousDate(selectedDate);
-    }
-  }, [selectedDate, selectedTaskInfo, previousDate]);
 
   // Update modal data with debounce to prevent race conditions
   React.useEffect(() => {
@@ -409,7 +400,7 @@ export function ChipPageContent() {
 
   // Get tasks based on view mode
   const filteredTasks = (taskInfoData?.data?.tasks || []).filter((task: TaskInfo) => {
-    if (viewMode === "2q") {
+    if (activeViewMode === "2q") {
       return task.task_type === "coupling";
     }
     return task.task_type === "qubit";
@@ -487,29 +478,16 @@ export function ChipPageContent() {
             className="mb-0"
           />
 
-          {/* View Mode Tabs */}
-          <div className="tabs tabs-boxed bg-base-200 w-fit">
-            <button
-              className={`tab ${viewMode === "1q" ? "tab-active" : ""}`}
-              onClick={() => setViewMode("1q")}
-            >
-              Qubit
-            </button>
-            <button
-              className={`tab ${viewMode === "2q" ? "tab-active" : ""}`}
-              onClick={() => setViewMode("2q")}
-            >
-              Coupling
-            </button>
-            {hasMux && (
-              <button
-                className={`tab ${viewMode === "mux" ? "tab-active" : ""}`}
-                onClick={() => setViewMode("mux")}
-              >
-                MUX View
-              </button>
-            )}
-          </div>
+          <ViewSwitch
+            ariaLabel="Chip view"
+            value={activeViewMode}
+            onValueChange={setViewMode}
+            items={[
+              { value: "1q", label: "Qubit" },
+              { value: "2q", label: "Coupling" },
+              ...(hasMux ? [{ value: "mux" as const, label: "MUX View" }] : []),
+            ]}
+          />
 
           {/* Selection Controls */}
           <div
@@ -541,7 +519,7 @@ export function ChipPageContent() {
                     tasks={filteredTasks}
                     selectedTask={selectedTask}
                     onTaskSelect={setSelectedTask}
-                    disabled={viewMode === "mux"}
+                    disabled={activeViewMode === "mux"}
                   />
                 </PageFiltersBar.Item>
                 {canEdit && (
@@ -550,7 +528,7 @@ export function ChipPageContent() {
                       type="button"
                       className="btn btn-sm btn-outline"
                       onClick={() => setIsEvaluateOpen(true)}
-                      disabled={!selectedChip || !selectedTask || viewMode === "mux"}
+                      disabled={!selectedChip || !selectedTask || activeViewMode === "mux"}
                       title="Evaluate the latest result of this task for every qubit or coupling with the calibration evaluation model"
                     >
                       <Bot data-icon="inline-start" />
@@ -611,7 +589,7 @@ export function ChipPageContent() {
               </svg>
               <span>Select a chip to view data</span>
             </div>
-          ) : viewMode === "1q" ? (
+          ) : activeViewMode === "1q" ? (
             <QubitGrid
               chipId={selectedChip}
               topologyId={
@@ -624,7 +602,7 @@ export function ChipPageContent() {
               gridSize={gridSize}
               onDateChange={setSelectedDate}
             />
-          ) : viewMode === "2q" ? (
+          ) : activeViewMode === "2q" ? (
             <CouplingGrid
               chipId={selectedChip}
               topologyId={
@@ -815,6 +793,7 @@ export function ChipPageContent() {
       <CreateChipModal
         isOpen={isCreateChipModalOpen}
         onClose={closeCreateChipModal}
+        existingChipIds={projectChips?.map((chip) => chip.chip_id) ?? []}
         guidedByJourney={journey.adoptsCreatedChip}
         captureSubmission={journey.captureCreateSubmission}
         onSuccess={(chipId, _config, submission) => {
@@ -826,19 +805,19 @@ export function ChipPageContent() {
         }}
       />
 
-      {selectedChip && selectedTask && viewMode !== "mux" && (
+      {selectedChip && selectedTask && activeViewMode !== "mux" && (
         <EvaluationRequestModal
           isOpen={isEvaluateOpen}
           onClose={() => setIsEvaluateOpen(false)}
           scope={{
             chipId: selectedChip,
             taskName: selectedTask,
-            entityType: viewMode === "2q" ? "coupling" : "qubit",
+            entityType: activeViewMode === "2q" ? "coupling" : "qubit",
             date: selectedDate && selectedDate !== "latest" ? selectedDate : null,
             targets: evaluationTargetList,
             trigger: "bulk",
           }}
-          scopeLabel={`${viewMode === "2q" ? "all couplings" : "all qubits"} on ${selectedChip}`}
+          scopeLabel={`${activeViewMode === "2q" ? "all couplings" : "all qubits"} on ${selectedChip}`}
         />
       )}
 

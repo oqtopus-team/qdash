@@ -105,7 +105,7 @@ class AuthService:
         logger.debug(f"Admin {admin_username} creating user: {user_data.username}")
 
         existing_user = self._user_repo.find_by_username(user_data.username)
-        if existing_user:
+        if existing_user is not None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Username already registered",
@@ -211,7 +211,7 @@ class AuthService:
 
         new_hashed_password = get_password_hash(password_data.new_password)
         user_doc = self._user_repo.find_by_username(username)
-        if user_doc:
+        if user_doc is not None:
             user_doc.hashed_password = new_hashed_password
             user_doc.must_change_password = False
             self._user_repo.save(user_doc)
@@ -230,7 +230,7 @@ class AuthService:
     ) -> UserDocument:
         """Update profile fields owned by the current user."""
         user_doc = self._user_repo.find_by_username(username)
-        if not user_doc:
+        if user_doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="User not found",
@@ -274,7 +274,7 @@ class AuthService:
         )
 
         user_doc = self._user_repo.find_by_username(password_data.username)
-        if not user_doc:
+        if user_doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{password_data.username}' not found",

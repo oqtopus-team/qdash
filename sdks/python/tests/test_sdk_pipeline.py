@@ -8,12 +8,17 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from qdash.client.services.models import (
+from qdash.sdk.pipeline import (
     CalibrationPipelineSpec,
+    CustomOneQubit,
     OneQubitCheckStep,
+    Pipeline,
     PipelineTargets,
+    Qubits,
+    TaskCall,
+    sweep,
+    to_spec,
 )
-from qdash.sdk.pipeline import CustomOneQubit, Pipeline, Qubits, TaskCall, sweep, to_spec
 
 TIME_RANGE = sweep.logspace(math.log10(300), math.log10(500_000), 51)
 
@@ -152,7 +157,7 @@ def test_optional_spec_fields_reject_none(field: str) -> None:
     with pytest.raises(ValidationError, match=field):
         Pipeline(targets=Qubits(["0"]), steps=[{"type": "OneQubitCheck"}], **options)
     with pytest.raises(ValidationError, match="exclude_qids"):
-        PipelineTargets(mux_ids=[0], exclude_qids=None)  # type: ignore[arg-type]
+        PipelineTargets(mux_ids=[0], exclude_qids=None)  # ty: ignore[invalid-argument-type]
 
 
 def test_server_only_rules_are_not_checked_locally() -> None:
@@ -175,7 +180,7 @@ def test_qubits_needs_a_list_of_ids() -> None:
 
 def test_to_spec_rejects_other_types() -> None:
     with pytest.raises(TypeError):
-        to_spec(["not", "a", "spec"])  # type: ignore[arg-type]
+        to_spec(["not", "a", "spec"])  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
@@ -200,7 +205,7 @@ def test_sweeps_reject_invalid_arguments() -> None:
     with pytest.raises(ValueError, match="step"):
         sweep.arange(0, 1, 0)
     with pytest.raises(TypeError):
-        sweep.range(0, 1.5, 1)  # type: ignore[arg-type]
+        sweep.range(0, 1.5, 1)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
         sweep.logspace(True, 2, 3)
     with pytest.raises(ValueError, match="at least one"):
@@ -210,8 +215,10 @@ def test_sweeps_reject_invalid_arguments() -> None:
 def test_string_literals_match_the_generated_enums() -> None:
     from typing import get_args
 
-    from qdash.client.services import models
+    from qdash.sdk._generated import _authoring as models
     from qdash.sdk.pipeline import OneQubitExecutionMode, OnFailure
 
-    assert set(get_args(OneQubitExecutionMode)) == {mode.value for mode in models.ExecutionMode}
+    modes = models.CustomOneQubitStep.model_fields["execution_mode"].annotation
+    assert isinstance(modes, type)
+    assert set(get_args(OneQubitExecutionMode)) == {mode.value for mode in modes}
     assert set(get_args(OnFailure)) == {value.value for value in models.OnFailure}
