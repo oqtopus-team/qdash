@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -427,8 +427,7 @@ def test_series_and_scalar_panels_need_compatible_views(test_client, init_db, ru
             "/dashboards", json={"name": "Bad", "panels": [panel]}, headers=owner
         )
         assert response.status_code == 422, response.text
-        detail: str = response.json()["detail"]
-        return detail
+        return cast("str", response.json()["detail"])
 
     assert "set view to 'timeseries'" in rejected(trend_panel(view="map"))
     assert "returns a time series" in rejected(trend_panel(view="table"))

@@ -37,15 +37,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from qdash.datamodel.task_invocation import TaskInvocation
+    from qdash.repository import MongoExecutionRepository, MongoTaskResultHistoryRepository
     from qdash.repository.protocols import (
         ExecutionCounterRepository,
         ExecutionLockRepository,
     )
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step, StepContext
     from qdash.workflow.service.steps.base import TransformStep
     from qdash.workflow.service.targets import Target
@@ -97,6 +99,10 @@ from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 logger = logging.getLogger(__name__)
 
+# Progressive backoff (seconds) between passes that finalize tasks Dask workers
+# may still be writing.
+_FINALIZE_RETRY_DELAYS = (0.5, 1, 2, 3, 5)
+
 
 def _with_settings(
     invocation: TaskInvocation | None, settings: dict[str, Any]
@@ -146,7 +152,7 @@ class SessionRepositories:
 
     lock_repo: ExecutionLockRepository | None = None
     counter_repo: ExecutionCounterRepository | None = None
-    execution_repo: Any | None = None
+    execution_repo: MongoExecutionRepository | None = None
 
 
 class ExecutionRuntime:
@@ -374,7 +380,8 @@ class ExecutionRuntime:
             self._lock_execution_id = (
                 f"flow:{flow_run_id}"
                 if self._pipeline_active
-                and flow_run_id
+                and flow_run_id is not None
+                and flow_run_id != ""
                 and claimed_execution_id is None
                 and not supplied_execution_id
                 else self.execution_id
@@ -519,7 +526,7 @@ class ExecutionRuntime:
         """The note of an Execution this session opens: settings note, flow run, run
         identity and reservation."""
         note = dict(self.note or {})
-        if flow_run_id:
+        if flow_run_id is not None and flow_run_id != "":
             note["flow_run_id"] = flow_run_id
         if not self.is_worker:
             # Every owned step execution names its calibration session and run.
@@ -864,47 +871,14 @@ class ExecutionRuntime:
             message: Failure message to set on stale tasks
 
         """
-        if self.execution_service is None or self.execution_id is None:
-            return
-
-        project_id = self.execution_service.project_id
-        if project_id is None:
-            return
-
-        try:
-            from qdash.repository import MongoTaskResultHistoryRepository
-
-            repo = MongoTaskResultHistoryRepository()
-
-            # Progressive backoff delays (in seconds) to handle MongoDB write latency
-            # from Dask workers. Starts short to minimize latency in the common case,
-            # then increases to handle slower edge cases.
-            retry_delays = [0.5, 1, 2, 3, 5]
-
-            for attempt, delay in enumerate(retry_delays):
-                count = repo.finalize_running_tasks(
-                    project_id=project_id,
-                    execution_id=self.execution_id,
-                    message=message,
-                )
-                if count > 0:
-                    logger.warning(
-                        f"[attempt {attempt + 1}/{len(retry_delays)}] "
-                        f"Finalized {count} stale task(s) still in RUNNING status "
-                        f"for execution {self.execution_id}"
-                    )
-                    if attempt < len(retry_delays) - 1:
-                        # Wait before re-checking in case more tasks
-                        # are still being written by Dask workers
-                        time.sleep(delay)
-                else:
-                    if attempt == 0:
-                        logger.info(
-                            f"All tasks in terminal state for execution {self.execution_id}"
-                        )
-                    break
-        except Exception as e:
-            logger.warning(f"Failed to finalize stale running tasks: {e}")
+        self._finalize_tasks_with_retry(
+            logger,
+            lambda repo, project_id, execution_id: repo.finalize_running_tasks(
+                project_id=project_id, execution_id=execution_id, message=message
+            ),
+            finalized="Finalized {count} stale task(s) still in RUNNING status",
+            failure="Failed to finalize stale running tasks",
+        )
 
     def _finalize_tasks_on_cancel(
         self,
@@ -921,6 +895,37 @@ class ExecutionRuntime:
             message: Cancellation message to set on tasks
 
         """
+        self._finalize_tasks_with_retry(
+            logger,
+            lambda repo, project_id, execution_id: repo.finalize_tasks_on_cancel(
+                project_id=project_id, execution_id=execution_id, message=message
+            ),
+            finalized="Cancelled {count} non-terminal task(s)",
+            failure="Failed to finalize tasks on cancel",
+        )
+
+    def _finalize_tasks_with_retry(
+        self,
+        logger: Any,
+        finalize: Callable[[MongoTaskResultHistoryRepository, str, str], int],
+        *,
+        finalized: str,
+        failure: str,
+    ) -> None:
+        """Run a task finalization until it finds no task left to finalize.
+
+        Dask workers may still be writing a task's final status, so each pass
+        that finalizes tasks waits with progressive backoff and checks again.
+        Delays start short to minimize latency in the common case, then
+        increase to handle slower edge cases. Errors are logged, not raised.
+
+        Args:
+            logger: Logger instance for output
+            finalize: Marks this execution's matching tasks and returns their count
+            finalized: Log message for a pass that finalized ``{count}`` tasks
+            failure: Log message prefix when finalization raises
+
+        """
         if self.execution_service is None or self.execution_id is None:
             return
 
@@ -932,22 +937,19 @@ class ExecutionRuntime:
             from qdash.repository import MongoTaskResultHistoryRepository
 
             repo = MongoTaskResultHistoryRepository()
-
-            retry_delays = [0.5, 1, 2, 3, 5]
+            retry_delays = _FINALIZE_RETRY_DELAYS
 
             for attempt, delay in enumerate(retry_delays):
-                count = repo.finalize_tasks_on_cancel(
-                    project_id=project_id,
-                    execution_id=self.execution_id,
-                    message=message,
-                )
+                count = finalize(repo, project_id, self.execution_id)
                 if count > 0:
                     logger.warning(
                         f"[attempt {attempt + 1}/{len(retry_delays)}] "
-                        f"Cancelled {count} non-terminal task(s) "
+                        f"{finalized.format(count=count)} "
                         f"for execution {self.execution_id}"
                     )
                     if attempt < len(retry_delays) - 1:
+                        # Wait before re-checking in case more tasks
+                        # are still being written by Dask workers
                         time.sleep(delay)
                 else:
                     if attempt == 0:
@@ -956,7 +958,7 @@ class ExecutionRuntime:
                         )
                     break
         except Exception as e:
-            logger.warning(f"Failed to finalize tasks on cancel: {e}")
+            logger.warning(f"{failure}: {e}")
 
     def _sync_backend_params_before_push(self, logger: Any) -> GitHubPushConfig:
         """Sync recent calibration results into backend YAML params prior to GitHub push.
@@ -1397,7 +1399,7 @@ class ExecutionRuntime:
     @contextlib.contextmanager
     def owned_execution(
         self, qids: list[str], *, connect_backend: bool = True
-    ) -> Iterator[ExecutionRuntime]:
+    ) -> Generator[ExecutionRuntime, None, None]:
         """Open this owner's Execution for ``qids`` and close it however the block ends.
 
         Success completes the Execution (chip history, GitHub push). An exception
@@ -1417,7 +1419,7 @@ class ExecutionRuntime:
             raise
 
     @contextlib.contextmanager
-    def transform_execution(self) -> Iterator[ExecutionService]:
+    def transform_execution(self) -> Generator[ExecutionService, None, None]:
         """Record a transform step in its own Execution, without hardware.
 
         Opens the step's Execution under the next execution ID (the reserved one
@@ -1523,8 +1525,17 @@ class ExecutionRuntime:
         self.execution_id = None
         self.settings = settings
 
-    def run_pipeline(self, targets: Target, steps: Sequence[Step]) -> dict[str, Any]:
+    def run_pipeline(
+        self,
+        targets: Target,
+        steps: Sequence[Step],
+        *,
+        approved_plan: ApprovedPlanCheck | None = None,
+    ) -> dict[str, Any]:
         """Reserve the whole plan, then run every step it reaches in its own Execution.
+
+        ``approved_plan`` checks a run started from a stored plan against that plan once its
+        targets and steps are resolved, before anything is reserved or measured.
 
         Calibration steps open their Execution with :meth:`owned_execution`;
         transform steps with :meth:`transform_execution`, which records the
@@ -1566,6 +1577,14 @@ class ExecutionRuntime:
             # reserved or measured, so a bad round fails the run up front.
             for step in pipeline:
                 step.preflight(self)
+            if approved_plan is not None:
+                approved_plan(
+                    targets=targets,
+                    qids=qids,
+                    steps=list(pipeline),
+                    default_run_parameters=self.default_run_parameters,
+                    task_parameters=self.task_parameters,
+                )
             calibration_plan = self.calibration_plan(list(pipeline))
             self.plan_digest = calibration_plan["digest"]
             # Resolved before anything is reserved, named after the whole pipeline.
@@ -1586,6 +1605,7 @@ class ExecutionRuntime:
             ctx.candidate_qids = qids
             keys = plan_step_keys(list(pipeline))
             transform_results: dict[str, dict[str, Any]] = {}
+            has_flow_name = pipeline_flow_name is not None and pipeline_flow_name != ""
 
             for i, step in enumerate(pipeline):
                 run_logger.info(f"Step {i + 1}/{len(pipeline)}: {step.name}")
@@ -1610,9 +1630,7 @@ class ExecutionRuntime:
                 if not transform:
                     step_note["step_id"] = getattr(step, "resolved_step_id", step.name)
                 step_settings = base_settings.with_metadata(
-                    flow_name=(
-                        f"{pipeline_flow_name}_{step.name}" if pipeline_flow_name else step.name
-                    ),
+                    flow_name=f"{pipeline_flow_name}_{step.name}" if has_flow_name else step.name,
                     note=step_note,
                 )
                 if i:
@@ -1723,7 +1741,7 @@ class ExecutionRuntime:
 
 
 @contextlib.contextmanager
-def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Iterator[ExecutionRuntime]:
+def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRuntime, None, None]:
     """Run as an isolated worker of ``spec``'s owner for ``qids``.
 
     The worker inherits every measurement setting and the MUX mapping of its

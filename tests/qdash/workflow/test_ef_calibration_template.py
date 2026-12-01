@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -15,6 +16,9 @@ from tests.qdash.workflow.calibration_session_fake import (
     install_fake_session,
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
+
+if TYPE_CHECKING:
+    from qdash.workflow.templates.ef_calibration import ConfigurationMode
 
 ef_calibration_module = importlib.import_module("qdash.workflow.templates.ef_calibration")
 
@@ -75,7 +79,7 @@ def test_ef_calibration_forwards_context_and_shared_defaults() -> None:
 
 
 @pytest.mark.parametrize("configuration_mode", ["ge-ef-cr", "ge-ef-fh"])
-def test_ef_calibration_calls_carry_their_settings(configuration_mode: str) -> None:
+def test_ef_calibration_calls_carry_their_settings(configuration_mode: ConfigurationMode) -> None:
     result = ef_calibration_module.ef_calibration(
         username="alice",
         chip_id="64Q",

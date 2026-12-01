@@ -7,6 +7,9 @@ Use the shared components and styling rules so new features fit the rest of QDas
 Keep routes thin and rendering in named `*PageContent` components. Use the locations in
 [UI Architecture](./architecture.md#responsibility-boundaries); never edit generated clients or
 schemas. Reuse `TaskResultPreviewSidebar` for result previews.
+Split a component before it grows past about 800 to 1,000 lines: move data and interaction
+logic into hooks and sections into subcomponents under the feature's folder in
+`ui/src/components/features/`.
 
 ## Name and Export Modules
 
@@ -18,9 +21,14 @@ Use established aliases: `@/contexts`, `@/hooks/url-state`, `@/lib/utils`, `@/cl
 
 Follow [state ownership](./architecture.md#state-ownership). DaisyUI provides visual components;
 shared Radix wrappers provide focus, dismissal, portals, and keyboard behavior. Reuse the root
-`TooltipProvider`. Navigation links need clear labels, not tooltips repeating their destinations.
+`TooltipProvider`. Navigation links need clear labels. In the collapsed desktop sidebar, show
+those labels in tooltips on hover and keyboard focus; omit them when labels are visible or in
+the mobile More sheet.
 Chat links alone use `LinkHoverCardProvider`; external links are described without fetching them.
 Inline autocomplete keeps focus in its text field and uses combobox/listbox semantics.
+Compute values that follow from props, URL state, or query data during render. Do not copy them
+into `useState` and resync with `useEffect`; the copy lags a render and drifts when a source
+changes.
 
 ## Set Type with Three Sizes and Two Weights
 
@@ -48,6 +56,10 @@ Use borders and spacing, not gradients, glow, hover lifts, or decorative animati
 Theme tokens own corner radii: `--radius-field` for controls and `--radius-box` for panels.
 Do not override button radii or use obsolete DaisyUI 4 color variables.
 Use semantic status colors and reserve primary emphasis for an action or selection.
+DaisyUI switches themes with `data-theme`, not Tailwind's `dark:` variant, so light-only classes
+such as `bg-red-50` or `text-amber-800` stay light in dark themes. Use semantic tokens
+(`bg-error/10`, `text-success`) or a translucent tint with `text-base-content`, such as
+`bg-amber-500/15 text-base-content`.
 Render target IDs with `QubitTile` and icons with Lucide, not emoji.
 
 ## Space Icon Buttons Optically

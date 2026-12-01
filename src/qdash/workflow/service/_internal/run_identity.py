@@ -88,7 +88,7 @@ def calibration_note(
             raise RunMismatch(
                 f"Flow run {flow_run_id} cannot change its recorded owner between steps"
             )
-        return dict(cached) if cached else {}
+        return dict(cached) if cached is not None else {}
 
     value = (getattr(flow_run, "context", None) or {}).get(RUN_CONTEXT_KEY)
     if isinstance(value, dict) and value.get(UNGROUPED_MARKER):

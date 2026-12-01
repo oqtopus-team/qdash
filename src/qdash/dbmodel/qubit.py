@@ -1,4 +1,4 @@
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -7,8 +7,8 @@ from pymongo import ASCENDING, IndexModel
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
-from qdash.dbmodel.user import UserDocument
 
 
 class QubitDocument(Document):
@@ -25,22 +25,25 @@ class QubitDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    qid: str = Field(..., description="The qubit ID")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    qid: Annotated[str, Field(description="The qubit ID")]
     status: str = Field("pending", description="The status of the qubit")
-    chip_id: str = Field(..., description="The chip ID")
-    data: dict[str, Any] = Field(..., description="The data of the qubit")
-    note: NoteModel = Field(
-        default_factory=NoteModel,
-        description="Free-form user note attached to this qubit",
-    )
-    metric_notes: dict[str, NoteModel] = Field(
-        default_factory=dict,
-        description="Per-metric notes keyed by metric_key (e.g. 't1', 't2_echo')",
-    )
-    system_info: SystemInfoModel = Field(..., description="The system information")
+    chip_id: Annotated[str, Field(description="The chip ID")]
+    data: Annotated[dict[str, Any], Field(description="The data of the qubit")]
+    note: Annotated[
+        NoteModel,
+        Field(default_factory=NoteModel, description="Free-form user note attached to this qubit"),
+    ]
+    metric_notes: Annotated[
+        dict[str, NoteModel],
+        Field(
+            default_factory=dict,
+            description="Per-metric notes keyed by metric_key (e.g. 't1', 't2_echo')",
+        ),
+    ]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -86,12 +89,12 @@ class QubitDocument(Document):
             query = {"project_id": project_id, "qid": qid, "chip_id": chip_id}
         else:
             query = {"username": username, "qid": qid, "chip_id": chip_id}
-        qubit_doc = cls.find_one(query).run()
+        qubit_doc = cast("QubitDocument | None", cls.find_one(query).run())
 
         if qubit_doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
         # Merge new calibration data into the existing data
-        qubit_doc.user_id = cls._user_id_for_username(username)
+        qubit_doc.user_id = user_id_for_username(username)
         qubit_doc.username = username
         qubit_doc.data = QubitDocument.merge_calib_data(qubit_doc.data, output_parameters)
         qubit_doc.system_info.update_time()
@@ -123,13 +126,13 @@ class QubitDocument(Document):
             if project_id is not None
             else {"username": username, "qid": qid, "chip_id": chip_id}
         )
-        qubit_doc = cls.find_one(query).run()
+        qubit_doc = cast("QubitDocument | None", cls.find_one(query).run())
         if qubit_doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
         if parameter_name not in qubit_doc.data:
             raise ValueError(f"Parameter {parameter_name} not found for qubit {qid}")
 
-        qubit_doc.user_id = cls._user_id_for_username(username)
+        qubit_doc.user_id = user_id_for_username(username)
         qubit_doc.username = username
         qubit_doc.data.pop(parameter_name)
         qubit_doc.system_info.update_time()
@@ -149,15 +152,10 @@ class QubitDocument(Document):
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "QubitDocument":
         """Update the QubitDocument's status."""
-        doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
+        doc = cast("QubitDocument | None", cls.find_one({"qid": qid, "chip_id": chip_id}).run())
         if doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
         doc.status = status
         doc.system_info.update_time()
         doc.save()
         return doc
-
-    @staticmethod
-    def _user_id_for_username(username: str) -> str | None:
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None

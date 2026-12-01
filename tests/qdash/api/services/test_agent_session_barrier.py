@@ -175,7 +175,10 @@ def _session(sessions: AgentSessionService, *, max_actions: int = 10) -> str:
 
 
 def _state(session_id: str) -> AgentSessionDocument:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -237,7 +240,7 @@ def _crash_before_records_are_written(monkeypatch: pytest.MonkeyPatch) -> None:
     """The request dies right after the pausing session update is persisted."""
 
     def crash(doc: AgentSessionDocument) -> None:
-        if doc.pending_intervention:
+        if doc.pending_intervention is not None and len(doc.pending_intervention) > 0:
             raise Crash("after reservation")
 
     monkeypatch.setattr(gate, "materialize_pending_intervention", crash)
@@ -753,7 +756,7 @@ def test_a_commit_reserved_before_the_pause_finishes_and_blocks_resume_meanwhile
         return write(**kwargs)
 
     monkeypatch.setattr(
-        "qdash.api.services.agent_session_service.compare_and_set_parameter", pause_during_write
+        "qdash.api.services.agent_candidate_commit.compare_and_set_parameter", pause_during_write
     )
     committed = sessions.commit_action_candidate(
         project_id=PROJECT,

@@ -194,7 +194,7 @@ def _cr_scheduler(
     scheduler._qubit_models = {
         qid: MagicMock(data={"qubit_frequency": {"value": 5.0 + int(qid) / 100}}) for qid in qids
     }
-    scheduler._load_coupling_ids = lambda: couplings  # type: ignore[method-assign]
+    scheduler._load_coupling_ids = lambda: couplings
     return scheduler
 
 

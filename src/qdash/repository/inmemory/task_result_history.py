@@ -88,7 +88,7 @@ class InMemoryTaskResultHistoryRepository:
             task_type=task.task_type,
             project_id=execution_model.project_id,
             chip_id=execution_model.chip_id,
-            qid=task.qid if hasattr(task, "qid") else "",
+            qid=getattr(task, "qid", ""),
         )
         self._history.append(entry)
 

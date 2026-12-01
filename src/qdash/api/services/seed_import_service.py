@@ -49,8 +49,6 @@ DEFAULT_SEED_PARAMETERS = [
 def _load_importable_parameter_names() -> set[str] | None:
     """Load the optional seed-import YAML allowlist as parameter names."""
     workflow_settings = ConfigLoader.load_workflow()
-    if not isinstance(workflow_settings, dict):
-        return None
     seed_import_settings = workflow_settings.get("seed_import", {})
     if not isinstance(seed_import_settings, dict):
         raise ValueError("workflow.seed_import must be a mapping")
@@ -125,7 +123,7 @@ class SeedImportService:
 
     def _user_id_for_username(self, username: str) -> str | None:
         user = self._user_repository.find_by_username(username)
-        return user.user_id if user else None
+        return user.user_id if user is not None else None
 
     def import_seeds(
         self,
@@ -181,7 +179,7 @@ class SeedImportService:
 
         """
         params_dir = self._params_dir(request.chip_id)
-        if request.parameters:
+        if request.parameters is not None and len(request.parameters) > 0:
             parameters = request.parameters
             self._validate_importable_parameters(set(parameters))
         else:
@@ -238,9 +236,12 @@ class SeedImportService:
                         continue
 
                     # Filter by qids if specified
-                    if request.qids and normalized_qid not in {
-                        self._normalize_qid(request_qid) for request_qid in request.qids
-                    }:
+                    if (
+                        request.qids is not None
+                        and len(request.qids) > 0
+                        and normalized_qid
+                        not in {self._normalize_qid(request_qid) for request_qid in request.qids}
+                    ):
                         continue
 
                     # Skip null values
@@ -339,7 +340,7 @@ class SeedImportService:
             Results of the import operation
 
         """
-        if not request.manual_data:
+        if request.manual_data is None or len(request.manual_data) == 0:
             raise ValueError("manual_data is required for MANUAL source")
         self._validate_importable_parameters(set(request.manual_data))
 
@@ -375,9 +376,12 @@ class SeedImportService:
                     continue
 
                 # Filter by qids if specified
-                if request.qids and normalized_qid not in {
-                    self._normalize_qid(request_qid) for request_qid in request.qids
-                }:
+                if (
+                    request.qids is not None
+                    and len(request.qids) > 0
+                    and normalized_qid
+                    not in {self._normalize_qid(request_qid) for request_qid in request.qids}
+                ):
                     continue
 
                 # Handle both simple values and dict with value/unit
@@ -700,7 +704,7 @@ class SeedImportService:
         available_params = self.get_available_parameters(chip_id)
 
         # Filter parameters if specified
-        if parameters:
+        if parameters is not None and len(parameters) > 0:
             param_list = [p for p in parameters if p in available_params]
         else:
             param_list = available_params
@@ -778,14 +782,14 @@ class SeedImportService:
 
         return result
 
-    def _values_equal(self, v1: Any, v2: Any, tolerance: float = 1e-9) -> bool:
+    def _values_equal(self, v1: object, v2: object, tolerance: float = 1e-9) -> bool:
         """Check if two values are equal within tolerance.
 
         Parameters
         ----------
-        v1 : Any
+        v1 : object
             First value
-        v2 : Any
+        v2 : object
             Second value
         tolerance : float
             Relative tolerance for float comparison

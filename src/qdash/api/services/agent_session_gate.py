@@ -46,7 +46,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 from enum import Enum
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
@@ -91,6 +91,11 @@ IN_FLIGHT_BACKEND_STATUSES = ("dispatching", "queued", "applying")
 UNADMITTED = (CalibrationAdmission.PENDING.value, CalibrationAdmission.REJECTED.value)
 ADMITTED_FILTER: dict[str, Any] = {"calibration_admission": {"$nin": list(UNADMITTED)}}
 OPEN_STATUS_VALUES = (AgentSessionStatus.ACTIVE.value, AgentSessionStatus.WAITING_FOR_HUMAN.value)
+
+
+def given(value: str | None) -> TypeGuard[str]:
+    """Whether an optional ID or key is set: neither None nor the empty string."""
+    return value is not None and value != ""
 
 
 def to_bson(value: Any) -> Any:
@@ -188,7 +193,7 @@ def materialize_pending_intervention(doc: AgentSessionDocument) -> None:
     cleared only while it still names the same intervention.
     """
     pending = doc.pending_intervention
-    if not pending:
+    if pending is None or len(pending) == 0:
         return
     intervention_id = _write_pending_records(doc.session_id, pending)
     if intervention_id is None:
@@ -248,7 +253,7 @@ def materialize_pending_action(doc: AgentSessionDocument) -> None:
     submissions until it is resolved.
     """
     pending = doc.pending_action
-    if not pending:
+    if pending is None or len(pending) == 0:
         return
     action_id = pending.get("action_id")
     if not action_id:
@@ -353,7 +358,7 @@ def settle_calibration_admission(doc: AgentSessionDocument) -> None:
     if doc.calibration_admission != CalibrationAdmission.PENDING:
         return
     reservation_id = doc.calibration_reservation_id
-    if not reservation_id or not doc.calibration_session_id:
+    if not given(reservation_id) or not given(doc.calibration_session_id):
         return
     parent = CalibrationSessionDocument.find_one(
         {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
@@ -393,12 +398,25 @@ def admission_refusal(session: AgentSessionDocument) -> None:
         )
 
 
+def operation_refusal(session: AgentSessionDocument) -> None:
+    """Refuse an operation of a session that is not active or whose admission is not granted."""
+    if session.status != AgentSessionStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Agent session is not active: {session.status.value}",
+        )
+    admission_refusal(session)
+
+
 def load_agent_session(project_id: str, session_id: str) -> AgentSessionDocument:
     """Load a session, finish records a crash left half written, and apply its expiry.
 
     A ``pending`` calibration admission is decided first, from the calibration session.
     """
-    doc = AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run(),
+    )
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

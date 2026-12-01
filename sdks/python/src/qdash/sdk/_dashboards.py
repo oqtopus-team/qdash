@@ -10,10 +10,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, body, read_options
 from qdash.sdk.dashboard import Dashboard, MetricScriptError, Script, ScriptMetric, Visibility
 
 if TYPE_CHECKING:
+    import builtins
+
     from qdash.sdk._config import QDashConfig
     from qdash.sdk._generated.client import QDashApi
     from qdash.sdk._generated.types.dashboard_response import DashboardResponse
@@ -60,7 +64,8 @@ class SavedScript:
     def valid(self) -> bool:
         """Whether the bound revision validated, so its metrics can back panels."""
         entry = self._entry()
-        return entry is not None and entry.status == "valid"
+        # The generated status type admits unknown values as Any; == on a str gives a bool.
+        return entry is not None and bool(entry.status == "valid")
 
     @property
     def diagnostics(self) -> list[str]:
@@ -73,6 +78,7 @@ class SavedScript:
         entry = self._entry()
         return list(entry.metrics or []) if entry is not None else []
 
+    @override
     def __repr__(self) -> str:
         return (
             f"SavedScript(script_id={self.script_id!r}, revision={self.revision!r}, "
@@ -128,7 +134,7 @@ class Scripts:
         self._api = api
         self._config = config
 
-    def list(self) -> list[MetricScriptSummary]:
+    def list(self) -> builtins.list[MetricScriptSummary]:
         """Scripts visible to the caller: shared with the project or their own."""
         with api_errors():
             response = self._api.metric_script.list_metric_scripts(
@@ -230,6 +236,7 @@ class SavedDashboard:
     def version(self) -> int:
         return self.response.version
 
+    @override
     def __repr__(self) -> str:
         return (
             f"SavedDashboard(dashboard_id={self.dashboard_id!r}, version={self.version}, "
@@ -248,7 +255,7 @@ class Dashboards:
         self._api = api
         self._config = config
 
-    def list(self) -> list[DashboardResponse]:
+    def list(self) -> builtins.list[DashboardResponse]:
         """Dashboards visible to the caller: shared with the project or their own."""
         with api_errors():
             response = self._api.dashboard.list_dashboards(

@@ -11,7 +11,9 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -85,77 +87,77 @@ class CheckReadoutMIST(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated GE control frequency",
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
             fallback_parameter_names=("ef_frequency",),
-            unit="GHz",
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated EF control frequency",
         ),
         "readout_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("resonator_frequency",),
-            unit="GHz",
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated readout frequency",
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
             less_than_or_equal=1,
             description="Calibrated readout amplitude",
         ),
         "pi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
             description="Calibrated GE pi-pulse amplitude",
         ),
         "pi_duration": InputParameterSpec.required_database(
             parameter_aliases=("pi_length",),
-            unit="ns",
+            unit=Unit.ns,
             greater_than=0,
             description="Calibrated GE pi-pulse duration",
         ),
         "ef_pi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
             description="Calibrated EF pi-pulse amplitude",
         ),
         "ef_pi_duration": InputParameterSpec.required_database(
-            unit="ns",
+            unit=Unit.ns,
             greater_than=0,
             description="Calibrated EF pi-pulse duration",
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "cycle_gap": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=0.0,
             description="Trailing gap appended to each configured readout cycle",
         ),
         "measure_reference": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description="Measure and fit a duration-matched blank reference cycle",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_MEASUREMENT_SHOTS,
             description="Shots for each GEF population measurement",
         ),
         "calibration_shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_CALIBRATION_SHOTS,
             description="Shots for each shared GEF calibration configuration",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
@@ -193,6 +195,7 @@ class CheckReadoutMIST(QubexTask):
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target readout MIST characterization."""
         from qubex.contrib import characterize_readout_mist
@@ -240,6 +243,7 @@ class CheckReadoutMIST(QubexTask):
             raise TypeError(f"Readout MIST result field {name!r} must be a dataclass")
         return asdict(cast("Any", value))
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ and schedules."""
         payload = self._payload(run_result)
@@ -260,6 +264,7 @@ class CheckReadoutMIST(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

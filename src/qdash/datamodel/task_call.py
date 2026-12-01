@@ -48,6 +48,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing_extensions import override
 
 from qdash.calibration._task_call import (
     CALL_ID_PATTERN,
@@ -153,6 +154,7 @@ class TaskCall(TaskCallDefinition):
         return _settings_entry(self.run, self.input, self.update_calibration_parameters)
 
     @property
+    @override
     def resolved_call_id(self) -> str:
         """The call id, or the task name when none was given."""
         return self.call_id or self.name
@@ -209,7 +211,9 @@ def normalize_calls(calls: Iterable[Any], *, where: str = "tasks") -> tuple[Task
         if count < 2:
             continue
         missing = [
-            index for index, call in enumerate(coerced) if call.name == name and not call.call_id
+            index
+            for index, call in enumerate(coerced)
+            if call.name == name and (call.call_id is None or call.call_id == "")
         ]
         if missing:
             reported.add(name)
@@ -230,7 +234,10 @@ def normalize_calls(calls: Iterable[Any], *, where: str = "tasks") -> tuple[Task
     if problems:
         raise ValueError("; ".join(problems))
     return tuple(
-        call if call.call_id else call.model_copy(update={"call_id": call.name}) for call in coerced
+        call
+        if call.call_id is not None and call.call_id != ""
+        else call.model_copy(update={"call_id": call.name})
+        for call in coerced
     )
 
 

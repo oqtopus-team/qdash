@@ -2991,17 +2991,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AgentSessionStatus"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/AgentSessionStatus"
+              },
               "description": "Only sessions in these statuses",
               "title": "Status"
             },
@@ -3216,7 +3209,7 @@
           "agent-session"
         ],
         "summary": "Submit an agent action",
-        "description": "Authorize and audit an action proposal without executing it.\n\nAn authorized ``request_human`` also records an intervention, pauses the session on it,\nand queues its Slack message.",
+        "description": "Authorize and audit an action proposal without executing it.\n\nAn authorized ``request_human`` also records an intervention, pauses the session on it,\nand queues its Slack message and its Forum thread.",
         "operationId": "submitAgentAction",
         "security": [
           {
@@ -4050,7 +4043,7 @@
           "agent-session"
         ],
         "summary": "Record an agent intervention",
-        "description": "Record that the agent needs a person and pause the session if it is active.\n\nThe record is saved before any Slack message is attempted, and it is saved even when the\nsession has no actions left or has expired.",
+        "description": "Record that the agent needs a person and pause the session if it is active.\n\nThe record is saved before any Slack message or Forum thread is attempted, and it is\nsaved even when the session has no actions left or has expired.",
         "operationId": "createAgentIntervention",
         "security": [
           {
@@ -5555,7 +5548,7 @@
           "calibration-pipeline"
         ],
         "summary": "Validate and run a calibration pipeline spec",
-        "description": "Runs the spec as one execution through the worker's calibration-pipeline\ndeployment. A spec with problems is rejected with 422 and the same problem\nlist that /validate returns.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id``\nwhen given; otherwise an automatic calibration session created for it.\n``idempotency_key`` makes a retry return the\nrecorded run instead of starting another.",
+        "description": "Dispatch one pipeline run. Each step the worker reaches creates an execution.\n\nAn invalid spec returns 422 with the same problems as /validate.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id``\nwhen given; otherwise QDash creates an automatic calibration session.\n``idempotency_key`` makes a retry return the\nrecorded run instead of starting another.",
         "operationId": "executeCalibrationPipeline",
         "security": [
           {
@@ -5607,6 +5600,209 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calibration-pipelines/plans": {
+      "post": {
+        "tags": [
+          "calibration-pipeline"
+        ],
+        "summary": "Store a validated calibration pipeline spec as a plan to approve by reference",
+        "description": "Validate the spec and store it, with its review content and review digest.\n\nA plan is a proposal: it starts no run, reserves no hardware, joins no calibration\nsession, and grants nothing. Default task lists are written into the stored spec and\nMUX targets are expanded, so what is reviewed is what runs. The spec is then validated as\n/validate does, so an invalid spec returns 422 with ``detail.problems`` and stores\nnothing; because the written-out default tasks are checked too (for example that the\nbackend provides each one), a spec that omits ``tasks`` can be refused here although\n/validate accepts it. Targets that cannot be expanded, or a MUX of the chip topology\nwithout wiring, are refused too. The plan expires after 24 hours and is never renewed.\n``idempotency_key`` names this creation while the plan is stored (until seven days after\nit expires): repeating it returns the same plan (409 for another request, 410 once it\nexpired). Once the plan is deleted, the same key creates a new plan with a new ID that\nneeds its own approval; the old plan is never revived.",
+        "operationId": "createCalibrationPipelinePlan",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePipelinePlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelinePlanResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request body does not match its schema (detail is a list), the spec is not valid or its targets cannot be resolved (detail.problems), or the request does not match the plan (detail is a message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelinePlanUnprocessableResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calibration-pipelines/plans/{plan_id}": {
+      "get": {
+        "tags": [
+          "calibration-pipeline"
+        ],
+        "summary": "Read a stored calibration pipeline plan",
+        "description": "The plan with its review content; ``expired`` says whether it can still run. Only\nits creator reads it: another user's plan, or one of another project, is not found.",
+        "operationId": "getCalibrationPipelinePlan",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelinePlanResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calibration-pipelines/plans/{plan_id}/execute": {
+      "post": {
+        "tags": [
+          "calibration-pipeline"
+        ],
+        "summary": "Run a stored calibration pipeline plan exactly as it was approved",
+        "description": "Dispatch the plan's spec as one pipeline run, recorded like /execute.\n\nA retry with the same ``idempotency_key`` and request returns the recorded run first,\neven after the plan expired or was deleted. Otherwise the plan is read again and must be\nthe user's, unexpired, for ``chip_id`` (and ``backend_name`` when given), and have\n``expected_review_digest``; its spec is validated again, and its review content resolved\nnow must still have that digest. Then the hardware, session, and decision checks of\n/execute apply. The worker receives the approved review content and refuses to measure\nwhen what it would run differs.",
+        "operationId": "executeCalibrationPipelinePlan",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecutePipelinePlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutePipelineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request body does not match its schema (detail is a list), the spec is not valid or its targets cannot be resolved (detail.problems), or the request does not match the plan (detail is a message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelinePlanUnprocessableResponse"
                 }
               }
             }
@@ -5713,17 +5909,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CalibrationSessionStatus"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CalibrationSessionStatus"
+              },
               "description": "Only sessions in these statuses",
               "title": "Status"
             },
@@ -5734,17 +5923,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CalibrationSessionOrigin"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CalibrationSessionOrigin"
+              },
               "description": "Only sessions of these origins: manual (created for an objective) or automatic (created by QDash for a run started without a session ID)",
               "title": "Origin"
             },
@@ -6556,7 +6738,7 @@
           "agent"
         ],
         "summary": "Delete a chat session",
-        "description": "Delete a chat session owned by the current user.\n\nThe chat's own running turn is stopped; a turn of another branch is not.\nIts runtime store and workspace are removed with the last session that uses\nthem: a chat and its branches share one, so it stays while one is left.\nWhen the runtime cannot remove the store yet, the deleted chat is kept,\nhidden, and the removal is retried by deleting it again or by the next\nlisting of the user's chats.",
+        "description": "Delete a chat session owned by the current user.\n\nThe chat's own running turn is stopped; a turn of another branch is not.\nIts runtime store and workspace are removed with the last session that uses\nthem: a chat and its branches share one, so it stays while one is left.\nSnapshots of the chat shared with projects are removed with it.\nWhen the runtime cannot remove the store yet, the deleted chat is kept,\nhidden, and the removal is retried by deleting it again or by the next\nlisting of the user's chats.",
         "operationId": "deleteAgentChatSession",
         "security": [
           {
@@ -6659,6 +6841,258 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentChatSessionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/chat/sessions/{session_id}/share": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Get whether a chat is shared with the current project",
+        "description": "Return the snapshot of one of the caller's chats shared with the current project.",
+        "operationId": "getAgentChatShareStatus",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatShareStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Share a chat snapshot with the current project, or update it",
+        "description": "Copy one of the caller's chats, as it is now, into a read-only project snapshot.\n\nThe chat itself stays private. Later changes to it are not shared until this is\ncalled again, which replaces the snapshot and keeps its link. Tool steps, workspace\nfiles, figures, interactive cards and runtime identifiers are not copied. A chat with\na running answer, or with answers from another project, is refused.",
+        "operationId": "publishAgentChatShare",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatShareSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/chat/shares/{share_id}": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Get a chat snapshot shared with the current project",
+        "description": "Return a read-only chat snapshot to a member of the project it is shared with.",
+        "operationId": "getAgentChatShare",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Share Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatShareResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Stop sharing a chat snapshot",
+        "description": "Remove a shared snapshot: the chat's owner or a project owner may do so.\n\nThe original chat is not changed.",
+        "operationId": "revokeAgentChatShare",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Share Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -8109,17 +8543,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
               "title": "Qids"
             }
           },
@@ -8243,7 +8670,7 @@
           "chip"
         ],
         "summary": "Re-run resonator spectroscopy analysis on a stored task result (preview)",
-        "description": "Re-run the resonator-spectroscopy analysis on a previously stored figure.\n\nReturns the marked figure and the re-estimated `readout_frequency` for\nthe requested qubit. The DB is **not** mutated; this is a preview only.",
+        "description": "Re-run the resonator-spectroscopy analysis on a stored or inline figure.\n\nThe figure is the stored raw figure of `source_task_id` (or the qubit's\nlatest result), or the Plotly JSON given in `figure`.\n\nReturns the marked figure and the re-estimated `readout_frequency`,\n`optimal_power`, and `readout_amplitude` for the requested qubit, plus a PNG\nof the marked figure when `include_image` is true. The DB is **not**\nmutated; this is a preview only.",
         "operationId": "reanalyzeResonatorSpectroscopy",
         "security": [
           {
@@ -8326,7 +8753,7 @@
           "chip"
         ],
         "summary": "Re-run qubit spectroscopy analysis on a stored task result (preview)",
-        "description": "Re-run the qubit-spectroscopy analysis on a previously stored figure.\n\nReturns the marked figure and the re-estimated `qubit_frequency`,\n`f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the requested\nqubit. The DB is **not** mutated; this is a preview only.",
+        "description": "Re-run the qubit-spectroscopy analysis on a stored or inline figure.\n\nThe figure is the stored raw figure of `source_task_id` (or the qubit's\nlatest result), or the Plotly JSON given in `figure`.\n\nReturns the marked figure and the re-estimated `qubit_frequency`\n(also as `coarse_qubit_frequency`), `coarse_control_amplitude`,\n`f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the\nrequested qubit, plus a PNG of the marked figure when `include_image` is\ntrue. The DB is **not** mutated; this is a preview only.",
         "operationId": "reanalyzeQubitSpectroscopy",
         "security": [
           {
@@ -8633,7 +9060,7 @@
           "chip"
         ],
         "summary": "Get heatmap data for a single metric",
-        "description": "Get heatmap data for a single metric.\n\nReturns only the values needed for heatmap visualization (~5KB).\nMuch more efficient than fetching full chip data (~300KB+).\n\nSupported metrics:\n- Qubit: t1, t2_echo, t2_star, qubit_frequency, qubit_anharmonicity,\n         average_readout_fidelity, x90_gate_fidelity, x180_gate_fidelity\n- Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,\n            qubit_qubit_coupling_strength\n\nCoupling strength is stored, returned, and displayed in MHz.\n\nParameters\n----------\nchip_id : str\n    ID of the chip\nmetric : str\n    Name of the metric to retrieve\nctx : ProjectContext\n    Project context with user and project information\nchip_service : ChipService\n    Service for chip operations\n\nReturns\n-------\nMetricHeatmapResponse\n    Metric values keyed by qubit/coupling ID",
+        "description": "Get heatmap data for a single metric.\n\nReturns only the values needed for heatmap visualization (~5KB).\nMuch more efficient than fetching full chip data (~300KB+).\n\nSupported metrics:\n- Qubit: t1, t2_echo, t2_star, qubit_frequency, qubit_anharmonicity,\n         average_readout_fidelity, x90_gate_fidelity, x180_gate_fidelity\n- Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,\n            qubit_qubit_coupling_strength\n\nCoupling strength is stored and returned in GHz, and scaled to MHz for display.\n\nParameters\n----------\nchip_id : str\n    ID of the chip\nmetric : str\n    Name of the metric to retrieve\nctx : ProjectContext\n    Project context with user and project information\nchip_service : ChipService\n    Service for chip operations\n\nReturns\n-------\nMetricHeatmapResponse\n    Metric values keyed by qubit/coupling ID",
         "operationId": "getChipMetricHeatmap",
         "security": [
           {
@@ -8964,7 +9391,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "The task's knowledge as Markdown, images inlined as data URIs",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -20442,17 +20876,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
               "description": "Filter by parameter names (from metrics config)",
               "title": "Parameter Names"
             },
@@ -20546,17 +20973,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
               "description": "Filter by parameter names",
               "title": "Parameter Names"
             },
@@ -22314,6 +22734,261 @@
         "title": "AgentChatSessionSummary",
         "description": "Lightweight session entry used in the session list."
       },
+      "AgentChatShareBlockSchema": {
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/AgentChatShareBlockType"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content",
+            "description": "Markdown for text; the plain-text fallback for ui"
+          },
+          "chart": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chart",
+            "description": "Plotly data and layout"
+          },
+          "ui": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui",
+            "description": "A read-only composed UI spec"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "AgentChatShareBlockSchema",
+        "description": "One user-facing piece of a shared answer."
+      },
+      "AgentChatShareBlockType": {
+        "type": "string",
+        "enum": [
+          "text",
+          "chart",
+          "ui"
+        ],
+        "title": "AgentChatShareBlockType",
+        "description": "The kind of one piece of a shared answer.\n\nA named enum, so generated clients give it its own name instead of a generic\n``Type`` that would take that name from another schema's enum."
+      },
+      "AgentChatShareMessageSchema": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/AgentChatShareBlockSchema"
+            },
+            "type": "array",
+            "title": "Blocks"
+          },
+          "is_error": {
+            "type": "boolean",
+            "title": "Is Error",
+            "description": "The answer ended with an error",
+            "default": false
+          },
+          "figures_attached": {
+            "type": "boolean",
+            "title": "Figures Attached",
+            "description": "The user message went out with figures; the snapshot does not keep them",
+            "default": false
+          },
+          "incomplete": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "stopped",
+                  "interrupted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incomplete",
+            "description": "The answer did not end normally"
+          },
+          "omitted_content": {
+            "type": "boolean",
+            "title": "Omitted Content",
+            "description": "Tool steps, figures or interactive cards of the answer were left out",
+            "default": false
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "AgentChatShareMessageSchema",
+        "description": "One message of a shared snapshot, without tool steps or runtime identifiers."
+      },
+      "AgentChatShareResponse": {
+        "properties": {
+          "share_id": {
+            "type": "string",
+            "title": "Share Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "owner_username": {
+            "type": "string",
+            "title": "Owner Username"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AgentChatShareMessageSchema"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "When the chat was first shared"
+          },
+          "snapshot_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Snapshot At",
+            "description": "When the snapshot was last copied"
+          },
+          "is_owner": {
+            "type": "boolean",
+            "title": "Is Owner",
+            "description": "The caller owns the chat and may update the snapshot"
+          },
+          "can_revoke": {
+            "type": "boolean",
+            "title": "Can Revoke",
+            "description": "The caller may stop sharing: the chat's owner or a project owner"
+          }
+        },
+        "type": "object",
+        "required": [
+          "share_id",
+          "project_id",
+          "title",
+          "owner_username",
+          "messages",
+          "created_at",
+          "snapshot_at",
+          "is_owner",
+          "can_revoke"
+        ],
+        "title": "AgentChatShareResponse",
+        "description": "A shared snapshot as a project member reads it."
+      },
+      "AgentChatShareStatusResponse": {
+        "properties": {
+          "share": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatShareSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "AgentChatShareStatusResponse",
+        "description": "Whether one of the caller's chats is shared with the current project."
+      },
+      "AgentChatShareSummary": {
+        "properties": {
+          "share_id": {
+            "type": "string",
+            "title": "Share Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "message_count": {
+            "type": "integer",
+            "title": "Message Count"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "When the chat was first shared"
+          },
+          "snapshot_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Snapshot At",
+            "description": "When the snapshot was last copied"
+          }
+        },
+        "type": "object",
+        "required": [
+          "share_id",
+          "project_id",
+          "title",
+          "message_count",
+          "created_at",
+          "snapshot_at"
+        ],
+        "title": "AgentChatShareSummary",
+        "description": "A chat's snapshot shared with the current project, as its owner manages it."
+      },
       "AgentChatSteerSchema": {
         "properties": {
           "request_id": {
@@ -22626,6 +23301,16 @@
         "title": "AgentEvaluationMode",
         "description": "Whether the session's results are evaluated with the calibration evaluator.\n\nThe evaluator (qcal_evaluate from pi-qcaleval) is optional and separate from the task's\nown completion checks and any numeric gates. In every mode an evaluation that exists for\na result must support an update: a failed, pending, disputed, or negative one blocks it."
       },
+      "AgentForumThreadStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "creating",
+          "created"
+        ],
+        "title": "AgentForumThreadStatus",
+        "description": "Progress of the Forum thread QDash opens for one intervention."
+      },
       "AgentInterventionAttempt": {
         "properties": {
           "node_id": {
@@ -22775,6 +23460,89 @@
         ],
         "title": "AgentInterventionEvent",
         "description": "One audit entry: who did what to the intervention, and when."
+      },
+      "AgentInterventionForumThreadResponse": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AgentForumThreadStatus"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "last_error": {
+            "type": "string",
+            "title": "Last Error",
+            "default": ""
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Id",
+            "description": "The root Forum post, once created"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number",
+            "description": "The project's Forum thread number"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "attempts"
+        ],
+        "title": "AgentInterventionForumThreadResponse",
+        "description": "The Forum thread QDash opens for an intervention, and the attempts to open it."
       },
       "AgentInterventionReason": {
         "type": "string",
@@ -22961,6 +23729,17 @@
           },
           "notification": {
             "$ref": "#/components/schemas/AgentNotificationDeliveryResponse"
+          },
+          "forum_thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentInterventionForumThreadResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The intervention's Forum thread; None for interventions recorded before Forum threads existed"
           },
           "events": {
             "items": {
@@ -27044,6 +27823,30 @@
             "title": "Error",
             "default": ""
           },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id",
+            "description": "For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec"
+          },
+          "review_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Digest",
+            "description": "For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec"
+          },
           "requested_at": {
             "type": "string",
             "format": "date-time",
@@ -27276,6 +28079,30 @@
             "type": "string",
             "title": "Error",
             "default": ""
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id",
+            "description": "For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec"
+          },
+          "review_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Digest",
+            "description": "For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec"
           },
           "requested_at": {
             "type": "string",
@@ -29667,6 +30494,118 @@
         "title": "CreateEvaluationRunResponse",
         "description": "The run that was started and what it covers."
       },
+      "CreatePipelinePlanRequest": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Chip Id"
+          },
+          "spec": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Spec",
+            "description": "CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog."
+          },
+          "backend_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Name",
+            "description": "Defaults to the configured backend."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Idempotency Key",
+            "description": "Identity of this creation, such as the tool call that asks for it. While the plan it created is stored (until seven days after the plan expires), repeating it with the same request returns that plan, or reports it expired, and repeating it with another request is a conflict; it never changes or renews that plan. After the plan is deleted the key is free again: the same key then creates a new plan with a new plan_id and review_digest that needs its own approval."
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id",
+          "spec",
+          "idempotency_key"
+        ],
+        "title": "CreatePipelinePlanRequest",
+        "description": "Store a validated spec as a plan that can be approved and run by reference.",
+        "examples": [
+          {
+            "chip_id": "64Qv3",
+            "idempotency_key": "plan-request-1",
+            "spec": {
+              "default_run_parameters": {
+                "interval": 153600
+              },
+              "name": "coarse-then-two-pass-ramsey",
+              "spec_version": 2,
+              "steps": [
+                {
+                  "execution_mode": "parallel_by_mux",
+                  "type": "OneQubitCheck"
+                },
+                {
+                  "type": "FilterByStatus"
+                },
+                {
+                  "continue_on_failure": true,
+                  "execution_mode": "parallel_by_mux",
+                  "step_name": "coherence",
+                  "tasks": [
+                    {
+                      "name": "CheckT1"
+                    },
+                    {
+                      "call_id": "ramsey_coarse",
+                      "name": "CheckRamsey",
+                      "run": {
+                        "detuning": 0.001,
+                        "shots": 1024
+                      }
+                    },
+                    {
+                      "call_id": "ramsey_fine",
+                      "name": "CheckRamsey",
+                      "run": {
+                        "detuning": 0.0002,
+                        "shots": 1024,
+                        "time_range": {
+                          "value": [
+                            0,
+                            50001,
+                            500
+                          ],
+                          "value_type": "np.arange"
+                        }
+                      }
+                    }
+                  ],
+                  "type": "CustomOneQubit"
+                },
+                {
+                  "call_id": "ramsey_fine",
+                  "metric": "t2_star",
+                  "step": "coherence",
+                  "threshold": 10.0,
+                  "type": "FilterByMetric"
+                }
+              ],
+              "targets": {
+                "qids": [
+                  "0",
+                  "1"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "CryostatCreateRequest": {
         "properties": {
           "cryo_id": {
@@ -31963,6 +32902,94 @@
         "title": "ExecuteFlowResponse",
         "description": "Response after executing a flow."
       },
+      "ExecutePipelinePlanRequest": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Chip Id",
+            "description": "Must be the plan's chip."
+          },
+          "expected_review_digest": {
+            "type": "string",
+            "pattern": "^sha256:v[0-9]+:[0-9a-f]{64}$",
+            "title": "Expected Review Digest",
+            "description": "The review digest the person approved. A plan with another digest, or one whose revalidated content no longer has it, is refused."
+          },
+          "backend_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Name",
+            "description": "Must be the plan's backend when given."
+          },
+          "calibration_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Session Id",
+            "description": "Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it."
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key",
+            "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id",
+            "description": "With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing."
+          },
+          "reported_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedLaunchOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As for POST /calibration-pipelines/execute: stored as reported."
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id",
+          "expected_review_digest"
+        ],
+        "title": "ExecutePipelinePlanRequest",
+        "description": "Run a stored plan exactly as it was reviewed."
+      },
       "ExecutePipelineRequest": {
         "properties": {
           "chip_id": {
@@ -32048,7 +33075,7 @@
           "spec"
         ],
         "title": "ExecutePipelineRequest",
-        "description": "Validate, then dispatch the pipeline as one execution.",
+        "description": "Dispatch one pipeline run with a separate execution for each step reached.",
         "examples": [
           {
             "chip_id": "64Qv3",
@@ -32216,6 +33243,30 @@
             ],
             "title": "Decision Id",
             "description": "The decision the recorded run carries out, as QDash linked it; null when the request named none. A client that sent a decision checks it is echoed here"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id",
+            "description": "For a run of a stored plan: the plan it carries out. A client that ran a plan checks it and review_digest are echoed here"
+          },
+          "review_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Digest",
+            "description": "For a run of a stored plan: the review digest it ran."
           }
         },
         "type": "object",
@@ -40031,6 +41082,165 @@
         "title": "PipelineCatalogResponse",
         "description": "Everything needed to write a spec for this project."
       },
+      "PipelinePlanResponse": {
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id",
+            "description": "Opaque ID of the plan."
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "backend_name": {
+            "type": "string",
+            "title": "Backend Name"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "After this the plan cannot be executed; create a new plan instead."
+          },
+          "expired": {
+            "type": "boolean",
+            "title": "Expired"
+          },
+          "review_version": {
+            "type": "integer",
+            "title": "Review Version"
+          },
+          "review_digest": {
+            "type": "string",
+            "title": "Review Digest",
+            "description": "sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest."
+          },
+          "spec": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Spec",
+            "description": "The normalized spec with default task lists."
+          },
+          "spec_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Digest",
+            "description": "The short spec digest /validate reports as plan_digest, for history."
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResolvedPipelineTargets"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Target Qids",
+            "description": "The qubits the targets resolve to when the run starts (MUXes expanded)."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedPipelineStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineProblem"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "task_run_count": {
+            "type": "integer",
+            "title": "Task Run Count",
+            "default": 0
+          },
+          "default_run_parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Default Run Parameters"
+          },
+          "task_parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Task Parameters"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "description": "True when a repeated creation returned the plan it stored before.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_id",
+          "chip_id",
+          "backend_name",
+          "created_by",
+          "created_at",
+          "expires_at",
+          "expired",
+          "review_version",
+          "review_digest",
+          "spec",
+          "target_qids"
+        ],
+        "title": "PipelinePlanResponse",
+        "description": "A stored plan and everything an approval of it covers.\n\nA plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256\nof the review content: the normalized spec with every default task list written out,\nthe qubits its targets resolve to when the run starts, the resolved calls of every step,\nand the run defaults. Running the plan names that digest, so the run is the plan that\nwas reviewed. Filters and CR schedules still select from results while the run goes;\ncalibration values, task code and hardware state are read when it runs."
+      },
+      "PipelinePlanUnprocessableResponse": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RequestFieldError"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/PipelineProblemsDetail"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "PipelinePlanUnprocessableResponse",
+        "description": "The 422 body of the stored-plan endpoints.\n\n``detail`` is a list when the request body does not match its schema, an object with\n``problems`` when the spec is not valid or its targets cannot be resolved, and a message\nwhen the request does not match the plan (another chip or backend) or its calibration\nsession is on another chip."
+      },
       "PipelineProblem": {
         "properties": {
           "path": {
@@ -40050,6 +41260,27 @@
         ],
         "title": "PipelineProblem",
         "description": "One reason a spec cannot run as written."
+      },
+      "PipelineProblemsDetail": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "PipelineProblemsDetail",
+        "description": "Why a calibration pipeline spec was refused, with every problem found."
       },
       "PipelineProgress": {
         "properties": {
@@ -40902,6 +42133,30 @@
       },
       "ReanalyzeQubitSpectroscopyParams": {
         "properties": {
+          "frequency_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Min",
+            "description": "Lowest frequency (GHz) to analyze. Columns below it are dropped from the heatmap before the analysis runs, and the returned figure shows only the analyzed window. Use it to exclude a spur or edge noise without measuring again."
+          },
+          "frequency_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Max",
+            "description": "Highest frequency (GHz) to analyze. Columns above it are dropped from the heatmap before the analysis runs, and the returned figure shows only the analyzed window. Must be greater than frequency_min when both are given."
+          },
           "binarize_threshold_sigma_plus": {
             "anyOf": [
               {
@@ -40933,7 +42188,8 @@
                 "type": "null"
               }
             ],
-            "title": "Top Power"
+            "title": "Top Power",
+            "description": "Power (dB) just above the strongest analyzed row; peak heights are measured from it. Rows at or above top_power are dropped before the analysis runs, so the returned figure shows only the rows below it."
           },
           "f01_height_min": {
             "anyOf": [
@@ -41008,7 +42264,26 @@
               }
             ],
             "title": "Source Task Id",
-            "description": "Task result to re-analyze. If omitted, the latest matching task result for the (chip_id, qid) is used."
+            "description": "Task result to re-analyze. If omitted (and no figure is given), the latest matching task result for the (chip_id, qid) is used. Cannot be combined with figure."
+          },
+          "figure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figure",
+            "description": "Plotly figure JSON of a raw spectroscopy measurement to re-analyze instead of a stored task result. The first trace must have type 'heatmap' with plain lists of finite numbers: x (frequency, GHz) and y (power, dB) of at least 2 values each, and z with one row per y and one value per x. A figure labeled as marked is rejected. Only that heatmap, a named colorscale, and plain-text titles and sizes are kept; other traces and layout content (images, templates, shapes, annotations) are dropped. Stored run parameters do not apply, so unset parameters use the analysis defaults. At most 20 MiB as JSON. Cannot be combined with source_task_id."
+          },
+          "include_image": {
+            "type": "boolean",
+            "title": "Include Image",
+            "description": "If true, also render the marked figure as a PNG and return it base64-encoded in image_base64. Rendering adds latency, so the chip page leaves it off.",
+            "default": false
           },
           "parameters": {
             "$ref": "#/components/schemas/ReanalyzeQubitSpectroscopyParams"
@@ -41020,6 +42295,30 @@
       },
       "ReanalyzeResonatorSpectroscopyParams": {
         "properties": {
+          "frequency_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Min",
+            "description": "Lowest frequency (GHz) to analyze. Columns below it are dropped from the heatmap before the analysis runs, and the returned figure shows only the analyzed window. Use it to exclude a spur or edge noise without measuring again."
+          },
+          "frequency_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency Max",
+            "description": "Highest frequency (GHz) to analyze. Columns above it are dropped from the heatmap before the analysis runs, and the returned figure shows only the analyzed window. Must be greater than frequency_min when both are given."
+          },
           "num_resonators": {
             "anyOf": [
               {
@@ -41133,7 +42432,26 @@
               }
             ],
             "title": "Source Task Id",
-            "description": "Task result to re-analyze. If omitted, the latest matching task result for the (chip_id, qid) is used."
+            "description": "Task result to re-analyze. If omitted (and no figure is given), the latest matching task result for the (chip_id, qid) is used. Cannot be combined with figure."
+          },
+          "figure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figure",
+            "description": "Plotly figure JSON of a raw spectroscopy measurement to re-analyze instead of a stored task result. The first trace must have type 'heatmap' with plain lists of finite numbers: x (frequency, GHz) and y (power, dB) of at least 2 values each, and z with one row per y and one value per x. A figure labeled as marked is rejected. Only that heatmap, a named colorscale, and plain-text titles and sizes are kept; other traces and layout content (images, templates, shapes, annotations) are dropped. Stored run parameters do not apply, so unset parameters use the analysis defaults. At most 20 MiB as JSON. Cannot be combined with source_task_id."
+          },
+          "include_image": {
+            "type": "boolean",
+            "title": "Include Image",
+            "description": "If true, also render the marked figure as a PNG and return it base64-encoded in image_base64. Rendering adds latency, so the chip page leaves it off.",
+            "default": false
           },
           "parameters": {
             "$ref": "#/components/schemas/ReanalyzeResonatorSpectroscopyParams"
@@ -41146,13 +42464,21 @@
       "ReanalyzeResponse": {
         "properties": {
           "source_task_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Source Task Id",
-            "description": "Task result whose data was re-analyzed."
+            "description": "Task result whose data was re-analyzed; null when an inline figure was re-analyzed."
           },
           "source_task_name": {
             "type": "string",
-            "title": "Source Task Name"
+            "title": "Source Task Name",
+            "description": "Task whose analysis ran: the stored result's task name, or the endpoint's task for an inline figure."
           },
           "qid": {
             "type": "string",
@@ -41171,6 +42497,42 @@
             "type": "array",
             "title": "Output Parameters"
           },
+          "image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64",
+            "description": "Base64-encoded PNG of the marked figure. Set only when include_image was true and the server could render the figure."
+          },
+          "image_media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Media Type",
+            "description": "Media type of image_base64 (image/png), or null when no image is returned."
+          },
+          "image_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Error",
+            "description": "A fixed message saying the requested image could not be rendered; the cause is logged on the server only. Null when no image was requested or rendering succeeded."
+          },
           "committed": {
             "type": "boolean",
             "title": "Committed",
@@ -41180,7 +42542,6 @@
         },
         "type": "object",
         "required": [
-          "source_task_id",
           "source_task_name",
           "qid",
           "figure",
@@ -41654,6 +43015,42 @@
         ],
         "title": "ReportedLaunchOrigin",
         "description": "A caller's own account of how a run was started; client reported, not verified."
+      },
+      "RequestFieldError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Loc",
+            "description": "Where in the request, e.g. ['body', 'chip_id']."
+          },
+          "msg": {
+            "type": "string",
+            "title": "Msg"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "RequestFieldError",
+        "description": "One field of the request body that failed schema validation."
       },
       "RequestedParameterChangeModel": {
         "properties": {

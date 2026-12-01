@@ -1,5 +1,7 @@
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.engine.backend.base import BaseBackend
 from qdash.workflow.engine.backend.fake_faults import raise_validation_fault
@@ -21,10 +23,12 @@ class FakeBackend(BaseBackend):
         """Return the configuration dictionary for the Fake backend."""
         return self._config
 
+    @override
     def version(self) -> str:
         """Return the version of the Fake backend."""
         return "fake-qubex"
 
+    @override
     def connect(self) -> None:
         if self._exp is not None:
             return
@@ -59,6 +63,7 @@ class FakeBackend(BaseBackend):
         )
         self._exp.connect()
 
+    @override
     def before_task_run(self, task_name: str, qid: str) -> None:
         """Fail the run when an opt-in validation fault names this chip, qubit, and task."""
         chip_id = self._config.get("chip_id", "64Q")
@@ -69,6 +74,7 @@ class FakeBackend(BaseBackend):
             qid=qid,
         )
 
+    @override
     def disconnect(self) -> None:
         """Release the fake Experiment if it was created."""
         if self._exp is not None:
@@ -76,10 +82,12 @@ class FakeBackend(BaseBackend):
             self._exp = None
 
     @property
+    @override
     def is_connected(self) -> bool:
         """Return whether a fake Experiment has been created and connected."""
         return self._exp is not None
 
+    @override
     def get_instance(self) -> Any:
         if self._exp is None:
             self.connect()

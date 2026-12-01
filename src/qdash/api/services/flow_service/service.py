@@ -29,6 +29,11 @@ from qdash.api.schemas.flow import (
     SaveFlowRequest,
     SaveFlowResponse,
 )
+from qdash.api.services.flow_service.agent_apply import (
+    AGENT_CANDIDATE_APPLY_DEPLOYMENT,
+    agent_apply_idempotency_key,
+    agent_apply_parameters,
+)
 from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
 from qdash.api.services.flow_service.execution import (
     DispatchResult,
@@ -56,11 +61,13 @@ from qdash.common.manual_rounds import MANUAL_TARGET_OVERRIDE_REASON
 from qdash.common.mux_mapping import resolve_topology_mux_mapping
 from qdash.config import get_settings
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec, step_name
+from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT, APPROVED_PLAN_CONTRACT_KEY
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 from qdash.datamodel.run import RUN_CONTEXT_KEY, RunIdentity
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY, UNGROUPED_MARKER
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from uuid import UUID
 
     from qdash.repository import MongoExecutionLockRepository, MongoFlowRepository
@@ -82,12 +89,14 @@ class FlowService:
         deployment_client: DeploymentServiceClient | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
+        reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
         """Wire the flow repository and the collaborators it coordinates."""
         self._flow_repo = flow_repository
         self._chip_repo = chip_repository
         self._coordinator = coordinator or ExecutionCoordinator(
             lock_repository=execution_lock_repository,
+            reconcile_locks=reconcile_locks,
         )
         self._sources = source_store or FlowSourceStore()
         self._deployment = deployment_client or DeploymentServiceClient()
@@ -137,14 +146,14 @@ class FlowService:
         flow_function_name = request.flow_function_name or request.name
         file_path_str = str(file_path)
         existing_flow = self._flow_repo.find_by_project_and_name(project_id, request.name)
-        if request.create_only and existing_flow:
+        if request.create_only and existing_flow is not None:
             raise _flow_exists(request.name)
-        old_deployment_id = existing_flow.deployment_id if existing_flow else None
+        old_deployment_id = existing_flow.deployment_id if existing_flow is not None else None
 
         # Read the old source on an update path, so we can restore it if the
         # registration or the metadata write fails later.
         old_source: str | None = None
-        if existing_flow and self._sources.exists(file_path):
+        if existing_flow is not None and self._sources.exists(file_path):
             old_source = self._sources.read(file_path)
 
         if request.create_only:
@@ -167,7 +176,7 @@ class FlowService:
             logger.info(f"Registered deployment: {deployment_id}")
         except Exception as exc:
             logger.error(f"Failed to register deployment: {exc}")
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -177,7 +186,7 @@ class FlowService:
             ) from exc
 
         try:
-            if existing_flow:
+            if existing_flow is not None:
                 logger.info(
                     f"[TRACE] save_flow default_run_parameters={request.default_run_parameters}"
                 )
@@ -220,7 +229,7 @@ class FlowService:
         except DuplicateKeyError as exc:
             # Another writer created the flow after the lookup above.
             logger.error(f"Flow '{request.name}' was created concurrently: {exc}")
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -232,7 +241,7 @@ class FlowService:
             # new path, so removing it would leave a dangling registration.
             # On a create, discard the file so a half-saved flow never keeps
             # a source that is not registered.
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -283,7 +292,7 @@ class FlowService:
     async def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
         file_path = Path(flow.file_path)
@@ -320,7 +329,7 @@ class FlowService:
         instant and cannot break a running or scheduled flow.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         normalized = normalize_folder(folder)
         self._flow_repo.update_flow(flow=flow, folder=normalized)
@@ -334,10 +343,10 @@ class FlowService:
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
         """Delete a flow's deployment, source file and metadata."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if flow.deployment_id:
+        if flow.deployment_id is not None and flow.deployment_id != "":
             await self._coordinator.delete_deployment(str(flow.deployment_id))
 
         file_path = Path(flow.file_path)
@@ -381,10 +390,10 @@ class FlowService:
         flow cannot take) is raised here, before a run is recorded or a flow run created.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if not flow.deployment_id:
+        if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -504,7 +513,7 @@ class FlowService:
         scheduled, written or sent to hardware.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         file_path = Path(flow.file_path)
         if not self._sources.exists(file_path):
@@ -659,20 +668,25 @@ class FlowService:
         flow_name: str | None = None,
         tags: list[str] | None = None,
         calibration_run: RunIdentity | None = None,
+        approved_plan: dict[str, Any] | None = None,
     ) -> ExecuteFlowResponse:
         """Run a validated pipeline spec through the system pipeline deployment.
 
         The caller (``CalibrationPipelineService``) has already validated the
         spec; this only claims the execution lock, creates the Prefect run, and
         pre-creates the execution row, exactly as a saved flow would.
+        ``approved_plan`` (``ApprovedPipelinePlan`` as JSON) is passed for a run of a stored
+        plan, so the worker checks the run against it before measuring; a spec run sends none.
         """
-        deployment_id = await self._system_deployment(
-            "calibration-pipeline/system-calibration-pipeline",
-            unavailable_detail=(
-                "Calibration pipeline deployment not available."
-                " The worker may not have started yet."
-            ),
-        )
+        if approved_plan is not None:
+            # Resolved and checked in the same read, so the run goes to the deployment whose
+            # schema was checked, never to one that would ignore the approval.
+            deployment_id = await self.approved_plan_deployment()
+        else:
+            deployment_id = await self._system_deployment(
+                PIPELINE_DEPLOYMENT,
+                unavailable_detail=_PIPELINE_UNAVAILABLE,
+            )
 
         # An unnamed run stays unnamed for the worker, which then names each step's
         # execution after the step alone; only the scheduled row needs a label now.
@@ -688,6 +702,8 @@ class FlowService:
             "tags": all_tags,
             "backend_name": backend_name,
         }
+        if approved_plan is not None:
+            parameters["approved_plan"] = approved_plan
         logger.info(
             f"Executing calibration pipeline '{name}' on chip {chip_id} "
             f"(deployment={deployment_id}, steps={len(spec.get('steps') or [])})"
@@ -716,6 +732,40 @@ class FlowService:
         logger.info(f"Pipeline flow run created: {result.flow_run_id}")
         return _execute_response(result, f"Calibration pipeline '{name}' started", calibration_run)
 
+    async def approved_plan_deployment(self) -> UUID:
+        """The pipeline deployment, when it is registered to accept an approved plan.
+
+        A stored plan's run is dispatched only to a deployment whose recorded parameter
+        schema advertises ``APPROVED_PLAN_CONTRACT`` on ``approved_plan``. A deployment
+        registered from older code has no such parameter (Prefect would drop it, and the run
+        would measure unchecked), and one registered before schemas were recorded has no
+        schema; both, and a schema that cannot be read, are refused with 503 and nothing is
+        dispatched. The schema shows the signature the deployment was registered with, not
+        which code a worker runs: the guarantee is that QDash never sends a stored plan to a
+        deployment that did not declare it checks one.
+        """
+        try:
+            deployment = await self._coordinator.read_deployment(PIPELINE_DEPLOYMENT)
+        except SystemDeploymentUnavailable as exc:
+            raise HTTPException(status_code=503, detail=_PIPELINE_UNAVAILABLE) from exc
+        advertised = approved_plan_contract(deployment.parameter_schema)
+        # Exactly the integer: a bool or a float that compares equal is not this contract.
+        if type(advertised) is not int or advertised != APPROVED_PLAN_CONTRACT:
+            found = "none" if advertised is None else repr(advertised)
+            logger.error(
+                f"Pipeline deployment {deployment.id} does not accept approved plans "
+                f"(contract {found}, need {APPROVED_PLAN_CONTRACT})"
+            )
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "The calibration pipeline deployment does not accept approved plans "
+                    f"(contract {found}, need {APPROVED_PLAN_CONTRACT}); the worker must be "
+                    "restarted with the current code to register it. Nothing was started."
+                ),
+            )
+        return deployment.id
+
     async def execute_agent_candidate_apply(
         self,
         *,
@@ -723,30 +773,32 @@ class FlowService:
         session_id: str,
         commit_id: str,
         push_to_github: bool,
+        dispatch_token: str | None = None,
     ) -> ExecuteFlowResponse:
         """Dispatch worker-side application of one audited agent candidate commit."""
-        deployment_id = await self._system_deployment(
-            "agent-candidate-apply/system-candidate-apply",
-            unavailable_detail="Agent candidate apply deployment is not available",
+        try:
+            deployment = await self._coordinator.read_deployment(AGENT_CANDIDATE_APPLY_DEPLOYMENT)
+        except SystemDeploymentUnavailable as exc:
+            detail = "Agent candidate apply deployment is not available"
+            raise HTTPException(status_code=503, detail=detail) from exc
+        parameters = agent_apply_parameters(
+            deployment,
+            project_id=project_id,
+            session_id=session_id,
+            commit_id=commit_id,
+            push_to_github=push_to_github,
+            dispatch_token=dispatch_token,
         )
-
-        parameters = {
-            "project_id": project_id,
-            "session_id": session_id,
-            "commit_id": commit_id,
-            "push_to_github": push_to_github,
-        }
         try:
             operation_id = await self._coordinator.dispatch_background(
-                deployment_id=deployment_id,
+                deployment_id=deployment.id,
                 parameters=parameters,
+                idempotency_key=agent_apply_idempotency_key(commit_id, dispatch_token),
             )
         except FlowDispatchError as exc:
-            logger.error(f"Failed to dispatch agent candidate apply: {exc}")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to dispatch agent candidate apply: {exc}",
-            ) from exc
+            detail = f"Failed to dispatch agent candidate apply: {exc}"
+            logger.error(detail)
+            raise HTTPException(status_code=500, detail=detail) from exc
 
         settings = get_settings()
         return ExecuteFlowResponse(
@@ -843,6 +895,29 @@ class FlowService:
         """Remove a file written for a save that could not be completed."""
         if file_path.exists():
             file_path.unlink()
+
+
+PIPELINE_DEPLOYMENT = "calibration-pipeline/system-calibration-pipeline"
+_PIPELINE_UNAVAILABLE = (
+    "Calibration pipeline deployment not available. The worker may not have started yet."
+)
+
+
+def approved_plan_contract(schema: Any) -> Any:
+    """The approved-plan contract a deployment's parameter schema advertises, if any.
+
+    Anything but a schema with an ``approved_plan`` property that names the contract gives
+    ``None``; the value is returned as found, so the caller compares it exactly.
+    """
+    if not isinstance(schema, dict):
+        return None
+    properties = schema.get("properties")
+    if not isinstance(properties, dict):
+        return None
+    parameter = properties.get("approved_plan")
+    if not isinstance(parameter, dict):
+        return None
+    return parameter.get(APPROVED_PLAN_CONTRACT_KEY)
 
 
 def _flow_exists(name: str) -> HTTPException:

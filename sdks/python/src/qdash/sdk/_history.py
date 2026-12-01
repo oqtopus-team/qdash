@@ -14,6 +14,8 @@ import re
 import zoneinfo
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, given, read_options
 
 if TYPE_CHECKING:
@@ -244,6 +246,7 @@ class ExecutionPage(_Page["ExecutionResponseSummary"]):
         super().__init__(items, total=total, skip=skip, limit=limit, fetch=fetch)
         self.chip_id = chip_id
 
+    @override
     def _record(self, row: ExecutionResponseSummary) -> dict[str, Any]:
         return {
             "execution_id": row.execution_id,
@@ -256,6 +259,7 @@ class ExecutionPage(_Page["ExecutionResponseSummary"]):
             "message": row.message,
         }
 
+    @override
     def __repr__(self) -> str:
         return f"ExecutionPage(chip_id={self.chip_id!r}, {self._summary()})"
 
@@ -285,6 +289,7 @@ class TaskResultPage(_Page["TaskResultListItem"]):
         self.status_counts = status_counts
         self.filters = filters
 
+    @override
     def _record(self, row: TaskResultListItem) -> dict[str, Any]:
         invocation = row.invocation
         return {
@@ -303,6 +308,7 @@ class TaskResultPage(_Page["TaskResultListItem"]):
             "call_id": invocation.call_id if invocation is not None else None,
         }
 
+    @override
     def __repr__(self) -> str:
         return f"TaskResultPage({self._summary()}, filters={self.filters!r})"
 
@@ -360,6 +366,7 @@ class ExecutionHistory:
             fetch=lambda offset: self._page(chip_id, day, timezone, offset, limit),
         )
 
+    @override
     def __repr__(self) -> str:
         return "ExecutionHistory()"
 
@@ -439,5 +446,6 @@ class TaskResultHistory:
             fetch=lambda offset: self._page(filters, offset, limit),
         )
 
+    @override
     def __repr__(self) -> str:
         return "TaskResultHistory()"

@@ -5,7 +5,9 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -68,25 +70,25 @@ class CheckRamsey(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=0.001,
             description="Detuning for Ramsey oscillation",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 10001, 100),
             description="Time range for Rabi oscillation",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -94,17 +96,17 @@ class CheckRamsey(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "ramsey_frequency": OutputParameterSpec(
-            unit="MHz", description="Ramsey oscillation frequency"
+            unit=Unit.MHz, description="Ramsey oscillation frequency"
         ),
         "qubit_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Qubit bare frequency",
             publish_targets=(
                 "qubit_frequency",
                 "control_frequency",
             ),
         ),
-        "t2_star": OutputParameterSpec(unit="μs", description="T2* time"),
+        "t2_star": OutputParameterSpec(unit=Unit.us, description="T2* time"),
     }
 
     def make_figure(self, result_x: Any, result_y: Any, label: str) -> go.Figure:
@@ -162,6 +164,7 @@ class CheckRamsey(QubexTask):
 
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -252,10 +255,7 @@ class CheckRamsey(QubexTask):
         #    and let the R2 check in TaskManager raise the error later
         if x_fit_success and y_fit_success:
             # Both succeeded - choose based on R2
-            if x_r2 is not None and y_r2 is not None:
-                use_x = x_r2 >= y_r2
-            else:
-                use_x = True  # Default to X if R2 not available
+            use_x = x_r2 >= y_r2
         elif x_fit_success:
             use_x = True
         elif y_fit_success:
@@ -324,13 +324,13 @@ class CheckRamsey(QubexTask):
             output_parameters=output_parameters, figures=figures, raw_data=raw_data
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
 
         # Apply frequency override if qubit_frequency was explicitly provided
         with self._apply_frequency_override(backend, qid):

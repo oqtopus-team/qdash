@@ -210,10 +210,10 @@ def page_items(
                     action_id=link.action_id,
                     sequence=sequence,
                     attempt=attempt,
-                    task_name=child_action.task_name if child_action else None,
+                    task_name=child_action.task_name if child_action is not None else None,
                     qid=(
                         child_action.qids[0]
-                        if child_action and len(child_action.qids) == 1
+                        if child_action is not None and len(child_action.qids) == 1
                         else None
                     ),
                     in_filter=in_window(link.start_at),

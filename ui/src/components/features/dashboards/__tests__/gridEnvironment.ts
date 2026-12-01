@@ -2,7 +2,7 @@ import { act, fireEvent } from "@testing-library/react";
 import { vi } from "vitest";
 
 /**
- * Just enough layout for react-grid-layout to run in jsdom, which has none: a content width
+ * Just enough layout for react-grid-layout to run in happy-dom, which has none: a content width
  * that a test can change through ResizeObserver, offset parents, and element rectangles that
  * follow the grid's CSS transforms. The library itself is real; only the browser's geometry
  * is supplied.

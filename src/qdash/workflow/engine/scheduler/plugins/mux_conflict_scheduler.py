@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.workflow.engine.scheduler.cr_utils import group_cr_pairs_by_conflict
 from qdash.workflow.engine.scheduler.plugins.base import CRSchedulingStrategy, ScheduleContext
 
@@ -38,6 +40,7 @@ class MuxConflictScheduler(CRSchedulingStrategy):
         self.coloring_strategy = coloring_strategy
         self._num_groups = 0
 
+    @override
     def schedule(self, pairs: list[str], context: ScheduleContext) -> list[list[str]]:
         """Schedule pairs using graph coloring."""
         groups = group_cr_pairs_by_conflict(
@@ -55,6 +58,7 @@ class MuxConflictScheduler(CRSchedulingStrategy):
         )
         return list(groups)
 
+    @override
     def get_metadata(self) -> dict[str, Any]:
         """Return scheduler metadata."""
         return {
@@ -64,6 +68,7 @@ class MuxConflictScheduler(CRSchedulingStrategy):
             "num_groups": self._num_groups,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return f"MuxConflictScheduler(max_ops={self.max_parallel_ops}, strategy={self.coloring_strategy})"

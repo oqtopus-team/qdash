@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from qdash.workflow.calibtasks.base import BaseTask, RunResult
 from qdash.workflow.engine.util import qid_to_label
 
@@ -19,6 +21,7 @@ class FakeTask(BaseTask):
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 
+    @override
     def batch_run(self, backend: "FakeBackend", qids: list[str]) -> RunResult:
         """Default implementation for batch run.
 

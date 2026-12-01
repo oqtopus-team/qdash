@@ -19,7 +19,7 @@ Example
 
 import logging
 import re
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, cast, runtime_checkable
 
 from bunnet import SortDirection
 
@@ -75,7 +75,7 @@ def resolve_qid(task_qid: str, qid_role: str) -> str:
     # Try to parse as 2-qubit format: "0-1"
     match = re.match(r"^(\d+)-(\d+)$", task_qid)
     if match:
-        control, target = match.groups()
+        control, target = cast("tuple[str, str]", match.groups())
         if qid_role == "control":
             return control
         elif qid_role == "target":

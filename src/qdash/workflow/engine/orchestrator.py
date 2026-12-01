@@ -50,7 +50,7 @@ def _attach_task_ids(exc: Exception, task_ids: Mapping[str, str]) -> None:
     """Record the failed runs' task ids on the exception for the call result."""
     # Some builtin exceptions reject attributes; the result then lacks the id.
     with contextlib.suppress(AttributeError, TypeError):
-        exc.qdash_task_ids = dict(task_ids)  # type: ignore[attr-defined]
+        vars(exc)["qdash_task_ids"] = dict(task_ids)
 
 
 def _workflow_key(
@@ -247,7 +247,7 @@ class CalibOrchestrator:
 
         if GitHubIntegration.check_credentials() and self.github_integration is not None:
             commit_id = self.github_integration.pull_config()
-            if commit_id and self.config.note is not None:
+            if commit_id is not None and commit_id != "" and self.config.note is not None:
                 self.config.note["config_commit_id"] = commit_id
         else:
             logger.warning("GitHub credentials not configured, skipping pull")
@@ -439,14 +439,11 @@ class CalibOrchestrator:
             Task output parameters including task_id. When the task fails, the
             raised exception carries the failed run's id as ``qdash_task_id``.
         """
-        # Step 1: Create task instance
         task_instance = self._create_task_instance(task_name, parameters)
         task_type = task_instance.get_task_type()
 
-        # Step 2: Register task in workflow
         self._ensure_task_in_workflow(task_name, task_type, qid, invocation)
 
-        # Step 3: Prepare execution context
         update_calibration_parameters = self._should_update_calibration_parameters(
             task_name, parameters
         )
@@ -459,14 +456,12 @@ class CalibOrchestrator:
         planned = exec_context.state.ensure_task_exists(task_name, task_type, qid)
         planned.invocation = invocation
 
-        # Step 4: Execute via Prefect
         try:
             executed_context = self._run_prefect_task(task_instance, exec_context, qid)
         except Exception as exc:
             _attach_task_ids(exc, {qid: planned.task_id})
             raise
 
-        # Step 5: Merge results and return
         return self._merge_and_extract_results(
             executed_context,
             task_name,
@@ -640,49 +635,14 @@ class CalibOrchestrator:
         *,
         update_calibration_parameters: bool,
     ) -> TaskContext:
-        """Prepare a TaskContext for task execution."""
-        from copy import deepcopy
+        """Prepare a TaskContext for task execution on one qid.
 
-        from qdash.datamodel.task import CalibDataModel
-
-        config = self.config
-
-        # Create new context for this execution with optional provenance tracking
-        exec_context = TaskContext(
-            username=config.username,
-            execution_id=config.execution_id,
-            qids=[qid],
-            calib_dir=self.task_context.calib_dir,
-            history_recorder=self._create_history_recorder(),
-            snapshot_loader=self._snapshot_loader,
-            source_task_id=self._source_task_id,
-            force_update_params=config.force_update_params,
-            update_calibration_parameters=update_calibration_parameters,
-            mux_mapping=config.mux_mapping,
+        This is the batch context for ``[qid]``: the same calibration data copy
+        and upstream task dependency.
+        """
+        return self._prepare_batch_execution_context(
+            [qid], upstream_id, update_calibration_parameters=update_calibration_parameters
         )
-
-        # Copy relevant calibration data
-        relevant_qids = self._get_relevant_qubit_ids(qid)
-        exec_context.state.calib_data = CalibDataModel(
-            qubit={
-                q: deepcopy(self.task_context.calib_data.qubit[q])
-                for q in relevant_qids
-                if q in self.task_context.calib_data.qubit
-            },
-            coupling=(
-                {qid: deepcopy(self.task_context.calib_data.coupling[qid])}
-                if qid in self.task_context.calib_data.coupling
-                else {}
-            ),
-        )
-        # Set upstream task dependency
-        if upstream_id is not None:
-            exec_context.set_upstream_task_id(upstream_id)
-        else:
-            last_id = self._last_executed_task_id_by_qid.get(qid, "")
-            exec_context.set_upstream_task_id(last_id)
-
-        return exec_context
 
     def _prepare_batch_execution_context(
         self,
@@ -762,7 +722,7 @@ class CalibOrchestrator:
         execution_service, executed_context = result
         self._execution_service = execution_service
 
-        return cast("TaskContext", executed_context)
+        return executed_context
 
     def _run_prefect_batch_task(
         self,
@@ -787,7 +747,7 @@ class CalibOrchestrator:
         execution_service, executed_context = result
         self._execution_service = execution_service
 
-        return cast("TaskContext", executed_context)
+        return executed_context
 
     def _merge_and_extract_results(
         self,

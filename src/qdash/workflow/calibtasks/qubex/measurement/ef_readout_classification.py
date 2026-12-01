@@ -4,7 +4,9 @@ from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -53,30 +55,30 @@ class EFReadoutClassification(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit="GHz"
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "ef_hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "ef_hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "ef_hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "ef_hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Shots per prepared state",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
@@ -84,19 +86,20 @@ class EFReadoutClassification(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "average_ef_readout_fidelity": OutputParameterSpec(
-            unit="a.u.", description="Average three-state readout fidelity"
+            unit=Unit.au, description="Average three-state readout fidelity"
         ),
         "ef_readout_fidelity_g": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared ground state"
+            unit=Unit.au, description="Readout fidelity for prepared ground state"
         ),
         "ef_readout_fidelity_e": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared excited state"
+            unit=Unit.au, description="Readout fidelity for prepared excited state"
         ),
         "ef_readout_fidelity_f": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared second-excited state"
+            unit=Unit.au, description="Readout fidelity for prepared second-excited state"
         ),
     }
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
@@ -104,6 +107,7 @@ class EFReadoutClassification(QubexTask):
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
@@ -130,6 +134,7 @@ class EFReadoutClassification(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

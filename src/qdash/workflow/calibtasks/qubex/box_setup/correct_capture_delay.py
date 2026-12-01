@@ -18,13 +18,15 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+from typing_extensions import override
 
 from qdash.analysis.capture_delay import (
+    MARGIN_NS,
     QUEL1_RESOLUTION_NS,
     QUEL3_RESOLUTION_NS,
     WORD_STEP,
@@ -38,6 +40,7 @@ from qdash.analysis.capture_delay import (
     split_total_delay,
     total_delay_ns,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -124,7 +127,7 @@ class CorrectCaptureDelay(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_frequency": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=None,
             description=(
@@ -136,7 +139,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "delay_range": RunParameterSpec(
-            unit="128 ns",
+            unit=Unit.ndelay,
             value_type="range",
             default=(0, 19, 1),
             description=(
@@ -145,7 +148,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_word_range": RunParameterSpec(
-            unit="8 ns",
+            unit=Unit.word,
             value_type="range",
             default=(0, 16, WORD_STEP),
             description=(
@@ -155,7 +158,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_ns_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 2432, 128),
             description=(
@@ -164,19 +167,19 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=1024,
             description="Number of averaged shots per capture",
         ),
         "snr_threshold": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=5.0,
             description="Minimum signal-to-noise ratio of a detected pulse edge",
         ),
         "smoothing": RunParameterSpec(
-            unit="samples",
+            unit=Unit.samples,
             value_type="int",
             default=5,
             description="Moving-average window used to locate the pulse plateau",
@@ -185,12 +188,12 @@ class CorrectCaptureDelay(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "capture_delay": OutputParameterSpec(
-            unit="ndelay",
+            unit=Unit.ndelay,
             value_type="float",
             description=("Capture delay of the MUX: 128 ns units (ndelay) on QuEL-1, ns on QuEL-3"),
         ),
         "capture_delay_word": OutputParameterSpec(
-            unit="word",
+            unit=Unit.word,
             value_type="int",
             description="QuEL-1 capture delay word of the MUX in 8 ns units",
         ),
@@ -210,6 +213,7 @@ class CorrectCaptureDelay(QubexTask):
             )
         return mux
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Record the effective readout tone frequency before the run."""
         super().resolve_run_parameters(backend, qid)
@@ -250,6 +254,7 @@ class CorrectCaptureDelay(QubexTask):
             )
         return [_quel3_setting(value) for value in totals]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Sweep, verify, and remeasure the capture delay of the qubit's MUX."""
         exp = self.get_experiment(backend)
@@ -309,6 +314,59 @@ class CorrectCaptureDelay(QubexTask):
         result.final = finalize_delay(
             result.verification, selection, center=center, resolution_ns=resolution
         )
+        if result.final.final_total_ns is None:
+            # If the rounded delay clips a leading/trailing ringing lobe, fall
+            # back to the nearest sweep delay whose rise and fall were both
+            # captured with at least MARGIN_NS on each side.
+            fallback_totals = sorted(
+                {
+                    edge.waveform.total_delay_ns
+                    for edge in (*result.fine, *result.coarse)
+                    if edge.success
+                    and edge.rise_ns is not None
+                    and edge.fall_ns is not None
+                    and edge.rise_ns - edge.time_start_ns >= MARGIN_NS
+                    and edge.time_stop_ns - edge.fall_ns >= MARGIN_NS
+                    and not math.isclose(edge.waveform.total_delay_ns, selected_total)
+                },
+                key=lambda total: abs(total - selected_total),
+            )
+            for candidate_total in fallback_totals:
+                candidate_verif = measure_and_analyze([setting(candidate_total)])
+                candidate_selection = SelectionReport(
+                    mux=selection.mux,
+                    reason=selection.reason,
+                    center_ns=selection.center_ns,
+                    selected_total_ns=candidate_total,
+                    estimated_midpoint_ns=selection.estimated_midpoint_ns,
+                    supporting_targets=selection.supporting_targets,
+                    support_points=selection.support_points,
+                )
+                candidate_final = finalize_delay(
+                    candidate_verif, candidate_selection, center=center, resolution_ns=resolution
+                )
+                if candidate_final.final_total_ns is None:
+                    continue
+                if math.isclose(candidate_final.final_total_ns, selected_total):
+                    # Keep the verified fallback delay rather than bouncing back
+                    # to the delay that just failed verification.
+                    verif_edge = candidate_verif[0]
+                    assert verif_edge.rise_ns is not None and verif_edge.fall_ns is not None
+                    pre_margin = verif_edge.rise_ns - verif_edge.time_start_ns
+                    post_margin = verif_edge.time_stop_ns - verif_edge.fall_ns
+                    if pre_margin < MARGIN_NS or post_margin < MARGIN_NS:
+                        continue
+                    candidate_final = FinalReport(
+                        mux=candidate_final.mux,
+                        reason="ready",
+                        final_total_ns=candidate_total,
+                        predicted_midpoint_ns=(verif_edge.rise_ns + verif_edge.fall_ns) / 2,
+                        predicted_pre_margin_ns=pre_margin,
+                        predicted_post_margin_ns=post_margin,
+                    )
+                result.verification = candidate_verif
+                result.final = candidate_final
+                break
         if result.final.final_total_ns is None:
             result.error = f"verification: {result.final.reason}"
             return RunResult(raw_result=result)
@@ -374,12 +432,13 @@ class CorrectCaptureDelay(QubexTask):
             raise RuntimeError(f"MUX{mux}: capture delay settings were not restored")
         return waveforms
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Publish the final delay of the MUX with the sweep and check figures."""
         del backend, qid
-        result: CaptureDelayRun = run_result.raw_result
+        result = cast("CaptureDelayRun", run_result.raw_result)
         figures = _figures(result)
         final_total = result.final.final_total_ns if result.final is not None else None
         if result.error is not None or final_total is None:

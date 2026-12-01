@@ -46,7 +46,7 @@ def list_execution_groups(
     it; the row is then ordered by its latest activity of that day and still lists every
     execution.
     """
-    window = day_window(date, timezone) if date else None
+    window = day_window(date, timezone) if date is not None and date != "" else None
     links = resolve_chip_links(project_id, chip_id)
     calib = resolve_chip_calibration_groups(project_id, chip_id, links)
 

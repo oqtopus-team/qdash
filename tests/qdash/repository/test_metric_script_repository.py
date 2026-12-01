@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -34,7 +34,9 @@ def _insert() -> MetricScriptDocument:
 
 
 def _load(script_id: str) -> MetricScriptDocument:
-    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
+    doc = cast(
+        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
+    )
     assert doc is not None
     return doc
 

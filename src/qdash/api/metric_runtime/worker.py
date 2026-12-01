@@ -122,7 +122,7 @@ def install_public_module() -> types.ModuleType:
     module = types.ModuleType("qdash_metrics", sdk.__doc__)
     for name in sdk.PUBLIC_NAMES:
         setattr(module, name, getattr(sdk, name))
-    module.__all__ = list(sdk.PUBLIC_NAMES)  # type: ignore[attr-defined]
+    vars(module)["__all__"] = list(sdk.PUBLIC_NAMES)
     sys.modules["qdash_metrics"] = module
     return module
 

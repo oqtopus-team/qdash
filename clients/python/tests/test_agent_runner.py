@@ -475,7 +475,7 @@ def _plan_step(
         reason="step result",
         session_id="session-1",
         operation_id=operation_id,
-        execution_id="execution-1" if operation_id else None,
+        execution_id="execution-1" if operation_id is not None and operation_id != "" else None,
         candidate=candidate if transition != AgentSkillTransition.RETRY else None,
     )
 

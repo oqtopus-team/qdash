@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo
+    from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
     from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
     from qdash.api.services.calibration_session_service import CalibrationSessionService
     from qdash.api.services.flow_schedule_service import FlowScheduleService
@@ -22,6 +23,8 @@ from qdash.api.dependencies.cache import (
 )
 from qdash.api.services.admin_service import AdminService
 from qdash.api.services.agent_chat_session_service import AgentChatSessionService
+from qdash.api.services.agent_chat_share_service import AgentChatShareService
+from qdash.api.services.agent_intervention_forum import AgentInterventionForumService
 from qdash.api.services.agent_intervention_service import AgentInterventionService
 from qdash.api.services.agent_investigation_service import AgentInvestigationService
 from qdash.api.services.agent_session_audit import AgentSessionAuditService
@@ -90,6 +93,12 @@ from qdash.repository.user_avatar import MongoUserAvatarRepository
 def get_agent_intervention_service() -> AgentInterventionService:
     """Get the agent intervention service instance."""
     return AgentInterventionService()
+
+
+@cached_dependency_provider
+def get_agent_intervention_forum_service() -> AgentInterventionForumService:
+    """Get the service that opens the Forum thread of each agent intervention."""
+    return AgentInterventionForumService()
 
 
 @cached_dependency_provider
@@ -469,6 +478,12 @@ def get_agent_chat_session_service() -> AgentChatSessionService:
 
 
 @cached_dependency_provider
+def get_agent_chat_share_service() -> AgentChatShareService:
+    """Get the service for chat snapshots shared with a project."""
+    return AgentChatShareService()
+
+
+@cached_dependency_provider
 def get_cryostat_repository() -> MongoCryostatRepository:
     """Get the cryostat repository instance."""
     return MongoCryostatRepository()
@@ -645,6 +660,13 @@ def get_calibration_pipeline_service() -> "CalibrationPipelineService":
     )
 
 
+def get_pipeline_plan_service() -> "PipelinePlanService":
+    """Get the stored calibration pipeline plan service instance."""
+    from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
+
+    return PipelinePlanService(get_calibration_pipeline_service())
+
+
 @cached_dependency_provider
 def get_calibration_session_service() -> "CalibrationSessionService":
     """Get the calibration session service instance."""
@@ -662,6 +684,7 @@ def get_flow_service() -> "FlowService":
         flow_repository=get_flow_repository(),
         execution_lock_repository=get_execution_lock_repository(),
         chip_repository=get_chip_repository(),
+        reconcile_locks=get_execution_service().reconcile_project_locks,
     )
 
 

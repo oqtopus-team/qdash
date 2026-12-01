@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.sdk._generated.core.api_error import ApiError
 
 __all__ = [
@@ -56,6 +58,7 @@ class QDashApiError(ApiError):
     def payload(self) -> Any:
         return self.body
 
+    @override
     def __str__(self) -> str:
         return self.message
 

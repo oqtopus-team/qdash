@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pymongo.errors import NetworkTimeout, OperationFailure
@@ -547,7 +547,7 @@ def test_revision_history_is_capped_but_keeps_pins(test_client, users, runtime):
 
 def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> str:
     """A shared script whose history holds revisions 1..``count``, all valid."""
-    script_id: str = _create(client, headers, visibility="project")["script_id"]
+    script_id = cast("str", _create(client, headers, visibility="project")["script_id"])
     for index in range(2, count + 1):
         saved = client.patch(
             f"/metric-scripts/{script_id}",
@@ -560,7 +560,9 @@ def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> 
 
 
 def _stored_doc(script_id: str) -> MetricScriptDocument:
-    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
+    doc = cast(
+        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
+    )
     assert doc is not None
     return doc
 

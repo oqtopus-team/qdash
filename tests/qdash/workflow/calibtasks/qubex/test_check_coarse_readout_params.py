@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
@@ -55,7 +55,7 @@ def coarse_readout(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     qubit = SimpleNamespace(frequency=5.0)
 
     @contextmanager
-    def modified_frequencies(frequencies: dict[str, float]) -> Iterator[None]:
+    def modified_frequencies(frequencies: dict[str, float]) -> Generator[None]:
         original = qubit.frequency
         qubit.frequency = frequencies["Q00"]
         try:

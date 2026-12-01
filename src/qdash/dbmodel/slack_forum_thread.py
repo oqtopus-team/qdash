@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Annotated, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -15,13 +15,17 @@ from qdash.datamodel.system_info import SystemInfoModel
 class SlackForumThreadDocument(Document):
     """Tracks the Slack message sent for a root forum thread."""
 
-    post_id: str = Field(description="Forum root post ID (string representation of ObjectId)")
-    project_id: str = Field(description="Project ID the forum post belongs to")
-    channel_id: str = Field(description="Slack channel ID where the message was posted")
-    message_ts: str = Field(description="Slack message timestamp (used as thread_ts for replies)")
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="System timestamps"
-    )
+    post_id: Annotated[
+        str, Field(description="Forum root post ID (string representation of ObjectId)")
+    ]
+    project_id: Annotated[str, Field(description="Project ID the forum post belongs to")]
+    channel_id: Annotated[str, Field(description="Slack channel ID where the message was posted")]
+    message_ts: Annotated[
+        str, Field(description="Slack message timestamp (used as thread_ts for replies)")
+    ]
+    system_info: Annotated[
+        SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
+    ]
 
     class Settings:
         """Mongo collection metadata."""
@@ -65,10 +69,9 @@ class SlackForumThreadDocument(Document):
             upsert=True,
             return_document=ReturnDocument.AFTER,
         )
-        validated: SlackForumThreadDocument = cls.model_validate(raw)
-        return validated
+        return cast("SlackForumThreadDocument", cls.model_validate(raw))
 
     @classmethod
     def find_by_post_id(cls, post_id: str) -> SlackForumThreadDocument | None:
         """Find a Slack thread record by forum post ID."""
-        return cls.find_one({"post_id": post_id}).run()
+        return cast("SlackForumThreadDocument | None", cls.find_one({"post_id": post_id}).run())

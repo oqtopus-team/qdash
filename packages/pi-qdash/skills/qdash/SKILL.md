@@ -1,6 +1,6 @@
 ---
 name: qdash
-description: Query a running QDash instance from pi via the pi-qdash extension and @oqtopus-team/qdash-client. Use when inspecting chips, metrics, task results, tasks, projects, files, flows, metric scripts, dashboards, executions, forum posts, provenance, or QDash profile/configuration, including the latest stored value or status of a qubit or coupling ("what is the T1 of Q0?"). Also holds the execution paths and approval scope that the calibration and characterization skills load.
+description: Query a running QDash instance from pi via the pi-qdash extension and @oqtopus-team/qdash-sdk. Use when inspecting chips, metrics, task results, tasks, projects, files, flows, metric scripts, dashboards, executions, forum posts, provenance, or QDash profile/configuration, including the latest stored value or status of a qubit or coupling ("what is the T1 of Q0?"). Also holds the execution paths and approval scope that the calibration and characterization skills load.
 ---
 
 <!-- Confirmation gates are implemented by the host harness. Skills should state that a gate exists, not instruct how or when to ask for confirmation. -->
@@ -21,6 +21,7 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_get_timeseries` — inspect one target metric over time
    - `qdash_inspect_timeseries_csv`, `qdash_compare_timeseries` — validate and compare multiple QDash or CSV timeseries
    - `qdash_list_task_results`, `qdash_get_task_result` — find and inspect calibration results
+   - `qdash_summarize_task_results` — count results across pages by exact status, task, and day; QDash's totals cover every matching row, and counts of rows read are partial unless `complete` is true
    - `qdash_get_task_result_evidence` — diagnose one result with its execution, the stored values of its target, and a cooldown you name; missing context is reported, never inferred
    - `qdash_get_task_knowledge` — interpret a task's purpose, expected result, failure modes, and check questions
    - `qdash_list_flows`, `qdash_get_flow` — list or inspect calibration flows
@@ -33,6 +34,7 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_list_forum_posts`, `qdash_get_forum_post`, `qdash_list_forum_replies` — inspect Forum context
    - `qdash_preview_forum_evidence_reply`, `qdash_preview_forum_image_reply` — preview evidence or image replies without writing
    - `qdash_get_figure`, `qdash_get_task_figures`, `qdash_recent_calibration_figure`, `qdash_analyze_figure_json`, `qdash_build_qcal_evidence` — inspect or package figure evidence
+   - `qdash_reanalyze_resonator_spectroscopy`, `qdash_reanalyze_qubit_spectroscopy` — re-run the analysis of a stored `CheckResonatorSpectroscopy` or `CheckQubitSpectroscopy` result with adjusted analysis parameters and return the re-estimated seeds (`readout_frequency`, `optimal_power`, `readout_amplitude`; or `coarse_qubit_frequency`, `coarse_control_amplitude`, `f01_repr_db`, `f01_quality_level`) with the marked figure as an image; a preview that stores nothing and uses no hardware (see Offline spectroscopy reanalysis)
 2. Read-only overview and planning tools:
    - `qdash_dashboard`, `qdash_dashboard_insights`, `qdash_triage_overview` — summarize status, insights, and investigation priorities
    - `qdash_investigate`, `qdash_target_report`, `qdash_compare_calibration` — investigate target history and compare calibrations
@@ -46,7 +48,7 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_apply_agent_candidate_commit` — apply a reviewed candidate commit
    - `qdash_create_forum_post`, `qdash_update_forum_post` — create or update Forum content
    - `qdash_create_forum_evidence_reply`, `qdash_create_forum_image_reply` — publish previously reviewed evidence replies
-   - `qdash_run_pipeline` — run a validated pipeline spec as one execution
+   - `qdash_run_pipeline` — dispatch a validated pipeline run
    - `qdash_save_flow`, `qdash_execute_flow` — save a Prefect flow you wrote as a QDash workflow, and run a saved flow (see Authoring a flow)
    - `qdash_save_metric_script`, `qdash_save_dashboard` — save a metric script, and create or update a dashboard with its panels (see the `qdash-metric-scripts` skill)
 4. Agent session tools (see the `qdash-agent-calibration` skill):
@@ -159,7 +161,19 @@ not the objective itself.
 
 ## Composing a calibration pipeline
 
-A calibration pipeline spec is a JSON description of one calibration run: `spec_version: 2`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and runs it as one execution. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
+A calibration pipeline spec is a JSON description of one calibration run: `spec_version: 2`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and records an execution for each step it reaches. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
+
+When composing several steps in Code Mode, use the pure `qdash.calibration` builders
+(`taskCall`, `customOneQubit`, `filterByStatus`, targets, and sweeps). Load
+`qdash_create_pipeline_plan` first, build the spec, and call
+`tools.qdash_create_pipeline_plan({ chipId, spec })`. This persists a validated proposal but
+starts nothing. Resolve reported problems, then pass its `plan_id` as `planId` to a direct
+`qdash_run_pipeline` call with the same chip. The host fetches and preserves the content for
+approval; do not copy the spec or supply an approval digest. Expired or stale plans require a
+new proposal and approval. `qdash_plan_pipeline` remains available for validation without
+storage, followed by direct execution with the same spec. Scripts cannot execute pipelines or agent
+session steps. Within an agent session, continue through its step tools instead of substituting
+an ordinary pipeline.
 
 A step's `tasks` are calls, not names: `{"name": "CheckRamsey", "call_id": "ramsey_fine", "run": {"detuning": 0.0002}}`. Put `run`, `input`, and `update_calibration_parameters` on the call itself; to share a value such as `shots`, repeat it on each call that needs it, or use `default_run_parameters` for run values every task shares. The top-level `task_parameters` (per-task defaults) is deprecated: QDash still applies it, under each call's own settings, and planning reports a warning. Do not add it to a new spec. One step may run the same task several times (a coarse and a fine Ramsey, two Configure/Rabi rounds) when every occurrence has its own `call_id`; a task that appears once may omit it. Each call on each target gets its own `task_id` in the results.
 
@@ -168,7 +182,7 @@ Workflow:
 1. `qdash_get_pipeline_catalog` — read the step types (with what each needs from an earlier step and its default task list), the one-qubit modes, the task names by type, and a one-line description of each documented task. Use only names from this catalog. Before choosing a task for a custom step, call it again with `taskNames` to read when to use the task and its prerequisites; the prerequisites explain, and `qdash_plan_pipeline` reports what is actually missing.
 2. Turn the request into steps. Start from the catalog defaults and the flow templates (`qdash_query` with `flow_templates`, then `flow_template` for one template's task list): `OneQubitCheck` and `OneQubitFineTune` carry the standard one-qubit sequences, `TwoQubitCalibration` the two-qubit chain. Use `CustomOneQubit` / `CustomTwoQubit` only where the user wants a different task list, and keep the task order the templates use.
 3. `qdash_plan_pipeline` — validate. A result with problems is not an error: each problem carries a path into the spec (`steps[2].tasks[0]`, `targets.qids[1]`); fix it and plan again until it is valid. Warnings do not make a spec invalid but usually mean a filter reads a different step than intended. A result with `migrated_spec` means the spec used the version 1 shape; plan the migrated spec.
-4. Show the user the resolved steps, each call's `call_id` and effective settings from the plan, then `qdash_run_pipeline` with the same `chipId` and `spec`, and the objective's `calibrationSessionId` (see Calibration sessions). The execution is confirmation-gated. Say that completed tasks write their calibrated parameters to QDash directly; there is no candidate gate, so inside an agent calibration session use the session's actions instead.
+4. Store the proposal with `qdash_create_pipeline_plan` and show its resolved targets, steps, settings, and warnings. Call `qdash_run_pipeline` directly with the same `chipId`, returned `plan_id` as `planId`, and the objective's `calibrationSessionId` (see Calibration sessions). The host binds approval to the fetched content. Alternatively, use the validated `spec` path; never supply both `spec` and `planId`. The execution is confirmation-gated. Say that completed tasks write their calibrated parameters to QDash directly; there is no candidate gate, so inside an agent calibration session use the session's actions instead.
 5. `qdash_wait_execution` with the returned `execution_id`. It returns when the whole run has finished, not just its first step. Then summarize which targets passed and which failed, fetch the figures of failed tasks with `qdash_get_task_figures` so the user sees them, and read `qdash_get_task_knowledge` for any task whose result needs interpretation.
 
 Rules:
@@ -180,6 +194,18 @@ Rules:
 - A failed call stops that target's later calls in the step unless the step sets `continue_on_failure` or the call sets `on_failure: "continue"`; `on_failure: "stop"` keeps a prerequisite such as `Configure` fail-fast. Other targets are not affected.
 - A pipeline takes the project execution lock. Check `qdash_list_executions` for a running execution before starting one.
 - Prefer short pipelines (one or two steps) when the next step depends on the result: run, inspect results and figures, then compose the next spec. Calibrated parameters persist in QDash between executions, so a later spec continues from the earlier one. Retries and branches are your decision between executions, not something the spec expresses.
+
+## Offline spectroscopy reanalysis
+
+`qdash_reanalyze_resonator_spectroscopy` and `qdash_reanalyze_qubit_spectroscopy` re-read the raw figure of a stored spectroscopy result and run the task's analysis again with the overrides in `parameters` (QDash's snake_case names; a field left out keeps the stored value or the analysis default). They take `qid`, an optional `chipId`, and an optional `sourceTaskId`; without it the qubit's latest result of that task is used, so pass it when comparing several settings on one measurement. To analyze a raw Plotly figure that is not a stored result, pass it as `figure` instead of `sourceTaskId`; stored run parameters then do not apply.
+
+- `frequencyMin` and `frequencyMax` (GHz) restrict the analysis to a frequency window: columns outside it are dropped before the analysis, and the returned figure shows only the window. Use them to exclude a spur or edge noise that the analysis picks instead of the real feature, without measuring again. The window must keep at least 2 frequency points. For resonator spectroscopy, keep all 4 resonances of the MUX inside the window: when a window that cuts the sweep leaves fewer, no qubit is assigned a resonance (`readout_frequency` is 0).
+- For qubit spectroscopy, `top_power` is the power just above the strongest analyzed row; rows at or above it are dropped. A `top_power` equal to the sweep's highest row (such as -5 for a sweep ending at -5 dB) leaves that row out, and one that leaves fewer than 2 rows is refused.
+
+- They are read-only: no approval, no execution lock, and Code Mode scripts may call them. A script receives the outputs, not the image; pass `includeImage: false` from a script.
+- Direct calls return the marked figure as image content (`includeImage` defaults to true). It is recorded under the source task's name, so a following `qcal_evaluate` with the same `task_name` evaluates the reanalyzed figure. When QDash cannot render the image, the result says so and the outputs are still returned; do not call `qcal_evaluate` then, because it would evaluate an older stored figure of the task instead.
+- The outputs are candidates, not calibrated values: nothing is written. Use them as `input` overrides of a short pipeline that confirms them on hardware before anything is committed.
+- Reanalysis only helps when the stored figure shows the feature. A missing or noisy feature needs a new measurement with different run settings instead.
 
 ## Authoring a flow
 
@@ -268,15 +294,15 @@ For cryostat wiring requests, start with `qdash_get_cooldown_wiring`. Pass `cool
 
 ## Configuration
 
-The extension uses `@oqtopus-team/qdash-client` and supports:
+Standalone pi can reuse the SDK profile created by `qdash config init`. Look for
+`config.toml` under `$XDG_CONFIG_HOME/qdash/` or, by default, `~/.config/qdash/`.
+An explicit `profile` selects that table. Otherwise TOML uses `default_profile`, or
+`default` when unset. An explicit `configPath` selects one file. Without a TOML file,
+the extension still reads `config.ini`.
 
-- `QDASH_*` environment variables (`QDASH_BASE_URL`, `QDASH_API_TOKEN`, `QDASH_PROJECT_ID`, etc.)
-- `QDASH_WEB_URL`: the QDash web UI address used for links in tool output, when it differs from the API base URL (for example inside a deployment where the API is reached by an internal hostname)
-- `$XDG_CONFIG_HOME/qdash/config.ini`
-- `~/.config/qdash/config.ini`
-- explicit `profile` / `configPath` parameters
-
-If `QDASH_BASE_URL` is set and no profile is specified, the tools default to environment variables. Otherwise they use profile `default`.
+When no profile or path is selected, `QDASH_BASE_URL` selects environment settings,
+including `QDASH_API_TOKEN` and `QDASH_PROJECT_ID`. Use `QDASH_WEB_URL` when web links
+should use a different host from the API.
 
 ## Evidence curation workflow
 

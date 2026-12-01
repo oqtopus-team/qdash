@@ -55,7 +55,7 @@ from qdash.api.services.metrics_service import (
 from qdash.common.config.metrics import load_metrics_config
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from qdash.api.services.metrics_service import MetricsService
     from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
@@ -98,7 +98,7 @@ class BrokerHandler(Protocol):
 
 
 @contextlib.contextmanager
-def data_timeout(timeout: float) -> Iterator[None]:
+def data_timeout(timeout: float) -> Generator[None, None, None]:
     """Bound every pymongo operation in the block by ``timeout`` seconds.
 
     Raises :class:`BrokerTimeoutError` before any query when less than
@@ -150,6 +150,11 @@ def topology_payload(definition: Any) -> dict[str, Any]:
         "couplings": [list(pair) for pair in definition.couplings],
         "muxes": {str(key): list(members) for key, members in definition.muxes.items()},
     }
+
+
+def _numeric_or_none(value: object) -> float | None:
+    """Return ``value`` when it is a number; stored outputs are untyped Mongo data."""
+    return value if isinstance(value, (int, float)) else None
 
 
 def _qid_variants(target: str) -> list[str]:
@@ -339,7 +344,7 @@ class MetricDataBroker:
             observed = _get_task_timestamp(doc)
             records.append(
                 {
-                    "value": value if isinstance(value, (int, float)) else None,
+                    "value": _numeric_or_none(value),
                     "unit": unit if isinstance(unit, str) else None,
                     "timestamp": observed.isoformat(),
                     "task_id": metric_task_id or doc.task_id,

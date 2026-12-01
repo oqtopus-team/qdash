@@ -9,27 +9,24 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { ChatThinkingLevel } from "@/lib/chatThinking";
-import type { ModelOverride } from "@/lib/agentModels";
 import {
   appendArgsDelta,
   appendDelta,
   appendLiveBlock,
   endTool,
+  failedTurnPayload,
   startDraft,
   startTool,
   stoppedBlocks,
   toPersistedTrace,
 } from "@/lib/agentChatStream";
 import { buildHeaders, consumeSSEEvents, readErrorResponse } from "@/lib/sse-utils";
-import { investigationFromStored, toInvestigationRequest } from "@/lib/agentInvestigation";
 import { createRequestId } from "@/lib/utils/requestId";
 import {
   advanceSteer,
   patchSteer,
   placeLateSteer,
   settleOpenSteers,
-  steerReplyStatus,
   type PendingSteer,
   type SteerAnchor,
   type SteerReply,
@@ -61,836 +58,98 @@ import {
   type TurnStart,
   turnStartOf,
 } from "@/lib/agentObservedTurn";
-import type { CreateAgentChatBranchRequest } from "@/schemas";
 import type {
   TaskChatContext,
   AnswerFeedback,
-  ChatBranchOrigin,
-  ChatImageAttachment,
   ChatMessage,
   ChatEventKind,
   ChatTurnEvent,
   AgentBlocksResult,
   DetachedTurn,
-  InvestigationTarget,
   LiveTurn,
-  PageContext,
   TurnActivitySnapshot,
   TurnConnection,
 } from "@/types/agentChat";
+import {
+  BASE_URL,
+  STREAM_SILENCE_MS,
+  STALE_STREAM,
+  UNMOUNTED,
+  DETACHED,
+  POINTER_REFRESH_MS,
+  RESTORE_UNPLACEABLE_MESSAGE,
+  RESTORE_GRACE_MS,
+  ORPHANED_TURN_MS,
+  TURN_CHANNEL,
+  STREAM_LOST_STATUS,
+  MAX_REATTACH_ATTEMPTS,
+  TURN_NOT_FOUND_MESSAGE,
+  CONNECTION_LOST_MESSAGE,
+  SERVER_SAVE_FAILED_MESSAGE,
+  TRANSCRIPT_CONFLICT,
+  TURN_RUNNING,
+  ACTIVE_TURN_POLL_MS,
+  OBSERVED_REFRESH_DELAYS_MS,
+  FOLLOW_RETRY_DELAYS_MS,
+  UNKNOWN_RETRY_DELAYS_MS,
+  EXPERT_WAIT_TOOL,
+  EXPERT_REQUEST_TOOL,
+  DEFAULT_TITLE,
+  STEER_CHECK_DELAYS_MS,
+} from "@/contexts/agentChat/constants";
+import {
+  apiListSessions,
+  apiGetSession,
+  apiActiveTurn,
+  apiCreateSession,
+  apiUpdateSession,
+  apiDeleteSession,
+  apiBranchSession,
+  buildTurnRequest,
+  announceTurn,
+  headersFor,
+  apiSteer,
+  apiSteerStatus,
+} from "@/contexts/agentChat/api";
+import {
+  TranscriptConflict,
+  answerEventKind,
+  reattachDelay,
+  abortableDelay,
+  withoutKey,
+  generateId,
+  toTimestamp,
+  sameContext,
+  contextTitle,
+  serverMessageToLocal,
+  withFeedback,
+  localMessageToServer,
+  sameTranscript,
+  withLocalAttachments,
+  fromServerContext,
+  fromServerBranch,
+  summaryToSession,
+  resultToBlocks,
+} from "@/contexts/agentChat/wire";
+import type {
+  AgentChatSession,
+  SessionRun,
+  SendOptions,
+  NewSessionOptions,
+  AgentChatSessionContextValue,
+  TurnPlan,
+  ServerMessage,
+  LoadedSessionDetail,
+  BranchReply,
+} from "@/contexts/agentChat/types";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-export interface AgentChatSession {
-  id: string;
-  title: string;
-  /** Set when the chat is about one calibration result. */
-  context: TaskChatContext | null;
-  /**
-   * Set when the chat investigates a failed execution or task. Every turn
-   * names it, so a retried first turn still opens with the failure's logs.
-   */
-  investigation?: InvestigationTarget | null;
-  messages: ChatMessage[];
-  createdAt: number;
-  updatedAt: number;
-  /** True once the server-stored messages have been fetched for this session. */
-  messagesLoaded: boolean;
-  /** Set on a chat branched from an answer of another one. */
-  branch?: ChatBranchOrigin | null;
-}
-
-/** A turn that is streaming in one session. */
-export interface SessionRun {
-  turn: LiveTurn;
-  /** One-line progress from backends that do not stream deltas. */
-  statusMessage: string | null;
-  /** Whether the turn's stream is live, and when the turn last sent something. */
-  connection?: TurnConnection;
-}
-
-export interface SendOptions {
-  sessionId?: string;
-  /** Messages before this turn; a retry passes them without the replaced exchange. */
-  history?: ChatMessage[];
-  modelOverride?: ModelOverride | null;
-  /** Thinking level for this turn; omitted to keep the model's configured default. */
-  thinkingLevel?: ChatThinkingLevel;
-  /** Figures the user attached to this message. */
-  images?: ChatImageAttachment[];
-  /** The user's decision on the write operation the last answer asked approval for. */
-  approval?: { id: string; approve: boolean };
-  /** The page the user has open, from the chat dock; the assistant is told every turn. */
-  page?: PageContext | null;
-  /**
-   * Continue the last run, which ended without an answer, instead of sending `text`: no
-   * user message is added. `history` is what stays shown before the continuation.
-   */
-  continueRun?: boolean;
-}
-
-export interface NewSessionOptions {
-  title?: string;
-  investigation?: InvestigationTarget | null;
-}
-
-interface AgentChatSessionContextValue {
-  sessions: AgentChatSession[];
-  isLoadingSessions: boolean;
-  activeSessionId: string | null;
-  activeSession: AgentChatSession | null;
-  runs: Record<string, SessionRun>;
-
-  switchSession: (sessionId: string | null) => void;
-  createNewSession: (context?: TaskChatContext | null, options?: NewSessionOptions) => string;
-  /** Whether the session exists now, including one created in this same event handler. */
-  hasSession: (sessionId: string) => boolean;
-  deleteSession: (sessionId: string) => void;
-  renameSession: (sessionId: string, title: string) => void;
-  /** Rate the assistant message at `index`; null clears the rating. */
-  setMessageFeedback: (sessionId: string, index: number, feedback: AnswerFeedback | null) => void;
-  findSessionByContext: (context: TaskChatContext) => AgentChatSession | null;
-
-  sendMessage: (text: string, options?: SendOptions) => boolean;
-  stop: (sessionId: string) => void;
-
-  /** Messages sent while an answer was streaming, until the stream says where they landed. */
-  steers: Record<string, PendingSteer[]>;
-  /** Send `text` to the answer streaming in this session; false when none is. */
-  steer: (sessionId: string, text: string) => boolean;
-  /** Ask the runtime again where an unconfirmed steer stands; never sends it. */
-  checkSteer: (sessionId: string, requestId: string) => void;
-  dismissSteer: (sessionId: string, requestId: string) => void;
-  /**
-   * Whether the steers a reload left unresolved are restored. Until then the chat
-   * cannot tell whether one is hidden, so it does not offer Continue.
-   */
-  steersReady: boolean;
-  /** A one-line notice for the session, such as a continue that found nothing to do. */
-  notices: Record<string, string>;
-  dismissNotice: (sessionId: string) => void;
-  /**
-   * Start a new chat from the saved answer `entryId` of this session and switch to
-   * it. Resolves with the new session's ID, or null when it failed; the reason is
-   * the session's notice. A second call while one runs joins it.
-   */
-  branchFrom: (sessionId: string, entryId: string) => Promise<string | null>;
-  /** The answer being branched from, by session, while its request runs. */
-  branching: Record<string, string>;
-  /**
-   * Turns of this tab the chat does not stream now, by session: being restored after a
-   * reload or a remount, or sent from another project. Each says what the chat last saw.
-   */
-  detachedTurns: Record<string, DetachedTurn>;
-  /**
-   * Hear the notable moments of turns this tab streams (an answer ready, input needed, an
-   * expert awaited, a failure), each once per turn, also across reattaches and restores.
-   * Never raised for history loaded from the server. Returns the unsubscribe function.
-   */
-  subscribeChatEvents: (listener: (event: ChatTurnEvent) => void) => () => void;
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
-const SESSIONS_PATH = "/agent/chat/sessions";
-
-/**
- * How long a turn's stream may stay silent before the chat takes it for dropped.
- * The runtime sends a heartbeat every 15 seconds (`CHAT_PING_MS`), also while a
- * tool waits on an expert or a measurement, so silence this long is a connection
- * a proxy or the network stopped, not a quiet turn.
- */
-export const STREAM_SILENCE_MS = 60_000;
-/** The abort reason of a stream that went silent; the chat then reattaches. */
-const STALE_STREAM = "stale";
-/** The abort reason when the provider unmounts: nothing is shown or saved any more. */
-const UNMOUNTED = "unmounted";
-/**
- * The abort reason when the user switched to another project: the chat stops showing the
- * turn, which runs on, and follows it again once the user is back in its project.
- */
-const DETACHED = "detached";
-/** How often a quiet turn's pointer is told its last update time again. */
-const POINTER_REFRESH_MS = 15_000;
-const RESTORE_UNPLACEABLE_MESSAGE =
-  "An answer to this chat was running when the page reloaded, but the server has no record of it and it no longer runs, so it cannot be shown here.";
-/**
- * How long after a turn was sent its start may still be on its way to the server: a
- * reload in that moment finds neither the saved start nor the running turn yet.
- */
-const RESTORE_GRACE_MS = 10_000;
-/**
- * How long a turn the server records as running may go unreported by the runtime
- * before the chat takes it for orphaned (its API process restarted mid-turn) and
- * reattaches to it, so the server records its end.
- */
-const ORPHANED_TURN_MS = 60_000;
-/**
- * Same-browser windows announce a turn they start, so the others follow it at once.
- * The legacy Copilot-era name is kept so windows on either side of a reload still hear each other.
- */
-const TURN_CHANNEL = "qdash.copilot.turns.v1";
-/** Answers a proxy or a restarting API gives while the turn may run on. */
-const STREAM_LOST_STATUS = new Set([502, 503, 504]);
-/** Reattach attempts before the chat stops trying and says so (about 10 minutes). */
-const MAX_REATTACH_ATTEMPTS = 25;
-const TURN_NOT_FOUND_MESSAGE =
-  "The connection dropped before the assistant received this message. Send it again.";
-const CONNECTION_LOST_MESSAGE =
-  "Lost the connection to the assistant. It may still be working on this message: reopen the chat later, or stop it before sending again.";
-const SERVER_SAVE_FAILED_MESSAGE =
-  "The server could not save this answer. This window saved its own copy; reload later to check it.";
-/** SSE `error` code: the saved chat changed in another window, so nothing was sent. */
-const TRANSCRIPT_CONFLICT = "transcript_conflict";
-/** SSE `error` code: another turn of the chat still runs, so nothing was sent. */
-const TURN_RUNNING = "turn_running";
-
-/**
- * The server refused the turn before sending it: it was sent from an older copy of the
- * chat, or another turn of the chat still runs.
- */
-class TranscriptConflict extends Error {}
-
-/** Where one turn's stream starts, for `runTurn`. */
-interface TurnPlan {
-  sessionId: string;
-  controller: AbortController;
-  /** The turn's own request ID: every stream of the turn, and its Stop, names it. */
-  requestId: string;
-  /** The project the turn was sent from. */
-  projectId: string | null;
-  /** The messages before the turn. */
-  history: ChatMessage[];
-  /** What precedes the live answer when the turn starts: the history and the user's message. */
-  shown: ChatMessage[];
-  /** Where the turn's own message is in `shown`; -1 for a continue. */
-  userAt: number;
-  continuing: boolean;
-  /** The chat as it was, shown again when a continue or a restore changes nothing. */
-  original: ChatMessage[];
-  startedAt: number;
-  lastUpdateAt: number;
-  url: string;
-  body: Record<string, unknown>;
-  /** The first stream is a reattach: nothing is submitted. */
-  reattach: boolean;
-  /** Restored from the turn's pointer after a reload, a remount, or a project switch. */
-  restored: boolean;
-  /** Notifications the turn already raised (from its pointer), so a replay raises none again. */
-  notified?: ChatEventKind[];
-  /**
-   * A turn another window or tab started, followed here by reattaching: this window
-   * shows it but saves nothing, stores no pointer, and raises no notification. The
-   * server records the turn; this window takes the run it saved when the stream ends.
-   */
-  observe?: boolean;
-}
-
-/**
- * How often the open chat asks whether another window started a turn in it. Only the
- * discovery: once found, the turn's events stream live. Windows of the same browser
- * are told at once (`TURN_CHANNEL`); this catches the others (another browser, a device).
- */
-const ACTIVE_TURN_POLL_MS = 15_000;
-/** When a followed turn ended, how long to wait before each reload of the saved chat. */
-const OBSERVED_REFRESH_DELAYS_MS = [1_500, 5_000];
-/**
- * When a running turn's start is not saved yet (its window saves it as the turn goes
- * out), how long to wait before each lookup again; then the next regular check.
- */
-const FOLLOW_RETRY_DELAYS_MS = [1_000, 2_000, 4_000];
-/**
- * When it is not known whether a restored turn runs (the runtime or the API could
- * not say), how long to wait before each lookup again; then the next restore.
- */
-const UNKNOWN_RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
-
-/** Tools whose call means the turn now waits for an expert. */
-const EXPERT_WAIT_TOOL = "qdash_wait_agent_intervention";
-const EXPERT_REQUEST_TOOL = "qdash_request_agent_human";
-
-/** What a final answer asks of the user, from its blocks: the one notification it raises. */
-function answerEventKind(result: AgentBlocksResult): ChatEventKind {
-  const types = new Set(result.blocks.map((b) => b.type));
-  if (types.has("approval")) return "approval";
-  if (types.has("ask")) return "question";
-  if (types.has("edit")) return "edit";
-  return "answer";
-}
-
-/** Wait before reattach attempt `attempt`: none for the first, then 1, 2, 4, 8, 16, and 30 seconds. */
-function reattachDelay(attempt: number): number {
-  return attempt <= 1 ? 0 : Math.min(30_000, 1_000 * 2 ** (attempt - 2));
-}
-
-/** Resolve after `ms`, or reject with the signal's reason once it aborts. */
-function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal.reason);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-const DEFAULT_TITLE = "New Chat";
-
-function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
-  if (!(key in record)) return record;
-  const { [key]: _removed, ...rest } = record;
-  return rest;
-}
-
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function toTimestamp(iso: string | undefined | null): number {
-  if (!iso) return Date.now();
-  const t = new Date(iso).getTime();
-  return Number.isNaN(t) ? Date.now() : t;
-}
-
-function sameContext(a: TaskChatContext | null, b: TaskChatContext): boolean {
-  return a !== null && a.taskId === b.taskId && a.executionId === b.executionId && a.qid === b.qid;
-}
-
-function contextTitle(context: TaskChatContext): string {
-  return `${context.taskName} / ${context.qid}`;
-}
-
-interface ServerMessage {
-  role: string;
-  content: string;
-  /**
-   * Server-side this is base64 image data, but the frontend only carries a
-   * boolean indicator (the image bytes are not retained client side after
-   * send). We round-trip presence-only via the truthy-string trick.
-   */
-  attached_image?: string | null;
-  steer?: {
-    request_id: string;
-    entry_id?: string | null;
-    placement?: "exact" | "approximate";
-  } | null;
-  /** An assistant answer's runtime entry; only such an answer can be branched from. */
-  entry_id?: string | null;
-  /** The turn the message belongs to; the server records that turn's messages itself. */
-  turn_request_id?: string | null;
-  created_at?: string | null;
-}
-
-interface ServerSessionSummary {
-  session_id: string;
-  title: string;
-  /** A task chat's context, or `{ investigation }` for an investigation. */
-  context?: TaskChatContext | { investigation: InvestigationTarget } | null;
-  message_count: number;
-  branch?: { source_session_id: string; source_entry_id: string } | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface ServerSessionDetail extends ServerSessionSummary {
-  messages: ServerMessage[];
-  /**
-   * The latest turn the server records for the chat (see `parseRecordedTurn`); named
-   * only to a request made in the project the turn was sent from.
-   */
-  turn?: unknown;
-}
-
-/** A session as loaded, with the project it was asked from (which `turn` depends on). */
-type LoadedSessionDetail = ServerSessionDetail & { askedProject: string | null };
-
-function serverMessageToLocal(m: ServerMessage): ChatMessage {
-  return {
-    role: m.role as ChatMessage["role"],
-    content: m.content,
-    attachedImage: Boolean(m.attached_image),
-    ...(m.steer
-      ? {
-          steer: {
-            requestId: m.steer.request_id,
-            entryId: m.steer.entry_id ?? null,
-            placement: m.steer.placement ?? "exact",
-          },
-        }
-      : {}),
-    ...(m.role === "assistant" && m.entry_id ? { entryId: m.entry_id } : {}),
-    ...(m.turn_request_id ? { turnRequestId: m.turn_request_id } : {}),
-  };
-}
-
-/**
- * The assistant message with its rating set or cleared. Plain-text answers
- * (older sessions, error-free fallbacks) are wrapped into the blocks form so
- * the rating has a place to live. Error messages are not ratable.
- */
-function withFeedback(message: ChatMessage, feedback: AnswerFeedback | null): ChatMessage | null {
-  if (message.content.startsWith("Error: ")) return null;
-  let payload: AgentBlocksResult;
-  try {
-    const parsed = JSON.parse(message.content) as AgentBlocksResult;
-    if (!Array.isArray(parsed.blocks)) throw new Error("not blocks");
-    payload = parsed;
-  } catch {
-    payload = {
-      blocks: [{ type: "text", content: message.content, chart: null }],
-      assessment: null,
-    };
-  }
-  const { feedback: _previous, ...rest } = payload;
-  const next: AgentBlocksResult = feedback ? { ...rest, feedback } : rest;
-  return { ...message, content: JSON.stringify(next) };
-}
-
-function localMessageToServer(m: ChatMessage): ServerMessage {
-  return {
-    role: m.role,
-    content: m.content,
-    attached_image: m.attachedImage ? "1" : null,
-    ...(m.steer
-      ? {
-          steer: {
-            request_id: m.steer.requestId,
-            entry_id: m.steer.entryId,
-            placement: m.steer.placement,
-          },
-        }
-      : {}),
-    ...(m.entryId ? { entry_id: m.entryId } : {}),
-    ...(m.turnRequestId ? { turn_request_id: m.turnRequestId } : {}),
-  };
-}
-
-/** Whether two copies of a chat would be saved alike. */
-function sameTranscript(a: ChatMessage[], b: ChatMessage[]): boolean {
-  return (
-    JSON.stringify(a.map(localMessageToServer)) === JSON.stringify(b.map(localMessageToServer))
-  );
-}
-
-/**
- * The saved `messages`, with the attachment thumbnails `local` shows kept on each message
- * at the same place with the same role and text: the server stores presence, not bytes.
- */
-function withLocalAttachments(messages: ChatMessage[], local: ChatMessage[]): ChatMessage[] {
-  return messages.map((m, i) => {
-    const mine = local[i];
-    return mine?.attachments?.length && mine.role === m.role && mine.content === m.content
-      ? { ...m, attachments: mine.attachments }
-      : m;
-  });
-}
-
-/** Split a stored context into the task chat context and the investigation target. */
-function fromServerContext(raw: ServerSessionSummary["context"]): {
-  context: TaskChatContext | null;
-  investigation: InvestigationTarget | null;
-} {
-  const investigation = investigationFromStored(raw);
-  if (investigation || (raw && "investigation" in raw)) return { context: null, investigation };
-  return {
-    context: (raw as TaskChatContext | null | undefined) ?? null,
-    investigation: null,
-  };
-}
-
-function toServerContext(session: AgentChatSession): ServerSessionSummary["context"] {
-  return session.investigation ? { investigation: session.investigation } : session.context;
-}
-
-function fromServerBranch(raw: ServerSessionSummary["branch"]): ChatBranchOrigin | null {
-  return raw
-    ? { sourceSessionId: raw.source_session_id, sourceEntryId: raw.source_entry_id }
-    : null;
-}
-
-function summaryToSession(s: ServerSessionSummary): AgentChatSession {
-  return {
-    id: s.session_id,
-    title: s.title,
-    ...fromServerContext(s.context),
-    messages: [],
-    createdAt: toTimestamp(s.created_at),
-    updatedAt: toTimestamp(s.updated_at),
-    messagesLoaded: false,
-    branch: fromServerBranch(s.branch),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// API helpers
-// ---------------------------------------------------------------------------
-
-async function apiListSessions(): Promise<ServerSessionSummary[]> {
-  const res = await fetch(`${BASE_URL}${SESSIONS_PATH}`, {
-    headers: buildHeaders(),
-  });
-  if (!res.ok) throw new Error(`Failed to list sessions: ${res.status}`);
-  const data = (await res.json()) as { sessions: ServerSessionSummary[] };
-  return data.sessions;
-}
-
-/**
- * The session with its messages, asked from `projectId` when given, else from the
- * open project. The server names the recorded `turn` only in the turn's project.
- */
-async function apiGetSession(
-  sessionId: string,
-  projectId?: string | null,
-): Promise<LoadedSessionDetail> {
-  const headers = projectId === undefined ? buildHeaders() : headersFor(projectId);
-  const res = await fetch(`${BASE_URL}${SESSIONS_PATH}/${encodeURIComponent(sessionId)}`, {
-    headers,
-  });
-  if (!res.ok) throw new Error(`Failed to get session: ${res.status}`);
-  const detail = (await res.json()) as ServerSessionDetail;
-  return { ...detail, askedProject: headers["X-Project-Id"] ?? null };
-}
-
-/** The turn running a chat now, as the runtime reports it to its own user. */
-interface ActiveTurnReply {
-  running: boolean;
-  turn_request_id?: string | null;
-  continuing?: boolean;
-  started_at?: number | null;
-  turn_start?: unknown;
-  other_project?: boolean;
-  /** The runtime could not be asked or answered unexpectedly: a turn may still run. */
-  unavailable?: boolean;
-}
-
-/**
- * Which turn runs the chat now, or null when that is not known: the lookup failed,
- * or the runtime could not say (`unavailable`). Null never means that nothing runs.
- * It never starts a turn.
- */
-async function apiActiveTurn(
-  sessionId: string,
-  headers: Record<string, string>,
-): Promise<ActiveTurnReply | null> {
-  const res = await fetch(`${BASE_URL}/agent/chat/active`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ session_id: sessionId }),
-  });
-  if (!res.ok) return null;
-  const body = (await res.json().catch(() => null)) as Partial<ActiveTurnReply> | null;
-  if (!body || typeof body !== "object" || typeof body.running !== "boolean") return null;
-  if (body.unavailable === true) return null;
-  return body as ActiveTurnReply;
-}
-
-async function apiCreateSession(session: AgentChatSession): Promise<void> {
-  const res = await fetch(`${BASE_URL}${SESSIONS_PATH}`, {
-    method: "POST",
-    headers: buildHeaders(),
-    body: JSON.stringify({
-      session_id: session.id,
-      title: session.title,
-      context: toServerContext(session),
-      messages: [],
-    }),
-  });
-  if (!res.ok) throw new Error(`Failed to create session: ${res.status}`);
-}
-
-async function apiUpdateSession(
-  sessionId: string,
-  patch: { title?: string; messages?: ServerMessage[] },
-): Promise<void> {
-  const res = await fetch(`${BASE_URL}${SESSIONS_PATH}/${encodeURIComponent(sessionId)}`, {
-    method: "PATCH",
-    headers: buildHeaders(),
-    body: JSON.stringify(patch),
-  });
-  if (!res.ok) throw new Error(`Failed to update session: ${res.status}`);
-}
-
-async function apiDeleteSession(sessionId: string): Promise<void> {
-  const res = await fetch(`${BASE_URL}${SESSIONS_PATH}/${encodeURIComponent(sessionId)}`, {
-    method: "DELETE",
-    headers: buildHeaders(),
-  });
-  if (!res.ok && res.status !== 404) {
-    throw new Error(`Failed to delete session: ${res.status}`);
-  }
-}
-
-type BranchReply =
-  | { ok: true; session: ServerSessionDetail }
-  | {
-      ok: false;
-      message: string;
-      /**
-       * No answer from the server, a server error, or a conflict (the branch is still
-       * being created, or the chat is busy): the branch may have been made or may still
-       * be, so a retry sends the same target ID and gets that branch. Otherwise nothing
-       * was made.
-       */
-      retryable: boolean;
-    };
-
-/** Branch `sessionId` at its saved answer `entryId` into the new session `targetId`. */
-async function apiBranchSession(
-  sessionId: string,
-  entryId: string,
-  targetId: string,
-): Promise<BranchReply> {
-  let res: Response;
-  const request: CreateAgentChatBranchRequest = {
-    entry_id: entryId,
-    target_session_id: targetId,
-  };
-  try {
-    res = await fetch(`${BASE_URL}${SESSIONS_PATH}/${encodeURIComponent(sessionId)}/branches`, {
-      method: "POST",
-      headers: buildHeaders(),
-      body: JSON.stringify(request),
-    });
-  } catch {
-    return { ok: false, message: "The connection failed. Try again.", retryable: true };
-  }
-  if (res.ok) {
-    try {
-      return { ok: true, session: (await res.json()) as ServerSessionDetail };
-    } catch {
-      // The branch was made, but its reply was lost on the way: the retry, under
-      // the same target ID, gets that branch.
-      return { ok: false, message: "The connection failed. Try again.", retryable: true };
-    }
-  }
-  return {
-    ok: false,
-    message: await readErrorResponse(res),
-    retryable: res.status >= 500 || res.status === 409,
-  };
-}
-
-/** Request for one turn; a chat about a task result names it in `task`. */
-function buildTurnRequest(
-  session: AgentChatSession | undefined,
-  sessionId: string,
-  message: string,
-  history: ChatMessage[],
-  modelOverride: ModelOverride | null,
-  approval: SendOptions["approval"],
-  images: ChatImageAttachment[] = [],
-  thinkingLevel?: ChatThinkingLevel,
-  page?: PageContext | null,
-  continueRun = false,
-  requestId: string = createRequestId(),
-  turnStart?: TurnStart,
-): { url: string; body: Record<string, unknown> } {
-  const context = session?.context;
-  const investigation = session?.investigation;
-  return {
-    url: `${BASE_URL}/agent/chat/stream`,
-    body: {
-      ...(investigation && !history.some((message) => message.role === "user")
-        ? { investigation: toInvestigationRequest(investigation) }
-        : {}),
-      ...(approval ? { approval } : {}),
-      ...(images.length ? { images } : {}),
-      ...(page
-        ? {
-            page: {
-              path: page.path,
-              title: page.title,
-              ...(page.flow
-                ? {
-                    flow: {
-                      name: page.flow.name,
-                      chip_id: page.flow.chipId ?? null,
-                      code: page.flow.code,
-                      dirty: page.flow.dirty,
-                    },
-                  }
-                : {}),
-              ...(page.metricScript
-                ? {
-                    metric_script: {
-                      script_id: page.metricScript.scriptId,
-                      name: page.metricScript.name,
-                      code: page.metricScript.code,
-                      dirty: page.metricScript.dirty ?? false,
-                    },
-                  }
-                : {}),
-              ...(page.dashboard
-                ? {
-                    dashboard: {
-                      dashboard_id: page.dashboard.dashboardId,
-                      name: page.dashboard.name,
-                      description: page.dashboard.description || null,
-                      visibility: page.dashboard.visibility ?? null,
-                      chip_id: page.dashboard.chipId ?? null,
-                      version: page.dashboard.version ?? null,
-                      code: page.dashboard.code,
-                      dirty: page.dashboard.dirty ?? false,
-                    },
-                  }
-                : {}),
-            },
-          }
-        : {}),
-      ...(context
-        ? {
-            task: {
-              task_name: context.taskName,
-              chip_id: context.chipId,
-              qid: context.qid,
-              execution_id: context.executionId,
-              task_id: context.taskId,
-            },
-          }
-        : {}),
-      message,
-      // Required by the Pi backend, which restores conversation state from the
-      // persisted session rather than from the request body.
-      session_id: sessionId,
-      request_id: requestId,
-      conversation_history: history.map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
-      model_override: modelOverride,
-      ...(thinkingLevel ? { thinking_level: thinkingLevel } : {}),
-      ...(continueRun ? { continue_run: true } : {}),
-      // Where the turn starts in the saved transcript, for the user's other windows.
-      ...(turnStart ? { turn_start: turnStart } : {}),
-    },
-  };
-}
-
-/**
- * Tell this user's other windows of the same browser that a turn of `sessionId` streams,
- * so one showing the chat follows it now instead of at its next check. Names no turn and
- * holds no text: the window asks the server which turn runs, as it always does.
- */
-function announceTurn(owner: string, sessionId: string): void {
-  if (typeof BroadcastChannel === "undefined") return;
-  try {
-    const channel = new BroadcastChannel(TURN_CHANNEL);
-    channel.postMessage({ owner, sessionId });
-    channel.close();
-  } catch {
-    // Without the channel, the other windows find the turn at their next check.
-  }
-}
-
-/** The request headers, naming `projectId` (the one a steer was sent from) as the project. */
-function headersFor(projectId: string | null | undefined): Record<string, string> {
-  const headers = buildHeaders();
-  delete headers["X-Project-Id"];
-  return projectId ? { ...headers, "X-Project-Id": projectId } : headers;
-}
-
-/**
- * A steer request's reply. Only a reply from the runtime settles where the steer
- * stands; a request refused before it got there (a bad request, a lost session)
- * failed. A request that got no answer, or that the API could not pass on, may
- * still have been admitted, so it is unconfirmed until a status lookup says.
- */
-async function readSteerReply(response: Response): Promise<SteerReply> {
-  if (response.ok || response.status === 409) {
-    try {
-      return steerReplyStatus(await response.json());
-    } catch {
-      return { status: "unconfirmed" };
-    }
-  }
-  if (response.status >= 500) return { status: "unconfirmed" };
-  return { status: "failed", reason: await readErrorResponse(response) };
-}
-
-/**
- * Send a steer to the runtime. A request that fails on the network is retried
- * once with the same request ID, so the steer is admitted at most once.
- */
-async function apiSteer(
-  sessionId: string,
-  requestId: string,
-  turnRequestId: string,
-  message: string,
-  projectId: string | null | undefined,
-): Promise<SteerReply> {
-  const send = () =>
-    fetch(`${BASE_URL}/agent/chat/steer`, {
-      method: "POST",
-      headers: headersFor(projectId),
-      // Only the turn it is sent to admits it: a copy that arrives later never
-      // steers another turn.
-      body: JSON.stringify({
-        session_id: sessionId,
-        request_id: requestId,
-        turn_request_id: turnRequestId,
-        message,
-      }),
-    });
-  let response: Response;
-  try {
-    response = await send();
-  } catch {
-    try {
-      response = await send();
-    } catch {
-      return { status: "unconfirmed" };
-    }
-  }
-  return readSteerReply(response);
-}
-
-/** Where a steer stands, read from the runtime's store. Read-only: it never sends the steer. */
-async function apiSteerStatus(
-  sessionId: string,
-  requestId: string,
-  projectId: string | null | undefined,
-): Promise<SteerReply> {
-  try {
-    const response = await fetch(`${BASE_URL}/agent/chat/steer/status`, {
-      method: "POST",
-      headers: headersFor(projectId),
-      body: JSON.stringify({ session_id: sessionId, request_id: requestId }),
-    });
-    if (!response.ok) return { status: "unconfirmed" };
-    return steerReplyStatus(await response.json());
-  } catch {
-    return { status: "unconfirmed" };
-  }
-}
-
-/** How long to wait before asking again about a steer the runtime still holds queued. */
-const STEER_CHECK_DELAYS_MS = [300, 1000, 2000, 4000, 8000];
-
-function resultToBlocks(payload: Record<string, unknown>): AgentBlocksResult {
-  if (Array.isArray(payload.blocks)) return payload as unknown as AgentBlocksResult;
-  const text =
-    typeof payload.explanation === "string" ? payload.explanation : JSON.stringify(payload);
-  return {
-    blocks: [{ type: "text", content: text, chart: null }],
-    assessment: null,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------
+export type {
+  AgentChatSession,
+  NewSessionOptions,
+  SendOptions,
+  SessionRun,
+} from "@/contexts/agentChat/types";
+export { STREAM_SILENCE_MS } from "@/contexts/agentChat/constants";
 
 const AgentChatSessionCtx = createContext<AgentChatSessionContextValue | null>(null);
 
@@ -1932,9 +1191,17 @@ export function AgentChatSessionProvider({
             }));
             return;
           }
+          // What streamed before the failure stays, as an unfinished answer ahead of the error.
+          const partial = failedTurnPayload(turn, Date.now());
           updateSessionMessages(
             sessionId,
-            [...shown, { role: "assistant", content: `Error: ${message}`, turnRequestId }],
+            [
+              ...shown,
+              ...(partial
+                ? [{ role: "assistant" as const, content: JSON.stringify(partial), turnRequestId }]
+                : []),
+              { role: "assistant", content: `Error: ${message}`, turnRequestId },
+            ],
             { save: false },
           );
           keep();

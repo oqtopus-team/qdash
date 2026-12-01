@@ -78,6 +78,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - Pi package tests and typecheck: `task ci-pi-packages`
 - Agent runtime tests and typecheck: `task ci-agent-runtime`
 - Python CI checks: `task ci`
+- Fast changed-files check during development: `task check-fast` (does not replace `task check`)
 - Required before every push: `task check` (`task check-all` is an alias)
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
@@ -85,7 +86,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - Docs dev server: `task docs`
 - Docs build: `task build-docs`
 
-Use focused tests during development. Before every push, run the full `task check`
+Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
 
 ## Python Conventions
@@ -93,9 +94,12 @@ regardless of change size, including documentation-only changes.
 - Python supports `>=3.11,<3.13`.
 - Use `uv run ...` for Python tooling when invoking commands directly.
 - Ruff line length is 100. The project uses Ruff for linting and formatting.
-- Mypy is strict for application code. Keep types explicit when adding public helpers or cross-module interfaces.
+- Type checking uses Astral's `ty` (`task ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
 - Tests use pytest. Many tests are designed to run in memory without MongoDB.
 - Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
+- Trust typed schemas and Beanie documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
+- In API and workflow services, re-raise `HTTPException` before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
+- Suppress a `ty` diagnostic only with a rule-scoped `# ty: ignore[<rule>]`, such as `# ty: ignore[missing-attribute]`. `ty` does not honor mypy-style `# type: ignore[<code>]`, and Ruff rule `PGH003` rejects a blanket `# type: ignore`.
 
 ## UI Conventions
 
@@ -107,6 +111,9 @@ regardless of change size, including documentation-only changes.
 - Keep DaisyUI as the visual and theme foundation. Use the established Radix-based primitives in `ui/src/components/ui/` for interactions that need robust focus management, keyboard navigation, portals, dismissal, or collision-aware positioning.
 - Do not treat Radix as a wholesale DaisyUI replacement. Prefer DaisyUI for buttons, cards, inputs, badges, tables, and semantic colors; add a headless primitive only when the interaction behavior requires it.
 - Use TanStack Query for server state and `nuqs` for URL query state when matching existing patterns.
+- Derive values from props, URL params, or query data instead of mirroring them with `useState` and `useEffect`.
+- Avoid light-theme-only classes such as `bg-*-50` and `text-*-800`/`text-*-900`. Use DaisyUI semantic colors, or a translucent tint with `text-base-content`, so dark themes keep readable contrast.
+- Do not erase types with `as unknown as`; align code with the generated OpenAPI client and SDK types.
 - Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/developer-guide/ui/guidelines.md`.
 - Follow `docs/developer-guide/ui/guidelines.md` and `docs/developer-guide/ui/design-policy.md` for implementation and visual design details.
 
@@ -143,6 +150,8 @@ regardless of change size, including documentation-only changes.
 - Check `git status --short` before editing and do not revert unrelated user changes.
 - Prefer existing project patterns and local helper APIs over new abstractions.
 - Keep edits scoped to the requested area.
+- Keep modules cohesive. Split a file by responsibility before it grows past about 800 to 1,000 lines.
+- Keep comments and tests signal-rich: no `# Step N` narration, ASCII divider banners, `# Arrange / # Act / # Assert` boilerplate, or comments that restate JSX. Comment on why, not what.
 - If changing API contracts, update tests and regenerate the client.
 - If changing UI behavior, add or adjust Vitest tests where practical and run the relevant UI checks.
 - If changing workflow or repository behavior, run the matching Python tests.

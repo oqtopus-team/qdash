@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -93,7 +94,7 @@ def _setup(test_client) -> tuple[str, str]:
         },
     )
     assert created.status_code == 201, created.text
-    session_id: str = created.json()["session_id"]
+    session_id = cast("str", created.json()["session_id"])
     # A standalone agent session, as recorded before automatic calibration sessions.
     make_standalone_agent_session("lab-a", session_id)
     AgentSessionDocument.get_motor_collection().update_one(
@@ -111,7 +112,7 @@ def _setup(test_client) -> tuple[str, str]:
         },
     )
     assert proposed.status_code == 201, proposed.text
-    action_id: str = proposed.json()["action_id"]
+    action_id = cast("str", proposed.json()["action_id"])
     AgentActionDocument.get_motor_collection().update_one(
         {"action_id": action_id},
         {"$set": {"operation_id": "flow-1", "execution_status": "queued"}},

@@ -15,6 +15,10 @@ Use **Execution** for run-wide progress or **Chip** for the latest task results 
 Check the status, message, parameters, and figure. Download raw data when available. For a saved
 value's origin or history, follow [data and provenance](./data-and-provenance.md).
 
+For **ReadoutClassification** and **EFReadoutClassification**, download the **Raw data**
+NetCDF file when the run produced a Qubex classifier. It preserves that run’s classifier,
+training shots, and confusion matrix even after a later run replaces the chip’s classifier.
+
 ## Record Result Context
 
 Add a result note for an anomaly, interpretation, or parameter choice. Use a pinned chip or
@@ -24,6 +28,19 @@ target summary for context that should remain visible across measurements. Notes
 
 Select **New thread** on the result to keep the discussion linked to its evidence. Use **Forum**
 for replies, mentions, and project-wide discussions; close a thread when resolved.
+
+Use labels to organize discussions. Each project receives **agent**, **calibration**,
+**hardware**, **software**, and **question** on first use of labels, including existing projects.
+Existing labels are preserved. For a calibration question involving an agent, select
+**agent**, **calibration**, and **question**.
+
+Project owners and editors can open **Forum** > **Labels** to add, edit, or delete labels.
+Default labels work like other labels; deleting one removes it from threads and does not
+automatically recreate it. Use the **Label** filter in **Forum** to find matching discussions.
+
+For discussions opened by **qdash** during agent calibration, follow the thread's intervention
+link to [answer the expert request](./agent-calibration.md#when-the-agent-stops-for-an-expert).
+Forum replies alone do not authorize the agent to continue.
 
 ## Reuse the Finding
 

@@ -1,6 +1,6 @@
 """Metric script document."""
 
-from typing import ClassVar
+from typing import Annotated, ClassVar
 from uuid import uuid4
 
 from bunnet import Document
@@ -34,42 +34,61 @@ class MetricScriptDocument(Document):
     unpinned a revision after the save read the script.
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    script_id: str = Field(default_factory=_new_script_id, description="Project-unique ID")
-    user_id: str | None = Field(default=None, description="Owner user ID")
-    username: str = Field(..., description="Owner username snapshot")
-    name: str = Field(..., description="Display name")
-    description: str = Field(default="", description="Free-form description")
-    visibility: MetricScriptVisibility = Field(
-        default="private",
-        description="'private' (owner only) or 'project' (all project members)",
-    )
-    source: str = Field(..., description="Latest saved source text")
-    revision: int = Field(default=1, description="Latest revision; increments on every save")
-    status: MetricScriptStatus = Field(..., description="Validation status of the latest save")
-    diagnostics: list[ScriptDiagnostic] = Field(
-        default_factory=list, description="Problems found in the latest save"
-    )
-    active_revision: int | None = Field(
-        default=None, description="Last revision that validated; None if none did"
-    )
-    active_source: str | None = Field(default=None, description="Source of the active revision")
-    metrics: list[MetricInfo] = Field(
-        default_factory=list, description="Catalog of the active revision"
-    )
-    revisions: list[MetricScriptRevision] = Field(
-        default_factory=list, description="Saved revisions, oldest first"
-    )
-    pins: dict[str, ScriptPin] = Field(
-        default_factory=dict, description="Revisions pinned by dashboards, keyed by dashboard ID"
-    )
-    version: int = Field(default=0, description="Write counter; incremented by every write")
-    template_id: str | None = Field(
-        default=None, description="Template the script was created from, if any"
-    )
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="Created/updated timestamps"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    script_id: Annotated[
+        str, Field(default_factory=_new_script_id, description="Project-unique ID")
+    ]
+    user_id: Annotated[str | None, Field(default=None, description="Owner user ID")]
+    username: Annotated[str, Field(description="Owner username snapshot")]
+    name: Annotated[str, Field(description="Display name")]
+    description: Annotated[str, Field(default="", description="Free-form description")]
+    visibility: Annotated[
+        MetricScriptVisibility,
+        Field(
+            default="private",
+            description="'private' (owner only) or 'project' (all project members)",
+        ),
+    ]
+    source: Annotated[str, Field(description="Latest saved source text")]
+    revision: Annotated[
+        int, Field(default=1, description="Latest revision; increments on every save")
+    ]
+    status: Annotated[MetricScriptStatus, Field(description="Validation status of the latest save")]
+    diagnostics: Annotated[
+        list[ScriptDiagnostic],
+        Field(default_factory=list, description="Problems found in the latest save"),
+    ]
+    active_revision: Annotated[
+        int | None,
+        Field(default=None, description="Last revision that validated; None if none did"),
+    ]
+    active_source: Annotated[
+        str | None, Field(default=None, description="Source of the active revision")
+    ]
+    metrics: Annotated[
+        list[MetricInfo], Field(default_factory=list, description="Catalog of the active revision")
+    ]
+    revisions: Annotated[
+        list[MetricScriptRevision],
+        Field(default_factory=list, description="Saved revisions, oldest first"),
+    ]
+    pins: Annotated[
+        dict[str, ScriptPin],
+        Field(
+            default_factory=dict,
+            description="Revisions pinned by dashboards, keyed by dashboard ID",
+        ),
+    ]
+    version: Annotated[
+        int, Field(default=0, description="Write counter; incremented by every write")
+    ]
+    template_id: Annotated[
+        str | None, Field(default=None, description="Template the script was created from, if any")
+    ]
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="Created/updated timestamps"),
+    ]
 
     class Settings:
         """Settings for the document."""

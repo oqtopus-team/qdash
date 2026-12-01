@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from qubex.experiment.experiment_constants import HPI_RAMPTIME, PI_RAMPTIME
 from qubex.experiment.models.rabi_param import RabiParam
+from typing_extensions import override
 
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterModel,
     InputParameterSpec,
@@ -22,6 +24,7 @@ from qdash.workflow.calibtasks.base import (
     PreProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex.frequency_settings import backend_settings_for_frequency
 from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
 from qdash.workflow.calibtasks.qubex.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash.workflow.engine.task.provenance_recorder import resolve_qid
@@ -32,35 +35,35 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RABI_CONTEXT_PARAMETER_UNITS = {
-    "control_amplitude": "a.u.",
-    "rabi_amplitude": "a.u.",
-    "rabi_phase": "a.u.",
-    "rabi_offset": "a.u.",
-    "rabi_angle": "rad",
-    "rabi_noise": "a.u.",
-    "rabi_distance": "a.u.",
-    "rabi_reference_phase": "a.u.",
-    "rabi_r2": "",
-    "maximum_rabi_frequency": "MHz/a.u.",
+    "control_amplitude": Unit.au,
+    "rabi_amplitude": Unit.au,
+    "rabi_phase": Unit.au,
+    "rabi_offset": Unit.au,
+    "rabi_angle": Unit.rad,
+    "rabi_noise": Unit.au,
+    "rabi_distance": Unit.au,
+    "rabi_reference_phase": Unit.au,
+    "rabi_r2": Unit.none,
+    "maximum_rabi_frequency": Unit.MHz_per_au,
 }
 
 EF_RABI_CONTEXT_PARAMETER_UNITS = {
-    "ef_rabi_amplitude": "a.u.",
-    "ef_rabi_frequency": "MHz",
-    "ef_rabi_phase": "a.u.",
-    "ef_rabi_offset": "a.u.",
-    "ef_rabi_angle": "rad",
-    "ef_rabi_noise": "a.u.",
-    "ef_rabi_distance": "a.u.",
-    "ef_rabi_reference_phase": "a.u.",
-    "ef_rabi_r2": "",
+    "ef_rabi_amplitude": Unit.au,
+    "ef_rabi_frequency": Unit.MHz,
+    "ef_rabi_phase": Unit.au,
+    "ef_rabi_offset": Unit.au,
+    "ef_rabi_angle": Unit.rad,
+    "ef_rabi_noise": Unit.au,
+    "ef_rabi_distance": Unit.au,
+    "ef_rabi_reference_phase": Unit.au,
+    "ef_rabi_r2": Unit.none,
 }
 
 
 def readout_duration_run_parameter() -> RunParameterSpec:
     """Declare the shared Qubex readout duration for a measurement task."""
     return RunParameterSpec(
-        unit="ns",
+        unit=Unit.ns,
         value_type="float",
         default=DEFAULT_READOUT_DURATION,
         description="Readout pulse duration shared by the Qubex calibration session.",
@@ -96,6 +99,7 @@ class QubexTask(BaseTask):
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 
+    @override
     def preprocess(self, backend: "QubexBackend", qid: str) -> PreProcessResult:
         """Preprocess the task by loading calibration parameters from DB.
 
@@ -132,6 +136,7 @@ class QubexTask(BaseTask):
             run_parameters=self.run_parameters,
         )
 
+    @override
     def resolve_run_parameters(self, backend: "QubexBackend", qid: str) -> None:
         """Resolve and verify the session-scoped readout duration."""
         parameter = self.run_parameters.get("readout_duration")
@@ -158,6 +163,7 @@ class QubexTask(BaseTask):
                 "default_run_parameters so the task value matches the Qubex session"
             )
 
+    @override
     def prepare_run(self, backend: "QubexBackend", qid: str) -> None:
         """Synchronize final effective QDash inputs into the Qubex context."""
         self._restore_calibration_context(backend, qid)
@@ -599,6 +605,13 @@ class QubexTask(BaseTask):
 
             self._populate_parameters(role_data_sources)
 
+    def _input_declarations(self) -> Mapping[str, InputParameterSpec | ParameterModel | None]:
+        """Return the class input_spec, or the instance parameters of a legacy task.
+
+        Legacy declarations may hold None entries, which the resolver still accepts.
+        """
+        return self.__class__.input_spec or self.input_parameters
+
     def _populate_parameters(self, role_data_sources: dict[str, list[dict[str, Any]]]) -> None:
         """Populate input_parameters from data sources based on qid_role.
 
@@ -612,7 +625,7 @@ class QubexTask(BaseTask):
                 to search (in priority order).
 
         """
-        declarations = self.__class__.input_spec or self.input_parameters
+        declarations = self._input_declarations()
         for param_name, declaration in declarations.items():
             param = self.input_parameters[param_name]
             # Determine the DB lookup key
@@ -675,8 +688,8 @@ class QubexTask(BaseTask):
                             task_id=db_value.get("task_id", ""),
                         )
                     elif declaration is None:
-                        # Create ParameterModel entirely from DB
-                        self.input_parameters[param_name] = ParameterModel(
+                        # Create the parameter entirely from DB
+                        self.input_parameters[param_name] = InputParameterModel(
                             value=db_value.get("value", 0),
                             unit=db_value.get("unit", ""),
                             description=db_value.get("description", ""),
@@ -712,8 +725,8 @@ class QubexTask(BaseTask):
                 )
             elif declaration is None:
                 # Deprecated compatibility behavior for legacy declarations.
-                self.input_parameters[param_name] = ParameterModel(
-                    unit="",
+                self.input_parameters[param_name] = InputParameterModel(
+                    unit=Unit.none,
                     description=f"Parameter {param_name} not found in DB",
                 )
 
@@ -736,7 +749,7 @@ class QubexTask(BaseTask):
         with ExitStack() as stack:
             if hasattr(exp, "ctx") and hasattr(exp, "system_manager"):
                 for target_label, frequency in frequency_overrides.items():
-                    backend_settings = self._backend_settings_for_frequency(
+                    backend_settings = backend_settings_for_frequency(
                         exp,
                         qubit_label=qubit_label,
                         resonator_label=resonator_label,
@@ -751,47 +764,12 @@ class QubexTask(BaseTask):
             stack.enter_context(exp.modified_frequencies(frequency_overrides))
             yield
 
-    def _backend_settings_for_frequency(
-        self,
-        exp: Any,
-        *,
-        qubit_label: str,
-        resonator_label: str | None,
-        target_label: str,
-        frequency: float,
-    ) -> dict[str, Any]:
-        from qubex.system import MixingUtil
-        from qubex.system.quel1.quel1_system_constants import CNCO_CENTER_CTRL_HZ
-
-        resonator_label = resonator_label or "R" + qubit_label
-        experiment_system = exp.ctx.experiment_system
-        if target_label == qubit_label:
-            box = experiment_system.get_control_box_for_qubit(qubit_label)
-            ssb = box.traits.ctrl_ssb
-            cnco_center = CNCO_CENTER_CTRL_HZ
-        elif target_label == resonator_label:
-            box = experiment_system.get_readout_box_for_qubit(qubit_label)
-            ssb = box.traits.readout_ssb
-            cnco_center = box.traits.readout_cnco_center
-        else:
-            raise ValueError(f"Unsupported target label for {qubit_label}: {target_label}")
-
-        lo_freq, cnco_freq, _ = MixingUtil.calc_lo_cnco(
-            frequency * 1e9,
-            ssb=ssb,
-            cnco_center=cnco_center,
-        )
-        return {
-            "label": target_label,
-            "lo_freq": lo_freq,
-            "cnco_freq": cnco_freq,
-            "fnco_freq": 0,
-        }
-
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Return NetCDF-serializable artifacts from the unprocessed Qubex result."""
         return extract_qubex_raw_data(run_result.raw_result)
 
+    @override
     def extract_batch_raw_data(
         self, backend: "QubexBackend", run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
@@ -814,6 +792,7 @@ class QubexTask(BaseTask):
                 artifacts[qid] = []
         return artifacts
 
+    @override
     def batch_run(self, backend: "QubexBackend", qids: list[str]) -> RunResult:
         """Default implementation for batch run.
 
@@ -907,8 +886,8 @@ class QubexTask(BaseTask):
         if param is None or param.value is None:
             raise ValueError(f"Parameter {param_name} not found or not loaded")
         # ParameterModel has .value, RunParameterModel has .get_value()
-        if hasattr(param, "get_value"):
-            return float(param.get_value())
+        if callable(get_value := getattr(param, "get_value", None)):
+            return float(get_value())
         return float(param.value)
 
     def _get_readout_amplitude_value(self) -> float:

@@ -16,7 +16,7 @@ from qdash.api.lib.errors import OperationFailedError
 from qdash.common.config.path_resolver import resolve_user_flows_dir, to_container_user_flow_path
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
     from pathlib import Path
 
 logger = logging.getLogger("uvicorn.app")
@@ -77,7 +77,7 @@ class FlowSourceStore:
         logger.info(f"Created flow code at {path}")
 
     @asynccontextmanager
-    async def lock(self, path: Path) -> AsyncIterator[None]:
+    async def lock(self, path: Path) -> AsyncGenerator[None, None]:
         """Hold the save lock of one flow file, across API processes on this host.
 
         The lock is a sibling ``.<name>.py.lock`` file. It is polled rather than

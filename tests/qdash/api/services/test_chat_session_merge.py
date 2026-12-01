@@ -45,7 +45,7 @@ def _doc(
             updated_at=T0,
             status=status,
         )
-        if rid
+        if rid is not None and rid != ""
         else None
     )
     return AgentChatSessionDocument(username="alice", session_id="s1", messages=messages, turn=turn)

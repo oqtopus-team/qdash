@@ -24,7 +24,7 @@ from qdash.sdk.pipeline import (
 
 def test_unknown_fields_are_rejected_at_every_level() -> None:
     with pytest.raises(ValidationError, match="extra"):
-        TaskCall(name="CheckT1", updte_calibration_parameters=False)  # type: ignore[call-arg]
+        TaskCall(name="CheckT1", updte_calibration_parameters=False)  # ty: ignore[unknown-argument]
     with pytest.raises(ValidationError, match="extra"):
         Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "OneQubitCheck", "taks": []}])
     with pytest.raises(ValidationError, match="extra"):
@@ -122,7 +122,7 @@ def test_execute_sends_the_nested_spec_unchanged() -> None:
 def test_metric_script_and_dashboard_requests_follow_their_schemas() -> None:
     # Enums and closed objects (additionalProperties: false) are enforced as the schema says.
     with pytest.raises(ValidationError):
-        Script(name="s", source="x", visibility="public").create_request()  # type: ignore[arg-type]
+        Script(name="s", source="x", visibility="public").create_request()  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValidationError):
         _authoring.DashboardUpdateRequest.model_validate({"name": "d", "visibility": "public"})
     with pytest.raises(ValidationError, match="extra"):

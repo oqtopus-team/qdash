@@ -157,7 +157,7 @@ def test_optional_spec_fields_reject_none(field: str) -> None:
     with pytest.raises(ValidationError, match=field):
         Pipeline(targets=Qubits(["0"]), steps=[{"type": "OneQubitCheck"}], **options)
     with pytest.raises(ValidationError, match="exclude_qids"):
-        PipelineTargets(mux_ids=[0], exclude_qids=None)  # type: ignore[arg-type]
+        PipelineTargets(mux_ids=[0], exclude_qids=None)  # ty: ignore[invalid-argument-type]
 
 
 def test_server_only_rules_are_not_checked_locally() -> None:
@@ -180,7 +180,7 @@ def test_qubits_needs_a_list_of_ids() -> None:
 
 def test_to_spec_rejects_other_types() -> None:
     with pytest.raises(TypeError):
-        to_spec(["not", "a", "spec"])  # type: ignore[arg-type]
+        to_spec(["not", "a", "spec"])  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
@@ -205,7 +205,7 @@ def test_sweeps_reject_invalid_arguments() -> None:
     with pytest.raises(ValueError, match="step"):
         sweep.arange(0, 1, 0)
     with pytest.raises(TypeError):
-        sweep.range(0, 1.5, 1)  # type: ignore[arg-type]
+        sweep.range(0, 1.5, 1)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
         sweep.logspace(True, 2, 3)
     with pytest.raises(ValueError, match="at least one"):

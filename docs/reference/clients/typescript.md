@@ -28,8 +28,7 @@ npx qdash config init --base-url http://localhost:5714/api --project-id your-pro
 This creates a `local` profile and refuses to overwrite an existing file. Both SDKs expose
 `qdash config init` with the same [options](./python.md#initialize-a-configuration).
 Follow the [profile setup](./python.md#connect-to-a-deployment) to fill in `api_token`, or
-use `--api-token-env NAME` and set that variable in your Node.js or Bun process. For an existing `[profiles.local]` file, follow
-[the TOML migration](./python.md#migrate-nested-toml-profiles).
+use `--api-token-env NAME` and set that variable in your Node.js or Bun process.
 
 ```ts
 import { QDash } from "@oqtopus-team/qdash-sdk";
@@ -54,13 +53,6 @@ const qdash = new QDash({
 
 Alternatively, `QDash.fromEnv()` reads `QDASH_BASE_URL`, `QDASH_API_TOKEN`, and
 `QDASH_PROJECT_ID`, plus the [shared environment settings](./python.md#environment-variables).
-Legacy worker and retry-backoff settings do not apply to the SDK.
-
-INI profiles are deprecated in the SDK and emit `DeprecationWarning` with code
-`QDASH_SDK_INI_CONFIG`. The SDK reads INI only when the default TOML file is absent or an
-explicit `.ini` path is given. It never merges files or falls back after a TOML error.
-Use the [INI migration procedure](./python.md#migrate-an-ini-profile); both SDKs use the same
-TOML keys and profile selection rules.
 
 `qdash.withProject(projectId)` returns a new scoped session without changing the original.
 Configuration is a frozen snapshot. `proxy` or `verifyTls: false` requires a custom `fetch`
@@ -70,6 +62,9 @@ fetch implements the requested proxy or TLS policy; the SDK cannot verify that b
 
 An empty chip array indicates a successful connection to a project with no chips. Before
 calibration examples, [create a chip and run its first calibration](../../user-guide/first-calibration.md).
+
+For a host that supplies its own INI file, use `QDashConfig.fromIniFile(path, profile)`.
+It reads the named file directly, including paths without a filename extension.
 
 ### Existing Client Applications
 
@@ -94,6 +89,49 @@ The high-level client methods below are unchanged.
 
 Invalid options fail before a request. Collection pages are not a snapshot; rows are deduplicated
 by task ID. Check `truncated` and do not treat a failed page as a complete read.
+
+## Summarize Task Results
+
+Use the SDK to count results across pages without writing a pagination script:
+
+```ts
+import { QDash } from "@oqtopus-team/qdash-sdk";
+
+const qdash = await QDash.fromProfile("local");
+const summary = await qdash.taskResults.summarize({
+  chipId: "16Qv1",
+  startFrom: "2026-11-19T00:00:00Z",
+  startTo: "2026-11-26T00:00:00Z",
+  timezone: "Asia/Tokyo",
+  maxRows: 1000,
+});
+console.log(summary.total, summary.statusCounts);
+if (!summary.complete) console.warn(summary.diagnostics);
+console.log(summary.aggregates);
+```
+
+Replace the chip and time range with your own. `aggregates` counts distinct rows read by exact
+stored status, task, and start day, plus distinct executions. `read.rows` is the number counted.
+`total` and `statusCounts` come from the first page. `total` includes every filter;
+`statusCounts` excludes the `status` filter and combines empty statuses with `"unknown"`.
+Aggregates preserve empty statuses as `""`.
+
+The default limit is 1000 rows; `maxRows` accepts 1–5000. `pageSize` accepts 1–100 (default 100),
+and the requested row limit must fit within 50 pages. Filters also accept `taskName`, `qid`,
+`executionId`, `username`, `status`, and `messageContains` (case-insensitive literal substring).
+Days default to UTC; unreadable timestamps contribute to `aggregates.undated`.
+
+Time bounds accept `YYYY-MM-DDTHH:MM[:SS[.ffffff]]`, optionally followed by `Z`, `±HH:MM`,
+or `±HHMM`. Missing offsets mean UTC. Invalid dates and reversed ranges fail before any request.
+Returned `filters` contain normalized bounds with explicit offsets. Row-time checks use
+millisecond precision, matching database timestamps.
+With a time bound, missing or unreadable row timestamps produce `row_start_unreadable`; rows
+outside the inclusive bounds produce `row_outside_filters`. Both make `complete` false.
+
+Check `complete` before presenting aggregates as covering the full result set. It is false for
+truncation, duplicate rows, changing totals, or inconsistent results; inspect `diagnostics` and
+narrow the range or retry as appropriate. Even a complete read is not a snapshot: concurrent
+changes can escape offset-page checks. A malformed page or failed request rejects the call.
 
 ## Compare a Target's Latest Results
 
@@ -143,6 +181,31 @@ The API does not expose the result's cooldown ID, so no cooldown is inferred. Pa
 `cooldownId` to check its chip membership and time compatibility; these checks do not establish
 that the result belongs to that cooldown. Inspect failed or missing parts before drawing a conclusion.
 
+## Define a Calibration
+
+`@oqtopus-team/qdash-sdk/calibration` exports pure builders without authentication, HTTP,
+or Node.js runtime imports. The package root exports the same builders.
+
+| Python `qdash.calibration` | TypeScript builder |
+| --- | --- |
+| `QubitTargets`, `MuxTargets`, `CouplingTargets` | `qubitTargets`, `muxTargets`, `couplingTargets` |
+| `TaskCall` | `taskCall` |
+| `ConfigureAll`, `BringUp` | `configureAll`, `bringUp` |
+| `OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit` | `oneQubitCheck`, `oneQubitFineTune`, `customOneQubit` |
+| `FilterByStatus`, `FilterByMetric` | `filterByStatus`, `filterByMetric` |
+| `GenerateCRSchedule`, `TwoQubitCalibration`, `CustomTwoQubit` | `generateCRSchedule`, `twoQubitCalibration`, `customTwoQubit` |
+| `pipeline_spec`, `sweep` | `calibrationSpec`, `sweep` |
+
+Step and task fields use snake_case. `taskCall` accepts either a name and fields or one object
+containing `name`. Builders omit absent and `undefined` fields, preserve explicitly supplied
+valid defaults and `null`, and omit empty target exclusions. Valid typed inputs serialize like
+Python; TypeScript does not reproduce Pydantic's coercion of strings to numbers.
+
+Builders reject invalid local fields with `TypeError` or `RangeError`, including unknown fields,
+duplicate targets, and invalid execution modes. Existing builders now reject these invalid inputs
+before a server request. Chip, task-catalog, and cross-step checks still require server validation.
+`calibrationSpec` assembles its inputs without validating their contents.
+
 ## Run a Calibration
 
 This example measures qubits 0 and 1. Choose targets and settings suitable for your hardware;
@@ -191,6 +254,36 @@ See [pipeline specs](../../developer-guide/workflow/calibration-pipeline.md).
 Without a configured project, the TypeScript SDK uses the server's default project; the Python
 SDK instead requires an explicit project before running.
 
+### Run a Stored Plan
+
+Reuse the `qdash` connection above. Plan creation requires a key for retries and starts nothing.
+Creation validates the expanded default task list, so it can reject a spec that ordinary
+validation accepts with omitted tasks. Review any reported problems before retrying:
+
+```ts
+const spec = {
+  spec_version: 2,
+  targets: { qids: ["0"] },
+  steps: [{ type: "CustomOneQubit", step_name: "t1", tasks: [{ name: "CheckT1" }] }],
+};
+const plan = await qdash.pipelines.createPlan(spec, { chipId: "64Qv3" }, {
+  idempotencyKey: "t1-proposal-001",
+});
+console.log(plan); // Review targets, settings, warnings, and expiry before executing.
+// Run only after the required authorization:
+const run = await qdash.pipelines.executePlan(plan.plan_id, {
+  chipId: plan.chip_id,
+  expectedReviewDigest: plan.review_digest,
+}, { idempotencyKey: "t1-launch-001" });
+console.log(run.response);
+```
+
+`getPlan(planId)` retrieves your stored preview. Creation and execution keys identify different
+operations: retain each key for retries; use new keys for new proposals or launches. Plans expire
+after 24 hours and cannot be renewed. `executePlan` checks the echoed plan ID and digest; a missing
+or mismatched echo raises `QDashResultUnknownError`. Reconcile the recorded run before further work.
+See [stored-plan expiry and recovery](../../developer-guide/workflow/calibration-pipeline.md#stored-plans).
+
 ## Run a Registered Workflow
 
 First [save a workflow](../../user-guide/creating-workflows.md); replace `coherence_check` with
@@ -203,7 +296,10 @@ console.log((await workflowRun.wait()).status);
 ```
 
 `qdash.workflows.list()` lists saved workflows. Parameters override saved defaults for this run
-only; the workflow source stays on the server.
+only; the workflow source stays on the server. The TypeScript handle polls the returned
+execution ID. When that execution includes pipeline progress, it uses the pipeline status.
+Otherwise it reports the execution’s own status. For a saved workflow that starts several
+executions, use `workflowRun.response.flow_run_url` to verify the final workflow state in Prefect.
 
 ## Save Metric Scripts and Dashboards
 
@@ -232,12 +328,28 @@ const chips = await qdash.api.chip.listChips();
 const execution = await qdash.api.execution.getExecution({ execution_id: "your-execution-id" });
 ```
 
+Pass optional list filters as arrays. For example, `status: ["active", "waiting_for_human"]`
+on `qdash.api.agentSession.listAgentSessions` sends one query key per status.
+When upgrading code that passes `null` for a session, qubit, or provenance list filter,
+omit the field or use `undefined`.
+
 These calls share the session's authentication and project header, disable retries by default,
 and throw generated `ApiError` or `ApiTimeoutError`. SDK helpers translate failures to
 `QDashApiError` subclasses: 409 becomes `QDashConflictError`, and 5xx responses remain
 `QDashApiError`. Helper GETs retry transient statuses, connection failures, and timeouts up to
 `readAttempts`; caller cancellation is not retried. Writes are sent once. Do not opt into
 retries for execution writes without reconciling their effects.
+
+Use `qdash.read(options => qdash.api.chip.listChips(options))` to apply the SDK’s read
+retry and error handling to a generated read. Use `qdash.send(callback)` for a write and
+forward its options to the generated method so the write is sent once. Both accept
+`{ signal }` as a second argument for cancellation.
+
+For a read that needs the raw HTTP response, `qdash.fetch(path, options)` accepts
+a path relative to the API and returns a successful `Response`. Array entries in
+`options.query` become repeated keys. Only GET and HEAD are retried. When implementing a
+write into an existing calibration session, `qdash.preflightCalibrationSession(id, chipId)`
+checks the owner’s session list before dispatch.
 
 With username/password authentication, a resource's 401 invalidates the login used by that
 request. The failed request is not replayed; the next call signs in again. Scoped sessions share

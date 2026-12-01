@@ -7,7 +7,13 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec, pipeline_warnings
+from qdash.datamodel.calibration_pipeline import (
+    CalibrationPipelineSpec,
+    CustomOneQubitStep,
+    OneQubitCheckStep,
+    OneQubitFineTuneStep,
+    pipeline_warnings,
+)
 from qdash.datamodel.one_qubit_execution_mode import (
     ONE_QUBIT_EXECUTION_MODES,
     ONE_QUBIT_STEP_EXECUTION_MODES,
@@ -64,19 +70,24 @@ def _step(step_type: str, **fields: Any) -> dict[str, Any]:
 
 
 STEP_TYPES = ["OneQubitCheck", "OneQubitFineTune", "CustomOneQubit"]
+ONE_QUBIT_STEPS = (OneQubitCheckStep, OneQubitFineTuneStep, CustomOneQubitStep)
 
 
 @pytest.mark.parametrize("step_type", STEP_TYPES)
 def test_spec_default_execution_mode_is_parallel_by_round(step_type: str) -> None:
     parsed = CalibrationPipelineSpec.model_validate(_spec(_step(step_type)))
-    assert parsed.steps[0].execution_mode == "parallel_by_round"  # type: ignore[union-attr]
+    step = parsed.steps[0]
+    assert isinstance(step, ONE_QUBIT_STEPS)
+    assert step.execution_mode == "parallel_by_round"
     assert pipeline_warnings(parsed) == []
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
 def test_spec_accepts_canonical_modes_and_round_trips(mode: str) -> None:
     parsed = CalibrationPipelineSpec.model_validate(_spec(_custom(execution_mode=mode)))
-    assert parsed.steps[0].execution_mode == mode  # type: ignore[union-attr]
+    step = parsed.steps[0]
+    assert isinstance(step, CustomOneQubitStep)
+    assert step.execution_mode == mode
     again = CalibrationPipelineSpec.model_validate(parsed.model_dump(mode="json"))
     assert again.model_dump(mode="json") == parsed.model_dump(mode="json")
     assert pipeline_warnings(parsed) == []

@@ -23,7 +23,7 @@ def get_current_user_id(username: str | None = Depends(username_header)) -> str:
 
     """
     try:
-        if username:
+        if username is not None and username != "":
             logger.debug("Getting current user ID from username")
             user = get_user(username)
             if user and user.user_id:

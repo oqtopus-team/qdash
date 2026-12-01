@@ -248,7 +248,7 @@ def test_unknown_result_waits_for_an_expert_and_resumes_without_replay(lab) -> N
         },
     )
     steps = SimulatedStepRunner(client)
-    runner = AgentPlanRunner(client, step_runner=steps)  # type: ignore[arg-type]
+    runner = AgentPlanRunner(client, step_runner=steps)  # ty: ignore[invalid-argument-type]
 
     stopped = runner.run_plan(
         session_id=session.session_id,
@@ -372,7 +372,7 @@ def test_mixed_manual_and_plan_history_pauses_without_a_resumable_checkpoint(lab
         candidate_parameter="control_amplitude",
     )
     assert manual.transition == AgentSkillTransition.PASS
-    runner = AgentPlanRunner(client, step_runner=steps)  # type: ignore[arg-type]
+    runner = AgentPlanRunner(client, step_runner=steps)  # ty: ignore[invalid-argument-type]
 
     def stop() -> Any:
         return runner.run_plan(
@@ -544,7 +544,7 @@ def test_evaluation_error_text_reaches_no_record_audit_or_slack(lab) -> None:
         next_actions=lambda task_name: {"SUCCESS": TaskNextAction(action="continue")},
         poll_interval_seconds=0,
     )
-    runner = AgentPlanRunner(client, step_runner=SimulatedStepRunner(client))  # type: ignore[arg-type]
+    runner = AgentPlanRunner(client, step_runner=SimulatedStepRunner(client))  # ty: ignore[invalid-argument-type]
 
     stopped = runner.run_plan(
         session_id=session.session_id,

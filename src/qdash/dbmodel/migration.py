@@ -189,7 +189,7 @@ def _latest_cooldown_for_chip(*, project_id: str, chip_id: str) -> Any | None:
         if current is not None:
             return current
 
-    cooldowns = list(
+    cooldowns: list[CooldownDocument] = list(
         CooldownDocument.find(
             {
                 "project_id": project_id,

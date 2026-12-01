@@ -55,7 +55,7 @@ class AgentSessionClient:
         self,
         *,
         chip_id: typing.Optional[str] = None,
-        status: typing.Optional[typing.Sequence[AgentSessionStatus]] = None,
+        status: typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]] = None,
         mine: typing.Optional[bool] = None,
         limit: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
@@ -67,7 +67,7 @@ class AgentSessionClient:
         ----------
         chip_id : typing.Optional[str]
 
-        status : typing.Optional[typing.Sequence[AgentSessionStatus]]
+        status : typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]]
             Only sessions in these statuses
 
         mine : typing.Optional[bool]
@@ -311,7 +311,7 @@ class AgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message.
+        and queues its Slack message and its Forum thread.
 
         Parameters
         ----------
@@ -905,8 +905,8 @@ class AgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message is attempted, and it is saved even when the
-        session has no actions left or has expired.
+        The record is saved before any Slack message or Forum thread is attempted, and it is
+        saved even when the session has no actions left or has expired.
 
         Parameters
         ----------
@@ -1473,7 +1473,7 @@ class AsyncAgentSessionClient:
         self,
         *,
         chip_id: typing.Optional[str] = None,
-        status: typing.Optional[typing.Sequence[AgentSessionStatus]] = None,
+        status: typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]] = None,
         mine: typing.Optional[bool] = None,
         limit: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
@@ -1485,7 +1485,7 @@ class AsyncAgentSessionClient:
         ----------
         chip_id : typing.Optional[str]
 
-        status : typing.Optional[typing.Sequence[AgentSessionStatus]]
+        status : typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]]
             Only sessions in these statuses
 
         mine : typing.Optional[bool]
@@ -1769,7 +1769,7 @@ class AsyncAgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message.
+        and queues its Slack message and its Forum thread.
 
         Parameters
         ----------
@@ -2453,8 +2453,8 @@ class AsyncAgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message is attempted, and it is saved even when the
-        session has no actions left or has expired.
+        The record is saved before any Slack message or Forum thread is attempted, and it is
+        saved even when the session has no actions left or has expired.
 
         Parameters
         ----------

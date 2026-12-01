@@ -18,6 +18,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from qdash.common.mux_mapping import canonical_qid, resolve_chip_mux_mapping
 from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
 
@@ -26,6 +28,31 @@ if TYPE_CHECKING:
 
 # MUX count assumed by AllMuxTargets when the chip has no topology (legacy 64Q).
 LEGACY_ALL_MUX_COUNT = 16
+
+
+def _scheduled_coupling_ids(
+    chip_id: str,
+    qids: list[str],
+    project_id: str,
+    mux_mapping: MuxMapping | None,
+) -> list[str]:
+    """Coupling IDs that the CR scheduler finds among ``qids``.
+
+    This returns every schedulable pair; steps filter them later.
+    """
+    from qdash.workflow.engine import CRScheduler
+
+    scheduler = CRScheduler(
+        username="",  # Not needed for pair generation
+        chip_id=chip_id,
+        wiring_config_path=str(get_qubex_paths().wiring_yaml(chip_id)),
+        project_id=project_id,
+        mux_mapping=mux_mapping,
+    )
+    schedule = scheduler.generate(candidate_qubits=qids, max_parallel_ops=100)
+    return [
+        f"{control}-{target}" for group in schedule.parallel_groups for control, target in group
+    ]
 
 
 @dataclass
@@ -92,6 +119,7 @@ class MuxTargets(Target):
     mux_ids: list[int]
     exclude_qids: list[str] = field(default_factory=list)
 
+    @override
     def to_qids(self, chip_id: str, *, mux_mapping: MuxMapping | None = None) -> list[str]:
         """Resolve MUX IDs to qubit IDs using the MUX mapping and wiring."""
         from qdash.workflow.engine import OneQubitScheduler
@@ -111,6 +139,7 @@ class MuxTargets(Target):
             all_qids.extend(stage.qids)
         return sorted(set(all_qids))
 
+    @override
     def to_coupling_ids(
         self,
         chip_id: str,
@@ -119,32 +148,13 @@ class MuxTargets(Target):
         mux_mapping: MuxMapping | None = None,
     ) -> list[str]:
         """Get coupling IDs for qubits in targeted MUXes."""
-        from qdash.workflow.engine import CRScheduler
-
-        if not project_id:
+        if project_id is None or project_id == "":
             raise ValueError("project_id is required to resolve coupling targets")
 
         if mux_mapping is None:
             mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
         qids = self.to_qids(chip_id, mux_mapping=mux_mapping)
-        wiring_config_path = str(get_qubex_paths().wiring_yaml(chip_id))
-
-        # Use CRScheduler to get valid coupling pairs
-        # Note: This returns all possible pairs, filtering happens in steps
-        scheduler = CRScheduler(
-            username="",  # Not needed for pair generation
-            chip_id=chip_id,
-            wiring_config_path=wiring_config_path,
-            project_id=project_id,
-            mux_mapping=mux_mapping,
-        )
-        schedule = scheduler.generate(candidate_qubits=qids, max_parallel_ops=100)
-
-        coupling_ids = []
-        for group in schedule.parallel_groups:
-            for control, target in group:
-                coupling_ids.append(f"{control}-{target}")
-        return coupling_ids
+        return _scheduled_coupling_ids(chip_id, qids, project_id, mux_mapping)
 
 
 @dataclass
@@ -163,10 +173,12 @@ class QubitTargets(Target):
 
     qids: list[str]
 
+    @override
     def to_qids(self, chip_id: str, *, mux_mapping: MuxMapping | None = None) -> list[str]:
         """Return the qubit IDs directly."""
         return list(self.qids)
 
+    @override
     def to_coupling_ids(
         self,
         chip_id: str,
@@ -175,26 +187,10 @@ class QubitTargets(Target):
         mux_mapping: MuxMapping | None = None,
     ) -> list[str]:
         """Get coupling IDs for the specified qubits."""
-        from qdash.workflow.engine import CRScheduler
-
-        if not project_id:
+        if project_id is None or project_id == "":
             raise ValueError("project_id is required to resolve coupling targets")
 
-        wiring_config_path = str(get_qubex_paths().wiring_yaml(chip_id))
-        scheduler = CRScheduler(
-            username="",
-            chip_id=chip_id,
-            wiring_config_path=wiring_config_path,
-            project_id=project_id,
-            mux_mapping=mux_mapping,
-        )
-        schedule = scheduler.generate(candidate_qubits=self.qids, max_parallel_ops=100)
-
-        coupling_ids = []
-        for group in schedule.parallel_groups:
-            for control, target in group:
-                coupling_ids.append(f"{control}-{target}")
-        return coupling_ids
+        return _scheduled_coupling_ids(chip_id, self.qids, project_id, mux_mapping)
 
 
 @dataclass
@@ -213,6 +209,7 @@ class CouplingTargets(Target):
 
     pairs: list[tuple[str, str]]
 
+    @override
     def to_qids(self, chip_id: str, *, mux_mapping: MuxMapping | None = None) -> list[str]:
         """Extract unique qubit IDs from coupling pairs."""
         qids = set()
@@ -221,6 +218,7 @@ class CouplingTargets(Target):
             qids.add(target)
         return sorted(qids)
 
+    @override
     def to_coupling_ids(
         self,
         chip_id: str,
@@ -265,6 +263,7 @@ class AllMuxTargets(Target):
             raise ValueError(msg)
         return mux_mapping.mux_ids
 
+    @override
     def to_qids(self, chip_id: str, *, mux_mapping: MuxMapping | None = None) -> list[str]:
         """Resolve all MUXes to qubit IDs."""
         return MuxTargets(
@@ -272,6 +271,7 @@ class AllMuxTargets(Target):
             exclude_qids=self.exclude_qids,
         ).to_qids(chip_id, mux_mapping=mux_mapping)
 
+    @override
     def to_coupling_ids(
         self,
         chip_id: str,
@@ -280,7 +280,7 @@ class AllMuxTargets(Target):
         mux_mapping: MuxMapping | None = None,
     ) -> list[str]:
         """Get all coupling IDs for the chip."""
-        if mux_mapping is None and project_id:
+        if mux_mapping is None and project_id is not None and project_id != "":
             mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
         return MuxTargets(
             mux_ids=self._mux_ids(mux_mapping),
@@ -308,6 +308,7 @@ class AllQubitTargets(Target):
 
     exclude_qids: list[str] = field(default_factory=list)
 
+    @override
     def to_qids(self, chip_id: str, *, mux_mapping: MuxMapping | None = None) -> list[str]:
         """Resolve the chip's MUX members and standalone qubits to qubit IDs."""
         if mux_mapping is None or mux_mapping.unbounded:
@@ -333,6 +334,7 @@ class AllQubitTargets(Target):
             raise ValueError(msg)
         return sorted(set(qids), key=int)
 
+    @override
     def to_coupling_ids(
         self,
         chip_id: str,
@@ -341,7 +343,7 @@ class AllQubitTargets(Target):
         mux_mapping: MuxMapping | None = None,
     ) -> list[str]:
         """Get coupling IDs among every known qubit of the chip."""
-        if mux_mapping is None and project_id:
+        if mux_mapping is None and project_id is not None and project_id != "":
             mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
         return QubitTargets(qids=self.to_qids(chip_id, mux_mapping=mux_mapping)).to_coupling_ids(
             chip_id, project_id=project_id, mux_mapping=mux_mapping

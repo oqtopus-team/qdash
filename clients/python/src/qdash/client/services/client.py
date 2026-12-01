@@ -134,7 +134,7 @@ def _path_part(value: str) -> str:
 
 def _request_body(request: BaseModel) -> dict[str, Any]:
     """A request model as JSON, keeping only the fields the caller set (explicit nulls too)."""
-    return cast("dict[str, Any]", request.model_dump(mode="json", exclude_unset=True))
+    return request.model_dump(mode="json", exclude_unset=True)
 
 
 class QDashClient:
@@ -397,9 +397,9 @@ class QDashClient:
             "start_at": start_at,
             "end_at": end_at,
         }
-        if tag:
+        if tag is not None and tag != "":
             params["tag"] = tag
-        if qid:
+        if qid is not None and qid != "":
             params["qid"] = qid
 
         response = self._request("GET", "/task-results/timeseries", params=params)
@@ -896,7 +896,7 @@ class QDashClient:
         idempotency_key: str | None = None,
         decision_id: str | None = None,
     ) -> ExecutePipelineResponse:
-        """Validate a pipeline spec on the server and dispatch it as one execution.
+        """Dispatch a validated pipeline run with an execution for each step reached.
 
         A spec with problems raises :class:`QDashValidationError` (422) whose ``payload`` holds
         the server's problem list; nothing is dispatched. The run is recorded before it is
@@ -1649,9 +1649,9 @@ class QDashClient:
             "start_at": start_at,
             "end_at": end_at,
         }
-        if tag:
+        if tag is not None and tag != "":
             params["tag"] = tag
-        if qid:
+        if qid is not None and qid != "":
             params["qid"] = qid
 
         response = await self._request_async("/task-results/timeseries", params=params)
@@ -1746,7 +1746,8 @@ class QDashClient:
             if (
                 response.status_code == 401
                 and self.config.api_token is None
-                and self.config.username
+                and self.config.username is not None
+                and self.config.username != ""
             ):
                 # A 401 is a definite rejection, so the server did not act on the request and
                 # resending it with a fresh login token is safe for every method.
@@ -1798,7 +1799,8 @@ class QDashClient:
             if (
                 response.status_code == 401
                 and self.config.api_token is None
-                and self.config.username
+                and self.config.username is not None
+                and self.config.username != ""
             ):
                 self._token = None
                 if attempt < attempts:
@@ -1823,25 +1825,28 @@ class QDashClient:
             "User-Agent": self.config.user_agent,
             "Authorization": f"Bearer {token}",
         }
-        if self.config.project_id:
+        if self.config.project_id is not None and self.config.project_id != "":
             headers["X-Project-Id"] = self.config.project_id
-        if self.config.cf_access_client_id:
+        if self.config.cf_access_client_id is not None and self.config.cf_access_client_id != "":
             headers["CF-Access-Client-Id"] = self.config.cf_access_client_id
-        if self.config.cf_access_client_secret:
+        if (
+            self.config.cf_access_client_secret is not None
+            and self.config.cf_access_client_secret != ""
+        ):
             headers["CF-Access-Client-Secret"] = self.config.cf_access_client_secret
         headers.update(self._default_headers)
         return headers
 
     def _get_token(self) -> str:
-        if self._token:
+        if self._token is not None and self._token != "":
             return self._token
-        if self.config.api_token:
+        if self.config.api_token is not None and self.config.api_token != "":
             self._token = self.config.api_token
             return self._token
-        if not self.config.username:
+        if self.config.username is None or self.config.username == "":
             raise QDashAuthError("No authentication method configured", status_code=401)
 
-        if not self.config.password_env:
+        if self.config.password_env is None or self.config.password_env == "":
             raise QDashAuthError(
                 "password_env is required when using username/password", status_code=401
             )
@@ -1849,7 +1854,7 @@ class QDashClient:
         import os
 
         password = os.getenv(self.config.password_env)
-        if not password:
+        if password is None or password == "":
             raise QDashAuthError(
                 f"Missing password in env var {self.config.password_env}",
                 status_code=401,
@@ -1896,7 +1901,7 @@ class QDashClient:
     ) -> float:
         if response is not None:
             retry_after = response.headers.get("Retry-After")
-            if retry_after:
+            if retry_after is not None and retry_after != "":
                 try:
                     return float(retry_after)
                 except ValueError:
@@ -1948,7 +1953,7 @@ class QDashClient:
 
     def _response_message(self, response: httpx.Response) -> str:
         request = response.request
-        endpoint = request.url.path if request is not None else "<unknown>"
+        endpoint = request.url.path
         try:
             body = response.json()
             if isinstance(body, dict):

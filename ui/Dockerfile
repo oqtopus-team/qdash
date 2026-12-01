@@ -20,12 +20,14 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_ENV=$NEXT_PUBLIC_ENV
 ENV NEXT_PUBLIC_DEFAULT_THEME=$NEXT_PUBLIC_DEFAULT_THEME
 COPY ./ui .
+# UI contract tests reference this fixture relative to the UI root at /app.
+COPY ./agent-runtime/testdata/presentation-v1.json /agent-runtime/testdata/presentation-v1.json
 # Use Turbopack for faster builds with build cache
 RUN --mount=type=cache,target=/app/.next/cache \
     bun run next build --turbo
 
 # Standalone output - no need for bun install in runner
-FROM node:24.22.1-alpine AS runner
+FROM node:26.13.1-alpine AS runner
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_ENV
 ARG NEXT_PUBLIC_DEFAULT_THEME

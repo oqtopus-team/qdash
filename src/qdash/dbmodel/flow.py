@@ -1,7 +1,7 @@
 """Database model for project-defined flows."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, cast
 
 from bunnet import Document, SortDirection
 from pydantic import ConfigDict, Field
@@ -29,29 +29,35 @@ class FlowDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    name: str = Field(..., description="Flow name (filename without .py)")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    chip_id: str = Field(..., description="Target chip ID")
-    description: str = Field(default="", description="Flow description")
-    flow_function_name: str = Field(..., description="Entry point function name")
-    default_parameters: dict[str, Any] = Field(
-        default_factory=dict, description="Default parameters for execution"
-    )
-    default_run_parameters: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Default run parameters applied to all tasks (e.g., interval, shots)",
-    )
-    file_path: str = Field(..., description="Relative path to .py file")
-    deployment_id: str | None = Field(default=None, description="Prefect deployment ID")
-    created_at: datetime = Field(default_factory=now, description="Creation timestamp")
-    updated_at: datetime = Field(default_factory=now, description="Last update timestamp")
-    tags: list[str] = Field(default_factory=list, description="Tags for categorization")
-    folder: str = Field(
-        default="",
-        description="Slash-separated folder path inside the creator's space (empty = root)",
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    name: Annotated[str, Field(description="Flow name (filename without .py)")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    chip_id: Annotated[str, Field(description="Target chip ID")]
+    description: Annotated[str, Field(default="", description="Flow description")]
+    flow_function_name: Annotated[str, Field(description="Entry point function name")]
+    default_parameters: Annotated[
+        dict[str, Any], Field(default_factory=dict, description="Default parameters for execution")
+    ]
+    default_run_parameters: Annotated[
+        dict[str, Any],
+        Field(
+            default_factory=dict,
+            description="Default run parameters applied to all tasks (e.g., interval, shots)",
+        ),
+    ]
+    file_path: Annotated[str, Field(description="Relative path to .py file")]
+    deployment_id: Annotated[str | None, Field(default=None, description="Prefect deployment ID")]
+    created_at: Annotated[datetime, Field(default_factory=now, description="Creation timestamp")]
+    updated_at: Annotated[datetime, Field(default_factory=now, description="Last update timestamp")]
+    tags: Annotated[list[str], Field(default_factory=list, description="Tags for categorization")]
+    folder: Annotated[
+        str,
+        Field(
+            default="",
+            description="Slash-separated folder path inside the creator's space (empty = root)",
+        ),
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -105,7 +111,9 @@ class FlowDocument(Document):
             FlowDocument if found, None otherwise
 
         """
-        return cls.find_one({"project_id": project_id, "name": name}).run()
+        return cast(
+            "FlowDocument | None", cls.find_one({"project_id": project_id, "name": name}).run()
+        )
 
     @classmethod
     def list_by_project(cls, project_id: str) -> list["FlowDocument"]:
@@ -164,7 +172,10 @@ class FlowDocument(Document):
             FlowDocument if found, None otherwise
 
         """
-        return cls.find_one({"project_id": project_id, "username": username, "name": name}).run()
+        return cast(
+            "FlowDocument | None",
+            cls.find_one({"project_id": project_id, "username": username, "name": name}).run(),
+        )
 
     @classmethod
     def list_by_user(cls, username: str, project_id: str) -> list["FlowDocument"]:

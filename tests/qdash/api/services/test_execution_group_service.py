@@ -8,7 +8,7 @@ group's status is the session's while each child keeps its own execution's statu
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -140,7 +140,7 @@ def _submit(
             diagnosis=f"Measure {task}.",
         ),
     )
-    if repeat_of:
+    if repeat_of is not None and repeat_of != "":
         # As an autonomous repeat records it; the gate checks of autonomy are tested elsewhere.
         AgentActionDocument.get_motor_collection().update_one(
             {"action_id": submitted.action_id},
@@ -166,7 +166,7 @@ def _execution(
         name=name,
         execution_id=execution_id,
         calib_data_path="",
-        note={"flow_run_id": flow_run_id} if flow_run_id else {},
+        note={"flow_run_id": flow_run_id} if flow_run_id is not None and flow_run_id != "" else {},
         status=status,
         tags=tags or [],
         chip_id=chip_id,
@@ -274,7 +274,10 @@ def _asked(node: AgentSessionGraphNode) -> AgentSessionGraphIntervention:
 
 
 def _execution_doc(execution_id: str) -> ExecutionHistoryDocument:
-    doc = ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run()
+    doc = cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run(),
+    )
     assert doc is not None
     return doc
 

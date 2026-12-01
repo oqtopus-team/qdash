@@ -57,12 +57,16 @@ The Python client's `AgentPlanRunner` executes an approved graph. It validates g
 targets, tasks, candidate parameters, and visit budgets before measuring. A dynamic planner may
 choose an approved node or complete after a passing gate, but cannot add work to the graph.
 
+<Diagram name="agentic-calibration-loop" caption="The plan, step runner, and evaluation planner run outside QDash. QDash authorizes each action, measures without writing, gates the candidate, evaluates the figure against task knowledge, and commits only the accepted set." />
+
 ### The evaluation planner
 
 `EvaluationPlanner` evaluates a node's task result and maps the recorded diagnosis and fit
 reliability to a plan decision. Invalid choices, failed evaluation, exhausted budgets, and
 completion after rollback escalate to a person. Finalization revalidates every candidate before
 writing the accepted set.
+
+<Diagram name="agentic-calibration-plan-states" caption="One node visit: budget, run, outcome, planner decision, and node rule. Red boxes escalate the plan to a person." />
 
 ## Human interventions
 
@@ -73,6 +77,20 @@ pending payloads recover corresponding records after a crash.
 Operations pass the session gate before dispatch. Work admitted before a pause may finish;
 new work is refused. Resume waits for in-flight work. Stopping marks the session cancelled and
 blocks later work; it must not be mistaken for proof that a hardware operation has stopped.
+
+New interventions from either the intervention endpoint or a `request_human` action carry a
+`forum_thread` delivery state. `AgentInterventionForumService` creates a discussion under the
+system author `qdash`; replies do not change intervention or session state. The API response
+exposes delivery status and the created post's ID and number. Older interventions have no
+delivery state and are not backfilled.
+
+The API's notification sweeper always runs, even without Slack. It materializes pending pauses
+and retries Forum creation with capped backoff. A unique partial index on
+`forum_post.agent_intervention_id` prevents duplicate threads after a crash or concurrent
+attempts. `agent_session_id` links the post to its session independently of editable labels.
+An archived thread still satisfies delivery; Forum failures never undo a pause. Service and
+router regressions cover these paths in `test_agent_intervention_forum.py` and
+`test_agent_intervention.py`.
 
 ## Experiment audit
 

@@ -11,6 +11,7 @@ import {
 } from "@/components/features/first-calibration/__tests__/journeyTestUtils";
 import { WorkflowEditorPageContent } from "@/components/features/flow/WorkflowEditorPageContent";
 import { deleteFlow, saveFlow } from "@/client/flow/flow";
+import { expectNoA11yViolations } from "@/test/a11y";
 import {
   createFakeEditor,
   createFakeMonaco,
@@ -21,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   monaco: {
     KeyMod: { CtrlCmd: 2048, Alt: 512 },
     KeyCode: { KeyS: 49, KeyZ: 56 },
-    editor: { remeasureFonts: () => undefined },
+    editor: { remeasureFonts: () => undefined, EditorOption: { minimap: 81 } },
   },
   // Commands the mounted editor registered, such as Cmd/Ctrl+S, by keybinding.
   editorCommands: new Map<number, () => void>(),
@@ -413,6 +414,7 @@ describe("WorkflowEditorPageContent execution help", () => {
     const dialog = screen.getByRole("dialog", { name: "Execution help" });
     fireEvent.click(within(dialog).getByRole("tab", { name: "2Q CR groups" }));
     expect(within(dialog).getByRole("tabpanel")).toHaveTextContent(/max_parallel_ops/);
+    await expectNoA11yViolations();
 
     fireEvent.keyDown(dialog, { key: "Escape" });
 
@@ -428,6 +430,8 @@ describe("WorkflowEditorPageContent execution help", () => {
   it("opens from the mobile action menu", async () => {
     renderEditor();
     await screen.findByTestId("editor");
+    // Header, activity bar, and mobile action menu: every icon-only action needs a name.
+    await expectNoA11yViolations();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Execution help" })[1]);
 
@@ -484,7 +488,7 @@ describe("WorkflowEditorPageContent split editor", () => {
     expect(within(pane("Left")).queryByTitle("Unsaved changes")).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      clickHeaderSave();
     });
 
     expect(saveFlow).toHaveBeenCalledTimes(1);
@@ -513,7 +517,7 @@ describe("WorkflowEditorPageContent split editor", () => {
 
     fireEvent.click(screen.getByTitle("Click to edit"));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      clickHeaderSave();
     });
     expect(saveFlow).toHaveBeenCalledWith(
       expect.objectContaining({ name: "first_calibration", chip_id: "chip-a" }),
@@ -608,7 +612,7 @@ describe("WorkflowEditorPageContent split editor", () => {
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: "# v1\n" } });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      clickHeaderSave();
     });
     expect(saveFlow).toHaveBeenCalledWith(expect.objectContaining({ code: "# v1\n" }));
 
@@ -696,6 +700,8 @@ async function pressSaveShortcut() {
   if (!save) throw new Error("Cmd/Ctrl+S is not registered");
   await act(async () => {
     save();
+    // Format and save settle over several promises; finish them inside act.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -708,6 +714,11 @@ async function unlockEditor() {
 /** Opens the Properties side panel from the activity bar button, which follows the header button. */
 function openPropertiesPanel() {
   fireEvent.click(screen.getAllByRole("button", { name: "Properties" })[1]);
+}
+
+/** Clicks the header Save button, which precedes the mobile action button of the same name. */
+function clickHeaderSave() {
+  fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
 }
 
 /** Whether leaving the page now asks the browser to warn about unsaved changes. */
@@ -841,7 +852,7 @@ describe("WorkflowEditorPageContent properties", () => {
     renderEditor();
     await unlockEditor();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    clickHeaderSave();
 
     expect(
       await screen.findByText("Failed to save first_calibration: disk full"),
@@ -860,7 +871,7 @@ describe("WorkflowEditorPageContent properties", () => {
     renderEditor();
     await unlockEditor();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    clickHeaderSave();
 
     expect(
       await screen.findByText(
@@ -1000,5 +1011,56 @@ describe("WorkflowEditorPageContent formatting", () => {
     await waitFor(() => expect(screen.getByLabelText("Code")).toHaveValue(`${SAVED}\n# f\n`));
     expect(mocks.formatSource).toHaveBeenCalledWith({ source: SAVED });
     expect(saveFlow).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkflowEditorPageContent editor settings", () => {
+  beforeEach(() => {
+    mocks.projectId = "project-1";
+    mocks.disabledReason = null;
+    window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-1");
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    mocks.editorExtras = null;
+  });
+
+  it("applies zoom shortcuts to the editor and resets from the status bar", async () => {
+    const updateOptions = vi.fn();
+    mocks.editorExtras = () => ({ updateOptions });
+    renderEditor();
+    await screen.findByTestId("editor");
+
+    fireEvent.keyDown(window, { key: "=", metaKey: true });
+
+    await waitFor(() =>
+      expect(updateOptions).toHaveBeenLastCalledWith({ fontSize: 16, wordWrap: "on" }),
+    );
+    const reset = screen.getByTitle("Reset Zoom (⌘0)");
+    expect(reset).toHaveTextContent("114%");
+
+    fireEvent.click(reset);
+
+    await waitFor(() =>
+      expect(updateOptions).toHaveBeenLastCalledWith({ fontSize: 14, wordWrap: "on" }),
+    );
+    expect(screen.queryByTitle("Reset Zoom (⌘0)")).toBeNull();
+  });
+
+  it("toggles the active editor's minimap from the command palette", async () => {
+    const updateOptions = vi.fn();
+    const getOption = vi.fn(() => ({ enabled: true }));
+    mocks.editorExtras = () => ({ updateOptions, getOption });
+    renderEditor();
+    await screen.findByTestId("editor");
+
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.click(await screen.findByRole("option", { name: /Toggle Minimap/ }));
+
+    expect(getOption).toHaveBeenCalledWith(mocks.monaco.editor.EditorOption.minimap);
+    expect(updateOptions).toHaveBeenLastCalledWith({ minimap: { enabled: false } });
   });
 });

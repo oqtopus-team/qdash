@@ -6,6 +6,7 @@ import pickle
 from typing import Any
 
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -96,6 +97,7 @@ class TestResolver:
     )
     def test_denials_are_reported(self, decision: AccessDecision, message: str) -> None:
         class Directory(GrantingDirectory):
+            @override
             def write_access(self, username: str, project_id: str) -> AccessDecision:
                 return decision
 

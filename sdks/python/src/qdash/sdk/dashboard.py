@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from typing_extensions import override
+
 from qdash.sdk._generated._authoring import (
     AbsolutePeriod,
     DashboardCreateRequest,
@@ -223,6 +225,7 @@ class Dashboard:
             ],
         )
 
+    @override
     def __repr__(self) -> str:
         return f"Dashboard(name={self.name!r}, panels={len(self.panels)})"
 
@@ -301,9 +304,9 @@ class Dashboard:
             metric_id=metric.id,
             period=_period(period),
             params=dict(params or {}),
-            view=view,  # type: ignore[arg-type]
+            view=view,
             targets=selected or None,
-            direction=direction,  # type: ignore[arg-type]
+            direction=direction,
             hops=list(hops) if hops is not None else metric.hops,
         )
         payload = config.model_dump(mode="json")
@@ -314,7 +317,7 @@ class Dashboard:
         return self._add(
             DashboardPanelModel(
                 panel_id=panel_id if panel_id is not None else self._panel_id(metric.id),
-                type="metric_script",  # type: ignore[arg-type]
+                type="metric_script",
                 title=title if title is not None else metric.title,
                 layout=_layout(layout)
                 if layout is not None
@@ -335,7 +338,7 @@ class Dashboard:
         return self._add(
             DashboardPanelModel(
                 panel_id=panel_id if panel_id is not None else self._panel_id("markdown"),
-                type="markdown",  # type: ignore[arg-type]
+                type="markdown",
                 title=title,
                 layout=_layout(layout) if layout is not None else self._next_layout("markdown"),
                 config={"content": content},

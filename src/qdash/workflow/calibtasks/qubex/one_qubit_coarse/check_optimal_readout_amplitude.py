@@ -2,7 +2,9 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -48,19 +50,19 @@ class CheckOptimalReadoutAmplitude(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "amplitude_range": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="np.arange",
             default=(0.01, 0.25, 0.01),
             description="Readout amplitude range",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -68,10 +70,11 @@ class CheckOptimalReadoutAmplitude(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Optimal Readout Amplitude"
+            unit=Unit.au, description="Optimal Readout Amplitude"
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -86,6 +89,7 @@ class CheckOptimalReadoutAmplitude(QubexTask):
         figures = [fig1, fig2, fig3]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)

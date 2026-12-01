@@ -9,6 +9,19 @@ MUX membership comes from the [topology](./square-lattice-topology.md). Wiring c
 as A, B, or MIXED. Stages run in that order; MIXED MUXes sharing a recognized Box B control
 module go into separate stages. Standalone qubits run last, one at a time.
 
+```mermaid
+flowchart LR
+    targets[Qubit or MUX targets] --> wiring[Classify from wiring]
+    wiring --> a[Box A stage]
+    wiring --> b[Box B stage]
+    wiring --> mixed[MIXED MUXes]
+    mixed --> shared[Separate shared Box B modules]
+    shared --> mixedStages[One or more MIXED stages]
+    a --> order[Execution order]
+    b --> order
+    mixedStages --> order
+```
+
 Classification reads channel names, not `box.yaml`. Names such as `R21B-5` identify Box B;
 `<box ID>:<port>` names do not identify A/B, so those MUXes are MIXED. Without recognized Box B
 control names, this scheduler does not detect shared-box conflicts. Use the
@@ -51,12 +64,6 @@ The API preview, pipeline preflight, and worker must enforce the same rules. See
 Empty targets fail. An explicit topology must resolve; unknown qubits or unwired MUX members
 fail instead of falling back to arithmetic. Legacy chips without topology keep their older
 mapping behavior. Keep stage and target ordering deterministic.
-
-### Migrate from the former names
-
-Use `execution_mode` instead of `mode`; replace `serial`, `scheduled`, and `synchronized` with
-`sequential`, `parallel_by_mux`, and `parallel_by_round`. Old names are rejected, not aliased.
-Round APIs use `generate_rounds`, `OneQubitRoundScheduleResult`, and `OneQubitRound`.
 
 ## Source and Tests
 

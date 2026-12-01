@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -58,30 +60,30 @@ class CheckThermalExcitation(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit="GHz"
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "ef_pi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "ef_pi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "ef_pi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "ef_pi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=1024 * DEFAULT_SHOTS,
             description="Shots per thermal-excitation sequence",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
@@ -89,7 +91,7 @@ class CheckThermalExcitation(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "thermal_excitation_probability": OutputParameterSpec(
-            unit="a.u.", description="Estimated thermal excitation probability"
+            unit=Unit.au, description="Estimated thermal excitation probability"
         ),
     }
 
@@ -104,6 +106,7 @@ class CheckThermalExcitation(QubexTask):
             raise ValueError(msg)
         return {"n_shots": shots, "shot_interval": interval, "plot": False}
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the four thermal-excitation measurement sequences."""
         from qubex.contrib import measure_thermal_excitation
@@ -129,6 +132,7 @@ class CheckThermalExcitation(QubexTask):
             )
         return RunResult(raw_result=result)
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

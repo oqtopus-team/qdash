@@ -37,6 +37,7 @@ from qdash.dbmodel.agent_session import (
     AgentBackendApplyLockDocument,
     AgentCandidateCommitDocument,
 )
+from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
@@ -92,7 +93,7 @@ def parameter_matches(stored: StoredParameter | None, expected: StoredParameter)
     return (
         stored is not None
         and stored.present == expected.present
-        and (not expected.present or stored.value == expected.value)
+        and (not expected.present or bool(stored.value == expected.value))
     )
 
 
@@ -118,7 +119,7 @@ def compare_and_set_parameter(
     )
     base = deepcopy(expected.value) if isinstance(expected.value, dict) else {}
     merged = QubitDocument.merge_calib_data(base, deepcopy(snapshot))
-    user_id = QubitDocument._user_id_for_username(username)
+    user_id = user_id_for_username(username)
     updated = QubitDocument.get_motor_collection().find_one_and_update(
         {**_qubit_filter(project_id, chip_id, qid), **condition},
         {
@@ -200,7 +201,7 @@ def acquire_backend_apply_lock(
 
 def holds_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) -> bool:
     """Whether the apply of ``commit_id`` with ``token`` holds the chip's lease."""
-    if not token:
+    if token is None or token == "":
         return False
     found = AgentBackendApplyLockDocument.get_motor_collection().find_one(
         {"lock_key": apply_lock_key(chip_id), "commit_id": commit_id, "token": token}
@@ -210,7 +211,7 @@ def holds_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) ->
 
 def release_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) -> None:
     """Release the chip's lease if this apply holds it."""
-    if not token:
+    if token is None or token == "":
         return
     AgentBackendApplyLockDocument.get_motor_collection().delete_one(
         {"lock_key": apply_lock_key(chip_id), "commit_id": commit_id, "token": token}

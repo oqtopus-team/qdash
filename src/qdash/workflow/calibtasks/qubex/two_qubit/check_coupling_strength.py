@@ -6,7 +6,9 @@ from typing import Any, ClassVar
 import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -37,8 +39,9 @@ class CheckCouplingStrength(QubexTask):
         description=(
             "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the "
             "control with simultaneous pi pulses on both qubits) and writes "
-            "static_zz_interaction in kHz. When both anharmonicities are stored it also writes "
-            "qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula."
+            "static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are "
+            "stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative "
+            "ZZ formula."
         ),
         when_to_use=(
             "Run it during coupling characterization to quantify residual ZZ crosstalk on a "
@@ -59,19 +62,19 @@ class CheckCouplingStrength(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 20001, 400),
             description="Wait time in each half of the JAZZ echo sequence",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
@@ -84,7 +87,7 @@ class CheckCouplingStrength(QubexTask):
         "control_qubit_frequency": InputParameterSpec.required_database(
             parameter_name="control_frequency",
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
             fallback_parameter_names=("qubit_frequency",),
             greater_than=0,
             description="Calibrated GE frequency of the measured/control qubit",
@@ -93,7 +96,7 @@ class CheckCouplingStrength(QubexTask):
             parameter_name="qubit_anharmonicity",
             parameter_aliases=("anharmonicity",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
             less_than=0,
             user_override="forbidden",
             description="Optional calibrated anharmonicity of the measured/control qubit",
@@ -101,26 +104,26 @@ class CheckCouplingStrength(QubexTask):
         "control_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="hpi_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
         ),
         "control_hpi_duration": InputParameterSpec.required_database(
             parameter_name="hpi_duration",
             qid_role="control",
-            unit="ns",
+            unit=Unit.ns,
             greater_than=0,
         ),
         "control_readout_frequency": InputParameterSpec.required_database(
             parameter_name="readout_frequency",
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
             fallback_parameter_names=("resonator_frequency",),
             greater_than=0,
         ),
         "control_readout_amplitude": InputParameterSpec.required_database(
             parameter_name="readout_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
             less_than_or_equal=1,
         ),
@@ -128,7 +131,7 @@ class CheckCouplingStrength(QubexTask):
         "target_qubit_frequency": InputParameterSpec.required_database(
             parameter_name="control_frequency",
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
             fallback_parameter_names=("qubit_frequency",),
             greater_than=0,
             description="Calibrated GE frequency of the spectator/target qubit",
@@ -137,7 +140,7 @@ class CheckCouplingStrength(QubexTask):
             parameter_name="qubit_anharmonicity",
             parameter_aliases=("anharmonicity",),
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
             less_than=0,
             user_override="forbidden",
             description="Optional calibrated anharmonicity of the spectator/target qubit",
@@ -145,26 +148,26 @@ class CheckCouplingStrength(QubexTask):
         "target_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="hpi_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
         ),
         "target_hpi_duration": InputParameterSpec.required_database(
             parameter_name="hpi_duration",
             qid_role="target",
-            unit="ns",
+            unit=Unit.ns,
             greater_than=0,
         ),
         "target_readout_frequency": InputParameterSpec.required_database(
             parameter_name="readout_frequency",
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
             fallback_parameter_names=("resonator_frequency",),
             greater_than=0,
         ),
         "target_readout_amplitude": InputParameterSpec.required_database(
             parameter_name="readout_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
             less_than_or_equal=1,
         ),
@@ -173,12 +176,12 @@ class CheckCouplingStrength(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "static_zz_interaction": OutputParameterSpec(
             qid_role="coupling",
-            unit="KHz",
+            unit=Unit.GHz,
             description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
         ),
         "qubit_qubit_coupling_strength": OutputParameterSpec(
             qid_role="coupling",
-            unit="MHz",
+            unit=Unit.GHz,
             description="Coupling strength estimated from JAZZ and QDash qubit frequencies and anharmonicities",
         ),
     }
@@ -237,15 +240,15 @@ class CheckCouplingStrength(QubexTask):
             "plot": False,
         }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
         zeta_error = finite_value_error(zeta, "static_zz_interaction")
-        self.output_parameters["static_zz_interaction"].value = (
-            zeta * 1e6 if zeta is not None else None
-        )  # GHz to KHz
+        # Qubex reports zeta in GHz and reads it back from props.yaml in GHz.
+        self.output_parameters["static_zz_interaction"].value = zeta
 
         strength = None
         anharmonicities = self._optional_anharmonicities()
@@ -258,9 +261,7 @@ class CheckCouplingStrength(QubexTask):
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
-        self.output_parameters["qubit_qubit_coupling_strength"].value = (
-            strength * 1e3 if strength is not None else None
-        )
+        self.output_parameters["qubit_qubit_coupling_strength"].value = strength
 
         figure = data.get("fig")
         output_parameters = dict(self.attach_execution_id(execution_id))
@@ -283,6 +284,7 @@ class CheckCouplingStrength(QubexTask):
             ),
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         control_qid, target_qid = qid.split("-", maxsplit=1)

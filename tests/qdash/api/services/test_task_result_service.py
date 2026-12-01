@@ -174,7 +174,7 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
 
     class _Finder:
         def __init__(self, rows: list[_TaskResultDoc]) -> None:
-            self.rows = rows
+            self.rows: list[_TaskResultDoc] = rows
             self.offset = 0
             self.page_limit: int | None = None
 

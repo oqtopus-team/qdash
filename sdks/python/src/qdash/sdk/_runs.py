@@ -6,6 +6,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, read_options
 from qdash.sdk._progress import WaitProgress, state_not_found, state_of_detail
 from qdash.sdk.errors import QDashNotFoundError, QDashTransportError
@@ -235,6 +237,7 @@ class RunResult:
         """Whether the whole run ended: completed, failed, cancelled, canceled or crashed."""
         return self.status.lower() in TERMINAL_STATUSES
 
+    @override
     def __repr__(self) -> str:
         return f"{type(self).__name__}(execution_id={self.execution_id!r}, status={self.status!r})"
 
@@ -250,6 +253,7 @@ class Run:
     def execution_id(self) -> str:
         return self._execution_id
 
+    @override
     def __repr__(self) -> str:
         return f"{type(self).__name__}(execution_id={self.execution_id!r})"
 

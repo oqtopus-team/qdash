@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from typing_extensions import override
 
 from qdash.sdk import QDash, QDashConfig, QDashConfigError, _http
 from qdash.sdk import _session as session_module
@@ -35,6 +36,7 @@ class CountingTransport(httpx.MockTransport):
         self.requests.append(request)
         return httpx.Response(200, json=CHIPS)
 
+    @override
     def close(self) -> None:
         self.closes += 1
 

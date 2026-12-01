@@ -3,7 +3,9 @@
 from typing import Any, ClassVar
 
 import plotly.graph_objects as go
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -46,26 +48,28 @@ class FakeBringUp(FakeTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "qubit_frequency": OutputParameterSpec(
-            unit="GHz", description="Qubit frequency of the simulated device"
+            unit=Unit.GHz, description="Qubit frequency of the simulated device"
         ),
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz", description="Readout resonator frequency of the simulated device"
+            unit=Unit.GHz, description="Readout resonator frequency of the simulated device"
         ),
         "readout_frequency": OutputParameterSpec(
-            unit="GHz", description="Readout frequency, equal to the resonator frequency"
+            unit=Unit.GHz, description="Readout frequency, equal to the resonator frequency"
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Readout amplitude the simulator expects"
+            unit=Unit.au, description="Readout amplitude the simulator expects"
         ),
         "control_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Control amplitude the simulator expects"
+            unit=Unit.au, description="Control amplitude the simulator expects"
         ),
     }
 
+    @override
     def preprocess(self, backend: FakeBackend, qid: str) -> PreProcessResult:
         """Nothing to resolve: the seed task has no inputs."""
         return PreProcessResult(input_parameters=self.input_parameters)
 
+    @override
     def run(self, backend: FakeBackend, qid: str) -> RunResult:
         """Read the simulated device's parameters for one qubit."""
         exp: Any = backend.get_instance()
@@ -85,6 +89,7 @@ class FakeBringUp(FakeTask):
             }
         )
 
+    @override
     def postprocess(
         self, backend: FakeBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

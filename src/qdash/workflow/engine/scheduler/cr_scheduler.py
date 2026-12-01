@@ -41,13 +41,11 @@ Example:
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, resolve_topology_mux_mapping
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
 from qdash.workflow.engine.scheduler.cr_utils import (
     build_mux_conflict_map,
     build_qubit_to_mux_map,
@@ -57,8 +55,11 @@ from qdash.workflow.engine.scheduler.cr_utils import (
     infer_direction_from_design,
     split_fast_slow_pairs,
 )
+from qdash.workflow.engine.scheduler.wiring import load_wiring_config
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from qdash.common.config.topology import TopologyDefinition
     from qdash.datamodel.chip import ChipModel
     from qdash.repository.protocols import ChipRepository
@@ -104,6 +105,7 @@ class CRScheduleResult:
             "filtering_stats": self.filtering_stats,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         total_pairs = self.metadata.get("scheduled_pairs", 0)
@@ -200,12 +202,16 @@ class CRScheduler:
         """Load chip data from database."""
         if self._chip is None:
             chip_repo = self._ensure_chip_repo()
-            if self.project_id:
+            if self.project_id is not None and self.project_id != "":
                 chip = chip_repo.find_by_id(self.project_id, self.chip_id)
             else:
                 chip = chip_repo.get_current_chip(self.username)
             if chip is None:
-                scope = f"project {self.project_id}" if self.project_id else f"user {self.username}"
+                scope = (
+                    f"project {self.project_id}"
+                    if self.project_id is not None and self.project_id != ""
+                    else f"user {self.username}"
+                )
                 raise ValueError(f"Chip {self.chip_id} not found for {scope}")
             self._chip = chip
         return self._chip
@@ -238,7 +244,7 @@ class CRScheduler:
         """Load topology from chip's topology_id."""
         if self._topology is None:
             chip = self._load_chip_data()
-            if chip.topology_id:
+            if chip.topology_id is not None and chip.topology_id != "":
                 try:
                     from qdash.common.config.topology import load_topology
 
@@ -276,26 +282,9 @@ class CRScheduler:
             return {f"{c[0]}-{c[1]}" for c in topology.couplings}
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
-        """Load wiring configuration from YAML file."""
+        """Load wiring configuration from YAML file (cached per instance)."""
         if self._wiring_config is None:
-            # Use provided path or default path
-            if self.wiring_config_path is not None:
-                wiring_path = Path(self.wiring_config_path)
-            else:
-                wiring_path = get_qubex_paths().wiring_yaml(self.chip_id)
-
-            if not wiring_path.exists():
-                msg = f"Wiring config not found: {wiring_path}"
-                raise FileNotFoundError(msg)
-
-            yaml_data = yaml.safe_load(wiring_path.read_text())
-            if self.chip_id in yaml_data:
-                self._wiring_config = yaml_data[self.chip_id]
-            else:
-                # New YAML format: top-level keys are group names (e.g., "A2"),
-                # each mapping to a list of MUX configs. Flatten all lists.
-                self._wiring_config = [entry for group in yaml_data.values() for entry in group]
-
+            self._wiring_config = load_wiring_config(self.chip_id, self.wiring_config_path)
         return self._wiring_config
 
     def _load_mux_wiring(self) -> list[dict[str, Any]]:

@@ -82,30 +82,6 @@ names an environment variable; a missing or empty variable is an error. Set eith
 your user (`chmod 600 /path/to/config.toml`). Other environment variables do not override a
 profile; use `from_env()` to configure the session from environment variables instead.
 
-### Migrate Nested TOML Profiles
-
-The SDK no longer accepts `[profiles.<name>]`. Back up your `config.toml`, then change
-headers such as `[profiles.local]` to `[local]`. Keep `default_profile` before the tables
-and leave the profile fields unchanged. The initializer does not migrate existing files.
-Verify the updated profile with the [API read example](#access-the-api-through-the-sdk).
-
-### Migrate an INI Profile
-
-SDK reads of `config.ini` are deprecated and emit `QDashConfigDeprecationWarning`, a
-`FutureWarning`. The SDK uses INI only when the default TOML file is absent, or when an
-explicit `.ini` path is supplied. It never merges the files or falls back after a TOML error.
-
-To migrate, create `config.toml`, retain the `[local]` section name, and quote string
-values as shown above. Rename `timeout_seconds` to `timeout_sec` and `retry_max_attempts` to
-`read_attempts`. Write booleans as `true` or `false` and numeric settings without quotes.
-Omit legacy client-only worker and backoff settings. Set `default_profile` if needed, then
-verify the connection with `qdash.chips.list()`.
-
-Existing `qdash-client` applications continue reading `config.ini` without this deprecation.
-Keep that file if those applications still use it. Their `QDashConfig.save()` writes INI;
-use `qdash config init` to create a new SDK TOML file. The existing-client example below
-requires its own `local` INI profile.
-
 ### Environment Variables
 
 Use `QDash.from_env()` or `QDashClient.from_env()` to read these settings instead:
@@ -167,39 +143,8 @@ is preferred. Password authentication caches a login token; create a new client 
 generated client: configure its base URL, authentication, and project explicitly; it does not
 inherit a `QDash` client's configuration.
 
-## Call the Existing Client's High-Level API
-
-```python
-from qdash.client import QDashClient
-
-client = QDashClient.from_profile("local")
-try:
-    print(client.list_chips().total)
-finally:
-    client.close()
-```
-
-A count of `0` is a successful connection to a project with no chips. Before calibration examples,
-[create a chip and run its first calibration](../../user-guide/first-calibration.md).
-
-Methods return typed models. `with_project(project_id)` shares the connection but changes the
-project header; close the original client. See [OpenAPI](../openapi.md) for the full API.
-
-| Failure | Exception |
-| --- | --- |
-| Invalid configuration | `QDashConfigError` |
-| Authentication | `QDashAuthError` |
-| Missing record | `QDashNotFoundError` |
-| Invalid arguments or response | `QDashValidationError` |
-| Network or other HTTP failure | `QDashTransportError` |
-
-GET transport failures and writes that never connected may be retried. A write that times out
-after sending is not retried: check its effect before repeating it. Password authentication may
-retry after a rejected login; other HTTP statuses are not retried.
-
-`wait_for_execution()` returns failed or cancelled runs as results. A timeout raises
-`TimeoutError` and does not cancel the run. For pipeline steps it waits for the whole pipeline;
-use `whole_pipeline=False` for only that step.
+For existing applications and `qdash-agent` using `qdash-client` and `config.ini`, see
+[Python Client (`qdash-client`)](./python-client.md).
 
 ## Run a Calibration
 
@@ -288,7 +233,39 @@ system pipeline runs; saved-workflow run handles list executions instead.
 
 For a stored spec, use `qdash.pipelines.validate(spec, chip_id=...)` and
 `qdash.pipelines.execute(spec, chip_id=...)`. The returned run's `wait()` returns the raw execution
-detail. See [Pipeline specs](../../developer-guide/workflow/calibration-pipeline.md).
+detail. Read `detail.pipeline.status` for the whole pipeline when present and `detail.status` for
+the individual execution. See [Pipeline specs](../../developer-guide/workflow/calibration-pipeline.md).
+
+### Run a Stored Plan
+
+With the `qdash` connection above, store a proposal without starting a measurement.
+Creation validates the expanded default task list, so it can reject a spec that ordinary
+validation accepts with omitted tasks. Review any reported problems before retrying:
+
+```python
+spec = {
+    "spec_version": 2,
+    "targets": {"qids": ["0"]},
+    "steps": [{"type": "CustomOneQubit", "step_name": "t1", "tasks": [{"name": "CheckT1"}]}],
+}
+plan = qdash.pipelines.create_plan(
+    spec, chip_id="64Qv3", idempotency_key="t1-proposal-001"
+)
+print(plan)  # Review targets, settings, warnings, and expiry before executing.
+# Run only after the required authorization:
+run = qdash.pipelines.execute_plan(
+    plan.plan_id,
+    chip_id=plan.chip_id,
+    expected_review_digest=plan.review_digest,
+    idempotency_key="t1-launch-001",
+)
+```
+
+`get_plan(plan_id)` retrieves your stored preview. Retain creation and launch keys separately for
+retries; use new keys for new proposals or launches. Plans expire after 24 hours and cannot be
+renewed. An execution response with a missing or mismatched plan ID or digest raises `RuntimeError`:
+the run may have started, so reconcile it before further work. See
+[stored-plan expiry and recovery](../../developer-guide/workflow/calibration-pipeline.md#stored-plans).
 
 ## Run a Registered Workflow
 
@@ -518,8 +495,3 @@ For topology JSON/PNG and Qubex configuration downloads, follow
 `AgentCalibrationRunner` runs a bounded step; `AgentPlanRunner` runs an approved graph.
 Neither creates approval implicitly. Follow [Agent Calibration](../../user-guide/agent-calibration.md)
 for session scope, candidate review, and expert intervention.
-
-## Use the Low-Level Client
-
-For existing `qdash-client` applications, use `qdash.client.rest` only when a high-level method is unavailable. High-level methods share
-authentication, project headers, retries, and validation.

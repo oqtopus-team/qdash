@@ -42,7 +42,7 @@ def test_run_passes_pulses_sweep_and_returns_r2(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("zeta", [0.00002, -0.00002, 0.0])
-def test_postprocess_converts_signed_zz_to_khz(zeta: float) -> None:
+def test_postprocess_stores_signed_zz_in_ghz(zeta: float) -> None:
     task = CheckJAZZ()
     figure = go.Figure()
     result = task.postprocess(
@@ -53,8 +53,8 @@ def test_postprocess_converts_signed_zz_to_khz(zeta: float) -> None:
     )
 
     metric = result.output_parameters["static_zz_interaction"]
-    assert metric.value == pytest.approx(zeta * 1e6)
-    assert metric.unit == "KHz"
+    assert metric.value == pytest.approx(zeta)
+    assert metric.unit == "GHz"
     assert metric.qid_role == "coupling"
     assert metric.execution_id == "exec-1"
     assert result.figures == [figure]
@@ -95,5 +95,5 @@ def test_registered_task_saves_static_zz_to_coupling_metric() -> None:
     saved = repository.return_value.update_calib_data.call_args.kwargs
     assert saved["qid"] == "0-1"
     assert saved["project_id"] == "proj-1"
-    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-20.0)
-    assert saved["output_parameters"]["static_zz_interaction"].unit == "KHz"
+    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-0.00002)
+    assert saved["output_parameters"]["static_zz_interaction"].unit == "GHz"

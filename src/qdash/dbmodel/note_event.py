@@ -15,7 +15,7 @@ Use cases:
 """
 
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -36,26 +36,39 @@ NoteAction = Literal["upsert", "delete"]
 class NoteEventDocument(Document):
     """One audit-log row per note edit."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    chip_id: str = Field(..., description="Chip identifier (denormalized for filtering)")
-    scope: str = Field(
-        ..., description="One of: qubit | qubit_metric | coupling | coupling_metric | task_result"
-    )
-    target_id: str = Field(
-        ...,
-        description=(
-            "qid for qubit/qubit_metric, coupling_id for coupling/coupling_metric, "
-            "task_id for task_result."
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    chip_id: Annotated[str, Field(description="Chip identifier (denormalized for filtering)")]
+    scope: Annotated[
+        str,
+        Field(
+            description="One of: qubit | qubit_metric | coupling | coupling_metric | task_result"
         ),
-    )
-    metric_key: str = Field(default="", description="Metric key for *_metric scopes; '' otherwise")
-    action: str = Field(..., description="upsert | delete")
-    actor_user_id: str | None = Field(default=None, description="User ID who performed the action")
-    actor: str = Field(..., description="Username snapshot who performed the action")
-    content: str = Field(default="", description="Note content at the time of the action")
+    ]
+    target_id: Annotated[
+        str,
+        Field(
+            description=(
+                "qid for qubit/qubit_metric, coupling_id for coupling/coupling_metric, "
+                "task_id for task_result."
+            )
+        ),
+    ]
+    metric_key: Annotated[
+        str, Field(default="", description="Metric key for *_metric scopes; '' otherwise")
+    ]
+    action: Annotated[str, Field(description="upsert | delete")]
+    actor_user_id: Annotated[
+        str | None, Field(default=None, description="User ID who performed the action")
+    ]
+    actor: Annotated[str, Field(description="Username snapshot who performed the action")]
+    content: Annotated[str, Field(default="", description="Note content at the time of the action")]
     # Free-form context, e.g. {"qid": "5", "task_name": "T1"} — populated where useful
-    extra: dict[str, str] = Field(default_factory=dict, description="Arbitrary context tags")
-    created_at: datetime = Field(default_factory=now, description="When this event was recorded")
+    extra: Annotated[
+        dict[str, str], Field(default_factory=dict, description="Arbitrary context tags")
+    ]
+    created_at: Annotated[
+        datetime, Field(default_factory=now, description="When this event was recorded")
+    ]
 
     model_config = ConfigDict(from_attributes=True)
 

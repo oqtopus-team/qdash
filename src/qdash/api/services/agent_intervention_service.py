@@ -22,7 +22,8 @@ Several documents change for one response (the intervention and the session). Th
 update is the single atomic decision; the intervention is written before it in a
 ``responding`` state and settled after it, and a read settles a response that a crash left
 half applied. Slack delivery is recorded on the intervention after it is persisted, and a
-failed delivery is retried without affecting the pause.
+failed delivery is retried without affecting the pause. The intervention's Forum thread is
+tracked the same way, independently of Slack (see ``agent_intervention_forum``).
 """
 
 from __future__ import annotations
@@ -54,11 +55,17 @@ from qdash.api.schemas.agent_session import (
 )
 from qdash.api.services.agent_execution_links import resolve_chip_links
 from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
+from qdash.api.services.agent_resume_policy import (
+    PlanResumeFacts,
+    node_budget_blocker,
+    resume_blockers,
+)
 from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
     admission_refusal,
     autonomous_session_refusal,
     end_notification_update,
+    given,
     in_flight_blockers,
     load_agent_session,
     materialize_pending_intervention,
@@ -71,6 +78,7 @@ from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentInterventionDecision,
     AgentInterventionEvent,
+    AgentInterventionForumThread,
     AgentInterventionReason,
     AgentInterventionResponseRecord,
     AgentInterventionStatus,
@@ -259,6 +267,10 @@ def _conflict(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
+def _find_one(query: dict[str, Any]) -> AgentInterventionDocument | None:
+    return cast("AgentInterventionDocument | None", AgentInterventionDocument.find_one(query).run())
+
+
 def _invalid(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
@@ -291,7 +303,7 @@ class AgentInterventionService:
         """The agent channel notifier, shared with the session lifecycle messages."""
         return self._notifier
 
-    # ------------------------------------------------------------------ lookups
+    # Lookups
 
     @staticmethod
     def _load_session(project_id: str, session_id: str) -> AgentSessionDocument:
@@ -300,13 +312,9 @@ class AgentInterventionService:
 
     @staticmethod
     def _load(project_id: str, session_id: str, intervention_id: str) -> AgentInterventionDocument:
-        doc = AgentInterventionDocument.find_one(
-            {
-                "project_id": project_id,
-                "session_id": session_id,
-                "intervention_id": intervention_id,
-            }
-        ).run()
+        doc = _find_one(
+            {"project_id": project_id, "session_id": session_id, "intervention_id": intervention_id}
+        )
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -338,12 +346,12 @@ class AgentInterventionService:
         )
 
     def _reload(self, intervention_id: str) -> AgentInterventionDocument:
-        doc = AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run()
+        doc = _find_one({"intervention_id": intervention_id})
         if doc is None:
             raise HTTPException(status_code=500, detail="Agent intervention record disappeared")
         return doc
 
-    # ------------------------------------------------------------------ settling
+    # Settling
 
     # The statuses a stop request closes: nothing answers or resumes them once it ended.
     _CLOSED_BY_STOP = (AgentInterventionStatus.OPEN, AgentInterventionStatus.RESUME_AUTHORIZED)
@@ -433,7 +441,7 @@ class AgentInterventionService:
             doc.status == AgentInterventionStatus.RESUME_AUTHORIZED
             and doc.response is not None
             and session.intervention_resolution_id == doc.response.response_id
-            and session.resume_claim_key
+            and given(session.resume_claim_key)
             and session.active_intervention_id is None
             and session.status != AgentSessionStatus.WAITING_FOR_HUMAN
         ):
@@ -464,19 +472,7 @@ class AgentInterventionService:
             return AgentInterventionStatus.RESUMED
         return AgentInterventionStatus.RESUME_AUTHORIZED
 
-    # ------------------------------------------------------------------ resume checks
-
-    @staticmethod
-    def _node_budget_blocker(
-        checkpoint: AgentPlanCheckpoint, node_visits: dict[str, int], node_id: str
-    ) -> str | None:
-        visits = node_visits.get(node_id, 0)
-        if checkpoint.max_node_visits is not None and visits >= checkpoint.max_node_visits:
-            return (
-                f"Node {node_id} already ran {visits} times, the plan's limit; "
-                "choose another node or start a newly authorized session"
-            )
-        return None
+    # Resume checks
 
     def _resume_blockers(
         self,
@@ -487,62 +483,36 @@ class AgentInterventionService:
         expected_status: AgentInterventionStatus,
     ) -> list[str]:
         """Why a resume cannot happen now, in words an expert can act on."""
-        blockers: list[str] = []
-        if doc.status != expected_status:
-            blockers.append(f"The intervention is {doc.status.value.replace('_', ' ')}")
-        if session.status == AgentSessionStatus.EXPIRED:
-            blockers.append("The session expired; a newly authorized session is needed to continue")
-        elif session.status in {AgentSessionStatus.COMPLETED, AgentSessionStatus.CANCELLED}:
-            blockers.append(
-                f"The session is {session.status.value}; it is not reactivated, so a newly "
-                "authorized session is needed to continue"
-            )
-        elif (
-            session.status != AgentSessionStatus.WAITING_FOR_HUMAN
-            or session.active_intervention_id != doc.intervention_id
-        ):
-            blockers.append("The session is not paused on this intervention")
-        remaining_actions = session.policy.max_actions - session.action_count
-        if remaining_actions <= 0:
-            blockers.append(
-                f"The session used all {session.policy.max_actions} of its actions; "
-                "a newly authorized session is needed to measure again"
-            )
+        plan: PlanResumeFacts | None = None
         checkpoint = doc.checkpoint
         if checkpoint is not None:
             binding = session.plan_binding
-            if binding is None or binding.get("identity") != plan_identity(checkpoint):
-                blockers.append(
-                    "The checkpoint is not the plan this session approved; a newly "
-                    "authorized session is needed to run it"
-                )
             history = PlanHistory.load(session, checkpoint)
-            blockers.extend(history.errors)
-            node_visits = history.node_visits(checkpoint)
-            remaining_nodes = checkpoint.max_node_executions - history.node_executions(checkpoint)
-            if remaining_nodes <= 0:
-                blockers.append(
-                    f"The plan used all {checkpoint.max_node_executions} of its node "
-                    "executions; a newly authorized plan is needed"
-                )
-            elif 0 < remaining_actions < remaining_nodes:
-                blockers.append(
-                    f"The plan may still run {remaining_nodes} nodes but the session has "
-                    f"{remaining_actions} actions left"
-                )
-            node_id = resume_node_id or checkpoint.stopped_node_id
-            if node_id not in {node.id for node in checkpoint.nodes}:
-                blockers.append(f"Node {node_id} is not part of the approved plan")
-            else:
-                node_blocker = self._node_budget_blocker(checkpoint, node_visits, node_id)
-                if node_blocker:
-                    blockers.append(node_blocker)
+            plan = PlanResumeFacts(
+                checkpoint=checkpoint,
+                approved=binding is not None
+                and binding.get("identity") == plan_identity(checkpoint),
+                history_errors=history.errors,
+                node_visits=history.node_visits(checkpoint),
+                node_executions=history.node_executions(checkpoint),
+            )
+        blockers = resume_blockers(
+            intervention_id=doc.intervention_id,
+            intervention_status=doc.status,
+            expected_status=expected_status,
+            session_status=session.status,
+            active_intervention_id=session.active_intervention_id,
+            action_count=session.action_count,
+            max_actions=session.policy.max_actions,
+            plan=plan,
+            resume_node_id=resume_node_id,
+        )
         # Read while the session is paused: no operation passes the execution gate between
         # this read and the update that resumes the session.
         blockers.extend(in_flight_blockers(doc.project_id, doc.session_id))
         return blockers
 
-    # ------------------------------------------------------------------ responses
+    # Responses
 
     def _resume_options(
         self, doc: AgentInterventionDocument, session: AgentSessionDocument
@@ -554,7 +524,7 @@ class AgentInterventionService:
         node_visits = PlanHistory.load(session, checkpoint).node_visits(checkpoint)
         options = []
         for node in checkpoint.nodes:
-            blocker = self._node_budget_blocker(checkpoint, node_visits, node.id)
+            blocker = node_budget_blocker(checkpoint, node_visits, node.id)
             options.append(
                 AgentResumeOption(
                     node_id=node.id,
@@ -610,7 +580,7 @@ class AgentInterventionService:
             }
         )
 
-    # ------------------------------------------------------------------ validation
+    # Validation
 
     @staticmethod
     def _validate_references(
@@ -625,7 +595,7 @@ class AgentInterventionService:
         if body.task_name is not None and body.task_name not in policy.allowed_tasks:
             raise _invalid(f"Task '{body.task_name}' is outside the session scope")
 
-        action_ids = {a.action_id for a in body.attempts if a.action_id}
+        action_ids = {a.action_id for a in body.attempts if given(a.action_id)}
         checkpoint = body.checkpoint
         if checkpoint is not None:
             action_ids |= {c.action_id for c in checkpoint.accepted_candidates}
@@ -675,7 +645,7 @@ class AgentInterventionService:
             missing = sorted(task_ids - known)
             if missing:
                 raise _invalid(f"Task results not found in this project: {', '.join(missing)}")
-        if checkpoint is not None and checkpoint.source_execution_id:
+        if checkpoint is not None and given(checkpoint.source_execution_id):
             # Provenance only (the snapshot the plan was started from); it need not be one of
             # this session's executions, but it must be a real execution of the session's chip.
             source = ExecutionHistoryDocument.find_one(
@@ -736,7 +706,7 @@ class AgentInterventionService:
         attempts = body.attempts
         if not attempts:
             return
-        evaluation_ids = sorted({a.evaluation_id for a in attempts if a.evaluation_id})
+        evaluation_ids = sorted({a.evaluation_id for a in attempts if given(a.evaluation_id)})
         evaluations = (
             {
                 doc.evaluation_id: doc
@@ -753,7 +723,7 @@ class AgentInterventionService:
         missing = sorted(set(evaluation_ids) - set(evaluations))
         if missing:
             raise _invalid(f"Evaluations not found in this project: {', '.join(missing)}")
-        run_ids = sorted({a.evaluation_run_id for a in attempts if a.evaluation_run_id})
+        run_ids = sorted({a.evaluation_run_id for a in attempts if given(a.evaluation_run_id)})
         runs = (
             {
                 doc.run_id: doc
@@ -771,8 +741,8 @@ class AgentInterventionService:
         if missing:
             raise _invalid(f"Evaluation runs not found in this project: {', '.join(missing)}")
         task_ids = sorted(
-            {a.task_id for a in attempts if a.task_id}
-            | {evaluations[a.evaluation_id].task_id for a in attempts if a.evaluation_id}
+            {a.task_id for a in attempts if given(a.task_id)}
+            | {evaluations[a.evaluation_id].task_id for a in attempts if given(a.evaluation_id)}
         )
         results = (
             {
@@ -799,7 +769,7 @@ class AgentInterventionService:
                 raise _invalid(f"{label}: target {attempt.qid} is outside the session scope")
             if attempt.task_name and attempt.task_name not in policy.allowed_tasks:
                 raise _invalid(f"{label}: task '{attempt.task_name}' is outside the session scope")
-            action = actions.get(attempt.action_id) if attempt.action_id else None
+            action = actions.get(attempt.action_id) if given(attempt.action_id) else None
             if action is not None and action.action_type == AgentActionType.RUN_TASK:
                 if attempt.task_name and action.task_name != attempt.task_name:
                     raise _invalid(
@@ -816,42 +786,45 @@ class AgentInterventionService:
             if action is not None and links is not None:
                 link = links.by_action.get(action.action_id)
                 linked = link.execution_id if link is not None else None
-                if execution_id and execution_id != linked:
+                if given(execution_id) and execution_id != linked:
                     raise _invalid(
                         f"{label}: execution {execution_id} is not the execution QDash links "
                         f"to action {action.action_id}"
                     )
                 execution_id = execution_id or linked
-            elif execution_id and links is not None:
+            elif given(execution_id) and links is not None:
                 link = links.by_execution.get(execution_id)
                 if link is None or link.session_id != session.session_id:
                     raise _invalid(
                         f"{label}: execution {execution_id} was not dispatched by this session"
                     )
 
-            evaluation = evaluations.get(attempt.evaluation_id) if attempt.evaluation_id else None
+            run_id = attempt.evaluation_run_id
+            evaluation = (
+                evaluations.get(attempt.evaluation_id) if given(attempt.evaluation_id) else None
+            )
             task_id = attempt.task_id
             if evaluation is not None:
-                if task_id and evaluation.task_id != task_id:
+                if given(task_id) and evaluation.task_id != task_id:
                     raise _invalid(
                         f"{label}: evaluation {evaluation.evaluation_id} evaluated task result "
                         f"{evaluation.task_id}, not {task_id}"
                     )
-                if attempt.evaluation_run_id and evaluation.run_id != attempt.evaluation_run_id:
+                if given(run_id) and evaluation.run_id != run_id:
                     raise _invalid(
                         f"{label}: evaluation {evaluation.evaluation_id} is not part of "
                         f"evaluation run {attempt.evaluation_run_id}"
                     )
                 task_id = task_id or evaluation.task_id
-            run = runs.get(attempt.evaluation_run_id) if attempt.evaluation_run_id else None
-            if run is not None and not task_id:
+            run = runs.get(run_id) if given(run_id) else None
+            if run is not None and not given(task_id):
                 raise _invalid(
                     f"{label}: evaluation run {run.run_id} is cited without the task result "
                     "it evaluated"
                 )
             if task_id is None:
                 continue
-            if action is not None and not execution_id:
+            if action is not None and not given(execution_id):
                 raise _invalid(
                     f"{label}: task result {task_id} cannot be linked to action "
                     f"{action.action_id} without its resolved execution"
@@ -870,7 +843,7 @@ class AgentInterventionService:
                     f"{label}: task result {task_id} is a {result.name} result, not "
                     f"{attempt.task_name}"
                 )
-            if execution_id:
+            if given(execution_id):
                 if result.execution_id != execution_id:
                     raise _invalid(
                         f"{label}: task result {task_id} did not come from execution {execution_id}"
@@ -1016,7 +989,12 @@ class AgentInterventionService:
                     f"authorized run, task result, and parameter of plan node {node.id}"
                 )
 
-    # ------------------------------------------------------------------ create
+    # Create
+
+    @staticmethod
+    def _initial_forum_thread() -> AgentInterventionForumThread:
+        """The Forum thread state stored with a new intervention: due now, Slack or not."""
+        return AgentInterventionForumThread(next_attempt_at=now())
 
     def _initial_delivery(self) -> AgentNotificationDelivery:
         if self._notifier.is_enabled():
@@ -1042,13 +1020,9 @@ class AgentInterventionService:
     def _find_by_key(
         self, project_id: str, session_id: str, idempotency_key: str
     ) -> AgentInterventionDocument | None:
-        return AgentInterventionDocument.find_one(
-            {
-                "project_id": project_id,
-                "session_id": session_id,
-                "idempotency_key": idempotency_key,
-            }
-        ).run()
+        return _find_one(
+            {"project_id": project_id, "session_id": session_id, "idempotency_key": idempotency_key}
+        )
 
     def _replay(
         self,
@@ -1093,6 +1067,7 @@ class AgentInterventionService:
             session_status_at_open=session.status,
             session_state_version_at_open=session.state_version,
             notification=self._initial_delivery(),
+            forum_thread=self._initial_forum_thread(),
             events=[
                 AgentInterventionEvent(
                     at=timestamp,
@@ -1247,6 +1222,7 @@ class AgentInterventionService:
             session_status_at_open=session.status,
             session_state_version_at_open=session.state_version,
             notification=self._initial_delivery(),
+            forum_thread=self._initial_forum_thread(),
             events=[
                 AgentInterventionEvent(
                     at=timestamp,
@@ -1259,7 +1235,7 @@ class AgentInterventionService:
             updated_at=timestamp,
         )
 
-    # ------------------------------------------------------------------ read
+    # Read
 
     def list_interventions(
         self, *, project_id: str, session_id: str
@@ -1284,7 +1260,7 @@ class AgentInterventionService:
         doc = self._settle(self._load(project_id, session_id, intervention_id), session)
         return self._response(doc, session)
 
-    # ------------------------------------------------------------------ respond
+    # Respond
 
     def respond(
         self,
@@ -1439,7 +1415,7 @@ class AgentInterventionService:
         session = self._load_session(project_id, session_id)
         return self._response(self._reload(intervention_id), session)
 
-    # ------------------------------------------------------------------ resume
+    # Resume
 
     def claim_resume(
         self,
@@ -1566,7 +1542,7 @@ class AgentInterventionService:
         )
         return self._response(self._reload(intervention_id), session)
 
-    # ------------------------------------------------------------------ Slack
+    # Slack
 
     def deliver_notification(self, intervention_id: str, *, explicit: bool = False) -> None:
         """Send the Slack root message once, recording every attempt. Never raises.
@@ -1623,7 +1599,7 @@ class AgentInterventionService:
         if leased is None:
             return
         doc = self._reload(intervention_id)
-        if doc.notification.message_ts:
+        if given(doc.notification.message_ts):
             self._collection().update_one(
                 {"intervention_id": intervention_id},
                 {
@@ -1697,17 +1673,22 @@ class AgentInterventionService:
         self.deliver_notification(intervention_id, explicit=True)
         return self._response(self._reload(intervention_id), session)
 
-    def retry_due_notifications(self, *, limit: int = 20) -> int:
-        """Attempt every delivery that is due; used by the API's background sweeper."""
-        if not self._notifier.is_enabled():
-            return 0
-        # Write the records of pauses whose request crashed, so they are notified too.
+    @staticmethod
+    def materialize_pending_pauses(*, limit: int = 20) -> None:
+        """Write the intervention records of pauses whose request crashed before writing them."""
         pending = cast(
             "list[AgentSessionDocument]",
             AgentSessionDocument.find({"pending_intervention": {"$ne": None}}, limit=limit).run(),
         )
         for session in pending:
             materialize_pending_intervention(session)
+
+    def retry_due_notifications(self, *, limit: int = 20) -> int:
+        """Attempt every delivery that is due; used by the API's background sweeper."""
+        if not self._notifier.is_enabled():
+            return 0
+        # Write the records of pauses whose request crashed, so they are notified too.
+        self.materialize_pending_pauses(limit=limit)
         timestamp = now()
         docs = cast(
             "list[AgentInterventionDocument]",
@@ -1768,23 +1749,38 @@ def run_notification_sweeper(
     service: AgentInterventionService | None = None,
     *,
     interval_seconds: float = NOTIFICATION_SWEEP_INTERVAL_SECONDS,
-) -> asyncio.Task[None] | None:
-    """Start the loop that retries due Slack deliveries, when agent notifications are on.
+) -> asyncio.Task[None]:
+    """Start the loop that finishes the side effects of interventions and sessions.
 
-    The loop also sends due session start and end messages and expires overdue sessions.
-    Each API worker runs its own loop; the delivery lease keeps two workers from posting the
-    same message at once. Returns None when Slack agent notifications are not configured.
+    Every pass opens due intervention Forum threads, whether or not Slack is configured.
+    When Slack agent notifications are on, it also retries due Slack deliveries, sends due
+    session start and end messages, and expires overdue sessions. Each API worker runs its
+    own loop; the leases keep two workers from posting or opening the same thing at once.
     """
+    from qdash.api.services.agent_intervention_forum import AgentInterventionForumService
     from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
 
     sweeper_service = service or AgentInterventionService()
-    if not sweeper_service._notifier.is_enabled():
-        return None
+    slack_enabled = sweeper_service.notifier.is_enabled()
     lifecycle = AgentSessionNotificationService(sweeper_service.notifier)
+    forum_threads = AgentInterventionForumService()
 
     async def sweep() -> None:
         while True:
             await asyncio.sleep(interval_seconds)
+            # Each step has its own error boundary, so one failure does not skip the rest.
+            try:
+                # Runs first: it writes the records of crashed pauses, so their threads are
+                # opened in the same pass.
+                await asyncio.to_thread(sweeper_service.materialize_pending_pauses)
+            except Exception:
+                logger.exception("Agent intervention pending pause recovery failed")
+            try:
+                await asyncio.to_thread(forum_threads.sweep)
+            except Exception:
+                logger.exception("Agent intervention Forum thread sweep failed")
+            if not slack_enabled:
+                continue
             try:
                 await asyncio.to_thread(sweeper_service.retry_due_notifications)
             except Exception:

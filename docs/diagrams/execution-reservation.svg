@@ -34,7 +34,7 @@
     <text x="20" y="24" class="qd-er-section">RESERVATION</text>
     <rect x="20" y="40" width="200" height="56" rx="8" class="qd-wf"/>
     <text x="120" y="64" class="qd-title">Pipeline owner</text>
-    <text x="120" y="82" class="qd-sub">CalibSession · owner role</text>
+    <text x="120" y="82" class="qd-sub">ExecutionRuntime · owner role</text>
     <line x1="220" y1="68" x2="848" y2="68" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
     <text x="535.0" y="60" class="qd-label" style="text-anchor: middle">reserves the union of all step scopes before step 1</text>
     <rect x="20" y="150" width="200" height="56" rx="8" class="qd-wf"/>

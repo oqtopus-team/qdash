@@ -10,7 +10,7 @@ inserted directly, so the run's guarantees are shown not to depend on a session.
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -129,7 +129,7 @@ def _manual_session(
 
 
 def _run(run_id: str) -> RunDocument:
-    doc = RunDocument.find_one({"run_id": run_id}).run()
+    doc = cast("RunDocument | None", RunDocument.find_one({"run_id": run_id}).run())
     assert doc is not None
     return doc
 

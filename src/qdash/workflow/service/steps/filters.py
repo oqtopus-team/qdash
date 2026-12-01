@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.step_record import ExcludedTarget, TransformStepRecord
 from qdash.workflow.service.results import (
@@ -63,12 +64,14 @@ class StepReferenceFilter(TransformStep):
         return self.step is not None or self.call_id is not None
 
     @property
+    @override
     def requires(self) -> set[str]:
         if self.step is not None:
             return {self.step}
         return {"one_qubit_check"} | {"one_qubit_fine_tune"}
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"candidate_qids"}
 
@@ -130,6 +133,7 @@ class StepReferenceFilter(TransformStep):
         kept = set(output_qids)
         return {qid: self._exclusion_reason(result, qid) for qid in input_qids if qid not in kept}
 
+    @override
     def result_record(self, before: CandidateSnapshot, ctx: StepContext) -> TransformStepRecord:
         """The candidates kept, each one removed with its reason, and the source read."""
         record = super().result_record(before, ctx)
@@ -180,9 +184,11 @@ class FilterByMetric(StepReferenceFilter):
     threshold: float = 0.9
 
     @property
+    @override
     def name(self) -> str:
         return f"filter_by_{self.metric}"
 
+    @override
     def _value_reason(self, data: QubitCalibData) -> str:
         if self.call_id is not None:
             call = data.call(self.call_id)
@@ -198,6 +204,7 @@ class FilterByMetric(StepReferenceFilter):
             return f"{self.metric} = {value:g} < {self.threshold:g}"
         return super()._value_reason(data)
 
+    @override
     def result_record(self, before: CandidateSnapshot, ctx: StepContext) -> TransformStepRecord:
         return (
             super()
@@ -205,6 +212,7 @@ class FilterByMetric(StepReferenceFilter):
             .model_copy(update={"metric": self.metric, "threshold": self.threshold})
         )
 
+    @override
     def _validate_step_level(self, target: CalibrationStep) -> None:
         if self.call_id is not None:
             return
@@ -216,6 +224,7 @@ class FilterByMetric(StepReferenceFilter):
                 f"to read output parameter {self.metric!r} of one of its calls"
             )
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -267,14 +276,17 @@ class FilterByStatus(StepReferenceFilter):
     """
 
     @property
+    @override
     def name(self) -> str:
         return "filter_by_status"
 
+    @override
     def _value_reason(self, data: QubitCalibData) -> str:
         if self.call_id is None and data.status != "success":
             return f"{self._source_label()} {data.status}"
         return super()._value_reason(data)
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,

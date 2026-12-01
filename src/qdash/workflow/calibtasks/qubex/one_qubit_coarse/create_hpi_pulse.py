@@ -2,7 +2,9 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, HPI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -63,28 +65,29 @@ class CreateHPIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "hpi_duration": RunParameterSpec(
-            unit="ns", value_type="int", default=HPI_DURATION, description="HPI pulse duration"
+            unit=Unit.ns, value_type="int", default=HPI_DURATION, description="HPI pulse duration"
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for calibration",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for calibration",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "hpi_amplitude": OutputParameterSpec(unit="", description="HPI pulse amplitude"),
+        "hpi_amplitude": OutputParameterSpec(unit=Unit.au, description="HPI pulse amplitude"),
         "hpi_duration": OutputParameterSpec(
-            default=None, unit="ns", description="HPI pulse duration"
+            default=None, unit=Unit.ns, description="HPI pulse duration"
         ),
     }
 
+    @override
     def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
         """Load and explicitly validate every input needed to restore Rabi context."""
         result = super().preprocess(backend, qid)
@@ -97,6 +100,7 @@ class CreateHPIPulse(QubexTask):
             )
         return result
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -121,16 +125,15 @@ class CreateHPIPulse(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         label = labels[0]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
         control_amp_param = self.input_parameters["control_amplitude"]
-        if control_amp_param is not None:
-            exp.params.control_amplitude[label] = control_amp_param.value
+        exp.params.control_amplitude[label] = control_amp_param.value
 
         self._restore_rabi_context(backend, qid)
         result = exp.calibrate_hpi_pulse(

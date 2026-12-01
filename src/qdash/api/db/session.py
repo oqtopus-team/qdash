@@ -135,7 +135,7 @@ def create_initial_admin() -> None:
     admin_username = os.getenv("QDASH_ADMIN_USERNAME", "").strip()
     admin_password = os.getenv("QDASH_ADMIN_PASSWORD")
 
-    if not admin_username or not admin_password:
+    if admin_username == "" or admin_password is None or admin_password == "":
         return
 
     # Check if user already exists
@@ -195,8 +195,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     try:
         yield
     finally:
-        if sweeper is not None:
-            sweeper.cancel()
+        sweeper.cancel()
         lifecycle_sweeper.cancel()
         # Lets a sweep in progress stop (bounded) before its database connection closes.
         await asyncio.wait({lifecycle_sweeper})

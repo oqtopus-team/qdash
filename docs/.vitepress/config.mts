@@ -192,48 +192,69 @@ const developerSidebar = [
         text: "Agent",
         collapsed: true,
         items: [
-          { text: "Architecture", link: "/developer-guide/agent/architecture" },
           {
-            text: "Model Configuration",
-            link: "/developer-guide/agent/model-configuration",
-          },
-          { text: "Pi Packages", link: "/developer-guide/agent/packages" },
-          {
-            text: "Pi Extension Design",
-            link: "/developer-guide/agent/extensions",
-          },
-          {
-            text: "Agent Platform",
-            link: "/developer-guide/agent/agent-platform",
-          },
-          {
-            text: "Agentic Calibration",
-            link: "/developer-guide/agent/agentic-calibration",
-          },
-          {
-            text: "Calibration Sessions",
-            link: "/developer-guide/agent/calibration-sessions",
+            text: "Core",
+            items: [
+              { text: "Architecture", link: "/developer-guide/agent/architecture" },
+              {
+                text: "Agent Platform",
+                link: "/developer-guide/agent/agent-platform",
+              },
+              {
+                text: "Model Configuration",
+                link: "/developer-guide/agent/model-configuration",
+              },
+              {
+                text: "Chat Streaming",
+                link: "/developer-guide/agent/chat-streaming",
+              },
+            ],
           },
           {
-            text: "Calibration Session Audit",
-            link: "/developer-guide/agent/calibration-session-audit",
+            text: "Calibration",
+            collapsed: true,
+            items: [
+              {
+                text: "Calibration Design",
+                link: "/developer-guide/agent/calibration-design",
+              },
+              {
+                text: "Agentic Calibration",
+                link: "/developer-guide/agent/agentic-calibration",
+              },
+              {
+                text: "Calibration Sessions",
+                link: "/developer-guide/agent/calibration-sessions",
+              },
+              {
+                text: "Calibration Session Audit",
+                link: "/developer-guide/agent/calibration-session-audit",
+              },
+              {
+                text: "Agent Loop Validation",
+                link: "/developer-guide/agent/agent-validation",
+              },
+              {
+                text: "Calibration Evaluation",
+                link: "/developer-guide/agent/evaluation",
+              },
+            ],
           },
           {
-            text: "Agent Loop Validation",
-            link: "/developer-guide/agent/agent-validation",
-          },
-          {
-            text: "Knowledge Layout",
-            link: "/developer-guide/agent/knowledge-layout",
-          },
-          {
-            text: "Calibration Evaluation",
-            link: "/developer-guide/agent/evaluation",
-          },
-          { text: "Workspace", link: "/developer-guide/agent/workspace" },
-          {
-            text: "Chat Streaming",
-            link: "/developer-guide/agent/chat-streaming",
+            text: "Runtime and Extensions",
+            collapsed: true,
+            items: [
+              { text: "Pi Packages", link: "/developer-guide/agent/packages" },
+              {
+                text: "Pi Extension Design",
+                link: "/developer-guide/agent/extensions",
+              },
+              {
+                text: "Knowledge Layout",
+                link: "/developer-guide/agent/knowledge-layout",
+              },
+              { text: "Workspace", link: "/developer-guide/agent/workspace" },
+            ],
           },
         ],
       },
@@ -290,8 +311,12 @@ const developerSidebar = [
             link: "/reference/database-structure",
           },
           { text: "OpenAPI", link: "/reference/openapi" },
-          { text: "Python Client", link: "/reference/clients/python" },
-          { text: "TypeScript Client", link: "/reference/clients/typescript" },
+          { text: "Python SDK", link: "/reference/clients/python" },
+          {
+            text: "Python Client (Legacy)",
+            link: "/reference/clients/python-client",
+          },
+          { text: "TypeScript SDK", link: "/reference/clients/typescript" },
           { text: "pi-qdash", link: "/reference/pi-qdash" },
           { text: "pi-qcaleval", link: "/reference/pi-qcaleval" },
           {
@@ -416,6 +441,14 @@ export default withMermaid(
         {
           text: "Links",
           items: [
+            {
+              text: "Changelog",
+              link: "https://github.com/oqtopus-team/qdash/blob/main/CHANGELOG.md",
+            },
+            {
+              text: "Releases",
+              link: "https://github.com/oqtopus-team/qdash/releases",
+            },
             { text: "GitHub", link: "https://github.com/oqtopus-team/qdash" },
             { text: "OQTOPUS", link: "https://github.com/oqtopus-team" },
           ],

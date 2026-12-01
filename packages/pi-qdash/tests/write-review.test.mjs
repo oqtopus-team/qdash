@@ -4,7 +4,7 @@
  * on screen and an explicit key, and decline, Escape, and pi's abort signal
  * never approve. The view runs inside pi-tui's real `TuiMainScreen` (fake
  * terminal, real overlay compositing and input routing, pi's default
- * keybindings); `ctx.ui.custom()` is reproduced from pi 1.6.0's interactive
+ * keybindings); `ctx.ui.custom()` is reproduced from pi 1.7.0's interactive
  * mode overlay path. RPC mode keeps `ctx.ui.confirm()` with the full text.
  */
 
@@ -68,7 +68,7 @@ function screen(columns, rows) {
   };
 }
 
-/** pi 1.6.0 InteractiveMode.showExtensionCustom, overlay branch. */
+/** pi 1.7.0 InteractiveMode.showExtensionCustom, overlay branch. */
 function tuiUi(tui, opened = []) {
   return {
     confirm: async () => assert.fail("the terminal UI never uses confirm() for a write review"),
@@ -216,7 +216,24 @@ test("RPC mode sends the complete text to the client through confirm()", async (
   const ui = { confirm: async (title, message, opts) => (received.push({ title, message, opts }), true), custom: () => assert.fail("RPC has no custom UI") };
   assert.equal(await reviewWrite({ mode: "rpc", ui }, "Approve?", text, signal), true);
   assert.equal(received[0].message, text);
-  assert.equal(received[0].opts.signal, signal);
+  assert.deepEqual(received[0].opts, { signal, blockedKind: "permission" });
+});
+
+test("confirm() reports the review as a permission wait with or without an abort signal", async () => {
+  const received = [];
+  const ui = (answer) => ({ confirm: async (title, message, opts) => (received.push(opts), answer) });
+  assert.equal(await reviewWrite({ mode: "rpc", ui: ui(true) }, "t", "x"), true);
+  assert.deepEqual(received[0], { blockedKind: "permission" });
+  assert.equal("signal" in received[0], false, "no signal key without an abort signal");
+  // A declined review stays declined.
+  assert.equal(await reviewWrite({ mode: "rpc", ui: ui(false) }, "t", "x", new AbortController().signal), false);
+  assert.equal(received[1].blockedKind, "permission");
+  assert.ok(received[1].signal instanceof AbortSignal);
+  // An aborted turn opens no dialog.
+  const aborted = new AbortController();
+  aborted.abort();
+  assert.equal(await reviewWrite({ mode: "rpc", ui: ui(true) }, "t", "x", aborted.signal), false);
+  assert.equal(received.length, 2);
 });
 
 test("a tool's own dialog in the terminal shows every argument and needs the end before approval", async () => {
@@ -261,4 +278,57 @@ test("narrow widths cannot approve hidden text, including after a resize", () =>
     view.handleInput("n");
     assert.deepEqual(approvals, [false]);
   }
+});
+
+test("key hints reflect remapped and unbound keybindings and still keep minimal mocks working", () => {
+  const body = Array.from({ length: 20 }, (_, i) => `row ${i}`).join("\n");
+  const customKb = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.cancel": "ctrl+x",
+    "tui.select.up": "ctrl+p",
+    "tui.select.down": "ctrl+n",
+    "tui.select.pageUp": "ctrl+u",
+    "tui.select.pageDown": "ctrl+d",
+  });
+  const declined = [];
+  const customView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, customKb, "Review", body, (v) => declined.push(v));
+  const normalHint = customView.render(80).at(-2);
+  assert.match(normalHint, /^n\/Ctrl\+X decline · y approve · Ctrl\+P\/Ctrl\+N Ctrl\+U\/Ctrl\+D Home\/End$/);
+  const smallView = new WriteReviewView({ terminal: { rows: 6 }, requestRender() {} }, plainTheme, customKb, "Review", body, () => {});
+  assert.match(smallView.render(60)[1], /press n or Ctrl\+X to decline/);
+  customView.handleInput("\x18");
+  assert.deepEqual(declined, [false]);
+
+  const altKb = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": "alt+k" });
+  const altView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, altKb, "Review", "ok", () => {});
+  const expectedAlt = process.platform === "darwin" ? "Option+K" : "Alt+K";
+  assert.match(altView.render(80).at(-2), new RegExp(`^n/${expectedAlt.replace("+", "\\+")} decline`));
+
+  const unboundKb = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.cancel": [],
+    "tui.select.up": [],
+    "tui.select.down": [],
+    "tui.select.pageUp": [],
+    "tui.select.pageDown": [],
+  });
+  const unboundView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, unboundKb, "Review", body, () => {});
+  assert.match(unboundView.render(80).at(-2), /^n decline · y approve · k\/j b\/Space Home\/End$/);
+  const unboundSmall = new WriteReviewView({ terminal: { rows: 6 }, requestRender() {} }, plainTheme, unboundKb, "Review", body, () => {});
+  assert.match(unboundSmall.render(60)[1], /press n to decline\.$/);
+
+  // Minimal { matches } mocks without getKeys fall back cleanly to default hints.
+  const minimalKb = { matches: (data, binding) => keybindings.matches(data, binding) };
+  const minimalView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, minimalKb, "Review", body, () => {});
+  assert.match(minimalView.render(80).at(-2), /^n\/Esc decline · y approve · ↑↓ PgUp\/PgDn Home\/End$/);
+
+  // Approval and decline keys (y/Y/n/N) are excluded from the alternate cancel hint so y is never advertised as decline.
+  for (const shadowed of ["y", "Y", "n", "N"]) {
+    const shadowedKb = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": shadowed });
+    const normal = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, shadowedKb, "Review", body, () => {});
+    assert.match(normal.render(80).at(-2), /^n decline · y approve/, shadowed);
+    const small = new WriteReviewView({ terminal: { rows: 6 }, requestRender() {} }, plainTheme, shadowedKb, "Review", body, () => {});
+    assert.match(small.render(60)[1], /press n to decline\.$/, shadowed);
+  }
+  const mixedKb = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": ["y", "ctrl+x"] });
+  const mixedView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, mixedKb, "Review", body, () => {});
+  assert.match(mixedView.render(80).at(-2), /^n\/Ctrl\+X decline · y approve/);
 });

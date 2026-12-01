@@ -46,7 +46,7 @@ def resolve_execution_resource_scope(
         try:
             mux_mapping = (
                 resolve_chip_mux_mapping(project_id, normalized_chip_id)
-                if project_id
+                if project_id is not None and project_id != ""
                 else MuxMapping.legacy()
             )
         except MuxMappingError:

@@ -1,6 +1,7 @@
 from typing import Any
 
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.dbmodel.agent_chat_share import AgentChatShareDocument
 from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
 from qdash.dbmodel.agent_session import (
     AgentActionDocument,
@@ -13,6 +14,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.backend import BackendDocument
 from qdash.dbmodel.calibration_note import CalibrationNoteDocument
+from qdash.dbmodel.calibration_pipeline_plan import CalibrationPipelinePlanDocument
 from qdash.dbmodel.calibration_session import (
     CalibrationDecisionDocument,
     CalibrationSessionDocument,
@@ -78,6 +80,7 @@ def document_models() -> list[Any]:
         RunDocument,
         CalibrationDecisionDocument,
         PipelineLaunchDocument,
+        CalibrationPipelinePlanDocument,
         ExecutionHistoryDocument,
         TaskResultHistoryDocument,
         QubitDocument,
@@ -118,6 +121,7 @@ def document_models() -> list[Any]:
         CooldownWiringEventDocument,
         AgentChatSessionDocument,
         AgentChatTurnDocument,
+        AgentChatShareDocument,
         # Provenance tracking
         ParameterVersionDocument,
         ProvenanceRelationDocument,

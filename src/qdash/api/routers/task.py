@@ -112,7 +112,7 @@ async def quick_run_task(
     task, backend_name = resolve_catalog_task(task_file_service, task_name, body.backend_name)
 
     source = None
-    if body.source_task_id:
+    if body.source_task_id is not None and body.source_task_id != "":
         source = task_service.get_task_result(ctx.project_id, body.source_task_id)
         if source.username != ctx.user.username:
             raise HTTPException(
@@ -219,6 +219,12 @@ def list_task_knowledge(
     summary="Get raw markdown for a task knowledge entry",
     operation_id="getTaskKnowledgeMarkdown",
     response_class=Response,
+    responses={
+        200: {
+            "description": "The task's knowledge as Markdown, images inlined as data URIs",
+            "content": {"text/markdown": {"schema": {"type": "string"}}},
+        }
+    },
 )
 def get_task_knowledge_markdown(
     task_name: str,
@@ -288,7 +294,7 @@ async def get_task_evaluation_prompts(
     examples when asked, as the requesting user, without a figure or a model
     call.
     """
-    if knowledge_draft_id:
+    if knowledge_draft_id is not None and knowledge_draft_id != "":
         draft = drafts.get(ctx.project_id, knowledge_draft_id)
         if draft.task_name != task_name:
             raise HTTPException(

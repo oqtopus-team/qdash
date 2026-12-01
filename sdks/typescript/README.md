@@ -40,6 +40,31 @@ for shared Python/TypeScript TOML profiles, workflows, metrics, and dashboards.
 INI profiles remain readable with a deprecation warning. Reuse the session across operations;
 there is no connection to close.
 
+## Build Calibration Definitions
+
+Import pure targets, task calls, all built-in steps, and sweeps from
+`@oqtopus-team/qdash-sdk/calibration`, or from the package root. The subpath has no HTTP,
+authentication, or Node.js runtime imports. Fields use Python's snake_case names; omitted
+fields stay omitted, and valid explicit defaults and `null` are preserved. Builders reject
+invalid local inputs; server validation still checks the chip, task catalog, and dependencies.
+See the [definition reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript#define-a-calibration)
+for Python mappings and serialization rules.
+
+## Summarize Task Results
+
+Reuse a configured `qdash` session to aggregate multiple pages:
+
+```ts
+const summary = await qdash.taskResults.summarize({ chipId: "64Qv3", maxRows: 1000 });
+if (!summary.complete) console.warn(summary.diagnostics);
+console.log(summary.aggregates.byStatus);
+```
+
+Aggregates count only the distinct rows read. Check `complete` before treating them as full
+counts; even a complete offset read is not a snapshot. See the
+[summary contract](https://oqtopus-team.github.io/qdash/reference/clients/typescript#summarize-task-results)
+for filters, limits, and recovery.
+
 ## Read a Result with Context
 
 Reuse a configured `qdash` session and a task ID from `qdash.api.taskResult.listTaskResults()`:
@@ -56,6 +81,10 @@ This reads the result, its execution, and its target's current stored values. Se
 report missing or failed context without discarding the result. Cooldown is `not_associated`
 unless you pass `{ cooldownId }`; a supplied cooldown is checked, not treated as proven provenance.
 See the [result context contract](https://oqtopus-team.github.io/qdash/reference/clients/typescript#read-a-result-with-context).
+
+Use `qdash.read` and `qdash.send` for generated reads and writes with SDK error handling,
+or `qdash.fetch` for a response body such as a figure download. See the
+[API reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript#generated-api).
 
 ## Develop the Package
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -103,19 +103,29 @@ def _reload_execution(
     execution_id: str, project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Reload an ExecutionHistoryDocument by execution_id from the database."""
-    return ExecutionHistoryDocument.find_one(
-        {"project_id": project_id, "execution_id": execution_id}
-    ).run()
+    return cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one(
+            {"project_id": project_id, "execution_id": execution_id}
+        ).run(),
+    )
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Reload a TaskResultHistoryDocument by task_id from the database."""
-    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
+    return cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
+    )
 
 
 def _make_run(flow_run_id: str, state_type: str | None) -> SimpleNamespace:
     """Build a fake Prefect flow run with the given id and optional state type."""
-    state = SimpleNamespace(type=SimpleNamespace(value=state_type)) if state_type else None
+    state = (
+        SimpleNamespace(type=SimpleNamespace(value=state_type))
+        if state_type is not None and state_type != ""
+        else None
+    )
     return SimpleNamespace(id=UUID(flow_run_id), state=state)
 
 
@@ -585,22 +595,40 @@ def test_get_lock_status_keeps_the_lock_while_the_flow_run_is_still_scheduled(
     assert result.status == "scheduled"
 
 
-def test_get_lock_status_does_not_query_prefect_once_the_flow_has_started(
+def test_get_lock_status_keeps_a_running_owner_whose_flow_run_is_still_running(
     monkeypatch: Any, init_db: Any
 ) -> None:
-    """A running execution needs no reconciliation, so the poll stays Prefect-free."""
-    _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": str(uuid4())})
+    """A running owner is checked against Prefect and keeps its claim while its run runs."""
+    flow_run_id = str(uuid4())
+    _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": flow_run_id})
     MongoExecutionLockRepository().try_lock(project_id=PROJECT_ID, execution_id="exec-1")
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        execution_service, "get_client", _make_get_client(_RaisingSyncClient(), calls)
+        execution_service,
+        "get_client",
+        _make_get_client(_FakeSyncClient([_make_run(flow_run_id, "RUNNING")]), calls),
     )
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
-    assert calls == []
+    assert len(calls) == 1
     assert result.lock is True
+    assert result.status == "running"
+
+
+def test_get_lock_status_keeps_the_lock_when_prefect_cannot_be_read(
+    monkeypatch: Any, init_db: Any
+) -> None:
+    """An unreadable Prefect proves nothing, so a running owner keeps its claim."""
+    _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": str(uuid4())})
+    MongoExecutionLockRepository().try_lock(project_id=PROJECT_ID, execution_id="exec-1")
+    monkeypatch.setattr(execution_service, "get_client", _make_get_client(_RaisingSyncClient(), []))
+
+    result = _make_service().get_lock_status(PROJECT_ID)
+
+    assert result.lock is True
+    assert result.status == "running"
 
 
 # ---------------------------------------------------------------------------
@@ -889,7 +917,10 @@ def test_lock_poll_recovers_older_cancelling_claim(
     monkeypatch.setattr(
         execution_service,
         "get_client",
-        _make_get_client(_FakeSyncClient([_make_run(old_run, "CANCELLED")]), calls),
+        _make_get_client(
+            _FakeSyncClient([_make_run(old_run, "CANCELLED"), _make_run(new_run, "RUNNING")]),
+            calls,
+        ),
     )
 
     result = _make_service().get_lock_status(PROJECT_ID)

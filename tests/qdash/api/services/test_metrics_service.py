@@ -14,7 +14,7 @@ def test_coupling_strength_is_extracted_with_mhz_display_config():
     repository = MagicMock()
     repository.aggregate_latest_metrics.return_value = {
         "qubit_qubit_coupling_strength": {
-            "0-1": {"value": 5.0, "task_id": "task-1", "execution_id": "exec-1"}
+            "0-1": {"value": 0.005, "task_id": "task-1", "execution_id": "exec-1"}
         }
     }
     service = MetricsService(repository, MagicMock())
@@ -26,13 +26,20 @@ def test_coupling_strength_is_extracted_with_mhz_display_config():
         in repository.aggregate_latest_metrics.call_args.kwargs["metric_keys"]
     )
     result = metrics["qubit_qubit_coupling_strength"]["0-1"]
-    assert result.value == 5.0
+    assert result.value == pytest.approx(0.005)
     assert result.task_id == "task-1"
     metadata = load_metrics_config().coupling_metrics["qubit_qubit_coupling_strength"]
     assert metadata.unit == "MHz"
-    assert metadata.scale == 1
+    assert metadata.scale == 1000
+    assert result.value is not None
     assert result.value * metadata.scale == pytest.approx(5.0)
     assert metadata.evaluation.mode == "none"
+
+
+def test_static_zz_interaction_is_stored_in_ghz_and_displayed_in_khz():
+    metadata = load_metrics_config().coupling_metrics["static_zz_interaction"]
+    assert metadata.unit == "kHz"
+    assert -0.00002 * metadata.scale == pytest.approx(-20.0)
 
 
 def test_readout_amplitude_is_an_overview_qubit_metric_in_arbitrary_units():
@@ -78,6 +85,28 @@ def test_readout_amplitude_is_skipped_by_best_selection():
     metric_modes = repository.aggregate_best_metrics.call_args.kwargs["metric_modes"]
     assert "readout_amplitude" not in metric_modes
     assert metrics["readout_amplitude"] == {}
+
+
+def test_latest_fh_metrics_preserve_values_and_reported_stddev():
+    repository = MagicMock()
+    values = {
+        "fh_frequency": 4.516,
+        "charging_energy": 0.24,
+        "josephson_energy_first_harmonic": 15.0,
+        "josephson_energy_second_harmonic": -0.15,
+    }
+    repository.aggregate_latest_metrics.return_value = {
+        name: {"0": {"value": value, "task_id": "task-1", "execution_id": "exec-1", "stddev": 0.0}}
+        for name, value in values.items()
+    }
+    service = MetricsService(repository, MagicMock())
+
+    latest = service.extract_entity_metrics("chip-1", "project-1", "qubit")
+
+    assert values.keys() <= repository.aggregate_latest_metrics.call_args.kwargs["metric_keys"]
+    for name, value in values.items():
+        assert latest[name]["0"].value == value
+        assert latest[name]["0"].stddev == 0.0
 
 
 class TestParseDateRange:

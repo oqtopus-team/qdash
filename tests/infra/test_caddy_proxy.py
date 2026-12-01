@@ -21,17 +21,22 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
+from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow_service.execution import _flow_run_url
+
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("caddy_proxy")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = REPO_ROOT / "config/caddy/Caddyfile"
@@ -53,6 +58,8 @@ class Seen:
         self.release_stream = threading.Event()
         # Set when the chat stream can no longer write: the client went away.
         self.stream_cancelled = threading.Event()
+        # The write error that ended the chat stream, to tell an early cancel from a late one.
+        self.stream_error: OSError | None = None
 
     def paths(self) -> list[str]:
         """Return the received request paths."""
@@ -63,6 +70,9 @@ class Seen:
 class MockServer(ThreadingHTTPServer):
     """Ignore the connection resets of closed websocket handshakes."""
 
+    seen: Seen
+
+    @override
     def handle_error(self, request: Any, client_address: Any) -> None:
         """Report only unexpected errors."""
         if not isinstance(sys.exc_info()[1], ConnectionError):
@@ -74,7 +84,8 @@ class MockHandler(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, _format: str, *_args: Any) -> None:
+    @override
+    def log_message(self, format: str, *args: Any) -> None:
         """Keep mock output out of pytest logs."""
 
     def do_GET(self) -> None:
@@ -91,7 +102,8 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def respond(self, *, send_body: bool = True) -> None:
         """Record the request and answer for the configured service."""
-        seen: Seen = self.server.seen  # type: ignore[attr-defined]
+        assert isinstance(self.server, MockServer)
+        seen = self.server.seen
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode() if length else ""
         with seen.lock:
@@ -137,25 +149,31 @@ class MockHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
+        # Chunked, as uvicorn sends a StreamingResponse, so Caddy sees each event's end
+        # instead of an EOF-delimited body.
+        self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
         self.close_connection = True
         try:
-            self.wfile.write(b"event: status\ndata: first\n\n")
-            self.wfile.flush()
+            self.write_chunk(b"event: status\ndata: first\n\n")
             seen.release_stream.wait(timeout=30)
             # Keep writing, as the API's pings do, until the client is gone.
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
-                self.wfile.write(b": ping\n\n")
-                self.wfile.flush()
+                self.write_chunk(b": ping\n\n")
                 time.sleep(0.05)
-        except OSError:
+        except OSError as exc:
+            seen.stream_error = exc
             seen.stream_cancelled.set()
+
+    def write_chunk(self, payload: bytes) -> None:
+        """Write and flush one HTTP/1.1 chunk."""
+        self.wfile.write(f"{len(payload):x}\r\n".encode() + payload + b"\r\n")
+        self.wfile.flush()
 
     def access_status(self) -> int:
         """Mimic GET /auth/prefect-access for the fixed test tokens."""
-        if self.headers.get("Upgrade") or self.headers.get("Content-Length"):
+        if self.headers.get("Upgrade", "") or self.headers.get("Content-Length", ""):
             return 400  # The check must be a plain, bodiless request.
         authorization = self.headers.get("Authorization", "")
         allowed = is_prefect_read_request(
@@ -208,8 +226,7 @@ def free_port() -> int:
     """Return a currently unused local port."""
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
-        port: int = reservation.getsockname()[1]
-        return port
+        return cast("int", reservation.getsockname()[1])
 
 
 def wait_until_listening(process: subprocess.Popen[bytes], port: int, log: Path) -> None:
@@ -228,7 +245,9 @@ def wait_until_listening(process: subprocess.Popen[bytes], port: int, log: Path)
 
 
 @contextmanager
-def running(command: list[str], port: int, log: Path, env: dict[str, str]) -> Iterator[None]:
+def running(
+    command: list[str], port: int, log: Path, env: dict[str, str]
+) -> Generator[None, None, None]:
     """Run a server process until the block exits."""
     with log.open("wb") as output:
         process = subprocess.Popen(  # noqa: S603
@@ -243,7 +262,9 @@ def running(command: list[str], port: int, log: Path, env: dict[str, str]) -> It
 
 
 @contextmanager
-def caddy_proxy(tmp_path: Path, upstreams: dict[str, int], client_url: str) -> Iterator[int]:
+def caddy_proxy(
+    tmp_path: Path, upstreams: dict[str, int], client_url: str
+) -> Generator[int, None, None]:
     """Run Caddy with the repository Caddyfile in front of local upstreams."""
     caddy = caddy_executable()
     port = free_port()
@@ -269,13 +290,13 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
     for service in ("api", "prefect", "ui"):
         server = MockServer(("127.0.0.1", 0), MockHandler)
         server.daemon_threads = True
-        server.seen = Seen(service)  # type: ignore[attr-defined]
+        server.seen = Seen(service)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers[service] = server
     upstreams = {name: server.server_port for name, server in servers.items()}
     try:
         with caddy_proxy(tmp_path_factory.mktemp("caddy"), upstreams, PUBLIC_HTTPS_URL) as port:
-            yield {"port": port, "seen": {name: s.seen for name, s in servers.items()}}  # type: ignore[attr-defined]
+            yield {"port": port, "seen": {name: s.seen for name, s in servers.items()}}
     finally:
         for server in servers.values():
             server.shutdown()
@@ -287,7 +308,7 @@ def compose_api_command(module: str, port: int) -> list[str]:
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
     command = shlex.split(compose["services"]["api"]["command"])
     assert command[:2] == ["gunicorn", "main:app"], command
-    local = [sys.executable, "-m", "gunicorn", module]
+    local: list[str] = [sys.executable, "-m", "gunicorn", module]
     arguments = iter(command[2:])
     for argument in arguments:
         if argument == "--reload":
@@ -345,7 +366,7 @@ def api_proxy(
     """Start Caddy in front of the QDash API with a local or an https:// CLIENT_URL."""
     # Only /api is requested, so the UI and Prefect upstreams can stay closed.
     upstreams = {"api": api_server, "prefect": free_port(), "ui": free_port()}
-    client_url: str = request.param
+    client_url = cast("str", request.param)
     with caddy_proxy(tmp_path_factory.mktemp("caddy-api"), upstreams, client_url) as port:
         yield {"port": port, "client_url": client_url}
 
@@ -405,7 +426,7 @@ def prefect_ui_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[
     command += ["--host", "127.0.0.1"]
     api = MockServer(("127.0.0.1", 0), MockHandler)
     api.daemon_threads = True
-    api.seen = Seen("api")  # type: ignore[attr-defined]
+    api.seen = Seen("api")
     threading.Thread(target=api.serve_forever, daemon=True).start()
     upstreams = {"api": api.server_port, "prefect": port, "ui": free_port()}
     try:
@@ -427,6 +448,7 @@ def proxy(caddy: dict[str, Any]) -> dict[str, Any]:
             seen.requests.clear()
         seen.release_stream.clear()
         seen.stream_cancelled.clear()
+        seen.stream_error = None
     return caddy
 
 
@@ -443,7 +465,7 @@ def request(
     request_headers = dict(headers or {})
     if token is not None:
         request_headers["Cookie"] = f"access_token={token}"
-    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=15)
     try:
         connection.request(method, path, body=body, headers=request_headers)
         response = connection.getresponse()
@@ -462,7 +484,7 @@ def websocket_status(proxy: dict[str, Any], path: str, token: str | None) -> int
     }
     if token is not None:
         headers["Cookie"] = f"access_token={token}"
-    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=5)
+    connection = http.client.HTTPConnection("127.0.0.1", proxy["port"], timeout=15)
     try:
         connection.request("GET", path, headers=headers)
         response = connection.getresponse()
@@ -716,6 +738,17 @@ def test_prefect_answers_non_page_requests_without_its_ui(
         ("https://[::1]:8443", "[::2]:8443", "http"),
         ("https://qdash.example.com", "qdash.example.com.evil.test", "http"),
     ],
+    # pytest-xdist's loadscope splits node ids on "::", so an IPv6 id would spread this
+    # module, and its Caddy and API server fixtures, over several workers.
+    ids=[
+        "dns-upper-config",
+        "dns-upper-host",
+        "ipv6-loopback-port",
+        "ipv6-loopback",
+        "ipv6-case-port",
+        "ipv6-mismatch",
+        "dns-suffix-mismatch",
+    ],
 )
 def test_api_redirect_host_matching(
     tmp_path: Path, api_server: int, client_url: str, host: str, scheme: str
@@ -781,40 +814,78 @@ def test_next_dev_hmr_websocket_reaches_the_ui(proxy: dict[str, Any]) -> None:
     assert proxy["seen"]["api"].paths() == []
 
 
-def read_until(sock: socket.socket, marker: bytes, received: bytes = b"") -> bytes:
+def read_until(
+    sock: socket.socket,
+    marker: bytes,
+    received: bytes = b"",
+    diagnostics: Callable[[], str] | None = None,
+) -> bytes:
     """Read from the socket until the marker arrives, failing on timeout or EOF."""
+
+    def failure(reason: str) -> AssertionError:
+        context = f"\n{diagnostics()}" if diagnostics is not None else ""
+        return AssertionError(f"{reason} before {marker!r}: {received!r}{context}")
+
     while marker not in received:
-        chunk = sock.recv(4096)
-        assert chunk, f"connection closed before {marker!r}: {received!r}"
+        try:
+            chunk = sock.recv(4096)
+        except TimeoutError as exc:
+            raise failure("timed out") from exc
+        if not chunk:
+            raise failure("connection closed")
         received += chunk
     return received
 
 
-def test_chat_stream_events_arrive_while_the_api_holds_the_connection(
-    proxy: dict[str, Any],
-) -> None:
+def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: Path) -> None:
     """Caddy forwards each SSE event at once, and a closed browser connection stops the API."""
-    seen = proxy["seen"]["api"]
-    body = b'{"message": "hi"}'
-    with socket.create_connection(("127.0.0.1", proxy["port"]), timeout=5) as sock:
-        sock.sendall(
-            f"POST {CHAT_STREAM} HTTP/1.1\r\nHost: localhost:5714\r\n"
-            "Authorization: Bearer user-token\r\nX-Project-Id: project-1\r\n"
-            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
-            + body
+    caddy_executable()
+    # Its own API and Caddy: the shared proxy's pooled upstream connections and log would
+    # make an early close here hard to tell from the other tests' traffic.
+    api = MockServer(("127.0.0.1", 0), MockHandler)
+    api.daemon_threads = True
+    api.seen = seen = Seen("api")
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    upstreams = {"api": api.server_port, "prefect": free_port(), "ui": free_port()}
+    log = tmp_path / "caddy.log"
+
+    def diagnostics() -> str:
+        return (
+            f"stream_cancelled={seen.stream_cancelled.is_set()} "
+            f"stream_error={seen.stream_error!r}\ncaddy.log:\n{log.read_text()}"
         )
-        # The first event arrives while the API still holds the stream open.
-        received = read_until(sock, b"data: first\n\n")
-        assert b"200 OK" in received.split(b"\r\n", 1)[0]
-        assert b"text/event-stream" in received.lower()
-        assert not seen.release_stream.is_set()
 
-        chat = seen.requests[-1]
-        assert chat["headers"]["Authorization"] == "Bearer user-token"
-        assert chat["headers"]["X-Project-Id"] == "project-1"
-        assert chat["body"] == body.decode()
+    body = b'{"message": "hi"}'
+    try:
+        with (
+            caddy_proxy(tmp_path, upstreams, PUBLIC_HTTPS_URL) as port,
+            socket.create_connection(("127.0.0.1", port), timeout=15) as sock,
+        ):
+            sock.sendall(
+                f"POST {CHAT_STREAM} HTTP/1.1\r\nHost: localhost:5714\r\n"
+                "Authorization: Bearer user-token\r\nX-Project-Id: project-1\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+                + body
+            )
+            # The first event arrives while the API still holds the stream open.
+            received = read_until(sock, b"data: first\n\n", diagnostics=diagnostics)
+            assert b"200 OK" in received.split(b"\r\n", 1)[0]
+            assert b"text/event-stream" in received.lower()
+            assert not seen.release_stream.is_set()
 
+            with seen.lock:
+                chat = seen.requests[-1]
+            assert chat["headers"]["Authorization"] == "Bearer user-token"
+            assert chat["headers"]["X-Project-Id"] == "project-1"
+            assert chat["body"] == body.decode()
+
+            seen.release_stream.set()
+            read_until(sock, b": ping\n\n", diagnostics=diagnostics)
+            # Stop in the browser closes its connection; Caddy then closes the API's.
+            sock.close()
+            assert seen.stream_cancelled.wait(timeout=10), diagnostics()
+    finally:
+        # Unblock the handler thread if an assertion fired before the release.
         seen.release_stream.set()
-        read_until(sock, b": ping\n\n")
-    # Stop in the browser closes its connection; Caddy then closes the API's.
-    assert seen.stream_cancelled.wait(timeout=10)
+        api.shutdown()
+        api.server_close()

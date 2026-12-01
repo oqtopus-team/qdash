@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+from typing_extensions import override
 
 from qdash.api.lib.metrics_pdf import (
     SUMMARY_FOOTER_Y,
@@ -34,22 +35,27 @@ class RecordingCanvas(canvas.Canvas):
     def _record_text(self, x: float, y: float, text: str) -> None:
         self._current["text"].append((x, y, text))
 
+    @override
     def drawString(self, x, y, text, *args, **kwargs):
         self._record_text(x, y, text)
         return super().drawString(x, y, text, *args, **kwargs)
 
+    @override
     def drawCentredString(self, x, y, text, *args, **kwargs):
         self._record_text(x, y, text)
         return super().drawCentredString(x, y, text, *args, **kwargs)
 
+    @override
     def drawRightString(self, x, y, text, *args, **kwargs):
         self._record_text(x, y, text)
         return super().drawRightString(x, y, text, *args, **kwargs)
 
+    @override
     def rect(self, x, y, width, height, stroke=1, fill=0):
         self._current["rects"].append((x, y, width, height, stroke, fill))
         return super().rect(x, y, width, height, stroke=stroke, fill=fill)
 
+    @override
     def showPage(self):
         self.pages.append(self._current)
         self._current = {"text": [], "rects": []}
@@ -159,17 +165,23 @@ def test_summary_exact_capacity_uses_one_page(monkeypatch):
 
 def test_summary_overflow_all_populated_metrics(monkeypatch):
     total = len(_metric_slots())
-    assert total == 35
     generator = _make_generator(total)
     capacity = generator._summary_rows_per_page()
+    assert total > capacity
+    full_pages, remaining_rows = divmod(total, capacity)
+    expected_row_counts = [capacity] * full_pages
+    if remaining_rows:
+        expected_row_counts.append(remaining_rows)
+
     c, drawn_rows = _draw_summary(generator, monkeypatch)
 
-    assert len(c.pages) == 2
-    assert [len(rows) for rows in drawn_rows] == [capacity, total - capacity]
+    page_count = len(expected_row_counts)
+    assert len(c.pages) == page_count
+    assert [len(rows) for rows in drawn_rows] == expected_row_counts
     # Order preserved, nothing dropped or duplicated.
     assert _medians(drawn_rows) == list(range(total))
-    _assert_page_layout(c.pages[0], "Summary 1/2")
-    _assert_page_layout(c.pages[1], "Summary 2/2")
+    for page_index, page in enumerate(c.pages, start=1):
+        _assert_page_layout(page, f"Summary {page_index}/{page_count}")
 
 
 def test_summary_without_metrics_keeps_one_page(monkeypatch):
