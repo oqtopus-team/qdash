@@ -4,9 +4,10 @@ Deploy a stable branch or release tag after finishing running calibrations.
 
 ## Prepare the Update
 
-Read the target release notes in `CHANGELOG.md` for version-specific breaking changes and upgrade
-steps. Back up affected data and preserve `.env`, configuration, and local source changes. A code
-rollback does not undo data migrations.
+Read the target release notes in
+[CHANGELOG.md](https://github.com/oqtopus-team/qdash/blob/main/CHANGELOG.md) for version-specific
+breaking changes and upgrade steps. Back up affected data and preserve `.env`, configuration, and
+local source changes. A code rollback does not undo data migrations.
 
 Before updating from a release older than v1.10.0, [pin the running MongoDB release](./mongodb-upgrade.md#check-and-pin-the-running-release).
 If your deployment still runs an older MongoDB series, upgrade separately to MongoDB `9.0.8` or
