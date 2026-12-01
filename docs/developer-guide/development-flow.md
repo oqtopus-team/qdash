@@ -46,6 +46,11 @@ the leak scan after those checks pass. Output is grouped by task, so long-runnin
 remain silent until they finish. For focused troubleshooting, `task check-lanes` runs only
 the parallel checks; it does not replace the full pre-push check.
 
+When `task check` fails and the installed Bun packages differ from `bun.lock` or
+`ui/bun.lock`, it prints the packages that differ and the `bun install --frozen-lockfile`
+command that syncs each affected workspace after the failing check output. It does not change
+`node_modules`; run the printed command, then rerun the check. See [Install Dependencies](./setup.md#refresh-dependencies).
+
 While you work, `task check-fast` checks only the files changed on your branch, including
 staged, unstaged, and untracked files, in seconds. Python files get Ruff, ty, and the test
 files that match them, such as `tests/qdash/api/services/test_run_ledger.py` for
