@@ -57,12 +57,16 @@ The Python client's `AgentPlanRunner` executes an approved graph. It validates g
 targets, tasks, candidate parameters, and visit budgets before measuring. A dynamic planner may
 choose an approved node or complete after a passing gate, but cannot add work to the graph.
 
+<Diagram name="agentic-calibration-loop" caption="The plan, step runner, and evaluation planner run outside QDash. QDash authorizes each action, measures without writing, gates the candidate, evaluates the figure against task knowledge, and commits only the accepted set." />
+
 ### The evaluation planner
 
 `EvaluationPlanner` evaluates a node's task result and maps the recorded diagnosis and fit
 reliability to a plan decision. Invalid choices, failed evaluation, exhausted budgets, and
 completion after rollback escalate to a person. Finalization revalidates every candidate before
 writing the accepted set.
+
+<Diagram name="agentic-calibration-plan-states" caption="One node visit: budget, run, outcome, planner decision, and node rule. Red boxes escalate the plan to a person." />
 
 ## Human interventions
 

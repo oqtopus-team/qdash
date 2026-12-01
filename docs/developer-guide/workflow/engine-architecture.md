@@ -27,6 +27,8 @@ The executor resolves inputs, validates them, preprocesses, runs hardware, saves
 postprocesses, validates outputs, and records results. Batch execution invokes one experiment
 and distributes its results to target records. See [Parameter Resolution](./parameter-resolution.md).
 
+<Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />
+
 ## State and Persistence
 
 Execution and task states have separate managers. `ExecutionService.merge_calib_data()` changes
@@ -54,6 +56,8 @@ The owning `ExecutionRuntime` reserves the union of pipeline scopes before hardw
 retains it until a terminal path. The persistent CalibrationSession group holds no reservation.
 Requests exceeding that scope fail before the backend call. Worker runtimes
 borrow the owner execution and reservation; only the owner can release them.
+
+<Diagram name="execution-reservation" caption="The pipeline owner reserves hardware once; workers borrow that reservation, and terminal hooks release it only for the owner." />
 
 ## Isolated Workers
 
