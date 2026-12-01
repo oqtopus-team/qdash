@@ -86,7 +86,7 @@ Use `qdash-agent` when you want an explicit plan rather than chat-selected steps
 
 ### Install and configure
 
-Install `qdash-client` and configure its [INI profile](../reference/clients/python.md#configure-the-existing-client).
+Install `qdash-client` and configure its [INI profile](../reference/clients/python-client.md#configure-the-client).
 Commands below use `local`; replace it with your profile. For environment-managed credentials,
 use `--from-env` instead.
 

@@ -10,8 +10,8 @@
   },
   {
     "id": "bringupv2",
-    "name": "Bring-up v2",
-    "description": "MUX-level bring-up that verifies the resonator-to-qubit mapping: resonator spectroscopy, then CheckResonatorQubitMapping drives each qubit at high power while reading out at each resonator candidate one pair at a time and writes only verified readout settings, followed by qubit spectroscopy, control amplitude and adaptive Chevron. Requires explicit mux_ids and runs once per selected MUX.",
+    "name": "Bring-up v2 (Beta)",
+    "description": "Beta: do not use in production. MUX-level bring-up that verifies the resonator-to-qubit mapping: resonator spectroscopy, then CheckResonatorQubitMapping drives each qubit at high power while reading out at each resonator candidate one pair at a time and writes only verified readout settings, followed by qubit spectroscopy, control amplitude and adaptive Chevron. Requires explicit mux_ids and runs once per selected MUX.",
     "category": "production",
     "backend": "qubex",
     "filename": "bringupv2.py",

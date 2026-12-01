@@ -39,6 +39,9 @@ Link to generated APIs or source schemas instead of maintaining a second copy.
 - Show one useful example. Keep prerequisites and failure recovery next to the relevant step.
 - Use headings for questions readers need answered, without numbered prefixes.
 - Remove manual contents, summaries, roadmaps, empty checklists, and generic advice.
+- Document current behavior and configuration; keep version-specific migration steps in
+  `CHANGELOG.md` rather than permanent pages (except active data-upgrade procedures such as
+  [MongoDB upgrades](../user-guide/mongodb-upgrade.md)).
 - Link related material where it is needed, without a separate list of repeated links.
 - Aim for 40–100 lines. Longer setup procedures or references are fine when the extra detail is necessary.
 

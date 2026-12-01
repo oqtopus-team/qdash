@@ -29,9 +29,7 @@ default name. This name is separate from **Flow Name** and the Python function
 name. Launching into an existing CalibrationSession preserves that group's name.
 
 The template creates `CalibrationSession.from_context(context)` and calls `session.run()`.
-Several calls inside the same workflow run stay in the same group and recorded run. Existing
-saved flows using `CalibService` still work; follow the
-[migration steps](../developer-guide/workflow/quickstart.md#preserve-terminal-handling) when editing them.
+Several calls inside the same workflow run stay in the same group and recorded run.
 
 ## Choose the Targets
 
@@ -129,25 +127,14 @@ TaskCall(
 ```
 
 This example keeps outputs in history without making them current values. Use `default_run_parameters`
-on `session.run()` for run settings shared by every task. The removed `CalibService` arguments `task_parameters`
-and `task_run_parameters` must move into individual calls. See [Task Calls](../developer-guide/workflow/task-calls.md).
+on `session.run()` for run settings shared by every task, and set per-task parameters on individual
+`TaskCall` objects. See [Task Calls](../developer-guide/workflow/task-calls.md).
 
 ## Use Earlier Calibration Results in Later Steps
 
 Accepted outputs become inputs for later tasks, including across steps. History-only outputs do
 not replace current values; explicit input overrides take priority. Check effective inputs on
 **Execution**.
-
-## Update a Flow Saved Before Task Calls
-
-Replace task-name strings with `TaskCall(name="...")`, give repeats unique `call_id` values,
-and replace `stop_on_failure_tasks` with `on_failure="stop"` on those calls. See
-[Task Calls](../developer-guide/workflow/task-calls.md) for result lookups and per-call settings.
-
-## Update a Flow That Uses the Former Mode Names
-
-Rename `mode` to `execution_mode`, `serial` to `sequential`, `scheduled` to `parallel_by_mux`,
-and `synchronized` to `parallel_by_round`. The former names fail validation.
 
 ## Save and Test the Workflow
 
