@@ -183,7 +183,11 @@ class ReanalyzeRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_single_source(self) -> ReanalyzeRequest:
-        if self.figure is not None and self.source_task_id:
+        if (
+            self.figure is not None
+            and self.source_task_id is not None
+            and self.source_task_id != ""
+        ):
             raise ValueError("give either source_task_id or figure, not both")
         return self
 

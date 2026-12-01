@@ -387,7 +387,11 @@ class AdminService:
             )
 
         admin_user_id = user_id_for_username(admin_username)
-        if admin_user_id and project.owner_user_id == admin_user_id:
+        if (
+            admin_user_id is not None
+            and admin_user_id != ""
+            and project.owner_user_id == admin_user_id
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Cannot delete your own project",
@@ -458,7 +462,7 @@ class AdminService:
             user_id=user.user_id,
         )
 
-        if existing:
+        if existing is not None:
             if existing.status == "active":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -534,7 +538,7 @@ class AdminService:
             status="active",
         )
 
-        if not membership:
+        if membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Member '{username}' not found in project",

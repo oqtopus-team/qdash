@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NewCryostatModal } from "@/components/features/cryo/CryoPageContent";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
 
@@ -46,6 +47,7 @@ describe("NewCryostatModal", () => {
 
   it("shows an inline error for an empty cryo ID", async () => {
     render(<NewCryostatModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    await expectNoA11yViolations();
     submit();
 
     const error = await screen.findByText("Cryo ID is required");
@@ -53,6 +55,7 @@ describe("NewCryostatModal", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe(error.id);
     expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
 
   it("rejects a whitespace-only cryo ID", async () => {

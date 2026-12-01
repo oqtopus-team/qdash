@@ -10,7 +10,7 @@ configuration files and the database.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
@@ -122,13 +122,14 @@ def check_rounds(
     if model.wiring is None:
         unchecked.append(model.wiring_error or "the chip's wiring is unavailable")
     if scope == "qubit":
-        qubit_rounds: QubitRounds = rounds  # type: ignore[assignment]
+        # The scope decides the round shape; the caller parsed them together.
+        qubit_rounds = cast("QubitRounds", rounds)
         if model.wiring is not None:
             issues.extend(qubit_round_issues(qubit_rounds, model.wiring, mapping))
         if candidates is not None:
             issues.extend(qubit_candidate_issues(qubit_rounds, candidates))
     else:
-        pair_rounds: PairRounds = rounds  # type: ignore[assignment]
+        pair_rounds = cast("PairRounds", rounds)
         if model.wiring is not None:
             if model.coupling_ids is None:
                 unchecked.append("the chip's coupling IDs are unavailable")

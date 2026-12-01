@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import ValidationError
+from typing_extensions import override
 
 from qdash.api.services.flow_service.target_defaults import (
     _OVERRIDABLE_TARGETS,
@@ -192,12 +193,14 @@ class _PlanResolver(_Resolver):
         self.target_types: dict[str, str] = {}
         self.unresolved: dict[str, str] = {}
 
+    @override
     def rebind(self, name: str) -> None:
         # A plain assignment does not change the object other names still hold
         # (``steps = [one, two]`` after ``steps = [one]`` keeps ``one``); mutation
         # through any name still invalidates every linked name.
         self._forget(name)
 
+    @override
     def _forget(self, name: str) -> None:
         super()._forget(name)
         self.step_lists.pop(name, None)
@@ -206,6 +209,7 @@ class _PlanResolver(_Resolver):
         self.target_types.pop(name, None)
         self.unresolved.pop(name, None)
 
+    @override
     def assign(self, name: str, value: ast.expr | None) -> None:
         super().assign(name, value)
         if value is None:
@@ -359,7 +363,7 @@ def _service_runs(node: ast.AST, resolver: _Resolver) -> list[ast.Call]:
         elif child.func.attr == "run":
             root = _root_name(child.func.value)
             raise _Unresolved(
-                f"the entrypoint calls {root + '.' if root else ''}run(), which is not "
+                f"the entrypoint calls {root + '.' if root is not None else ''}run(), which is not "
                 "a CalibrationSession (or CalibService) created in the entrypoint"
             )
     return runs
@@ -412,7 +416,7 @@ def _check_calls(function: ast.FunctionDef | ast.AsyncFunctionDef, local_defs: s
                 continue
             root = _root_name(node.func.value)
             raise _Unresolved(
-                f"the entrypoint calls {root + '.' if root else ''}{attribute}(), "
+                f"the entrypoint calls {root + '.' if root is not None else ''}{attribute}(), "
                 "which is not followed"
             )
         else:

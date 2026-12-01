@@ -29,7 +29,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -123,7 +123,7 @@ def pipeline_request_hash(
 
 def _run_name(run_name: str | Callable[[Any], str], validated: Any) -> str:
     """The run's display name, derived from the validated request when given as a function."""
-    return run_name(validated) if callable(run_name) else run_name
+    return run_name if isinstance(run_name, str) else run_name(validated)
 
 
 @dataclass(frozen=True)
@@ -400,7 +400,10 @@ class RunLedger:
         try:
             insert_run(doc)
         except DuplicateKeyError:
-            found = RunDocument.find_one({"project_id": project_id, "run_id": run_id}).run()
+            found = cast(
+                "RunDocument | None",
+                RunDocument.find_one({"project_id": project_id, "run_id": run_id}).run(),
+            )
             if (
                 found is None
                 or found.calibration_session_id != calibration_session_id
@@ -491,7 +494,10 @@ class RunLedger:
             and run.calibration_session_id is not None
         ):
             self._sessions.recover_reservations(run.project_id, run.calibration_session_id)
-            fresh = RunDocument.find_one({"project_id": run.project_id, "run_id": run.run_id}).run()
+            fresh = cast(
+                "RunDocument | None",
+                RunDocument.find_one({"project_id": run.project_id, "run_id": run.run_id}).run(),
+            )
             if fresh is not None:
                 run = fresh
         return _Found(run=run, legacy=legacy)
@@ -619,7 +625,7 @@ class RunLedger:
                 raise
             where = (
                 f" of calibration session {calibration_session_id}"
-                if calibration_session_id
+                if calibration_session_id is not None and calibration_session_id != ""
                 else ""
             )
             raise HTTPException(
@@ -785,7 +791,7 @@ class RunLedger:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Another request with this idempotency key is being dispatched",
             )
-        claimed: RunDocument = existing.model_copy(
+        claimed = existing.model_copy(
             update={
                 "status": RunDispatchStatus.DISPATCHING,
                 "dispatch_token": token,
@@ -797,7 +803,7 @@ class RunLedger:
                 **provenance,
             }
         )
-        return claimed
+        return cast("RunDocument", claimed)
 
     @classmethod
     def _admit(cls, claim: RunDocument) -> None:

@@ -4,9 +4,11 @@ import logging
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from typing_extensions import override
 
 from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
 from qdash.datamodel.project import ProjectRole
@@ -21,7 +23,6 @@ from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_fa
 @pytest.fixture
 def test_project(init_db):
     """Create a test project with owner membership."""
-    # Create user
     user = UserDocument(
         username="test_user",
         hashed_password="hashed",
@@ -31,7 +32,6 @@ def test_project(init_db):
     )
     user.insert()
 
-    # Create project
     project = ProjectDocument(
         project_id="test_project",
         name="Test Project",
@@ -40,7 +40,6 @@ def test_project(init_db):
     )
     project.insert()
 
-    # Create membership
     membership = ProjectMembershipDocument(
         project_id="test_project",
         user_id=user.user_id,
@@ -165,7 +164,6 @@ class TestFlowRouter:
 
     def test_list_flows_filters_by_project(self, test_client, test_project, auth_headers):
         """Test that listing flows only returns flows for the current project."""
-        # Arrange: Create flows for different projects
         flow1 = FlowDocument(
             project_id="test_project",
             name="flow_project1",
@@ -186,10 +184,8 @@ class TestFlowRouter:
         )
         flow2.insert()
 
-        # Act
         response = test_client.get("/flows", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert len(data["flows"]) == 1
@@ -281,14 +277,12 @@ class TestFlowExecution:
             "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
-            # Act
             response = test_client.post(
                 "/flows/test_flow/execute",
                 headers=auth_headers,
                 json={"parameters": {}},
             )
 
-        # Assert
         assert response.status_code == 200
 
         # Verify parameters passed to Prefect
@@ -312,14 +306,12 @@ class TestFlowExecution:
             "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
-            # Act: Execute with custom parameters
             response = test_client.post(
                 "/flows/test_flow/execute",
                 headers=auth_headers,
                 json={"parameters": {"custom_param": "custom_value"}},
             )
 
-        # Assert
         assert response.status_code == 200
 
         parameters = create_flow_run.call_args.kwargs["parameters"]
@@ -354,7 +346,6 @@ class TestFlowExecution:
 
     def test_execute_flow_wrong_project(self, test_client, test_project, auth_headers):
         """Test that executing another project's flow returns 404."""
-        # Arrange: Create a flow for another project
         flow = FlowDocument(
             project_id="other_project",
             name="other_flow",
@@ -366,14 +357,13 @@ class TestFlowExecution:
         )
         flow.insert()
 
-        # Act: Try to execute from test_project
         response = test_client.post(
             "/flows/other_flow/execute",
             headers=auth_headers,
             json={"parameters": {}},
         )
 
-        # Assert: Should not find the flow (project isolation)
+        # Project isolation hides another project's flow
         assert response.status_code == 404
 
     def test_execute_flow_created_by_other_member_uses_requesting_user(
@@ -425,8 +415,10 @@ class TestFlowExecutionRunRecording:
         )
 
         return (
-            CalibrationSessionDocument.find({"project_id": "test_project"}).count(),
-            CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count(),
+            cast("int", CalibrationSessionDocument.find({"project_id": "test_project"}).count()),
+            cast(
+                "int", CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count()
+            ),
         )
 
     @pytest.mark.parametrize(
@@ -565,9 +557,9 @@ class TestFlowExecutionOnBusyHardware:
         from qdash.dbmodel.run import RunDocument
 
         return (
-            CalibrationSessionDocument.find_all().count(),
-            RunDocument.find_all().count(),
-            ExecutionHistoryDocument.find_all().count(),
+            cast("int", CalibrationSessionDocument.find_all().count()),
+            cast("int", RunDocument.find_all().count()),
+            cast("int", ExecutionHistoryDocument.find_all().count()),
         )
 
     @pytest.mark.parametrize("options", [{}, {"idempotency_key": "tool-call-busy"}])
@@ -669,6 +661,7 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
         super().__init__()
         self.calls: list[dict[str, str | None]] = []
 
+    @override
     async def register(
         self,
         *,

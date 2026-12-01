@@ -26,12 +26,13 @@ def _lock(*, granted: bool = True, conflict: bool = False) -> MagicMock:
     )
 
 
-def _coordinator(*, lock=None, executions=None, prefect=None, id_factory=None):
+def _coordinator(*, lock=None, executions=None, prefect=None, id_factory=None, reconcile=None):
     return ExecutionCoordinator(
         lock_repository=lock,
         execution_repository=executions,
         prefect=prefect or AsyncMock(),
         id_factory=id_factory or MagicMock(return_value="20240101-001"),
+        reconcile_locks=reconcile,
     )
 
 
@@ -283,6 +284,133 @@ class TestExecutionCoordinatorClaim:
         assert kwargs["resources"] == ()
 
 
+class TestExecutionCoordinatorConflictReconciliation:
+    """A conflict reconciles stale claims once and checks again before refusing the run."""
+
+    def test_a_free_launch_never_reconciles(self):
+        reconcile = MagicMock()
+        coordinator = _coordinator(lock=_lock(), reconcile=reconcile)
+
+        coordinator.ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+        coordinator._claim(
+            project_id="proj-1",
+            username="alice",
+            chip_id="chip-1",
+            parameters={},
+            workflow=True,
+        )
+
+        reconcile.assert_not_called()
+
+    def test_ensure_available_passes_once_a_stale_claim_is_released(self):
+        lock = _lock()
+        lock.has_conflict.side_effect = [True, False]
+        reconcile = MagicMock()
+
+        _coordinator(lock=lock, reconcile=reconcile).ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.has_conflict.call_count == 2
+
+    def test_ensure_available_refuses_a_claim_still_held_after_reconciling(self):
+        lock = _lock(conflict=True)
+        reconcile = MagicMock()
+
+        with pytest.raises(HTTPException) as exc_info:
+            _coordinator(lock=lock, reconcile=reconcile).ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+            )
+
+        assert exc_info.value.status_code == 409
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.has_conflict.call_count == 2
+
+    def test_claim_retries_once_a_stale_claim_is_released(self):
+        lock = _lock()
+        lock.try_lock.side_effect = [False, True]
+        reconcile = MagicMock()
+
+        execution_id = _coordinator(lock=lock, reconcile=reconcile)._claim(
+            project_id="proj-1",
+            username="alice",
+            chip_id="chip-1",
+            parameters={},
+            workflow=True,
+        )
+
+        assert execution_id == "20240101-001"
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.try_lock.call_count == 2
+
+    def test_claim_refuses_a_claim_still_held_after_reconciling(self):
+        lock = _lock(granted=False)
+        reconcile = MagicMock()
+
+        with pytest.raises(HTTPException) as exc_info:
+            _coordinator(lock=lock, reconcile=reconcile)._claim(
+                project_id="proj-1",
+                username="alice",
+                chip_id="chip-1",
+                parameters={},
+                workflow=True,
+            )
+
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.detail == EXECUTION_IN_PROGRESS_DETAIL
+        reconcile.assert_called_once_with("proj-1")
+        assert lock.try_lock.call_count == 2
+
+    def test_a_reconciliation_failure_still_answers_the_conflict(self, caplog):
+        lock = _lock(conflict=True, granted=False)
+        reconcile = MagicMock(side_effect=RuntimeError("prefect down"))
+        coordinator = _coordinator(lock=lock, reconcile=reconcile)
+
+        with caplog.at_level(logging.WARNING, logger="uvicorn.app"):
+            with pytest.raises(HTTPException) as checked:
+                coordinator.ensure_available(
+                    project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+                )
+            with pytest.raises(HTTPException) as claimed:
+                coordinator._claim(
+                    project_id="proj-1",
+                    username="alice",
+                    chip_id="chip-1",
+                    parameters={},
+                    workflow=True,
+                )
+
+        assert checked.value.status_code == 409
+        assert claimed.value.status_code == 409
+        assert "Reconciling execution locks for project proj-1 failed" in caplog.text
+
+    def test_a_stale_claim_of_an_ended_run_no_longer_refuses_a_launch(self, init_db):
+        locks = MongoExecutionLockRepository()
+        assert locks.try_lock(project_id="proj-1", execution_id="crashed", chip_id="chip-1")
+
+        def reconcile(project_id: str) -> None:
+            locks.unlock(project_id, "crashed")
+
+        coordinator = _coordinator(lock=locks, reconcile=reconcile)
+        coordinator.ensure_available(
+            project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
+        )
+        assert (
+            coordinator._claim(
+                project_id="proj-1",
+                username="alice",
+                chip_id="chip-1",
+                parameters={},
+                workflow=True,
+            )
+            == "20240101-001"
+        )
+        assert locks.list_owner_execution_ids("proj-1") == ["20240101-001"]
+
+
 class TestExecutionCoordinatorRelease:
     """_release() releases a lock claimed for a run that never reached the flow process."""
 
@@ -444,12 +572,14 @@ class TestExecutionCoordinatorDispatchBackground:
         result = await _coordinator(prefect=prefect, executions=executions).dispatch_background(
             deployment_id="dep-1",
             parameters={"qid": "0"},
+            idempotency_key="key-1",
         )
 
         assert result == "run-1"
         prefect.create_flow_run.assert_called_once_with(
             deployment_id="dep-1",
             parameters={"qid": "0"},
+            idempotency_key="key-1",
         )
         executions.save.assert_not_called()
 

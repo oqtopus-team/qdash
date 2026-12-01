@@ -131,12 +131,12 @@ def step_keys(steps: Sequence[tuple[str, str | None]]) -> list[str]:
     is identified by its name when no other step uses it, else by ``<name>_<index>`` with its
     1-based position, so repeated filters stay apart. The keys depend on the plan alone.
     """
-    reserved = {step_id for _, step_id in steps if step_id}
-    repeats = Counter(name for name, step_id in steps if not step_id)
+    reserved = {step_id for _, step_id in steps if step_id is not None and step_id != ""}
+    repeats = Counter(name for name, step_id in steps if step_id is None or step_id == "")
     used = set(reserved)
     keys: list[str] = []
     for index, (name, step_id) in enumerate(steps, start=1):
-        if step_id:
+        if step_id is not None and step_id != "":
             keys.append(step_id)
             continue
         key = name if repeats[name] == 1 and name not in reserved else f"{name}_{index}"

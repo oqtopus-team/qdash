@@ -116,9 +116,8 @@ Unavailable task catalogs or unsupported Qubex topology fail validation rather t
 
 Use the catalog for current default tasks and dependencies. Calibration steps need unique IDs;
 custom steps use `step_name`. `ConfigureAll` uses step-level `mux_ids` when set, otherwise
-target-derived MUX IDs; either overrides `call.run.mux_ids`. Other task settings come from `call`.
-Top-level `task_parameters` remains accepted with a deprecation warning;
-[migrate settings to calls](./task-calls.md#migrate-per-task-defaults).
+target-derived MUX IDs; either overrides `call.run.mux_ids`. Define per-task settings on each
+`TaskCall`; see [Task Calls](./task-calls.md).
 
 ### Execution Modes
 

@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import Literal
 
 TwoQubitExecutionMode = Literal["automatic", "manual"]
 
@@ -32,6 +32,6 @@ DEFAULT_MAX_PARALLEL_OPS = 10
 def validate_two_qubit_execution_mode(value: object) -> TwoQubitExecutionMode:
     """Return ``value`` as a two-qubit execution mode, or raise ``ValueError``."""
     if isinstance(value, str) and value in TWO_QUBIT_EXECUTION_MODES:
-        return cast("TwoQubitExecutionMode", value)
+        return value
     valid = ", ".join(TWO_QUBIT_EXECUTION_MODES)
     raise ValueError(f"Unknown execution_mode {value!r}. Valid execution modes: {valid}")

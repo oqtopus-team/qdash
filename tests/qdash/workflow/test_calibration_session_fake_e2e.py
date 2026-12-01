@@ -13,7 +13,7 @@ import importlib.util
 import sys
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -152,10 +152,10 @@ def _run_as_worker(
     )
     monkeypatch.setattr(session_module, "read_flow_run_id_from_context", lambda: flow_run_id)
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
-    result: tuple[CalibrationResult, CalibrationResult] = getattr(entrypoint, "fn", entrypoint)(
-        **run["parameters"]
+    return cast(
+        "tuple[CalibrationResult, CalibrationResult]",
+        getattr(entrypoint, "fn", entrypoint)(**run["parameters"]),
     )
-    return result
 
 
 @pytest.fixture

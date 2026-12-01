@@ -3,8 +3,11 @@
 from typing import Any
 
 import pytest
+from typing_extensions import override
 
+from qdash.api.services.flow_service import prefect_gateway
 from qdash.api.services.flow_service.prefect_gateway import (
+    DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS,
     PrefectGateway,
     SystemDeploymentUnavailable,
 )
@@ -177,3 +180,73 @@ async def test_read_deployment_reports_a_missing_deployment() -> None:
     """A deployment that cannot be read is unavailable."""
     with pytest.raises(SystemDeploymentUnavailable):
         await _gateway(_FakeClient(read_failure=RuntimeError("404"))).read_deployment("x/y")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("timeout", "expected"),
+    [(None, DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS), (4.0, 4.0)],
+)
+async def test_the_default_client_bounds_every_prefect_request(
+    monkeypatch: pytest.MonkeyPatch, timeout: float | None, expected: float
+) -> None:
+    """Without an injected factory, the Prefect client is built with an explicit timeout."""
+    client = _FakeClient(flow_run_id="flow-run-3")
+    settings: list[Any] = []
+
+    def fake_get_client(**client_kwargs: Any) -> _ClientContext:
+        settings.append(client_kwargs.get("httpx_settings"))
+        return _ClientContext(client)
+
+    monkeypatch.setattr(prefect_gateway, "get_client", fake_get_client)
+
+    gateway = PrefectGateway() if timeout is None else PrefectGateway(timeout=timeout)
+    flow_run_id = await gateway.create_flow_run(deployment_id="deployment-1", parameters={})
+
+    assert flow_run_id == "flow-run-3"
+    assert settings == [{"timeout": expected}]
+
+
+@pytest.mark.asyncio
+async def test_a_dispatch_retrying_past_the_deadline_is_cut_off() -> None:
+    """Client retries cannot stretch a dispatch beyond the gateway's overall deadline."""
+    import asyncio
+
+    attempts: list[int] = []
+
+    class _RetryingClient(_FakeClient):
+        @override
+        async def create_flow_run_from_deployment(
+            self, *, deployment_id: Any, parameters: dict[str, Any]
+        ) -> Any:
+            # Stands in for Prefect's ReadTimeout retries with backoff.
+            while True:
+                attempts.append(1)
+                await asyncio.sleep(0.02)
+
+    gateway = PrefectGateway(client_factory=lambda: _ClientContext(_RetryingClient()), timeout=0.1)
+
+    with pytest.raises(TimeoutError):
+        await gateway.create_flow_run(deployment_id="deployment-1", parameters={})
+
+    assert 1 < len(attempts) < 20
+
+
+@pytest.mark.asyncio
+async def test_an_idempotency_key_is_forwarded_only_when_given() -> None:
+    """Prefect returns the run already created under the key instead of a second one."""
+    calls: list[dict[str, Any]] = []
+
+    class _KeyedClient(_FakeClient):
+        @override
+        async def create_flow_run_from_deployment(self, **kwargs: Any) -> Any:
+            calls.append(kwargs)
+            return type("FlowRun", (), {"id": "flow-run-1"})()
+
+    gateway = PrefectGateway(client_factory=lambda: _ClientContext(_KeyedClient()))
+
+    await gateway.create_flow_run(deployment_id="d", parameters={}, idempotency_key="key-1")
+    await gateway.create_flow_run(deployment_id="d", parameters={})
+
+    assert calls[0]["idempotency_key"] == "key-1"
+    assert "idempotency_key" not in calls[1]

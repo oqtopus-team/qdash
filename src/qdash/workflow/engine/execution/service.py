@@ -6,7 +6,7 @@ state management and persistence through the repository layer.
 
 import logging
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 from qdash.datamodel.execution import (
     ExecutionModel,
@@ -288,7 +288,7 @@ class ExecutionService:
     @property
     def project_id(self) -> str | None:
         """Get project ID."""
-        return cast("str | None", self.state_manager.project_id)
+        return self.state_manager.project_id
 
     @property
     def tags(self) -> list[str]:

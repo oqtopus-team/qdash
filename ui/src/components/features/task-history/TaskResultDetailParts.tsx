@@ -162,7 +162,7 @@ export function ExecutionTasksColumn({
               const isMatching = task.name?.toLowerCase().includes(matchName.toLowerCase());
               return (
                 <button
-                  key={task.task_id || `${task.name}-${idx}`}
+                  key={`${task.task_id ?? task.name}-${idx}`}
                   onClick={() => onSelect(idx)}
                   className={`w-full text-left p-3 rounded-lg transition-all border-2 ${
                     isSelected

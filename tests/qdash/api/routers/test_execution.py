@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
@@ -1118,7 +1118,7 @@ class TestListExecutions:
             )
             assert response.status_code == 200
             body = response.json()
-            return [e["execution_id"] for e in body["executions"]], body["total"]
+            return [e["execution_id"] for e in body["executions"]], cast("int", body["total"])
 
         assert ids({"date": "20240101"}) == (["late", "noon"], 2)
         # 22:00 UTC is already January 2 in Tokyo.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from bunnet.exceptions import DocumentNotFound
 
@@ -23,26 +23,37 @@ class MongoMetricScriptRepository:
     def list_visible(self, *, project_id: str, user_id: str) -> list[MetricScriptDocument]:
         """Project-shared scripts plus the caller's own, newest update first."""
         docs = list(
-            MetricScriptDocument.find(
-                {
-                    "project_id": project_id,
-                    "$or": [{"visibility": "project"}, {"user_id": user_id}],
-                }
-            ).run()
+            cast(
+                "list[MetricScriptDocument]",
+                MetricScriptDocument.find(
+                    {
+                        "project_id": project_id,
+                        "$or": [{"visibility": "project"}, {"user_id": user_id}],
+                    }
+                ).run(),
+            )
         )
         docs.sort(key=lambda d: d.system_info.updated_at, reverse=True)
         return docs
 
     def get(self, *, project_id: str, script_id: str) -> MetricScriptDocument | None:
-        return MetricScriptDocument.find_one(
-            MetricScriptDocument.project_id == project_id,
-            MetricScriptDocument.script_id == script_id,
-        ).run()
+        return cast(
+            "MetricScriptDocument | None",
+            MetricScriptDocument.find_one(
+                MetricScriptDocument.project_id == project_id,
+                MetricScriptDocument.script_id == script_id,
+            ).run(),
+        )
 
     def find_by_template(self, *, project_id: str, template_id: str) -> list[MetricScriptDocument]:
         """Scripts of the project created from ``template_id``, oldest first."""
         docs = list(
-            MetricScriptDocument.find({"project_id": project_id, "template_id": template_id}).run()
+            cast(
+                "list[MetricScriptDocument]",
+                MetricScriptDocument.find(
+                    {"project_id": project_id, "template_id": template_id}
+                ).run(),
+            )
         )
         docs.sort(key=lambda d: d.system_info.created_at)
         return docs

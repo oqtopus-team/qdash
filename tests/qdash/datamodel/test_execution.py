@@ -66,7 +66,7 @@ class TestExecutionModelDatetimeValidation:
         """Test elapsed_time accepts string format."""
         model = ExecutionModel(
             **minimal_execution_data,
-            elapsed_time="1:30:00",  # type: ignore[arg-type]
+            elapsed_time="1:30:00",
         )
         assert model.elapsed_time == timedelta(hours=1, minutes=30)
 
@@ -74,7 +74,7 @@ class TestExecutionModelDatetimeValidation:
         """Test elapsed_time accepts float (seconds)."""
         model = ExecutionModel(
             **minimal_execution_data,
-            elapsed_time=5400.0,  # type: ignore[arg-type]
+            elapsed_time=5400.0,
         )
         assert model.elapsed_time == timedelta(seconds=5400)
 

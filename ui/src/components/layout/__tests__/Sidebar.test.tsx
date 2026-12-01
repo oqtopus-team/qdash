@@ -79,7 +79,7 @@ function getSectionIndicator(aside: Element, href: string) {
 
 describe("Sidebar", () => {
   beforeEach(() => {
-    // jsdom has no layout, so give every element a distinct box derived from its
+    // happy-dom has no layout, so give every element a distinct box derived from its
     // document order; the shared indicator only moves when the active box changes.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
       this: Element,

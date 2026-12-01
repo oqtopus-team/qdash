@@ -18,11 +18,12 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+from typing_extensions import override
 
 from qdash.analysis.capture_delay import (
     MARGIN_NS,
@@ -39,6 +40,7 @@ from qdash.analysis.capture_delay import (
     split_total_delay,
     total_delay_ns,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -125,7 +127,7 @@ class CorrectCaptureDelay(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_frequency": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=None,
             description=(
@@ -137,7 +139,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "delay_range": RunParameterSpec(
-            unit="128 ns",
+            unit=Unit.ndelay,
             value_type="range",
             default=(0, 19, 1),
             description=(
@@ -146,7 +148,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_word_range": RunParameterSpec(
-            unit="8 ns",
+            unit=Unit.word,
             value_type="range",
             default=(0, 16, WORD_STEP),
             description=(
@@ -156,7 +158,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_ns_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 2432, 128),
             description=(
@@ -165,19 +167,19 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=1024,
             description="Number of averaged shots per capture",
         ),
         "snr_threshold": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=5.0,
             description="Minimum signal-to-noise ratio of a detected pulse edge",
         ),
         "smoothing": RunParameterSpec(
-            unit="samples",
+            unit=Unit.samples,
             value_type="int",
             default=5,
             description="Moving-average window used to locate the pulse plateau",
@@ -186,12 +188,12 @@ class CorrectCaptureDelay(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "capture_delay": OutputParameterSpec(
-            unit="ndelay",
+            unit=Unit.ndelay,
             value_type="float",
             description=("Capture delay of the MUX: 128 ns units (ndelay) on QuEL-1, ns on QuEL-3"),
         ),
         "capture_delay_word": OutputParameterSpec(
-            unit="word",
+            unit=Unit.word,
             value_type="int",
             description="QuEL-1 capture delay word of the MUX in 8 ns units",
         ),
@@ -211,6 +213,7 @@ class CorrectCaptureDelay(QubexTask):
             )
         return mux
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Record the effective readout tone frequency before the run."""
         super().resolve_run_parameters(backend, qid)
@@ -251,6 +254,7 @@ class CorrectCaptureDelay(QubexTask):
             )
         return [_quel3_setting(value) for value in totals]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Sweep, verify, and remeasure the capture delay of the qubit's MUX."""
         exp = self.get_experiment(backend)
@@ -428,12 +432,13 @@ class CorrectCaptureDelay(QubexTask):
             raise RuntimeError(f"MUX{mux}: capture delay settings were not restored")
         return waveforms
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Publish the final delay of the MUX with the sweep and check figures."""
         del backend, qid
-        result: CaptureDelayRun = run_result.raw_result
+        result = cast("CaptureDelayRun", run_result.raw_result)
         figures = _figures(result)
         final_total = result.final.final_total_ns if result.final is not None else None
         if result.error is not None or final_total is None:

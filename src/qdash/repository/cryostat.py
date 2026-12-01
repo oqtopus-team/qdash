@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from qdash.dbmodel.cryostat import CryostatDocument
 
 
@@ -16,10 +18,13 @@ class MongoCryostatRepository:
         )
 
     def get(self, *, project_id: str, cryo_id: str) -> CryostatDocument | None:
-        return CryostatDocument.find_one(
-            CryostatDocument.project_id == project_id,
-            CryostatDocument.cryo_id == cryo_id,
-        ).run()
+        return cast(
+            "CryostatDocument | None",
+            CryostatDocument.find_one(
+                CryostatDocument.project_id == project_id,
+                CryostatDocument.cryo_id == cryo_id,
+            ).run(),
+        )
 
     def insert(self, doc: CryostatDocument) -> CryostatDocument:
         doc.insert()

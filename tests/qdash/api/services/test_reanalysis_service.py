@@ -7,13 +7,14 @@ import http.server
 import json
 import threading
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import plotly.graph_objs as go
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     compute_coarse_control_amplitude,
@@ -52,7 +53,9 @@ def _heatmap(z_value: float = 0.0) -> go.Figure:
 
 
 def _raw_figure() -> go.Figure:
-    return set_figure_role(_heatmap(1.0), "raw")
+    fig = _heatmap(1.0)
+    set_figure_role(fig, "raw")
+    return fig
 
 
 def _unlabeled_marked_figure() -> go.Figure:
@@ -62,7 +65,9 @@ def _unlabeled_marked_figure() -> go.Figure:
 
 
 def _marked_figure() -> go.Figure:
-    return set_figure_role(_unlabeled_marked_figure(), "marked")
+    fig = _unlabeled_marked_figure()
+    set_figure_role(fig, "marked")
+    return fig
 
 
 def _write(path: Path, fig: go.Figure) -> str:
@@ -82,7 +87,7 @@ def _doc(paths: list[str], *, name: str, run_parameters: dict[str, Any] | None =
 
 
 def _is_raw(fig: go.Figure) -> bool:
-    return len(fig.data) == 1 and fig.data[0].z[0][0] == 1.0
+    return len(fig.data) == 1 and cast("float", fig.data[0].z[0][0]) == 1.0
 
 
 def _outputs(response: ReanalyzeResponse) -> dict[str, tuple[float, str]]:
@@ -678,7 +683,8 @@ def test_inline_figure_render_fetches_nothing(
             self.send_response(404)
             self.end_headers()
 
-        def log_message(self, *_args: Any) -> None:
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Probe)

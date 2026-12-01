@@ -1,6 +1,6 @@
 """MongoDB access for users' chosen glyph avatars."""
 
-from typing import Any
+from typing import Any, cast
 
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
@@ -20,8 +20,8 @@ class MongoUserAvatarRepository:
 
     def find_user_id(self, username: str) -> str | None:
         """Return the internal user ID for ``username``, or ``None`` if no such user."""
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
+        user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+        return user.user_id if user is not None else None
 
     def find_custom(self, user_id: str) -> UserAvatarModel | None:
         """Return the custom avatar saved for ``user_id``, if one exists."""

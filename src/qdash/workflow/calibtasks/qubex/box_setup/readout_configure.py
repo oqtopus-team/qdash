@@ -1,5 +1,8 @@
 from typing import ClassVar
 
+from typing_extensions import override
+
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -21,7 +24,7 @@ class ReadoutConfigure(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "qubits": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="list",
             default=[],
             description="List of muxes to update readout settings",
@@ -29,11 +32,13 @@ class ReadoutConfigure(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
 

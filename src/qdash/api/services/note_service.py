@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from starlette.exceptions import HTTPException
 
@@ -159,13 +159,10 @@ class NoteService:
         cooldown_id = chip.current_cooldown_id
         if not isinstance(cooldown_id, str) or not cooldown_id:
             return None
-        return CooldownDocument.find_one(
-            {
-                "project_id": project_id,
-                "cooldown_id": cooldown_id,
-                "chip_ids": chip_id,
-            }
-        ).run()
+        query = CooldownDocument.find_one(
+            {"project_id": project_id, "cooldown_id": cooldown_id, "chip_ids": chip_id}
+        )
+        return cast("CooldownDocument | None", query.run())
 
     @staticmethod
     def _scope_key(
@@ -175,7 +172,7 @@ class NoteService:
         started_at: datetime | None,
         ended_at: datetime | None,
     ) -> str:
-        if scope_type == "cooldown" and cooldown_id:
+        if scope_type == "cooldown" and cooldown_id is not None and cooldown_id != "":
             return f"cooldown:{cooldown_id}"
         if scope_type == "time_range":
             return f"time_range:{format_iso(started_at) or ''}:{format_iso(ended_at) or ''}"
@@ -258,7 +255,7 @@ class NoteService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> MetricNoteScope:
-        if cooldown_id:
+        if cooldown_id is not None and cooldown_id != "":
             cooldown = CooldownDocument.find_one(
                 {
                     "project_id": project_id,
@@ -419,23 +416,25 @@ class NoteService:
         model: type[QubitDocument] | type[CouplingDocument] = (
             QubitDocument if target_type == "qubit" else CouplingDocument
         )
-        return model.find_one(
+        query = model.find_one(
             model.project_id == project_id,
             model.chip_id == chip_id,
             model.qid == target_id,
-        ).run()
+        )
+        return cast("QubitDocument | CouplingDocument | None", query.run())
 
     @staticmethod
     def _find_target_note(
         *, project_id: str, chip_id: str, target_type: str, target_id: str, scope_key: str
     ) -> TargetNoteDocument | None:
-        return TargetNoteDocument.find_one(
+        query = TargetNoteDocument.find_one(
             TargetNoteDocument.project_id == project_id,
             TargetNoteDocument.chip_id == chip_id,
             TargetNoteDocument.target_type == target_type,
             TargetNoteDocument.target_id == target_id,
             TargetNoteDocument.scope_key == scope_key,
-        ).run()
+        )
+        return cast("TargetNoteDocument | None", query.run())
 
     @staticmethod
     def _find_metric_note(
@@ -447,14 +446,15 @@ class NoteService:
         metric_key: str,
         scope_key: str,
     ) -> MetricNoteDocument | None:
-        return MetricNoteDocument.find_one(
+        query = MetricNoteDocument.find_one(
             MetricNoteDocument.project_id == project_id,
             MetricNoteDocument.chip_id == chip_id,
             MetricNoteDocument.target_type == target_type,
             MetricNoteDocument.target_id == target_id,
             MetricNoteDocument.metric_key == metric_key,
             MetricNoteDocument.scope_key == scope_key,
-        ).run()
+        )
+        return cast("MetricNoteDocument | None", query.run())
 
     def upsert_target_note(
         self,
@@ -941,7 +941,7 @@ class NoteService:
         ).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Task result not found")
-        note: NoteModel = doc.user_note
+        note = cast("NoteModel", doc.user_note)
         # Treat empty content + None timestamp as "no note set yet"
         if not note.content and note.updated_at is None:
             return None
@@ -1172,7 +1172,7 @@ class NoteService:
     # ---------- note-event feed (audit log / knowledge view) ----------
 
     @staticmethod
-    def _event_to_response(doc) -> NoteEventResponse:  # type: ignore[no-untyped-def]
+    def _event_to_response(doc) -> NoteEventResponse:
         return NoteEventResponse(
             project_id=doc.project_id,
             chip_id=doc.chip_id,

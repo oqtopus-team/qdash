@@ -281,6 +281,21 @@ def fifo_member() -> zipfile.ZipInfo:
         make_zip(("calib_note.json/", None)),
         corrupt_zip(),
     ],
+    # Zip bytes embed timestamps; stable ids keep pytest-xdist workers' collections equal.
+    ids=[
+        "parent-escape",
+        "nested-parent-escape",
+        "absolute-path",
+        "drive-path",
+        "backslash-escape",
+        "symlink",
+        "fifo",
+        "duplicate-normalized-name",
+        "file-then-child",
+        "file-then-directory",
+        "directory-named-like-file",
+        "corrupt",
+    ],
 )
 def test_an_unsafe_archive_writes_nothing(tmp_path: Path, archive: bytes) -> None:
     existing = tmp_path / "existing"

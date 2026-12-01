@@ -1,6 +1,6 @@
 """Flow repository implementation."""
 
-from typing import Any
+from typing import Any, cast
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.flow import FlowDocument
@@ -214,4 +214,4 @@ class MongoFlowRepository:
         Returns:
             FlowDocument if found, None otherwise
         """
-        return FlowDocument.find_one(query).run()
+        return cast("FlowDocument | None", FlowDocument.find_one(query).run())

@@ -178,9 +178,9 @@ def test_metric_aggregations_share_the_completed_result_match_stage() -> None:
         "end_time": end,
     }
     with patch.object(TaskResultHistoryDocument, "aggregate", side_effect=record):
-        repo.aggregate_latest_metrics(metric_keys={"t1"}, **common)  # type: ignore[arg-type]
-        repo.aggregate_average_metrics(metric_keys={"t1"}, **common)  # type: ignore[arg-type]
-        repo.aggregate_best_metrics(metric_modes={"t1": "maximize"}, **common)  # type: ignore[arg-type]
+        repo.aggregate_latest_metrics(metric_keys={"t1"}, **common)
+        repo.aggregate_average_metrics(metric_keys={"t1"}, **common)
+        repo.aggregate_best_metrics(metric_modes={"t1": "maximize"}, **common)
 
     expected = {
         "chip_id": "chip-1",

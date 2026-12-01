@@ -14,6 +14,7 @@ import pytest
 
 from qdash.dbmodel.flow import FlowDocument
 from qdash.sdk import QDash, QDashConfig, QDashNotFoundError
+from tests.qdash.api._sdk_client import sdk_http_client
 from tests.qdash.api.routers.test_flow import test_project  # noqa: F401 - pytest fixture
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ def qdash(test_client: Any, flows: None) -> Iterator[QDash]:
     config = QDashConfig(
         base_url=str(test_client.base_url), api_token="test_token", project_id="test_project"
     )
-    with QDash(config, http_client=test_client) as session:
+    with QDash(config, http_client=sdk_http_client(test_client)) as session:
         yield session
 
 

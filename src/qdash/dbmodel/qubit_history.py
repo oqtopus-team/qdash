@@ -1,4 +1,4 @@
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -25,24 +25,30 @@ class QubitHistoryDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    qid: str = Field(..., description="The qubit ID")
-    status: str = Field(..., description="The status of the qubit")
-    chip_id: str = Field(..., description="The chip ID")
-    data: dict[str, Any] = Field(..., description="The data of the qubit")
-    cooldown_id: str = Field(
-        default="",
-        description=(
-            "Cool-down cycle this snapshot belongs to (denormalized from chip.current_cooldown_id)."
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    qid: Annotated[str, Field(description="The qubit ID")]
+    status: Annotated[str, Field(description="The status of the qubit")]
+    chip_id: Annotated[str, Field(description="The chip ID")]
+    data: Annotated[dict[str, Any], Field(description="The data of the qubit")]
+    cooldown_id: Annotated[
+        str,
+        Field(
+            default="",
+            description=(
+                "Cool-down cycle this snapshot belongs to (denormalized from chip.current_cooldown_id)."
+            ),
         ),
-    )
-    system_info: SystemInfoModel = Field(..., description="The system information")
-    recorded_date: str = Field(
-        default_factory=lambda: local_now().strftime("%Y%m%d"),
-        description="The date when this history record was created",
-    )
+    ]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
+    recorded_date: Annotated[
+        str,
+        Field(
+            default_factory=lambda: local_now().strftime("%Y%m%d"),
+            description="The date when this history record was created",
+        ),
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -80,15 +86,18 @@ class QubitHistoryDocument(Document):
             msg = "QubitDocument.username is required to create history"
             raise ValueError(msg)
         user_id = qubit.user_id or user_id_for_username(username)
-        existing_history = cls.find_one(
-            {
-                "project_id": qubit.project_id,
-                "chip_id": qubit.chip_id,
-                "qid": qubit.qid,
-                "recorded_date": today,
-            }
-        ).run()
-        if existing_history:
+        existing_history = cast(
+            "QubitHistoryDocument | None",
+            cls.find_one(
+                {
+                    "project_id": qubit.project_id,
+                    "chip_id": qubit.chip_id,
+                    "qid": qubit.qid,
+                    "recorded_date": today,
+                }
+            ).run(),
+        )
+        if existing_history is not None:
             history = existing_history
             history.user_id = user_id
             history.username = username

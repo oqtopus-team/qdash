@@ -56,9 +56,9 @@ def test_registry_maps_every_execution_mode_to_its_strategy() -> None:
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
-def test_get_strategy_returns_the_registered_strategy(mode: str) -> None:
+def test_get_strategy_returns_the_registered_strategy(mode: OneQubitExecutionMode) -> None:
     strategy = strategy_module.get_one_qubit_strategy(mode)
-    assert type(strategy) is strategy_module.ONE_QUBIT_STRATEGIES[mode]  # type: ignore[index]
+    assert type(strategy) is strategy_module.ONE_QUBIT_STRATEGIES[mode]
 
 
 @pytest.mark.parametrize("value", [*REMOVED, "fast"])

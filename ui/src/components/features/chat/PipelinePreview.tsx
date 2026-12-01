@@ -110,9 +110,10 @@ function TaskChips({ calls }: { calls: CallChip[] }) {
   const hidden = calls.length - shown.length;
   return (
     <span className="flex flex-wrap gap-1">
-      {shown.map((call) => (
+      {shown.map((call, i) => (
         <span
-          key={call.callId}
+          // A default or version 1 task list names a task once per run, so a call id can repeat.
+          key={`${i}:${call.callId}`}
           className="chat-pipeline-task"
           title={call.callId === call.name ? undefined : `call ${call.callId}`}
         >

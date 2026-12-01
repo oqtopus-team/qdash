@@ -49,15 +49,13 @@ class TaskStateManager(BaseModel):
 
     def __init__(self, qids: list[str] | None = None, **data: Any) -> None:
         super().__init__(**data)
-        if qids:
+        if qids is not None:
             for qid in qids:
                 self.task_result.qubit_tasks[qid] = []
                 self.task_result.coupling_tasks[qid] = []
                 self.calib_data.qubit[qid] = {}
 
-    # ------------------------------------------------------------------ #
     # Upstream task ID
-    # ------------------------------------------------------------------ #
 
     def set_upstream_task_id(self, task_id: str) -> None:
         """Set upstream task ID for dependency tracking."""
@@ -67,9 +65,7 @@ class TaskStateManager(BaseModel):
         """Get upstream task ID or empty string if not set."""
         return self._upstream_task_id
 
-    # ------------------------------------------------------------------ #
     # Lookup delegation
-    # ------------------------------------------------------------------ #
 
     def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
         """Find a task by name in the appropriate container."""
@@ -101,9 +97,7 @@ class TaskStateManager(BaseModel):
         """Ensure a task exists, creating it if needed."""
         return self._ensure_task_exists(task_name, task_type, qid)
 
-    # ------------------------------------------------------------------ #
     # Status transitions
-    # ------------------------------------------------------------------ #
 
     def start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Start a task (set status to RUNNING and record start time)."""
@@ -179,9 +173,7 @@ class TaskStateManager(BaseModel):
                 task.status = TaskStatusModel.SKIPPED
                 task.message = message
 
-    # ------------------------------------------------------------------ #
     # Parameter management
-    # ------------------------------------------------------------------ #
 
     def put_input_parameters(
         self, task_name: str, input_parameters: dict[str, Any], task_type: str, qid: str
@@ -255,9 +247,7 @@ class TaskStateManager(BaseModel):
         task = self.get_task(task_name, task_type, qid)
         return dict(task.output_parameters)
 
-    # ------------------------------------------------------------------ #
     # Calibration data delegation
-    # ------------------------------------------------------------------ #
 
     def _clear_qubit_calib_data(self, qid: str, parameter_names: list[str]) -> None:
         """Clear specific parameters from qubit calibration data."""
@@ -291,9 +281,7 @@ class TaskStateManager(BaseModel):
         """Check if all tasks are system types only."""
         return data_ops.has_only_system_tasks(self.task_result, task_names)
 
-    # ------------------------------------------------------------------ #
     # Artifacts
-    # ------------------------------------------------------------------ #
 
     def set_figure_paths(
         self,

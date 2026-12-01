@@ -135,7 +135,7 @@ def create_initial_admin() -> None:
     admin_username = os.getenv("QDASH_ADMIN_USERNAME", "").strip()
     admin_password = os.getenv("QDASH_ADMIN_PASSWORD")
 
-    if not admin_username or not admin_password:
+    if admin_username == "" or admin_password is None or admin_password == "":
         return
 
     # Check if user already exists

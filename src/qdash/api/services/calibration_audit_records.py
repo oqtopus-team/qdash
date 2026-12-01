@@ -50,9 +50,12 @@ EPOCH = datetime.min.replace(tzinfo=UTC)
 
 def load_session(project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
     """The calibration session of the project, or 404."""
-    doc = CalibrationSessionDocument.find_one(
-        {"project_id": project_id, "calibration_session_id": calibration_session_id}
-    ).run()
+    doc = cast(
+        "CalibrationSessionDocument | None",
+        CalibrationSessionDocument.find_one(
+            {"project_id": project_id, "calibration_session_id": calibration_session_id}
+        ).run(),
+    )
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -174,7 +177,11 @@ class CalibrationAuditRecords:
         # Step executions of each run: those the worker stamped with the run, or, for a run
         # recorded before the stamp existed, those of its flow run.
         by_id = {run.run_id: run for run in self.runs}
-        by_flow = {run.flow_run_id: run for run in self.runs if run.flow_run_id}
+        by_flow = {
+            run.flow_run_id: run
+            for run in self.runs
+            if run.flow_run_id is not None and run.flow_run_id != ""
+        }
         self.flows: dict[str, list[dict[str, Any]]] = defaultdict(list)
         if by_id:
             run_clauses: list[dict[str, Any]] = [

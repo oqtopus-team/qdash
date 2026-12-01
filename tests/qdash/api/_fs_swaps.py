@@ -53,7 +53,7 @@ def swap_after_listing(
             swapped[0] = True
             swap()
 
-    def listdir(path: Any = ".") -> list[str]:
+    def listdir(path: str | os.PathLike[str] | int = ".") -> list[str]:
         names = real_listdir(path)
         after_listing(path)
         return names

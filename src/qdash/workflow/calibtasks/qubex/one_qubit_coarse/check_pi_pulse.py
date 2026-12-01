@@ -2,7 +2,9 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -63,19 +65,19 @@ class CheckPIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for pulse verification",
         ),
         "repetitions": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=20,
             description="Number of repetitions for the PI pulse",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -83,6 +85,7 @@ class CheckPIPulse(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -94,12 +97,12 @@ class CheckPIPulse(QubexTask):
             output_parameters=self.attach_execution_id(execution_id), figures=figures
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
         pi_pulse = {qubit: exp.pi_pulse[qubit] for qubit in labels}
         result = exp.repeat_sequence(
             sequence=pi_pulse,

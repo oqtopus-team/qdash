@@ -1,6 +1,6 @@
 """Document model for project forum discussions."""
 
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -12,17 +12,19 @@ from qdash.datamodel.system_info import SystemInfoModel
 class ForumCategoryDocument(Document):
     """Project-scoped forum category."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    key: str = Field(..., description="Stable category key")
-    name: str = Field(..., description="Display name")
-    description: str = Field(default="", description="Short category description")
-    color: str = Field(default="neutral", description="Display color token")
-    icon: str = Field(default="message-square", description="Display icon token")
-    sort_order: int = Field(default=100, description="Display order")
-    is_archived: bool = Field(default=False, description="Whether this category is hidden")
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="System timestamps"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    key: Annotated[str, Field(description="Stable category key")]
+    name: Annotated[str, Field(description="Display name")]
+    description: Annotated[str, Field(default="", description="Short category description")]
+    color: Annotated[str, Field(default="neutral", description="Display color token")]
+    icon: Annotated[str, Field(default="message-square", description="Display icon token")]
+    sort_order: Annotated[int, Field(default=100, description="Display order")]
+    is_archived: Annotated[
+        bool, Field(default=False, description="Whether this category is hidden")
+    ]
+    system_info: Annotated[
+        SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
+    ]
 
     class Settings:
         """Settings for the document."""
@@ -57,17 +59,20 @@ class ForumLabelDocument(Document):
     label whose generated key matches such a row reuses the row.
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    key: str = Field(..., description="Stable label key")
-    name: str = Field(..., description="Display name")
-    description: str = Field(default="", description="Short label description")
-    color: str = Field(..., description="Display color as a lowercase hex string")
-    is_deleted: bool = Field(
-        default=False, description="Whether this row only reserves a deleted default label key"
-    )
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="System timestamps"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    key: Annotated[str, Field(description="Stable label key")]
+    name: Annotated[str, Field(description="Display name")]
+    description: Annotated[str, Field(default="", description="Short label description")]
+    color: Annotated[str, Field(description="Display color as a lowercase hex string")]
+    is_deleted: Annotated[
+        bool,
+        Field(
+            default=False, description="Whether this row only reserves a deleted default label key"
+        ),
+    ]
+    system_info: Annotated[
+        SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
+    ]
 
     class Settings:
         """Settings for the document."""
@@ -90,53 +95,69 @@ FORUM_THREAD_STATUSES = {"open", "investigating", "identified", "resolved"}
 class ForumPostDocument(Document):
     """Project-scoped forum thread or reply."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    number: int | None = Field(
-        default=None, description="Project-scoped human-readable thread number"
-    )
-    category: str = Field(..., description="Forum category for root threads")
-    user_id: str | None = Field(default=None, description="Post author user ID")
-    username: str = Field(..., description="Post author username snapshot")
-    title: str | None = Field(default=None, description="Thread title. Only for root posts.")
-    content: str = Field(..., description="Markdown post content")
-    content_blocks: list[dict[str, Any]] = Field(
-        default_factory=list,
-        description="BlockNote document JSON. Source of truth for rich content; content is derived.",
-    )
-    labels: list[str] = Field(
-        default_factory=list, description="Operator labels for root forum threads"
-    )
-    assignee_username: str | None = Field(
-        default=None, description="Assigned project member username"
-    )
-    status: str = Field(default="open", description="Thread workflow status")
-    chip_id: str | None = Field(default=None, description="Linked chip identifier")
-    target_type: str | None = Field(
-        default=None, description="Linked target type: qubit or coupling"
-    )
-    target_id: str | None = Field(default=None, description="Linked target identifier")
-    task_id: str | None = Field(
-        default=None, description="Linked task result; the thread is about that result"
-    )
-    cooldown_id: str | None = Field(default=None, description="Linked cool-down identifier")
-    parent_id: str | None = Field(
-        default=None, description="Parent forum post ID for replies. None for root threads."
-    )
-    is_deleted: bool = Field(default=False, description="Whether this post is archived/deleted")
-    is_ai_reply: bool = Field(default=False, description="Whether this reply was generated by AI")
-    agent_intervention_id: str | None = Field(
-        default=None,
-        description=(
-            "The agent intervention QDash opened this root thread for. Set only by QDash, "
-            "never edited; at most one thread per intervention, archived or not."
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    number: Annotated[
+        int | None, Field(default=None, description="Project-scoped human-readable thread number")
+    ]
+    category: Annotated[str, Field(description="Forum category for root threads")]
+    user_id: Annotated[str | None, Field(default=None, description="Post author user ID")]
+    username: Annotated[str, Field(description="Post author username snapshot")]
+    title: Annotated[
+        str | None, Field(default=None, description="Thread title. Only for root posts.")
+    ]
+    content: Annotated[str, Field(description="Markdown post content")]
+    content_blocks: Annotated[
+        list[dict[str, Any]],
+        Field(
+            default_factory=list,
+            description="BlockNote document JSON. Source of truth for rich content; content is derived.",
         ),
-    )
-    agent_session_id: str | None = Field(
-        default=None, description="The agent session of agent_intervention_id"
-    )
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="System timestamps"
-    )
+    ]
+    labels: Annotated[
+        list[str], Field(default_factory=list, description="Operator labels for root forum threads")
+    ]
+    assignee_username: Annotated[
+        str | None, Field(default=None, description="Assigned project member username")
+    ]
+    status: Annotated[str, Field(default="open", description="Thread workflow status")]
+    chip_id: Annotated[str | None, Field(default=None, description="Linked chip identifier")]
+    target_type: Annotated[
+        str | None, Field(default=None, description="Linked target type: qubit or coupling")
+    ]
+    target_id: Annotated[str | None, Field(default=None, description="Linked target identifier")]
+    task_id: Annotated[
+        str | None,
+        Field(default=None, description="Linked task result; the thread is about that result"),
+    ]
+    cooldown_id: Annotated[
+        str | None, Field(default=None, description="Linked cool-down identifier")
+    ]
+    parent_id: Annotated[
+        str | None,
+        Field(default=None, description="Parent forum post ID for replies. None for root threads."),
+    ]
+    is_deleted: Annotated[
+        bool, Field(default=False, description="Whether this post is archived/deleted")
+    ]
+    is_ai_reply: Annotated[
+        bool, Field(default=False, description="Whether this reply was generated by AI")
+    ]
+    agent_intervention_id: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "The agent intervention QDash opened this root thread for. Set only by QDash, "
+                "never edited; at most one thread per intervention, archived or not."
+            ),
+        ),
+    ]
+    agent_session_id: Annotated[
+        str | None, Field(default=None, description="The agent session of agent_intervention_id")
+    ]
+    system_info: Annotated[
+        SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
+    ]
 
     class Settings:
         """Settings for the document."""
@@ -245,11 +266,11 @@ class ForumPostDocument(Document):
 class ForumCounterDocument(Document):
     """Project-scoped counter for forum thread numbers."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    value: int = Field(default=0, description="Last allocated forum thread number")
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="System timestamps"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    value: Annotated[int, Field(default=0, description="Last allocated forum thread number")]
+    system_info: Annotated[
+        SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
+    ]
 
     class Settings:
         """Settings for the document."""

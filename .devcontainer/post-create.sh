@@ -5,7 +5,6 @@ sudo mkdir -p \
   "${HOME}/.cache/pip" \
   "${HOME}/.cache/uv" \
   "${HOME}/.cache/ruff" \
-  "${HOME}/.cache/mypy" \
   "${HOME}/.cache/pytest" \
   "${HOME}/.cache/coverage" \
   /commandhistory \

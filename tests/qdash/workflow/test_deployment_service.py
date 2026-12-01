@@ -1,6 +1,7 @@
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -106,7 +107,7 @@ async def test_capture_deployment_state_preserves_cron_and_parameters(
     # Stand in a recording factory to assert the schedule + active flag are carried over.
     # Assert on the recorded calls rather than the typed return value: the declared
     # return type's `schedule` is a prefect schedule union with no `.cron` attribute,
-    # which mypy would reject (the SimpleNamespace records type as `Any`).
+    # which the type checker would reject (the SimpleNamespace records type as `Any`).
     recorded: list[SimpleNamespace] = []
 
     def fake_schedule_create(schedule: object, active: bool) -> SimpleNamespace:
@@ -158,7 +159,7 @@ class _FullFakeClient:
     def __init__(self, deployment: object, new_deployment_id: uuid.UUID) -> None:
         self._new_deployment_id = new_deployment_id
         self.deleted: list[object] = []
-        self.create_deployment_kwargs: dict[str, object] | None = None
+        self.create_deployment_kwargs: dict[str, Any] | None = None
         self.read_work_pool = AsyncMock(return_value=SimpleNamespace(id="pool-id"))
         self.create_flow = AsyncMock(return_value="flow-id")
         self.read_deployment = AsyncMock(return_value=deployment)
@@ -239,8 +240,8 @@ async def test_register_deployment_preserves_schedules_from_old_deployment(
     assert client.create_deployment_kwargs is not None
     kwargs = client.create_deployment_kwargs
     assert kwargs["parameters"] == {"chip_id": "X", "username": "u"}
-    assert len(kwargs["schedules"]) == 1  # type: ignore[arg-type]
-    assert kwargs["schedules"][0].schedule is cron  # type: ignore[index]
+    assert len(kwargs["schedules"]) == 1
+    assert kwargs["schedules"][0].schedule is cron
 
 
 @pytest.mark.asyncio
@@ -296,6 +297,33 @@ async def test_register_deployment_continues_when_reading_old_deployment_fails(
     assert client.create_deployment_kwargs is not None
     assert client.create_deployment_kwargs["schedules"] is None
     assert client.create_deployment_kwargs["parameters"] is None
+
+
+@pytest.mark.asyncio
+async def test_register_deployment_reports_missing_flow_file_as_404(tmp_path: Path) -> None:
+    """A missing flow file keeps its 404 instead of being rewrapped as a 500."""
+    request = deployment_service.RegisterDeploymentRequest(
+        file_path=str(tmp_path / "missing.py"),
+        flow_function_name="my_flow",
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await deployment_service.register_deployment(request)
+
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_run_rejects_malformed_time_with_400() -> None:
+    request = deployment_service.CreateScheduledRunRequest(
+        deployment_id="00000000-0000-0000-0000-000000000000",
+        scheduled_time="not-a-time",
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await deployment_service.create_scheduled_run(request)
+
+    assert exc_info.value.status_code == 400
 
 
 def _fake_schedule(

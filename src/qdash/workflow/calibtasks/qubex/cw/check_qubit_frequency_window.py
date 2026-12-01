@@ -8,12 +8,14 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
+from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
     create_qubit_frequency_window_figure,
     estimate_qubit_frequency_window,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -69,7 +71,7 @@ class CheckQubitFrequencyWindow(QubexTask):
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -78,13 +80,13 @@ class CheckQubitFrequencyWindow(QubexTask):
             ),
         ),
         "frequency_step": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_WINDOW_FREQUENCY_STEP,
             description=("Coarse drive frequency step in GHz used when frequency_range is blank."),
         ),
         "power_range": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="np.arange",
             default=DEFAULT_WINDOW_POWER_RANGE,
             description=(
@@ -93,19 +95,19 @@ class CheckQubitFrequencyWindow(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_WINDOW_SHOTS,
             description="Number of shots per drive frequency and power point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_WINDOW_INTERVAL,
             description="Time interval between shots",
         ),
         "simultaneous_drive": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description=(
@@ -114,7 +116,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             ),
         ),
         "window_width": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_MIN_WINDOW_GHZ,
             description=(
@@ -125,15 +127,15 @@ class CheckQubitFrequencyWindow(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "qubit_frequency_window_min": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Lower bound of the narrowed search range for CheckQubitSpectroscopy",
         ),
         "qubit_frequency_window_max": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Upper bound of the narrowed search range for CheckQubitSpectroscopy",
         ),
         "window_center_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Peak drive frequency of the dominant response cluster in the coarse sweep",
         ),
     }
@@ -142,6 +144,7 @@ class CheckQubitFrequencyWindow(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         return None if parameter.value is None else parameter.get_value()
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Populate the coarse drive sweep from the connected control box."""
         super().resolve_run_parameters(backend, qid)
@@ -202,6 +205,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             )
         return frequencies, powers, phase_rows
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the fast few-power coarse spectroscopy sweep."""
         exp = self.get_experiment(backend)
@@ -247,6 +251,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             }
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

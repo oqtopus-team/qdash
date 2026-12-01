@@ -90,10 +90,7 @@ def _resolve_single_task_writeback(
     if overrides is not None and UPDATE_CALIBRATION_PARAMETERS in overrides:
         nested["parameter_overrides"] = overrides.pop(UPDATE_CALIBRATION_PARAMETERS)
     run_parameters = (
-        {
-            name: dict(entries) if isinstance(entries, dict) else entries
-            for name, entries in task_run_parameters.items()
-        }
+        {name: dict(entries) for name, entries in task_run_parameters.items()}
         if isinstance(task_run_parameters, dict)
         else task_run_parameters
     )

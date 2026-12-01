@@ -149,7 +149,7 @@ def test_create_maps_the_name_to_the_objective_and_open_reads_the_session() -> N
         )
         assert session.status == "open" and not session.closed
     with pytest.raises(TypeError, match=r"CalibrationSession\.create"):
-        CalibrationSession(client, record())  # type: ignore[arg-type]
+        CalibrationSession(client, record())  # ty: ignore[invalid-argument-type]
 
 
 def test_create_checks_its_input_and_project_before_any_request() -> None:

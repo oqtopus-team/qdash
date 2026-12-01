@@ -51,7 +51,7 @@
             lefthook
             lychee
             lsof
-            nodejs_24
+            nodejs_26
             pkg-config
             postgresql_14
             python311

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -71,8 +71,7 @@ def server_validate(kind: str, data: dict[str, Any], step_type: str | None = Non
 
 
 def ids(case: dict[str, Any]) -> str:
-    name: str = case["name"]
-    return name
+    return cast("str", case["name"])
 
 
 @pytest.mark.parametrize("case", CASES["valid"], ids=ids)

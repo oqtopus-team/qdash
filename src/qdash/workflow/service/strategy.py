@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
@@ -137,6 +138,7 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             [MUX1 qubits] parallel with [MUX2 qubits] parallel with ...
     """
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -232,6 +234,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
         ...
     """
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -292,6 +295,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
 class OneQubitSimultaneousSpectroscopyStrategy(OneQubitStrategy):
     """Experimental 4-step local-index strategy for simultaneous spectroscopy."""
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -335,6 +339,7 @@ class OneQubitSequentialStrategy(OneQubitStrategy):
         [MUX0 qubits] -> [MUX1 qubits] -> [MUX2 qubits] -> ...
     """
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,

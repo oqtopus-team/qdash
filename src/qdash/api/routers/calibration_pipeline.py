@@ -130,7 +130,7 @@ async def execute_pipeline(
         )
         if not result.valid or result.spec is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail={
                     "message": "calibration pipeline spec is not valid",
                     "problems": [problem.model_dump() for problem in result.problems],

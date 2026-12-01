@@ -403,7 +403,7 @@ def _intervention_payload(outcome: AgentPlanOutcome) -> dict[str, Any] | None:
 def _plan_outcome_payload(outcome: AgentPlanOutcome) -> dict[str, Any]:
     return {
         "escalation_reason": (
-            outcome.escalation_reason.value if outcome.escalation_reason else None
+            outcome.escalation_reason.value if outcome.escalation_reason is not None else None
         ),
         "intervention": _intervention_payload(outcome),
         "intervention_error": outcome.intervention_error,
@@ -723,7 +723,7 @@ def _resume_plan(client: QDashClient, args: argparse.Namespace) -> int:
             f"--intervention-id {args.intervention_id} --claim-key {claim_key} "
             f"--record-outcome {outcome.transition.value}"
         )
-        if follow_up:
+        if follow_up is not None and follow_up != "":
             command += f" --follow-up-intervention-id {follow_up}"
         print(
             "qdash-agent: the resumed run ended but QDash did not record its outcome "

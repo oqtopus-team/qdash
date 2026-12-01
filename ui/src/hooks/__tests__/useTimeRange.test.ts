@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
@@ -6,7 +7,7 @@ import { useTimeRange } from "../useTimeRange";
 describe("useTimeRange", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // jsdom uses UTC — set UTC noon so getHours() returns 12
+    // happy-dom uses UTC — set UTC noon so getHours() returns 12
     vi.setSystemTime(new Date("2024-06-15T12:00:00.000Z"));
   });
 

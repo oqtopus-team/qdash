@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Path, status
 
@@ -52,11 +52,11 @@ def _resolve_project_id(
     3. User's default project
     4. User's owned project (fallback)
     """
-    if project_id_path:
+    if project_id_path is not None and project_id_path != "":
         return project_id_path
-    if project_id_header:
+    if project_id_header is not None and project_id_header != "":
         return project_id_header
-    if user.default_project_id:
+    if user.default_project_id is not None and user.default_project_id != "":
         return str(user.default_project_id)
 
     # Fallback: check if user owns a project.
@@ -77,8 +77,7 @@ def _get_membership(
     project_id: str, username: str, user_id: str | None
 ) -> ProjectMembershipDocument | None:
     """Get active membership for user in project."""
-    result = ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
-    return cast("ProjectMembershipDocument | None", result)
+    return ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
 
 
 def _check_permission(
@@ -101,7 +100,7 @@ def _check_permission(
     """
     # Find project
     project = ProjectDocument.find_by_id(project_id)
-    if not project:
+    if project is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Project '{project_id}' not found",
@@ -109,7 +108,7 @@ def _check_permission(
 
     # Check membership
     membership = _get_membership(project_id, user.username, user.user_id)
-    if not membership:
+    if membership is None:
         if user.user_id and project.owner_user_id == user.user_id:
             logger.debug(f"User {user.username} is owner of project {project_id}")
             if not role_has_permission(ProjectRole.OWNER, required_permission):

@@ -128,9 +128,12 @@ def test_task_result_exposes_parameters_figures_and_artifacts_without_requests()
         assert task.execution_id == "exec-1"
         assert task.call_id == "t1-first"
         t1 = task.output_parameters["t1"]
+        assert t1 is not None
         assert (t1.value, t1.unit, t1.error) == (31.5, "us", 1.2)
         assert task.output_parameters["skipped"] is None
-        assert task.input_parameters["qubit_frequency"].unit == "GHz"
+        qubit_frequency = task.input_parameters["qubit_frequency"]
+        assert qubit_frequency is not None
+        assert qubit_frequency.unit == "GHz"
         assert task.run_parameters["time_range"] == {"value": [0, 1, 3], "value_type": "range"}
         assert task.output_parameter_names == ["t1"]
         assert [type(fig) for fig in task.figures] == [Figure, Figure]
@@ -336,10 +339,10 @@ def test_show_displays_the_png_with_ipython(monkeypatch: pytest.MonkeyPatch) -> 
             self.data, self.format = data, format
 
     display_module = types.ModuleType("IPython.display")
-    display_module.Image = Image  # type: ignore[attr-defined]
-    display_module.display = shown.append  # type: ignore[attr-defined]
+    display_module.Image = Image  # ty: ignore[missing-attribute]
+    display_module.display = shown.append  # ty: ignore[missing-attribute]
     ipython = types.ModuleType("IPython")
-    ipython.display = display_module  # type: ignore[attr-defined]
+    ipython.display = display_module  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display_module)
 
@@ -496,7 +499,9 @@ def test_workflow_run_inspects_its_executions() -> None:
     with server.session() as qdash:
         run = qdash.workflows.run("coherence")
         (execution,) = run.executions()
-    assert execution.tasks[0].output_parameters["t1"].value == 31.5
+    t1 = execution.tasks[0].output_parameters["t1"]
+    assert t1 is not None
+    assert t1.value == 31.5
 
 
 def test_artifact_handles_are_plain_objects() -> None:

@@ -2,7 +2,9 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -62,19 +64,19 @@ class X90InterleavedRandomizedBenchmarking(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "n_trials": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=10,
             description="Number of trials",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -82,15 +84,16 @@ class X90InterleavedRandomizedBenchmarking(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "x90_gate_fidelity": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="X90 gate fidelity",
         ),
         "x90_depolarizing_rate": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Depolarization error of the X90 gate",
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -106,13 +109,13 @@ class X90InterleavedRandomizedBenchmarking(QubexTask):
         figures = [result[label]["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the X90 interleaved randomized benchmarking task with timeout."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
         x90 = {label: exp.drag_hpi_pulse[label]}
         result = exp.interleaved_randomized_benchmarking(
             targets=label,

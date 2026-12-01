@@ -94,18 +94,19 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   const [diagramRevision, diagramSettled] = useReducer((revision: number) => revision + 1, 0);
 
   // Retain results for this mounted answer even after the shared cache evicts them.
+  // A theme change starts a fresh cache, since diagrams render differently per theme.
   const diagrams = useMemo<ChatDiagramCache>(
-    () => ({ results: new Map(), pending: new Set() }),
+    () => ({ theme, results: new Map(), pending: new Set() }),
     [theme],
   );
   // Highlights replaces highlight.js once it has loaded.
   const codeHighlighter = useCodeHighlighter(/`{3}|~{3}|(?:^|\n)(?: {4}|\t)/.test(children));
   const plugins = useMemo(
-    () => createChatPlugins(theme, diagramSettled, diagrams),
+    () => createChatPlugins(diagramSettled, diagrams),
     // A new plugin object is what makes the renderer pick up a settled diagram
     // or the loaded highlighter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [theme, diagramRevision, diagrams, codeHighlighter],
+    [diagramRevision, diagrams, codeHighlighter],
   );
   const source = useMemo(() => prepareChatMarkdown(children, streaming), [children, streaming]);
 

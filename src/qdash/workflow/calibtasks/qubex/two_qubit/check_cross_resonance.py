@@ -5,7 +5,9 @@ import numpy as np
 import plotly.graph_objects as go
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit, convert_unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -66,37 +68,37 @@ class CheckCrossResonance(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
         "adiabatic_safe_factor": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=0.75,
             description="Safety factor for the adiabatic condition",
         ),
         "max_amplitude": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=1.0,
             description="Maximum CR pulse amplitude",
         ),
         "max_time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=4096,
             description="Maximum CR pulse search duration",
         ),
         "ramptime": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description=(
@@ -114,44 +116,44 @@ class CheckCrossResonance(QubexTask):
             parameter_name="control_frequency",
             fallback_parameter_names=("qubit_frequency",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "control_qubit_anharmonicity": InputParameterSpec.database_optional(
             parameter_name="qubit_anharmonicity",
             parameter_aliases=("anharmonicity",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
             user_override="forbidden",
             description="Measured control-qubit anharmonicity for the classical crosstalk metric.",
         ),
         "control_drag_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="drag_hpi_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "control_drag_hpi_duration": InputParameterSpec.required_database(
             parameter_name="drag_hpi_duration",
             parameter_aliases=("drag_hpi_length",),
             qid_role="control",
-            unit="ns",
+            unit=Unit.ns,
         ),
         "control_drag_hpi_beta": InputParameterSpec.required_database(
             parameter_name="drag_hpi_beta",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "control_readout_frequency": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_frequency",
             fallback_parameter_names=("resonator_frequency",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "control_readout_amplitude": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         # Control RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
@@ -161,36 +163,36 @@ class CheckCrossResonance(QubexTask):
             parameter_name="control_frequency",
             fallback_parameter_names=("qubit_frequency",),
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "target_drag_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="drag_hpi_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "target_drag_hpi_duration": InputParameterSpec.required_database(
             parameter_name="drag_hpi_duration",
             parameter_aliases=("drag_hpi_length",),
             qid_role="target",
-            unit="ns",
+            unit=Unit.ns,
         ),
         "target_drag_hpi_beta": InputParameterSpec.required_database(
             parameter_name="drag_hpi_beta",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "target_readout_frequency": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_frequency",
             fallback_parameter_names=("resonator_frequency",),
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "target_readout_amplitude": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         # Target RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(prefix="target_", qid_role="target"),
@@ -199,49 +201,49 @@ class CheckCrossResonance(QubexTask):
     # Output parameters with qid_role specifying where each is stored
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "cr_duration": OutputParameterSpec(
-            qid_role="coupling", unit="ns", description="Duration of the CR pulse."
+            qid_role="coupling", unit=Unit.ns, description="Duration of the CR pulse."
         ),
         "cr_amplitude": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Amplitude of the CR pulse."
+            qid_role="control", unit=Unit.au, description="Amplitude of the CR pulse."
         ),
         "cr_phase": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Phase of the CR pulse."
+            qid_role="control", unit=Unit.au, description="Phase of the CR pulse."
         ),
         "cr_beta": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Beta of the CR pulse."
+            qid_role="control", unit=Unit.au, description="Beta of the CR pulse."
         ),
         "cancel_amplitude": OutputParameterSpec(
-            qid_role="target", unit="a.u.", description="Amplitude of the cancel pulse."
+            qid_role="target", unit=Unit.au, description="Amplitude of the cancel pulse."
         ),
         "cancel_phase": OutputParameterSpec(
-            qid_role="target", unit="a.u.", description="Phase of the cancel pulse."
+            qid_role="target", unit=Unit.au, description="Phase of the cancel pulse."
         ),
         "cancel_beta": OutputParameterSpec(
-            qid_role="target", unit="a.u.", description="Beta of the cancel pulse."
+            qid_role="target", unit=Unit.au, description="Beta of the cancel pulse."
         ),
         "rotary_amplitude": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Amplitude of the rotary pulse."
+            qid_role="control", unit=Unit.au, description="Amplitude of the rotary pulse."
         ),
         "zx_rotation_rate": OutputParameterSpec(
-            qid_role="coupling", unit="a.u.", description="ZX rotation rate."
+            qid_role="coupling", unit=Unit.au, description="ZX rotation rate."
         ),
         "classical_xt_leakage_db": OutputParameterSpec(
             default=None,
             qid_role="coupling",
-            unit="dB",
+            unit=Unit.dB,
             description="Classical crosstalk from the first CR tomography relative to the CR drive.",
         ),
         "cr_ramptime": OutputParameterSpec(
-            qid_role="coupling", unit="ns", description="CR pulse ramp time."
+            qid_role="coupling", unit=Unit.ns, description="CR pulse ramp time."
         ),
         "cr_max_amplitude": OutputParameterSpec(
             qid_role="coupling",
-            unit="a.u.",
+            unit=Unit.au,
             description="CR amplitude cap approved for this pair; CreateZX90 inherits it.",
         ),
         "cr_adiabatic_safe_factor": OutputParameterSpec(
             qid_role="coupling",
-            unit="a.u.",
+            unit=Unit.au,
             description="Adiabatic safety factor approved for this pair; CreateZX90 inherits it.",
         ),
     }
@@ -261,9 +263,12 @@ class CheckCrossResonance(QubexTask):
             return None
 
         alpha = anharmonicity.value
-        if anharmonicity.unit == "MHz":
-            alpha /= 1000
-        elif anharmonicity.unit not in ("GHz", ""):
+        if anharmonicity.unit == Unit.MHz:
+            try:
+                alpha = convert_unit(alpha, Unit.MHz, Unit.GHz)
+            except ValueError:
+                return None
+        elif anharmonicity.unit not in (Unit.GHz, ""):
             return None
 
         epsilon = 1e-12  # Qubex's numerical floor for the decomposition and dB conversion.
@@ -294,7 +299,9 @@ class CheckCrossResonance(QubexTask):
 
     def _plot_coeffs_history(self, coeffs_history: dict[str, Any], label: str) -> go.Figure:
         fig = go.Figure()
+        n_steps = 0
         for key, value in coeffs_history.items():
+            n_steps = max(n_steps, len(value))
             fig.add_trace(
                 go.Scatter(
                     x=np.arange(1, len(value) + 1),
@@ -307,13 +314,11 @@ class CheckCrossResonance(QubexTask):
             title=f"CR Hamiltonian coefficients : {label}",
             xaxis_title="Number of steps",
             yaxis_title="Coefficient (MHz)",
-            xaxis={
-                "tickmode": "array",
-                "tickvals": np.arange(1, max(map(len, coeffs_history.values())) + 1),
-            },
+            xaxis={"tickmode": "array", "tickvals": np.arange(1, n_steps + 1)},
         )
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -402,6 +407,7 @@ class CheckCrossResonance(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         adiabatic_safe_factor = validate_fraction(
             self.run_parameters["adiabatic_safe_factor"].get_value(), "adiabatic_safe_factor"

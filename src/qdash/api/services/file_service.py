@@ -96,8 +96,8 @@ class FileService:
         remote URL (which ``.git/config`` would keep in plain text on the mount).
         """
         entries = [("safe.directory", str(self._base_path))]
-        github_user = os.getenv("GITHUB_USER")
-        github_token = os.getenv("GITHUB_TOKEN")
+        github_user = os.getenv("GITHUB_USER", "")
+        github_token = os.getenv("GITHUB_TOKEN", "")
         env = {"GIT_TERMINAL_PROMPT": "0"}
         if github_user and github_token:
             env["QDASH_GIT_USER"] = github_user
@@ -234,16 +234,13 @@ class FileService:
                             os.close(fd)
 
                 if not actual_zip_path.is_file():
-                    raise Exception(f"Failed to create zip file at {actual_zip_path}")
+                    raise OSError(f"Failed to create zip file at {actual_zip_path}")
 
                 logger.info(f"Created zip file: {actual_zip_path}")
 
                 def cleanup_temp_dir() -> None:
-                    try:
-                        shutil.rmtree(temp_dir, ignore_errors=True)
-                        logger.info(f"Cleaned up temp directory: {temp_dir}")
-                    except Exception as e:
-                        logger.error(f"Error cleaning up temp directory: {e}")
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+                    logger.info(f"Cleaned up temp directory: {temp_dir}")
 
                 background_tasks = BackgroundTasks()
                 background_tasks.add_task(cleanup_temp_dir)
@@ -460,7 +457,7 @@ class FileService:
             file_path.write_text(content, encoding="utf-8")
             self._match_owner(file_path)
             logger.info(f"File saved successfully: {file_path}")
-        except Exception as e:
+        except (OSError, UnicodeError) as e:
             raise OperationFailedError(
                 code=FILE_SAVE_FAILED, message="Failed to save the file"
             ) from e
@@ -511,6 +508,8 @@ class FileService:
                 "message": f"Invalid JSON: {e!s}",
                 "error": str(e),
             }
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Error validating file content: {e}")
             raise HTTPException(status_code=500, detail=f"Validation error: {e!s}")
@@ -551,7 +550,7 @@ class FileService:
             try:
                 # Private repositories need the credentials; without them the
                 # fetch would fail on every status poll.
-                if not os.getenv("GITHUB_TOKEN"):
+                if not os.getenv("GITHUB_TOKEN", ""):
                     raise RuntimeError("no GitHub credentials configured")
                 repo.remotes.origin.fetch()
                 local_sha = repo.head.commit.hexsha
@@ -571,6 +570,8 @@ class FileService:
                 "has_remote_updates": has_remote_updates,
             }
 
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Error getting Git status: {e}")
             raise HTTPException(status_code=500, detail=f"Error getting Git status: {e!s}")
@@ -652,6 +653,8 @@ class FileService:
             )
             logger.error(f"Git pull failed for {masked_url}: {error_msg}")
             raise HTTPException(status_code=500, detail=f"Git pull failed: {error_msg}")
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Error pulling from Git: {e}")
             raise HTTPException(status_code=500, detail=f"Error pulling from Git: {e!s}")
@@ -809,6 +812,8 @@ class FileService:
             raise HTTPException(
                 status_code=500, detail=f"Failed to create pull request: {e.response.text}"
             )
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Error pushing to Git: {e}")
             raise HTTPException(status_code=500, detail=f"Error pushing to Git: {e!s}")

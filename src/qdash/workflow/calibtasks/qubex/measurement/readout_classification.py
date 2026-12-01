@@ -5,7 +5,9 @@ import numpy.typing as npt
 import plotly.graph_objs as go
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -71,13 +73,13 @@ class ReadoutClassification(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -85,15 +87,15 @@ class ReadoutClassification(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "average_readout_fidelity": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Average readout fidelity",
         ),
         "readout_fidelity_0": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Readout fidelity with preparation state 0",
         ),
         "readout_fidelity_1": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Readout fidelity with preparation state 1",
         ),
     }
@@ -158,6 +160,7 @@ class ReadoutClassification(QubexTask):
         )
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -207,6 +210,7 @@ class ReadoutClassification(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
@@ -214,12 +218,12 @@ class ReadoutClassification(QubexTask):
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
         result = exp.build_classifier(
             targets=label,
             save_dir=exp.classifier_dir,

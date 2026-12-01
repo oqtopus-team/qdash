@@ -7,7 +7,7 @@ it as a task parameter. Isolated worker processes never read it; they receive a
 """
 
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from qdash.workflow.service._internal.session import ExecutionRuntime
@@ -34,13 +34,16 @@ class SessionContext:
 
     def __new__(cls) -> "SessionContext":
         """Singleton pattern for global access."""
-        if cls._instance is None:
+        instance = cls._instance
+        if instance is None:
             with cls._lock:
+                # Another thread may have created the instance while this one waited.
                 if cls._instance is None:
                     cls._instance = super().__new__(cls)
                     cls._instance._local = threading.local()
                     cls._instance._global_session = None
-        return cls._instance
+                instance = cls._instance
+        return instance
 
     def set_session(self, session: "ExecutionRuntime | None") -> None:
         """Set the current session.
@@ -62,7 +65,8 @@ class SessionContext:
             Current session or None if not set
         """
         # Try thread-local first, fallback to global
-        return getattr(self._local, "session", None) or self._global_session
+        local_session = cast("ExecutionRuntime | None", getattr(self._local, "session", None))
+        return local_session or self._global_session
 
     def clear_session(self) -> None:
         """Clear the current session."""

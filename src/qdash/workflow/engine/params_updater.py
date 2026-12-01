@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from typing_extensions import override
+
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.params_updater import (
     ParamsUpdater,
@@ -78,6 +80,7 @@ class _QubexParamsUpdater(YamlParamsUpdater):
         self._backend = backend
         self._chip_id = chip_id
 
+    @override
     def _resolve_params_dir(self) -> Path | None:
         config_dir = getattr(self._backend, "config", {}).get("params_dir")
         if config_dir:
@@ -100,8 +103,9 @@ class _QubexParamsUpdater(YamlParamsUpdater):
                 if path.exists():
                     return path
 
-        chip_id = getattr(self._backend, "config", {}).get("chip_id") or self._chip_id
-        if not chip_id:
+        configured_chip_id = getattr(self._backend, "config", {}).get("chip_id")
+        chip_id = cast("str | None", configured_chip_id) or self._chip_id
+        if chip_id is None or chip_id == "":
             return None
 
         for candidate in (
@@ -113,6 +117,7 @@ class _QubexParamsUpdater(YamlParamsUpdater):
 
         return None
 
+    @override
     def _resolve_qubit_label(self, qid: str) -> str | None:
         try:
             index = int(qid)
@@ -121,8 +126,8 @@ class _QubexParamsUpdater(YamlParamsUpdater):
 
         config = getattr(self._backend, "config", {})
         project_id = config.get("project_id")
-        chip_id = config.get("chip_id") or self._chip_id
-        if project_id and chip_id:
+        chip_id = cast("str | None", config.get("chip_id")) or self._chip_id
+        if project_id and chip_id is not None and chip_id != "":
             try:
                 from qdash.common.domain.qubit import qid_to_label_from_chip
 

@@ -5,7 +5,9 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -67,28 +69,29 @@ class CheckT1(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(100), np.log10(500 * 1000), 51),
             description="Time range for T1 time",
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for T1 time",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t1": OutputParameterSpec(unit="μs", description="T1 time"),
+        "t1": OutputParameterSpec(unit=Unit.us, description="T1 time"),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -101,12 +104,12 @@ class CheckT1(QubexTask):
         figures = [result.data[label].fit()["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
 
         result = exp.t1_experiment(
             time_range=self.run_parameters["time_range"].get_value(),

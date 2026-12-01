@@ -7,6 +7,7 @@ answers to read. No worker process runs.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import socket
@@ -154,9 +155,8 @@ def serve(socket_dir: Path) -> Iterator[Callable[[Callable[[Runner], None]], Fak
 
 
 def settings_for(runner: FakeRunner, **overrides: Any) -> RuntimeSettings:
-    return RuntimeSettings(
-        **{"mode": "socket", "socket_path": runner.path, "timeout_seconds": 5, **overrides}
-    )
+    settings = RuntimeSettings(mode="socket", socket_path=runner.path, timeout_seconds=5)
+    return dataclasses.replace(settings, **overrides)
 
 
 def evaluate(runner: FakeRunner, broker: FakeBroker | None = None, **overrides: Any) -> Any:

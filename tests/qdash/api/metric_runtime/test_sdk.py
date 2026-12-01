@@ -42,7 +42,7 @@ def broker() -> FakeBroker:
             },
             "coupling": {
                 "zx90_gate_fidelity": {"0-1": 0.99},
-                "qubit_qubit_coupling_strength": {"1-0": 8.0},
+                "qubit_qubit_coupling_strength": {"1-0": 0.008},
             },
         },
     )
@@ -150,7 +150,7 @@ def test_metric_decorator_validates_declarations():
     def pair_metric(pair, ctx):
         return None
 
-    definition = pair_metric.__qdash_metric__  # type: ignore[attr-defined]
+    definition = pair_metric.__qdash_metric__  # ty: ignore[missing-attribute]
     assert definition.metadata() == {
         "id": "pair_metric",
         "title": "Pair",

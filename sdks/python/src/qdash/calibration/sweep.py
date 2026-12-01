@@ -11,7 +11,9 @@ The same module is ``qdash.workflow.sweep`` and ``qdash.sdk.sweep``.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
+
+from typing_extensions import override
 
 __all__ = ["Sweep", "SweepValueType", "arange", "linspace", "logspace", "range", "values"]
 
@@ -31,17 +33,17 @@ class Sweep(dict[str, Any]):
 
     @property
     def value_type(self) -> SweepValueType:
-        value_type: SweepValueType = self["value_type"]
-        return value_type
+        return cast("SweepValueType", self["value_type"])
 
     @property
     def arguments(self) -> tuple[SweepArgument, ...]:
-        return tuple(self["value"])
+        return cast("tuple[SweepArgument, ...]", tuple(self["value"]))
 
     def as_run_parameter(self) -> dict[str, object]:
         """The canonical run-parameter representation; JSON writes ``value`` as a list."""
         return {"value": self.arguments, "value_type": self.value_type}
 
+    @override
     def __repr__(self) -> str:
         return f"Sweep({self.value_type!r}, {self.arguments!r})"
 

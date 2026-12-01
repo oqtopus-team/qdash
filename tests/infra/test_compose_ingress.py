@@ -17,7 +17,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -337,8 +337,7 @@ def test_caddy_reads_the_repository_caddyfile(tmp_path: Path) -> None:
 
 def mongo_image(tmp_path: Path, env: str) -> str:
     """Return the image Compose resolves for the mongo service."""
-    image: str = render(tmp_path, env)["services"]["mongo"]["image"]
-    return image
+    return cast("str", render(tmp_path, env)["services"]["mongo"]["image"])
 
 
 def without_mongo_version(env: str) -> str:
@@ -399,8 +398,7 @@ def free_port() -> int:
     """Return a TCP port that is free on all interfaces right now."""
     with socket.socket() as reservation:
         reservation.bind(("", 0))
-        port: int = reservation.getsockname()[1]
-        return port
+        return cast("int", reservation.getsockname()[1])
 
 
 @pytest.fixture

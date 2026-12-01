@@ -173,9 +173,9 @@ def _evaluation_facts(evaluation: EvaluationDocument) -> dict[str, Any]:
     output = evaluation.output
     diagnosis = output.diagnosis if output is not None else None
     usable = diagnosis if isinstance(diagnosis, dict) and diagnosis else None
-    fit = usable.get("fit_reliability") if usable else None
+    fit = usable.get("fit_reliability") if usable is not None else None
     fit_assessment = fit.get("assessment") if isinstance(fit, dict) else None
-    calibration = usable.get("calibration_diagnosis") if usable else None
+    calibration = usable.get("calibration_diagnosis") if usable is not None else None
     calibration_status = calibration.get("status") if isinstance(calibration, dict) else None
     return {
         "evaluation_id": evaluation.evaluation_id,
@@ -266,8 +266,12 @@ def _dispositions(project_id: str, session_id: str) -> dict[str, list[tuple[str,
         answered = _utc(response.responded_at)
         if answered is None:
             continue
-        cited = {attempt.action_id for attempt in item.attempts if attempt.action_id}
-        if item.action_id:
+        cited = {
+            attempt.action_id
+            for attempt in item.attempts
+            if attempt.action_id is not None and attempt.action_id != ""
+        }
+        if item.action_id is not None and item.action_id != "":
             cited.add(item.action_id)
         for action_id in cited:
             covered.setdefault(action_id, []).append((item.intervention_id, answered))
@@ -364,7 +368,7 @@ def _action_problem(
         stamps.append(_utc(item.recorded_at))
     if uncertain:
         latest = uncertain[-1]
-        assessed = latest.assessment.value if latest.assessment else ""
+        assessed = latest.assessment.value if latest.assessment is not None else ""
         details.append(f"{label} was assessed {assessed} (decision {latest.decision_id})")
     for evaluation in evaluations_of(action):
         problem = evaluation_problem(_evaluation_facts(evaluation))
@@ -489,7 +493,14 @@ def record_baseline(
 ) -> dict[str, Any] | None:
     """The stored granted values a granted task measures from, for the action's metadata."""
     updates = session.policy.parameter_updates
-    if updates is None or not task_name or not qid or task_name not in updates.tasks:
+    if (
+        updates is None
+        or task_name is None
+        or task_name == ""
+        or qid is None
+        or qid == ""
+        or task_name not in updates.tasks
+    ):
         return None
     baseline: dict[str, Any] = {}
     for name in updates.parameters:
@@ -583,7 +594,7 @@ def check_commit(
             f"Decision {decision_id} does not cite action {action.action_id} as its evidence"
         )
     if decision.assessment != AgentDecisionAssessment.PASS:
-        assessed = decision.assessment.value if decision.assessment else "not stated"
+        assessed = decision.assessment.value if decision.assessment is not None else "not stated"
         raise _conflict(
             f"Decision {decision_id} assessed the result as {assessed}; only an explicit pass "
             "can ground an update. Ask a person with an intervention instead."
@@ -601,7 +612,7 @@ def check_commit(
         first = uncertain[0]
         raise _conflict(
             f"Decision {first.decision_id} assessed action {action.action_id} as "
-            f"{first.assessment.value if first.assessment else ''}; a failed or uncertain "
+            f"{first.assessment.value if first.assessment is not None else ''}; a failed or uncertain "
             "result is never committed under the session's authority, even after a person "
             "answers. Ask a person with an intervention."
         )
@@ -697,7 +708,7 @@ def check_commit(
             "candidate_reason": candidate.reason,
             # session_bounds, or task_checks for a granted parameter without numeric bounds.
             "acceptance_basis": (
-                candidate.acceptance_basis.value if candidate.acceptance_basis else None
+                candidate.acceptance_basis.value if candidate.acceptance_basis is not None else None
             ),
             # The task definition's own checks, enforced by the workflow before the result
             # could complete; their numeric thresholds are not part of the task catalog.
@@ -834,7 +845,8 @@ def dependency_refusal(
     latest: dict[str, AgentActionDocument] = {}
     for action in actions:
         if (
-            action.task_name
+            action.task_name is not None
+            and action.task_name != ""
             and action.task_name != task_name
             and action.task_name in updates.tasks
             and qid in action.qids

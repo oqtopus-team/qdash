@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 import logging
 import math
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
+
+from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     NUM_RESONATORS,
@@ -21,6 +23,7 @@ from qdash.analysis.spectroscopy import (
     qid_for_sorted_slot,
     remove_known_false_spikes_from_figure,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -82,7 +85,7 @@ class CheckResonatorSpectroscopy(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -92,7 +95,7 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "power_range": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="np.arange",
             default=(-60, 5, 5),
             description=(
@@ -101,19 +104,19 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=1024,
             description="Number of shots for resonator spectroscopy",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL,
             description="Time interval between shots",
         ),
         "resonator_assignment_order": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="list",
             default=[3, 0, 2, 1],
             description=(
@@ -131,7 +134,7 @@ class CheckResonatorSpectroscopy(QubexTask):
     _bare_shift_strength_limit: ClassVar[float] = 4.0
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Estimated resonator frequency from spectroscopy",
             publish_targets=(
                 "resonator_frequency",
@@ -139,14 +142,14 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "optimal_power": OutputParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             description=(
                 "Estimated optimal readout power from the minimum usable power "
                 "and local bare-shift boundary."
             ),
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description=(
                 "Readout amplitude converted from optimal_power "
                 "(amplitude = 10**(optimal_power/20))."
@@ -154,6 +157,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         ),
     }
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -167,7 +171,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         the appropriate resonator frequency based on the qid's position in the MUX.
         """
         result = run_result.raw_result
-        raw_fig: go.Figure = result["fig"]
+        raw_fig = cast("go.Figure", result["fig"])
         analysis_fig = self._prepare_analysis_figure(raw_fig)
 
         # Estimate resonator frequency and create marked figure
@@ -243,15 +247,14 @@ class CheckResonatorSpectroscopy(QubexTask):
                 list(trace.x),
                 frequencies,
             )
-            if marked_fig is not None:
-                annotate_resonator_assignments(
-                    marked_fig,
-                    mux_index=int(qid) // NUM_RESONATORS,
-                    sorted_slots=sorted_slots,
-                    frequencies=frequencies,
-                    peak_positions=peak_positions,
-                    assignment_mode=assignment_mode,
-                )
+            annotate_resonator_assignments(
+                marked_fig,
+                mux_index=int(qid) // NUM_RESONATORS,
+                sorted_slots=sorted_slots,
+                frequencies=frequencies,
+                peak_positions=peak_positions,
+                assignment_mode=assignment_mode,
+            )
             assigned_slot = peak_positions[id_in_mux]
             resonance_index = (
                 sorted_slots.index(assigned_slot) if assigned_slot in sorted_slots else None
@@ -352,6 +355,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         peak_positions_from_assignment_order(value)
         return [int(offset) for offset in value]
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Populate the effective device-specific sweep before it is recorded."""
         super().resolve_run_parameters(backend, qid)
@@ -364,6 +368,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         box = exp.ctx.experiment_system.get_readout_box_for_qubit(label)
         parameter.value = tuple(box.traits.default_readout_frequency_range)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         self._resonator_assignment_order()
@@ -380,6 +385,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits."""
         self._resonator_assignment_order()

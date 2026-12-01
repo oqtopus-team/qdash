@@ -189,9 +189,10 @@ class MuxDistributor:
             )
 
             validation_error = postprocess_result.validation_error if postprocess_result else None
+            rejected = validation_error is not None and validation_error != ""
             if postprocess_result:
                 # A rejected result keeps its figures for review but publishes nothing.
-                if postprocess_result.output_parameters and not validation_error:
+                if postprocess_result.output_parameters and not rejected:
                     task_model = self._state_manager.get_task(task_name, task_type, target_qid)
                     task.attach_task_id(task_model.task_id)
                     processed_params = self._result_processor.process_output_parameters(
@@ -216,10 +217,10 @@ class MuxDistributor:
                         task_name, task_type, target_qid, png_paths, json_paths
                     )
 
-                if not validation_error:
+                if not rejected:
                     self._backend_saver.save_mux_qid(task, execution_service, target_qid, backend)
 
-            if validation_error:
+            if rejected:
                 logger.warning(
                     "MUX result rejected for qid=%s (task=%s): %s",
                     target_qid,

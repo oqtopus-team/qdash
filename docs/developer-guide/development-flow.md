@@ -7,6 +7,8 @@ Releases go from `develop` to `main`.
 
 Use `feature/<topic>`, `bugfix/<topic>`, or `hotfix/<topic>`. From a clean checkout:
 
+<Diagram name="development-flow" caption="Work branches off develop and returns by squash-merged PR; releases go from develop to main through the release PR and tag." />
+
 ```bash
 git fetch origin develop
 git switch -c feature/your-topic origin/develop
@@ -46,8 +48,57 @@ the leak scan after those checks pass. Output is grouped by task, so long-runnin
 remain silent until they finish. For focused troubleshooting, `task check-lanes` runs only
 the parallel checks; it does not replace the full pre-push check.
 
+When `task check` fails and the installed Bun packages differ from `bun.lock` or
+`ui/bun.lock`, it prints the packages that differ and the `bun install --frozen-lockfile`
+command that syncs each affected workspace after the failing check output. It does not change
+`node_modules`; run the printed command, then rerun the check. See [Install Dependencies](./setup.md#refresh-dependencies).
+
+While you work, `task check-fast` checks only the files changed on your branch, including
+staged, unstaged, and untracked files, in seconds. Python files get Ruff, ty, and the test
+files that match them, such as `tests/qdash/api/services/test_run_ledger.py` for
+`src/qdash/api/services/run_ledger.py`. Files under `ui/` get the UI typecheck, lint, format
+check, and the Vitest tests that import them. A changed TypeScript package runs its own task.
+`task check-fast -- --dry-run` prints the checks without running them, and
+`task check-fast -- --base origin/main` compares with another branch. It does not replace
+`task check`, which every push still requires.
+
 Local checks run the full Python test suite without coverage instrumentation. CI collects
-coverage with `task ci-test`; run that task locally when you need a coverage report.
+coverage with the flags of `task ci-test`, split into two jobs by `scripts/pytest_shard.py`;
+run `task ci-test` locally when you need a coverage report. Both spread the tests over up to
+14 pytest-xdist workers, so a test must not depend on the order or the process in which other
+tests run. The workers take tests one at a time
+(`--dist loadgroup`). A module with a `scope="module"` fixture must add
+`pytestmark = pytest.mark.xdist_group("<name>")` so that its tests share one worker and the
+fixture is built once.
+
+`task check` and `task check-lanes` scale their parallelism to the host's CPUs and RAM,
+capped by container cgroup limits, and print the chosen budget before the checks start.
+Hosts with 16 GiB or less, or four CPUs or fewer, use the `low` profile and run one check at
+a time. Hosts with more than 40 GiB and more than 12 CPUs use the `high` profile and run every
+check at once. Other hosts use the `standard` profile and run two checks at a time.
+`task test`, `task test-fast`, `task ci-test`, `task ci-ui`, and `task ci-agent-runtime` use
+the same worker counts when you run them on their own, except that a `high` host gives Vitest
+more workers when it does not share the CPUs with pytest.
+To override the budget, set these environment variables:
+
+| Variable | Values | Effect |
+| --- | --- | --- |
+| `QDASH_CHECK_PROFILE` | `auto` (default), `low`, `standard`, `high` | Selects the profile instead of detecting it |
+| `QDASH_CHECK_CONCURRENCY` | Integer of 0 or more; 0 means unlimited | Sets how many checks run at once |
+| `QDASH_PYTEST_WORKERS` | Integer of 1 or more; 1 disables pytest-xdist | Sets the pytest worker count |
+| `QDASH_VITEST_WORKERS` | Integer of 1 or more | Sets the Vitest worker count |
+| `QDASH_AGENT_RUNTIME_WORKERS` | Integer of 1 or more | Sets how many `bun test` processes run the agent-runtime tests |
+
+For example, `QDASH_CHECK_PROFILE=low nix develop -c task check` runs the checks one at a
+time on any host. Run `python3 scripts/check_resources.py` to print the budget for the
+current host and environment.
+
+The Fern SDK generation checks and the TypeScript client and SDK builds record their inputs
+under `.task/` after they succeed, and they skip on a later run when those inputs, including
+the committed generated SDK files, have not changed. The builds also rerun when any file
+they emitted under `dist/` is missing or changed. A fresh checkout, as in CI, always runs
+them. To force a rerun, delete `.task/` or pass `--force`, for example
+`task --force check-python-sdk-generated`.
 
 1. Stage intended new files so the leak scan includes them.
 2. Fetch the PR target and run the checks from the repository root:

@@ -11,14 +11,14 @@ from qdash.common.config.metrics import load_metrics_config
 
 
 @pytest.mark.parametrize(
-    ("key", "value", "unit", "evaluation_mode"),
+    ("key", "value", "unit", "scale", "display_value", "evaluation_mode"),
     [
-        ("qubit_qubit_coupling_strength", 5.0, "MHz", "none"),
-        ("classical_xt_leakage_db", -40.0, "dB", "minimize"),
+        ("qubit_qubit_coupling_strength", 0.005, "MHz", 1000, 5.0, "none"),
+        ("classical_xt_leakage_db", -40.0, "dB", 1, -40.0, "minimize"),
     ],
 )
 def test_coupling_metrics_use_display_config(
-    key: str, value: float, unit: str, evaluation_mode: str
+    key: str, value: float, unit: str, scale: float, display_value: float, evaluation_mode: str
 ) -> None:
     repository = MagicMock()
     repository.aggregate_latest_metrics.return_value = {
@@ -30,12 +30,20 @@ def test_coupling_metrics_use_display_config(
 
     assert key in repository.aggregate_latest_metrics.call_args.kwargs["metric_keys"]
     result = metrics[key]["0-1"]
-    assert result.value == value
+    assert result.value == pytest.approx(value)
     assert result.task_id == "task-1"
     metadata = load_metrics_config().coupling_metrics[key]
     assert metadata.unit == unit
-    assert metadata.scale == 1
+    assert metadata.scale == scale
+    assert result.value is not None
+    assert result.value * metadata.scale == pytest.approx(display_value)
     assert metadata.evaluation.mode == evaluation_mode
+
+
+def test_static_zz_interaction_is_stored_in_ghz_and_displayed_in_khz():
+    metadata = load_metrics_config().coupling_metrics["static_zz_interaction"]
+    assert metadata.unit == "kHz"
+    assert -0.00002 * metadata.scale == pytest.approx(-20.0)
 
 
 def test_readout_amplitude_is_an_overview_qubit_metric_in_arbitrary_units():

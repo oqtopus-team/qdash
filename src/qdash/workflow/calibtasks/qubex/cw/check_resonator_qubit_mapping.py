@@ -8,9 +8,10 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
+from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     ResonatorCandidate,
@@ -21,6 +22,7 @@ from qdash.analysis.spectroscopy import (
     withheld_mapped_qids,
 )
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -167,7 +169,7 @@ class CheckResonatorQubitMapping(QubexTask):
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -176,7 +178,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "resonator_candidates": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="str",
             default=None,
             description=(
@@ -188,7 +190,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "frequency_step": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_MAPPING_FREQUENCY_STEP,
             description=(
@@ -197,7 +199,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "drive_power": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="float",
             default=DEFAULT_MAPPING_DRIVE_POWER,
             description=(
@@ -205,19 +207,19 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_MAPPING_SHOTS,
             description="Number of shots per drive frequency",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_MAPPING_INTERVAL,
             description="Time interval between shots",
         ),
         "simultaneous_drive": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description=(
@@ -226,7 +228,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "min_response_score": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=DEFAULT_MAPPING_MIN_RESPONSE_SCORE,
             description=(
@@ -235,7 +237,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "min_margin_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=DEFAULT_MAPPING_MIN_MARGIN_RATIO,
             description=(
@@ -246,7 +248,7 @@ class CheckResonatorQubitMapping(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Resonator frequency of the candidate mapped to this qubit",
             publish_targets=(
                 "resonator_frequency",
@@ -254,11 +256,11 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Readout amplitude stored with the candidate mapped to this qubit",
         ),
         "optimal_power": OutputParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             description=(
                 "Optimal readout power stored with the candidate mapped to this qubit; "
                 "omitted when the candidate has none."
@@ -299,6 +301,7 @@ class CheckResonatorQubitMapping(QubexTask):
             )
         return drive_power, min_response_score, min_margin_ratio
 
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Record the effective drive sweep and stored candidates before the run."""
         super().resolve_run_parameters(backend, qid)
@@ -553,6 +556,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 simultaneous_drive=self._run_value("simultaneous_drive"),
             )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
         drive_power, min_response_score, min_margin_ratio = self._validated_settings()
@@ -624,7 +628,8 @@ class CheckResonatorQubitMapping(QubexTask):
         )
         # Unpublished qubits keep their stored resonator, so a mapped qubit must not
         # publish a resonator that one of them still holds.
-        retained: dict[str, float | None] = dict.fromkeys(mux_qids)
+        retained: dict[str, float | None] = {}
+        retained.update(dict.fromkeys(mux_qids))
         retained.update({readout.qid: readout.readout_frequency for readout in stored})
         withheld = withheld_mapped_qids(mapping, retained, tolerance=DUPLICATE_CANDIDATE_TOLERANCE)
         figure = create_mapping_grid_figure(
@@ -659,6 +664,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
     # ------------------------------------------------------------------ results
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -672,8 +678,8 @@ class CheckResonatorQubitMapping(QubexTask):
         does not publish, so two qubits never end up on one resonator.
         """
         raw = run_result.raw_result
-        mapping: ResonatorQubitMappingResult = raw["mapping"]
-        figure: go.Figure = raw["fig"]
+        mapping = cast("ResonatorQubitMappingResult", raw["mapping"])
+        figure = cast("go.Figure", raw["fig"])
         figures = [figure]
         member = canonical_qid(qid)
 

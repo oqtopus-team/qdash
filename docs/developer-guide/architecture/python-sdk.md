@@ -78,8 +78,7 @@ configuration; `config` returns a copy, and `with_project()` explicitly changes 
 a file. Profiles use `config.toml` with top-level `[<name>]` tables. Explicit profile selection takes
 precedence over `default_profile`, then `"default"`. The SDK reads deprecated INI only when
 the default TOML file is absent or the caller explicitly supplies an INI path; it emits
-`QDashConfigDeprecationWarning`. TOML errors never trigger fallback. `api_token_env` resolves
-only the selected profile's token. See the [migration procedure](../../reference/clients/python.md#migrate-an-ini-profile).
+`QDashConfigDeprecationWarning`. TOML errors never trigger fallback. `api_token_env` resolves only the selected profile's token.
 
 `qdash config init` (also `python -m qdash.sdk config init`) creates a single-profile TOML
 file with exclusive creation and owner-only file permissions on POSIX. It performs no network

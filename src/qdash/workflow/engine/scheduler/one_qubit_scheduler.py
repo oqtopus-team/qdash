@@ -181,28 +181,28 @@ class OneQubitScheduler:
             # Check ctrl modules
             for ctrl in mux_entry.get("ctrl", []):
                 box = self._extract_box_type(ctrl)
-                if box:
+                if box is not None:
                     box_types.add(box)
 
             # Check read_out module
             read_out = mux_entry.get("read_out")
             if read_out:
                 box = self._extract_box_type(read_out)
-                if box:
+                if box is not None:
                     box_types.add(box)
 
             # Check read_in module
             read_in = mux_entry.get("read_in")
             if read_in:
                 box = self._extract_box_type(read_in)
-                if box:
+                if box is not None:
                     box_types.add(box)
 
             # Check pump module
             pump = mux_entry.get("pump")
             if pump:
                 box = self._extract_box_type(pump)
-                if box:
+                if box is not None:
                     box_types.add(box)
 
             mux_box_map[mux_id] = box_types
@@ -268,7 +268,7 @@ class OneQubitScheduler:
             # Check ctrl modules for Box B
             for ctrl in mux_entry.get("ctrl", []):
                 module_id = self._extract_module_id(ctrl)
-                if module_id and module_id.endswith("B"):
+                if module_id is not None and module_id.endswith("B"):
                     if module_id not in box_b_to_muxes:
                         box_b_to_muxes[module_id] = []
                     if mux_id not in box_b_to_muxes[module_id]:
@@ -414,10 +414,9 @@ class OneQubitScheduler:
         """
         unknown = [qid for qid in qids if not self.mux_mapping.is_known(qid)]
         if unknown:
-            raise MuxMappingError(
-                f"Qubits {unknown} are not defined by the chip topology"
-                + (f" {self.mux_mapping.topology_id}" if self.mux_mapping.topology_id else "")
-            )
+            topology_id = self.mux_mapping.topology_id
+            suffix = f" {topology_id}" if topology_id is not None and topology_id != "" else ""
+            raise MuxMappingError(f"Qubits {unknown} are not defined by the chip topology{suffix}")
         qids = list(dict.fromkeys(normalize_qid(qid) for qid in qids))
         muxed = [qid for qid in qids if self.mux_mapping.find_mux(qid) is not None]
         standalone = sorted(
@@ -552,7 +551,7 @@ class OneQubitScheduler:
             )
         qids = self.mux_mapping.qids_for_muxes(mux_ids)
         qids += [qid for qid in dict.fromkeys(standalone) if qid not in qids]
-        if exclude_qids:
+        if exclude_qids is not None and len(exclude_qids) > 0:
             exclude_set = {canonical_qid(qid) for qid in exclude_qids}
             original_count = len(qids)
             qids = [qid for qid in qids if qid not in exclude_set]

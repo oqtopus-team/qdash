@@ -553,14 +553,14 @@ class TestTaskCalibrationParameterUpdates:
         # Write-back is resolved per task and call only; there is no session fallback
         # that an isolated worker could fail to inherit.
         with pytest.raises(TypeError, match="persist_output_parameters"):
-            CalibConfig(  # type: ignore[call-arg]
+            CalibConfig(
                 username="alice",
                 chip_id="chip-1",
                 qids=["0"],
                 execution_id="exec-1",
                 project_id="project-1",
                 backend_name=BACKEND,
-                persist_output_parameters=False,
+                persist_output_parameters=False,  # ty: ignore[unknown-argument]
             )
 
     def test_calibration_parameter_update_setting_requires_boolean(self) -> None:

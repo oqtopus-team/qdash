@@ -112,7 +112,7 @@ async def quick_run_task(
     task, backend_name = resolve_catalog_task(task_file_service, task_name, body.backend_name)
 
     source = None
-    if body.source_task_id:
+    if body.source_task_id is not None and body.source_task_id != "":
         source = task_service.get_task_result(ctx.project_id, body.source_task_id)
         if source.username != ctx.user.username:
             raise HTTPException(
@@ -294,7 +294,7 @@ async def get_task_evaluation_prompts(
     examples when asked, as the requesting user, without a figure or a model
     call.
     """
-    if knowledge_draft_id:
+    if knowledge_draft_id is not None and knowledge_draft_id != "":
         draft = drafts.get(ctx.project_id, knowledge_draft_id)
         if draft.task_name != task_name:
             raise HTTPException(

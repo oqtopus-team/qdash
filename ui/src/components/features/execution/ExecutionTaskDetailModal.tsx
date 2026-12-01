@@ -155,7 +155,7 @@ export function ExecutionTaskDetailModal({
               const isSelected = idx === selectedTaskIndex;
               return (
                 <button
-                  key={task.task_id || `${task.name}-${idx}`}
+                  key={`${task.task_id ?? task.name}-${idx}`}
                   onClick={() => handleSelectTask(idx)}
                   className={`w-full text-left p-3 rounded-lg transition-all border-2 ${
                     isSelected

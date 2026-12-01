@@ -87,7 +87,7 @@ def evaluation_for_chat(
     shown = {key: value for key, value in evaluation.items() if key != "record"}
     if recorder is not None and isinstance(record, dict):
         ids = recorder.record(record, call)
-        if ids:
+        if ids is not None:
             shown.update(ids)
     return shown
 
@@ -122,7 +122,9 @@ def _chat_data(
                 data["evaluation"],
                 stored.record,
                 None if stored.before_turn else recorder,
-                call=f"entry:{stored.entry_id}" if stored.entry_id else None,
+                call=f"entry:{stored.entry_id}"
+                if stored.entry_id is not None and stored.entry_id != ""
+                else None,
             )
         if internal.answer is not None and recorder is not None:
             recorder.finish(internal.answer)

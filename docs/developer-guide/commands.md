@@ -18,7 +18,7 @@ task deploy-local        # full Docker Compose stack
 ```bash
 task lint                # auto-fix Python and UI lint/format
 task ci-lint             # check Python lint/format
-task ci-typecheck        # mypy
+task ci-typecheck        # ty type check
 task test                # all Python tests
 task test-api            # API tests
 task test-workflow       # workflow tests

@@ -27,6 +27,8 @@ The executor resolves inputs, validates them, preprocesses, runs hardware, saves
 postprocesses, validates outputs, and records results. Batch execution invokes one experiment
 and distributes its results to target records. See [Parameter Resolution](./parameter-resolution.md).
 
+<Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />
+
 ## State and Persistence
 
 Execution and task states have separate managers. `ExecutionService.merge_calib_data()` changes
@@ -55,6 +57,8 @@ retains it until a terminal path. The persistent CalibrationSession group holds 
 Requests exceeding that scope fail before the backend call. Worker runtimes
 borrow the owner execution and reservation; only the owner can release them.
 
+<Diagram name="execution-reservation" caption="The pipeline owner reserves hardware once; workers borrow that reservation, and terminal hooks release it only for the owner." />
+
 ## Isolated Workers
 
 `SessionSettings` is the run's configuration. `worker_spec()` produces frozen worker settings:
@@ -80,9 +84,9 @@ in the run phase and publication policy in the engine.
 Declare `TaskDocumentation` with a required `description` and optional `when_to_use` and
 `prerequisites`. Use literal keyword values; the API parses source without importing it.
 Prerequisites explain expected state but do not enforce it: `input_spec` does.
-Run `task generate-task-catalog` after editing declarations. Static parsing and catalog coverage
-are tested in `tests/qdash/api/services/test_task_file_service.py` and
-`tests/scripts/test_generate_task_catalog.py`.
+Run `task generate-task-catalog` after editing declarations. Static parsing lives in
+`qdash.api.lib.task_catalog` and is tested in `tests/qdash/api/lib/test_task_catalog.py`; catalog
+coverage is tested in `tests/scripts/test_generate_task_catalog.py`.
 
 ## Add a backend
 
@@ -93,7 +97,9 @@ supported operations rather than adding backend-name branches throughout the eng
 
 The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
 fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
-in `engine/backend/fake_qubex/simulation.py`, reusing Qubex analysis.
+in the matching `FakeExperiment` mixin under `engine/backend/fake_qubex/` (`calibration.py`,
+`two_qubit.py`, `measurement.py`, `benchmarking.py`, or `characterization.py`), reusing Qubex
+analysis.
 Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 `tests/qdash/workflow/engine/backend/test_fake_faults.py`.
 

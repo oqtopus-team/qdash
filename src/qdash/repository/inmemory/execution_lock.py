@@ -118,7 +118,10 @@ class InMemoryExecutionLockRepository:
         if execution_id is None:
             self._claims.pop(project_id, None)
         else:
-            if not self._claims.get(project_id) and self._owners.get(project_id) != execution_id:
+            project_claims = self._claims.get(project_id)
+            if (project_claims is None or len(project_claims) == 0) and self._owners.get(
+                project_id
+            ) != execution_id:
                 return
             self._claims.get(project_id, {}).pop(execution_id, None)
         remaining = self._claims.get(project_id, {})
