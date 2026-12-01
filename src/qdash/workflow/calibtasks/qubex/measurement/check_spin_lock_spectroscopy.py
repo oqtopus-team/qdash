@@ -13,6 +13,7 @@ from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOT
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -20,6 +21,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -112,49 +114,30 @@ class CheckSpinLockSpectroscopy(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
+        ),
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Calibrated readout frequency"),
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Calibrated readout amplitude"
+        ),
+        params.hpi_amplitude.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse amplitude"
+        ),
+        params.hpi_duration.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse duration"
+        ),
+        params.t1.or_default(0, greater_than_or_equal=0).with_description(
+            "T1 used to derive the duration sweep; zero means unavailable"
+        ),
+        params.t2_echo.or_default(0, greater_than_or_equal=0).with_description(
+            "T2 echo used to derive the duration sweep; zero means unavailable"
+        ),
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated GE control frequency",
-        ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated readout frequency",
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Calibrated readout amplitude",
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            description="Calibrated half-pi pulse amplitude",
-        ),
-        "hpi_duration": InputParameterSpec.required_database(
-            unit=Unit.ns,
-            greater_than=0,
-            description="Calibrated half-pi pulse duration",
-        ),
-        "t1": InputParameterSpec.database_or_default(
-            default=0,
-            unit=Unit.us,
-            greater_than_or_equal=0,
-            description="T1 used to derive the duration sweep; zero means unavailable",
-        ),
-        "t2_echo": InputParameterSpec.database_or_default(
-            default=0,
-            unit=Unit.us,
-            greater_than_or_equal=0,
-            description="T2 echo used to derive the duration sweep; zero means unavailable",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "spin_lock_frequency_range": RunParameterSpec(

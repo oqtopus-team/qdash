@@ -24,6 +24,7 @@ from qdash.analysis.spectroscopy import (
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -31,6 +32,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.progress import ProgressPlan
 
@@ -159,14 +161,12 @@ class CheckResonatorQubitMapping(QubexTask):
         ),
     )
     is_mux_level: bool = True
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         # Optional: the candidates come from every MUX qubit, so the representative
         # may have no stored resonator. An explicit override replaces its candidate.
-        "readout_frequency": InputParameterSpec.database_optional(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.database_optional(),
-    }
+        params.readout_frequency.optional(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude.optional(),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
@@ -246,27 +246,18 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "resonator_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Resonator frequency of the candidate mapped to this qubit",
-            publish_targets=(
-                "resonator_frequency",
-                "readout_frequency",
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.resonator_frequency.publish(
+            "resonator_frequency", "readout_frequency"
+        ).with_description("Resonator frequency of the candidate mapped to this qubit"),
+        params.readout_amplitude.with_description(
+            "Readout amplitude stored with the candidate mapped to this qubit"
         ),
-        "readout_amplitude": OutputParameterSpec(
-            unit=Unit.au,
-            description="Readout amplitude stored with the candidate mapped to this qubit",
+        params.optimal_power.with_description(
+            "Optimal readout power stored with the candidate mapped to this qubit; "
+            "omitted when the candidate has none."
         ),
-        "optimal_power": OutputParameterSpec(
-            unit=Unit.dB,
-            description=(
-                "Optimal readout power stored with the candidate mapped to this qubit; "
-                "omitted when the candidate has none."
-            ),
-        ),
-    }
+    )
 
     def get_progress_plan(self) -> ProgressPlan:
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""

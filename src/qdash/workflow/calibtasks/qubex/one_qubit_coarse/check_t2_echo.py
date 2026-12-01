@@ -8,6 +8,7 @@ from qubex.measurement.measurement_defaults import (
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -18,6 +19,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -54,21 +56,17 @@ class CheckT2Echo(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.pi_amplitude,
+        params.pi_duration.required(parameter_aliases=("pi_length",)),
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(),
-        "hpi_duration": InputParameterSpec.required_database(),
-        "pi_amplitude": InputParameterSpec.required_database(),
-        "pi_duration": InputParameterSpec.required_database(parameter_aliases=("pi_length",)),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -90,9 +88,9 @@ class CheckT2Echo(QubexTask):
             description="Time interval for T2 echo time",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t2_echo": OutputParameterSpec(unit=Unit.us, description="T2 echo time"),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.t2_echo,
+    )
 
     @override
     def postprocess(

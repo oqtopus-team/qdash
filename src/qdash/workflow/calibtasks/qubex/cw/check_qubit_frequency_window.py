@@ -17,6 +17,7 @@ from qdash.analysis.spectroscopy import (
 )
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -24,6 +25,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 
 if TYPE_CHECKING:
@@ -63,12 +65,10 @@ class CheckQubitFrequencyWindow(QubexTask):
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude,
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
@@ -125,20 +125,11 @@ class CheckQubitFrequencyWindow(QubexTask):
             ),
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "qubit_frequency_window_min": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Lower bound of the narrowed search range for CheckQubitSpectroscopy",
-        ),
-        "qubit_frequency_window_max": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Upper bound of the narrowed search range for CheckQubitSpectroscopy",
-        ),
-        "window_center_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Peak drive frequency of the dominant response cluster in the coarse sweep",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.qubit_frequency_window_min,
+        params.qubit_frequency_window_max,
+        params.window_center_frequency,
+    )
 
     def _frequency_range(self) -> Any:
         parameter = self.run_parameters["frequency_range"]

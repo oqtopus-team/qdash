@@ -8,6 +8,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -15,6 +16,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.validation import (
     DEFAULT_RABI_R2_THRESHOLD,
@@ -53,48 +55,30 @@ class CreateEFPIPulse(QubexTask):
         ),
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
-        ),
-        "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
-        ),
-        "control_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
-        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
-        ),
-        "ef_rabi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_frequency": InputParameterSpec.required_database(
-            unit=Unit.MHz, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_phase": InputParameterSpec.required_database(
-            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_offset": InputParameterSpec.required_database(
-            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_angle": InputParameterSpec.required_database(
-            unit=Unit.rad, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_noise": InputParameterSpec.required_database(
-            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_distance": InputParameterSpec.required_database(
-            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_reference_phase": InputParameterSpec.required_database(
-            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
-        ),
-        "ef_rabi_r2": InputParameterSpec.required_database(
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_frequency_ef.required(fallback_parameter_names=("ef_frequency",)),
+        params.control_amplitude,
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.ef_rabi_amplitude.required(
             ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
-    }
+        params.ef_rabi_frequency.required(
+            ui_group="EF Rabi normalization", ui_group_collapsed=True
+        ),
+        params.ef_rabi_phase.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
+        params.ef_rabi_offset.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
+        params.ef_rabi_angle.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
+        params.ef_rabi_noise.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
+        params.ef_rabi_distance.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
+        params.ef_rabi_reference_phase.required(
+            ui_group="EF Rabi normalization", ui_group_collapsed=True
+        ),
+        params.ef_rabi_r2.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "ef_pi_duration": RunParameterSpec(
@@ -116,10 +100,10 @@ class CreateEFPIPulse(QubexTask):
             description="Time interval between shots",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "ef_pi_amplitude": OutputParameterSpec(unit=Unit.au, description="EF pi amplitude"),
-        "ef_pi_duration": OutputParameterSpec(unit=Unit.ns, description="EF pi duration"),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.ef_pi_amplitude,
+        params.ef_pi_duration,
+    )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

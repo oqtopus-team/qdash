@@ -13,6 +13,7 @@ from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOT
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -20,6 +21,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     required_rabi_normalization_inputs,
@@ -88,66 +90,39 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
+        ),
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Calibrated readout frequency"),
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Calibrated readout amplitude"
+        ),
+        params.hpi_amplitude.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse amplitude"
+        ),
+        params.hpi_duration.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse duration"
+        ),
+        params.pi_amplitude.required(greater_than=0).with_description(
+            "Fallback non-DRAG pi pulse amplitude"
+        ),
+        params.pi_duration.required(
+            parameter_aliases=("pi_length",), greater_than=0
+        ).with_description("Fallback non-DRAG pi pulse duration"),
+        params.drag_pi_amplitude.or_default(0, greater_than_or_equal=0).with_description(
+            "Optional calibrated DRAG pi pulse amplitude"
+        ),
+        params.drag_pi_duration.or_default(
+            0, parameter_aliases=("drag_pi_length",), greater_than_or_equal=0
+        ).with_description("Optional calibrated DRAG pi pulse duration"),
+        params.drag_pi_beta.or_default(0).with_description(
+            "Optional calibrated DRAG pi correction coefficient"
+        ),
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated GE control frequency",
-        ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated readout frequency",
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Calibrated readout amplitude",
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            description="Calibrated half-pi pulse amplitude",
-        ),
-        "hpi_duration": InputParameterSpec.required_database(
-            unit=Unit.ns,
-            greater_than=0,
-            description="Calibrated half-pi pulse duration",
-        ),
-        "pi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            description="Fallback non-DRAG pi pulse amplitude",
-        ),
-        "pi_duration": InputParameterSpec.required_database(
-            parameter_aliases=("pi_length",),
-            unit=Unit.ns,
-            greater_than=0,
-            description="Fallback non-DRAG pi pulse duration",
-        ),
-        "drag_pi_amplitude": InputParameterSpec.database_or_default(
-            default=0,
-            unit=Unit.au,
-            greater_than_or_equal=0,
-            description="Optional calibrated DRAG pi pulse amplitude",
-        ),
-        "drag_pi_duration": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_aliases=("drag_pi_length",),
-            unit=Unit.ns,
-            greater_than_or_equal=0,
-            description="Optional calibrated DRAG pi pulse duration",
-        ),
-        "drag_pi_beta": InputParameterSpec.database_or_default(
-            default=0,
-            unit=Unit.au,
-            description="Optional calibrated DRAG pi correction coefficient",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
