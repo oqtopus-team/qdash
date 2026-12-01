@@ -7,6 +7,8 @@ Releases go from `develop` to `main`.
 
 Use `feature/<topic>`, `bugfix/<topic>`, or `hotfix/<topic>`. From a clean checkout:
 
+<Diagram name="development-flow" caption="Work branches off develop and returns by squash-merged PR; releases go from develop to main through the release PR and tag." />
+
 ```bash
 git fetch origin develop
 git switch -c feature/your-topic origin/develop

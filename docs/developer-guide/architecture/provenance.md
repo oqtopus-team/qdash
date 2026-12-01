@@ -37,6 +37,8 @@ the task never ran. Manual edits and seed imports have their own recording paths
 lineage, downstream impact, comparisons, and change summaries. The UI follows entity IDs, not
 inferred task-name relationships. See [OpenAPI](../../reference/openapi.md) for route contracts.
 
+<Diagram name="provenance-architecture" caption="Workflow tasks, manual edits, and seed imports write the provenance graph; ProvenanceService queries it for the UI." />
+
 ## Extend Provenance Recording
 
 Create an activity and versions only after calibration updates succeed. Preserve project, chip, target,

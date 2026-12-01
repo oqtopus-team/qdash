@@ -48,6 +48,22 @@ The UI's **Run again** uses a quick run prefilled with compatible historical val
 snapshot restoration. **Reload** fills fields from current values, and submitted non-empty
 fields are explicit overrides.
 
+```mermaid
+flowchart TD
+    A[Start execution] --> B{Operation}
+    B -->|Workflow or Tasks quick run| C[Resolve current DB and declared defaults]
+    B -->|Re-execution| E[Load effective inputs from source history]
+    C --> F[Apply input spec resolution]
+    E --> G{Snapshot complete?}
+    G -->|Yes| H[Selected baseline]
+    G -->|No| X[Fail with missing snapshot input]
+    F --> H
+    H --> I{User override supplied?}
+    I -->|No| J[Use selected baseline]
+    I -->|Yes, allowed| K[Use user value]
+    I -->|Yes, forbidden| X
+```
+
 ## Snapshot re-execution
 
 `source_task_id` selects one exact result. A `source_execution_id` lookup matches task, target,

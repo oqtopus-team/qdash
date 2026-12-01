@@ -2,6 +2,8 @@
 
 Store UTC timestamps and convert them only for display or calendar labels.
 
+<Diagram name="datetime-flow" caption="Timestamps stay in UTC until the UI formats them; elapsed time travels as seconds, then as an H:MM:SS string." />
+
 ## Backend (Python)
 
 Use `src/qdash/common/utils/datetime.py`:
