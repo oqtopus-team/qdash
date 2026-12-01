@@ -861,8 +861,11 @@ def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: 
             caddy_proxy(tmp_path, upstreams, PUBLIC_HTTPS_URL) as port,
             socket.create_connection(("127.0.0.1", port), timeout=15) as sock,
         ):
+            # Disable downstream keep-alive on this single-request socket so Go's HTTP/1 server
+            # does not drain and close the request body while the upstream writer still checks it.
             sock.sendall(
                 f"POST {CHAT_STREAM} HTTP/1.1\r\nHost: localhost:5714\r\n"
+                "Connection: close\r\n"
                 "Authorization: Bearer user-token\r\nX-Project-Id: project-1\r\n"
                 f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
                 + body
