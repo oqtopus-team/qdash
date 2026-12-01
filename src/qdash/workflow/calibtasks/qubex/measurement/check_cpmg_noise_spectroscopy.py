@@ -12,6 +12,7 @@ from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -91,83 +92,83 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
+            unit=Unit.GHZ,
             greater_than=0,
             description="Calibrated GE control frequency",
         ),
         "readout_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("resonator_frequency",),
-            unit="GHz",
+            unit=Unit.GHZ,
             greater_than=0,
             description="Calibrated readout frequency",
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
             less_than_or_equal=1,
             description="Calibrated readout amplitude",
         ),
         "hpi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
             description="Calibrated half-pi pulse amplitude",
         ),
         "hpi_duration": InputParameterSpec.required_database(
-            unit="ns",
+            unit=Unit.NS,
             greater_than=0,
             description="Calibrated half-pi pulse duration",
         ),
         "pi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
             description="Fallback non-DRAG pi pulse amplitude",
         ),
         "pi_duration": InputParameterSpec.required_database(
             parameter_aliases=("pi_length",),
-            unit="ns",
+            unit=Unit.NS,
             greater_than=0,
             description="Fallback non-DRAG pi pulse duration",
         ),
         "drag_pi_amplitude": InputParameterSpec.database_or_default(
             default=0,
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than_or_equal=0,
             description="Optional calibrated DRAG pi pulse amplitude",
         ),
         "drag_pi_duration": InputParameterSpec.database_or_default(
             default=0,
             parameter_aliases=("drag_pi_length",),
-            unit="ns",
+            unit=Unit.NS,
             greater_than_or_equal=0,
             description="Optional calibrated DRAG pi pulse duration",
         ),
         "drag_pi_beta": InputParameterSpec.database_or_default(
             default=0,
-            unit="a.u.",
+            unit=Unit.AU,
             description="Optional calibrated DRAG pi correction coefficient",
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="np.linspace",
             default=(0.0005, 0.004, 20),
             description="Requested effective CPMG frequency sweep",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="np.logspace",
             default=(np.log10(200.0), np.log10(200_000.0), 31),
             description="Requested CPMG decay-time sweep",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Shots per CPMG decay point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",

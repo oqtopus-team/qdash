@@ -7,6 +7,7 @@ from qubex.experiment.experiment_constants import DEFAULT_RABI_FREQUENCY
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -78,7 +79,7 @@ class CheckControlAmplitude(QubexTask):
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "simultaneous_drive": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="bool",
             default=True,
             description=(
@@ -87,25 +88,25 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
         "frequency_span": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="float",
             default=0.15,
             description="Half-span around control_frequency for the sweep (±span, default ±150 MHz)",
         ),
         "frequency_step": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="float",
             default=0.0025,
             description="Frequency step (default 2.5 MHz, ~120 points over ±150 MHz)",
         ),
         "target_rabi_rate": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="float",
             default=DEFAULT_RABI_FREQUENCY,
             description="Target Rabi rate used to scale the estimated control amplitude",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=8192,
             description=(
@@ -117,7 +118,7 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Shot interval",
@@ -125,7 +126,7 @@ class CheckControlAmplitude(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "coarse_control_amplitude": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             description=(
                 "Refined coarse drive-amplitude seed for downstream chevron tasks. "
                 "Still a coarse calibration value, but improved over the spectroscopy seed "
@@ -133,7 +134,7 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
         "coarse_qubit_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             description=(
                 "Refined f01 estimate from the bounded sqrt-Lorentzian fit "
                 "(better than the spectroscopy 5 MHz grid, but still NOT a "

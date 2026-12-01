@@ -3,6 +3,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from qdash.common.units import Unit, convert_unit
 from qdash.common.utils.datetime import now, to_datetime
 
 T = TypeVar("T", bound=BaseModel)
@@ -43,7 +44,7 @@ def _process_data(
         field = field_map.get(key)
         if v is not None and field is not None and field != "":
             if field.startswith("t"):
-                v *= 1e3  # us -> ns
+                v = convert_unit(v, Unit.US, Unit.NS)
             setattr(result, field, v)
         if field == "zx90_gate_fidelity" and v is not None and v > 1.0:
             # Ensure fidelity is within [0, 1]

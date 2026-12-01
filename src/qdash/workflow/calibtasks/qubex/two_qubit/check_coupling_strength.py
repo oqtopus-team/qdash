@@ -8,6 +8,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -61,19 +62,19 @@ class CheckCouplingStrength(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="np.arange",
             default=(0, 20001, 400),
             description="Wait time in each half of the JAZZ echo sequence",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
@@ -86,7 +87,7 @@ class CheckCouplingStrength(QubexTask):
         "control_qubit_frequency": InputParameterSpec.required_database(
             parameter_name="control_frequency",
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHZ,
             fallback_parameter_names=("qubit_frequency",),
             greater_than=0,
             description="Calibrated GE frequency of the measured/control qubit",
@@ -95,7 +96,7 @@ class CheckCouplingStrength(QubexTask):
             parameter_name="qubit_anharmonicity",
             parameter_aliases=("anharmonicity",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHZ,
             less_than=0,
             user_override="forbidden",
             description="Optional calibrated anharmonicity of the measured/control qubit",
@@ -103,26 +104,26 @@ class CheckCouplingStrength(QubexTask):
         "control_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="hpi_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
         ),
         "control_hpi_duration": InputParameterSpec.required_database(
             parameter_name="hpi_duration",
             qid_role="control",
-            unit="ns",
+            unit=Unit.NS,
             greater_than=0,
         ),
         "control_readout_frequency": InputParameterSpec.required_database(
             parameter_name="readout_frequency",
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHZ,
             fallback_parameter_names=("resonator_frequency",),
             greater_than=0,
         ),
         "control_readout_amplitude": InputParameterSpec.required_database(
             parameter_name="readout_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
             less_than_or_equal=1,
         ),
@@ -130,7 +131,7 @@ class CheckCouplingStrength(QubexTask):
         "target_qubit_frequency": InputParameterSpec.required_database(
             parameter_name="control_frequency",
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHZ,
             fallback_parameter_names=("qubit_frequency",),
             greater_than=0,
             description="Calibrated GE frequency of the spectator/target qubit",
@@ -139,7 +140,7 @@ class CheckCouplingStrength(QubexTask):
             parameter_name="qubit_anharmonicity",
             parameter_aliases=("anharmonicity",),
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHZ,
             less_than=0,
             user_override="forbidden",
             description="Optional calibrated anharmonicity of the spectator/target qubit",
@@ -147,26 +148,26 @@ class CheckCouplingStrength(QubexTask):
         "target_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="hpi_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
         ),
         "target_hpi_duration": InputParameterSpec.required_database(
             parameter_name="hpi_duration",
             qid_role="target",
-            unit="ns",
+            unit=Unit.NS,
             greater_than=0,
         ),
         "target_readout_frequency": InputParameterSpec.required_database(
             parameter_name="readout_frequency",
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHZ,
             fallback_parameter_names=("resonator_frequency",),
             greater_than=0,
         ),
         "target_readout_amplitude": InputParameterSpec.required_database(
             parameter_name="readout_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
             less_than_or_equal=1,
         ),
@@ -175,12 +176,12 @@ class CheckCouplingStrength(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "static_zz_interaction": OutputParameterSpec(
             qid_role="coupling",
-            unit="GHz",
+            unit=Unit.GHZ,
             description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
         ),
         "qubit_qubit_coupling_strength": OutputParameterSpec(
             qid_role="coupling",
-            unit="GHz",
+            unit=Unit.GHZ,
             description="Coupling strength estimated from JAZZ and QDash qubit frequencies and anharmonicities",
         ),
     }

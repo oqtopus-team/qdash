@@ -4,6 +4,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, PI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -63,25 +64,25 @@ class CreatePIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "pi_duration": RunParameterSpec(
-            unit="ns", value_type="int", default=PI_DURATION, description="PI pulse duration"
+            unit=Unit.NS, value_type="int", default=PI_DURATION, description="PI pulse duration"
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.NONE,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for calibration",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for calibration",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "pi_amplitude": OutputParameterSpec(unit="", description="PI pulse amplitude"),
+        "pi_amplitude": OutputParameterSpec(unit=Unit.NONE, description="PI pulse amplitude"),
         "pi_duration": OutputParameterSpec(
-            default=None, unit="ns", description="PI pulse duration"
+            default=None, unit=Unit.NS, description="PI pulse duration"
         ),
     }
 

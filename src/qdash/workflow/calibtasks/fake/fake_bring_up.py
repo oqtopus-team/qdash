@@ -5,6 +5,7 @@ from typing import Any, ClassVar
 import plotly.graph_objects as go
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -47,19 +48,19 @@ class FakeBringUp(FakeTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "qubit_frequency": OutputParameterSpec(
-            unit="GHz", description="Qubit frequency of the simulated device"
+            unit=Unit.GHZ, description="Qubit frequency of the simulated device"
         ),
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz", description="Readout resonator frequency of the simulated device"
+            unit=Unit.GHZ, description="Readout resonator frequency of the simulated device"
         ),
         "readout_frequency": OutputParameterSpec(
-            unit="GHz", description="Readout frequency, equal to the resonator frequency"
+            unit=Unit.GHZ, description="Readout frequency, equal to the resonator frequency"
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Readout amplitude the simulator expects"
+            unit=Unit.AU, description="Readout amplitude the simulator expects"
         ),
         "control_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Control amplitude the simulator expects"
+            unit=Unit.AU, description="Control amplitude the simulator expects"
         ),
     }
 

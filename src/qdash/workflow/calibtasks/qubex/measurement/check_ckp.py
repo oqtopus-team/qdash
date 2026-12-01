@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -59,24 +60,24 @@ class CheckCKP(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
+            unit=Unit.GHZ,
             greater_than=0,
             description="Calibrated GE control frequency",
         ),
         "readout_frequency": InputParameterSpec.required_database(
-            unit="GHz", greater_than=0, description="Readout-frequency sweep center"
+            unit=Unit.GHZ, greater_than=0, description="Readout-frequency sweep center"
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.AU,
             greater_than=0,
             less_than_or_equal=1,
             description="Reference readout amplitude",
         ),
         "hpi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.", greater_than=0, description="Calibrated half-pi pulse amplitude"
+            unit=Unit.AU, greater_than=0, description="Calibrated half-pi pulse amplitude"
         ),
         "hpi_duration": InputParameterSpec.required_database(
-            unit="ns", greater_than=0, description="Calibrated half-pi pulse duration"
+            unit=Unit.NS, greater_than=0, description="Calibrated half-pi pulse duration"
         ),
         # Qubex normalizes CKP IQ data with the persisted Rabi fit.
         **required_rabi_normalization_inputs(),
@@ -84,25 +85,25 @@ class CheckCKP(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "qubit_detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="list",
             default=None,
             description="Qubit-frequency offsets. Uses Qubex's CKP default when unset.",
         ),
         "resonator_detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="list",
             default=None,
             description="Readout-frequency offsets. Uses Qubex's CKP default when unset.",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.", value_type="int", default=1024, description="Shots per CKP point"
+            unit=Unit.AU, value_type="int", default=1024, description="Shots per CKP point"
         ),
         "interval": RunParameterSpec(
-            unit="ns", value_type="int", default=153600, description="Shot interval"
+            unit=Unit.NS, value_type="int", default=153600, description="Shot interval"
         ),
         "target_min_qubit_detuning": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="float",
             default=-0.02,
             description="Target minimum Stark-shift detuning during rough search",
@@ -110,23 +111,23 @@ class CheckCKP(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz", description="Ground-state readout-resonator frequency (ωr_g)"
+            unit=Unit.GHZ, description="Ground-state readout-resonator frequency (ωr_g)"
         ),
         "readout_frequency": OutputParameterSpec(
-            unit="GHz", description="Photon-limited optimal readout frequency"
+            unit=Unit.GHZ, description="Photon-limited optimal readout frequency"
         ),
         "purcell_filter_frequency": OutputParameterSpec(
-            unit="GHz", description="Purcell-filter resonance frequency (ωp)"
+            unit=Unit.GHZ, description="Purcell-filter resonance frequency (ωp)"
         ),
         "resonator_purcell_filter_coupling": OutputParameterSpec(
-            unit="MHz", description="Resonator--Purcell-filter coupling (J)"
+            unit=Unit.MHZ, description="Resonator--Purcell-filter coupling (J)"
         ),
         "purcell_filter_linewidth": OutputParameterSpec(
-            unit="MHz", description="Purcell-filter linewidth (κ)"
+            unit=Unit.MHZ, description="Purcell-filter linewidth (κ)"
         ),
-        "dispersive_shift": OutputParameterSpec(unit="MHz", description="Dispersive shift (χ)"),
+        "dispersive_shift": OutputParameterSpec(unit=Unit.MHZ, description="Dispersive shift (χ)"),
         "critical_photon_number": OutputParameterSpec(
-            unit="a.u.", description="Estimated critical photon number"
+            unit=Unit.AU, description="Estimated critical photon number"
         ),
     }
 

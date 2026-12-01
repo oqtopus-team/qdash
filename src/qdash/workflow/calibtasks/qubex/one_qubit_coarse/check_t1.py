@@ -7,6 +7,7 @@ from qubex.measurement.measurement_defaults import (
 )
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -68,26 +69,26 @@ class CheckT1(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="np.logspace",
             default=(np.log10(100), np.log10(500 * 1000), 51),
             description="Time range for T1 time",
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.NONE,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for T1 time",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t1": OutputParameterSpec(unit="μs", description="T1 time"),
+        "t1": OutputParameterSpec(unit=Unit.US, description="T1 time"),
     }
 
     @override

@@ -7,6 +7,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -72,13 +73,13 @@ class ReadoutClassification(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -86,15 +87,15 @@ class ReadoutClassification(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "average_readout_fidelity": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             description="Average readout fidelity",
         ),
         "readout_fidelity_0": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             description="Readout fidelity with preparation state 0",
         ),
         "readout_fidelity_1": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             description="Readout fidelity with preparation state 1",
         ),
     }

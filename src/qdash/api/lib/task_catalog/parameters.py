@@ -12,6 +12,7 @@ Only the forms below are understood; anything else is skipped:
   duration parameter.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
+- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.common.units.Unit`` member.
 
 Keyword values are read with ``ast.literal_eval`` and, failing that, with the
 restricted evaluator in ``expressions`` against the module constants. A value
@@ -31,23 +32,24 @@ from qdash.api.lib.task_catalog.expressions import (
     validate_value,
 )
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
+from qdash.common.units import Unit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 ParameterMetadata = dict[str, dict[str, object]]
 
-RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, str]] = {
-    "control_amplitude": "a.u.",
-    "rabi_amplitude": "a.u.",
-    "rabi_phase": "a.u.",
-    "rabi_offset": "a.u.",
-    "rabi_angle": "rad",
-    "rabi_noise": "a.u.",
-    "rabi_distance": "a.u.",
-    "rabi_reference_phase": "a.u.",
-    "rabi_r2": "",
-    "maximum_rabi_frequency": "MHz/a.u.",
+RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
+    "control_amplitude": Unit.AU,
+    "rabi_amplitude": Unit.AU,
+    "rabi_phase": Unit.AU,
+    "rabi_offset": Unit.AU,
+    "rabi_angle": Unit.RAD,
+    "rabi_noise": Unit.AU,
+    "rabi_distance": Unit.AU,
+    "rabi_reference_phase": Unit.AU,
+    "rabi_r2": Unit.NONE,
+    "maximum_rabi_frequency": Unit.MHZ_PER_AU,
 }
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
 RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
@@ -157,7 +159,7 @@ def expand_rabi_normalization_inputs(node: ast.expr) -> ParameterMetadata:
             "default_value": None,
             "parameter_name": name,
             "qid_role": options["qid_role"],
-            "unit": unit,
+            "unit": unit.value,
             "ui_group": "Rabi normalization",
             "ui_group_collapsed": True,
         }
@@ -196,7 +198,7 @@ def _parameter_entry(node: ast.expr, namespace: Mapping[str, object]) -> dict[st
 def _constructor_defaults(func: ast.expr) -> dict[str, object]:
     if isinstance(func, ast.Name) and func.id == READOUT_DURATION_HELPER:
         return {
-            "unit": "ns",
+            "unit": Unit.NS.value,
             "value_type": "float",
             "default_value": DEFAULT_READOUT_DURATION,
             "description": "Readout pulse duration shared by the Qubex calibration session.",
@@ -212,6 +214,11 @@ def _apply_keyword(
     metadata_key = "default_value" if keyword.arg == "default" else keyword.arg
     if metadata_key is None or metadata_key not in METADATA_KEYS:
         return
+    if metadata_key == "unit" and isinstance(keyword.value, ast.Attribute):
+        unit = _unit_member(keyword.value)
+        if unit is not None:
+            metadata[metadata_key] = unit.value
+        return
     try:
         value = ast.literal_eval(keyword.value)
     except _LITERAL_ERRORS:
@@ -220,3 +227,10 @@ def _apply_keyword(
         return
     with contextlib.suppress(ValueError):
         metadata[metadata_key] = validate_value(value)
+
+
+def _unit_member(node: ast.Attribute) -> Unit | None:
+    """Return the ``Unit`` member a ``Unit.<MEMBER>`` expression names, if any."""
+    if not isinstance(node.value, ast.Name) or node.value.id != Unit.__name__:
+        return None
+    return Unit.__members__.get(node.attr)

@@ -6,6 +6,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -54,30 +55,30 @@ class EFReadoutClassification(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHZ
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit="GHz"
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHZ
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "ef_hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "ef_hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.NS),
+        "ef_hpi_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
+        "ef_hpi_duration": InputParameterSpec.required_database(unit=Unit.NS),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHZ
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Shots per prepared state",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
@@ -85,16 +86,16 @@ class EFReadoutClassification(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "average_ef_readout_fidelity": OutputParameterSpec(
-            unit="a.u.", description="Average three-state readout fidelity"
+            unit=Unit.AU, description="Average three-state readout fidelity"
         ),
         "ef_readout_fidelity_g": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared ground state"
+            unit=Unit.AU, description="Readout fidelity for prepared ground state"
         ),
         "ef_readout_fidelity_e": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared excited state"
+            unit=Unit.AU, description="Readout fidelity for prepared excited state"
         ),
         "ef_readout_fidelity_f": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared second-excited state"
+            unit=Unit.AU, description="Readout fidelity for prepared second-excited state"
         ),
     }
 

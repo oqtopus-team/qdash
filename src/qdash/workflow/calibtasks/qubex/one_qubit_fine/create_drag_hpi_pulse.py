@@ -7,6 +7,7 @@ if TYPE_CHECKING:
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, DRAG_HPI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -68,31 +69,31 @@ class CreateDRAGHPIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "drag_hpi_duration": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DRAG_HPI_DURATION,
             description="HPI pulse duration",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "drag_hpi_beta": OutputParameterSpec(unit="a.u.", description="DRAG HPI pulse beta"),
+        "drag_hpi_beta": OutputParameterSpec(unit=Unit.AU, description="DRAG HPI pulse beta"),
         "drag_hpi_amplitude": OutputParameterSpec(
-            unit="a.u.", description="DRAG HPI pulse amplitude"
+            unit=Unit.AU, description="DRAG HPI pulse amplitude"
         ),
         "drag_hpi_duration": OutputParameterSpec(
-            default=None, unit="ns", description="DRAG HPI pulse duration"
+            default=None, unit=Unit.NS, description="DRAG HPI pulse duration"
         ),
     }
 

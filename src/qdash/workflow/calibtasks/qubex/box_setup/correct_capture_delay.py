@@ -40,6 +40,7 @@ from qdash.analysis.capture_delay import (
     split_total_delay,
     total_delay_ns,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -126,7 +127,7 @@ class CorrectCaptureDelay(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_frequency": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             value_type="float",
             default=None,
             description=(
@@ -138,7 +139,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "delay_range": RunParameterSpec(
-            unit="128 ns",
+            unit=Unit.NDELAY,
             value_type="range",
             default=(0, 19, 1),
             description=(
@@ -147,7 +148,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_word_range": RunParameterSpec(
-            unit="8 ns",
+            unit=Unit.WORD,
             value_type="range",
             default=(0, 16, WORD_STEP),
             description=(
@@ -157,7 +158,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_ns_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="np.arange",
             default=(0, 2432, 128),
             description=(
@@ -166,19 +167,19 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=1024,
             description="Number of averaged shots per capture",
         ),
         "snr_threshold": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="float",
             default=5.0,
             description="Minimum signal-to-noise ratio of a detected pulse edge",
         ),
         "smoothing": RunParameterSpec(
-            unit="samples",
+            unit=Unit.SAMPLES,
             value_type="int",
             default=5,
             description="Moving-average window used to locate the pulse plateau",
@@ -187,12 +188,12 @@ class CorrectCaptureDelay(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "capture_delay": OutputParameterSpec(
-            unit="ndelay",
+            unit=Unit.NDELAY,
             value_type="float",
             description=("Capture delay of the MUX: 128 ns units (ndelay) on QuEL-1, ns on QuEL-3"),
         ),
         "capture_delay_word": OutputParameterSpec(
-            unit="word",
+            unit=Unit.WORD,
             value_type="int",
             description="QuEL-1 capture delay word of the MUX in 8 ns units",
         ),

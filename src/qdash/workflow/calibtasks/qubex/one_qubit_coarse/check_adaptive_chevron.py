@@ -6,6 +6,7 @@ from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron_adapt
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -65,26 +66,26 @@ class CheckAdaptiveChevron(QubexTask):
         "coarse_control_amplitude": InputParameterSpec.required_database(
             greater_than_or_equal=CONTROL_AMPLITUDE_MIN,
             less_than_or_equal=CONTROL_AMPLITUDE_MAX,
-            unit="a.u.",
+            unit=Unit.AU,
             description="Coarse control pulse amplitude",
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="int",
             default=DEFAULT_SHOTS // 4,
             description="Number of shots for adaptive chevron search and final sweeps",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
         "minimum_peak_background_rms_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.AU,
             value_type="float",
             default=DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             description="Minimum final peak/background RMS ratio required to accept the result",
@@ -92,7 +93,7 @@ class CheckAdaptiveChevron(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "qubit_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHZ,
             description="Qubit bare frequency estimated by adaptive Chevron analysis",
             publish_targets=(
                 "qubit_frequency",
@@ -100,7 +101,7 @@ class CheckAdaptiveChevron(QubexTask):
             ),
         ),
         "control_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Control pulse amplitude estimated by adaptive Chevron"
+            unit=Unit.AU, description="Control pulse amplitude estimated by adaptive Chevron"
         ),
     }
 

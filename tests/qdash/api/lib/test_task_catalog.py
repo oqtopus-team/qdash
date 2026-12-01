@@ -388,6 +388,24 @@ def test_extract_parameter_metadata_understands_named_spec_constructors() -> Non
     }
 
 
+def test_extract_parameter_metadata_reads_unit_members_and_drops_unknown_ones() -> None:
+    node = _expr(
+        """{
+            "t1": OutputParameterSpec(unit=Unit.US),
+            "amplitude": OutputParameterSpec(unit=Unit.NONE),
+            "typo": OutputParameterSpec(unit=Unit.KHz, description="kept"),
+            "foreign": OutputParameterSpec(unit=Other.GHZ, description="kept"),
+        }"""
+    )
+
+    assert extract_parameter_metadata(node) == {
+        "t1": {"unit": "μs"},
+        "amplitude": {"unit": ""},
+        "typo": {"description": "kept"},
+        "foreign": {"description": "kept"},
+    }
+
+
 def test_extract_parameter_metadata_evaluates_defaults_and_drops_unreadable_values() -> None:
     node = _expr(
         """{

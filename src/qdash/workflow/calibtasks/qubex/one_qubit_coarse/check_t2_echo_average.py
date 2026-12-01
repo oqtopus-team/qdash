@@ -10,6 +10,7 @@ from qubex.measurement.measurement_defaults import (
 )
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -80,25 +81,25 @@ class CheckT2EchoAverage(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="np.logspace",
             default=(np.log10(300), np.log10(100 * 1000), 51),
             description="Time range for T2 echo time",
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.NONE,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for T2 echo time",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.NS,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for T2 echo time",
         ),
         "n_runs": RunParameterSpec(
-            unit="",
+            unit=Unit.NONE,
             value_type="int",
             default=10,
             description="Number of T2 echo measurement repetitions",
@@ -106,8 +107,8 @@ class CheckT2EchoAverage(QubexTask):
     }
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t2_echo_average": OutputParameterSpec(unit="μs", description="Mean T2 echo time"),
-        "t2_echo_std": OutputParameterSpec(unit="μs", description="T2 echo standard deviation"),
+        "t2_echo_average": OutputParameterSpec(unit=Unit.US, description="Mean T2 echo time"),
+        "t2_echo_std": OutputParameterSpec(unit=Unit.US, description="T2 echo standard deviation"),
     }
 
     @override
