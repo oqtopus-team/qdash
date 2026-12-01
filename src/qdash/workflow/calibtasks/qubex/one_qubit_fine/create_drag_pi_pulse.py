@@ -67,31 +67,31 @@ class CreateDRAGPIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "drag_pi_duration": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DRAG_PI_DURATION,
             description="PI pulse duration",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "drag_pi_beta": OutputParameterSpec(unit=Unit.NONE, description="DRAG PI pulse beta"),
+        "drag_pi_beta": OutputParameterSpec(unit=Unit.none, description="DRAG PI pulse beta"),
         "drag_pi_amplitude": OutputParameterSpec(
-            unit=Unit.NONE, description="DRAG PI pulse amplitude"
+            unit=Unit.none, description="DRAG PI pulse amplitude"
         ),
         "drag_pi_duration": OutputParameterSpec(
-            default=None, unit=Unit.NS, description="DRAG PI pulse duration"
+            default=None, unit=Unit.ns, description="DRAG PI pulse duration"
         ),
     }
 

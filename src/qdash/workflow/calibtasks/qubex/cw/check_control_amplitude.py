@@ -79,7 +79,7 @@ class CheckControlAmplitude(QubexTask):
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "simultaneous_drive": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description=(
@@ -88,25 +88,25 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
         "frequency_span": RunParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             value_type="float",
             default=0.15,
             description="Half-span around control_frequency for the sweep (±span, default ±150 MHz)",
         ),
         "frequency_step": RunParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             value_type="float",
             default=0.0025,
             description="Frequency step (default 2.5 MHz, ~120 points over ±150 MHz)",
         ),
         "target_rabi_rate": RunParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_RABI_FREQUENCY,
             description="Target Rabi rate used to scale the estimated control amplitude",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=8192,
             description=(
@@ -118,7 +118,7 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Shot interval",
@@ -126,7 +126,7 @@ class CheckControlAmplitude(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "coarse_control_amplitude": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description=(
                 "Refined coarse drive-amplitude seed for downstream chevron tasks. "
                 "Still a coarse calibration value, but improved over the spectroscopy seed "
@@ -134,7 +134,7 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
         "coarse_qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             description=(
                 "Refined f01 estimate from the bounded sqrt-Lorentzian fit "
                 "(better than the spectroscopy 5 MHz grid, but still NOT a "

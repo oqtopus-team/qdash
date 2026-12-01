@@ -116,41 +116,41 @@ class CheckSpinLockSpectroscopy(QubexTask):
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated GE control frequency",
         ),
         "readout_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated readout frequency",
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             less_than_or_equal=1,
             description="Calibrated readout amplitude",
         ),
         "hpi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             description="Calibrated half-pi pulse amplitude",
         ),
         "hpi_duration": InputParameterSpec.required_database(
-            unit=Unit.NS,
+            unit=Unit.ns,
             greater_than=0,
             description="Calibrated half-pi pulse duration",
         ),
         "t1": InputParameterSpec.database_or_default(
             default=0,
-            unit=Unit.US,
+            unit=Unit.us,
             greater_than_or_equal=0,
             description="T1 used to derive the duration sweep; zero means unavailable",
         ),
         "t2_echo": InputParameterSpec.database_or_default(
             default=0,
-            unit=Unit.US,
+            unit=Unit.us,
             greater_than_or_equal=0,
             description="T2 echo used to derive the duration sweep; zero means unavailable",
         ),
@@ -158,13 +158,13 @@ class CheckSpinLockSpectroscopy(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "spin_lock_frequency_range": RunParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(0.004, 0.1, 25),
             description="Requested spin-lock Rabi-frequency sweep",
         ),
         "duration_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="list",
             default=None,
             description=(
@@ -173,13 +173,13 @@ class CheckSpinLockSpectroscopy(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Shots per expectation value",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",

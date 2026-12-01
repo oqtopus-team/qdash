@@ -52,41 +52,41 @@ class CreateEFHPIPulse(QubexTask):
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
         ),
-        "control_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
-        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
-        "hpi_duration": InputParameterSpec.required_database(unit=Unit.NS),
-        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
+        "control_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
         "ef_rabi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_frequency": InputParameterSpec.required_database(
-            unit=Unit.MHZ, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.MHz, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_phase": InputParameterSpec.required_database(
-            unit=Unit.AU, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_offset": InputParameterSpec.required_database(
-            unit=Unit.AU, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_angle": InputParameterSpec.required_database(
-            unit=Unit.RAD, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.rad, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_noise": InputParameterSpec.required_database(
-            unit=Unit.AU, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_distance": InputParameterSpec.required_database(
-            unit=Unit.AU, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_reference_phase": InputParameterSpec.required_database(
-            unit=Unit.AU, ui_group="EF Rabi normalization", ui_group_collapsed=True
+            unit=Unit.au, ui_group="EF Rabi normalization", ui_group_collapsed=True
         ),
         "ef_rabi_r2": InputParameterSpec.required_database(
             ui_group="EF Rabi normalization", ui_group_collapsed=True
@@ -95,27 +95,27 @@ class CreateEFHPIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "ef_hpi_duration": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=HPI_DURATION,
             description="EF half-pi pulse duration",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Shots per EF half-pi calibration point",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "ef_hpi_amplitude": OutputParameterSpec(unit=Unit.AU, description="EF half-pi amplitude"),
-        "ef_hpi_duration": OutputParameterSpec(unit=Unit.NS, description="EF half-pi duration"),
+        "ef_hpi_amplitude": OutputParameterSpec(unit=Unit.au, description="EF half-pi amplitude"),
+        "ef_hpi_duration": OutputParameterSpec(unit=Unit.ns, description="EF half-pi duration"),
     }
 
     @override

@@ -78,25 +78,25 @@ class CheckT1Average(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(100), np.log10(500 * 1000), 51),
             description="Time range for T1 time",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.NONE,
+            unit=Unit.none,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for T1 time",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
         ),
         "n_runs": RunParameterSpec(
-            unit=Unit.NONE,
+            unit=Unit.none,
             value_type="int",
             default=10,
             description="Number of T1 measurement repetitions",
@@ -104,8 +104,8 @@ class CheckT1Average(QubexTask):
     }
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t1_average": OutputParameterSpec(unit=Unit.US, description="Mean T1 time"),
-        "t1_std": OutputParameterSpec(unit=Unit.US, description="T1 standard deviation"),
+        "t1_average": OutputParameterSpec(unit=Unit.us, description="Mean T1 time"),
+        "t1_std": OutputParameterSpec(unit=Unit.us, description="T1 standard deviation"),
     }
 
     @override

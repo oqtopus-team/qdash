@@ -71,51 +71,51 @@ class CheckEFRabi(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
-        "hpi_duration": InputParameterSpec.required_database(unit=Unit.NS),
-        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="range",
             default=(0, 401, 8),
             description="EF Rabi drive-time sweep",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Shots per EF Rabi point",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "ef_rabi_amplitude": OutputParameterSpec(unit=Unit.AU, description="EF Rabi amplitude"),
-        "ef_rabi_frequency": OutputParameterSpec(unit=Unit.MHZ, description="EF Rabi frequency"),
-        "ef_rabi_phase": OutputParameterSpec(unit=Unit.AU, description="EF Rabi phase"),
-        "ef_rabi_offset": OutputParameterSpec(unit=Unit.AU, description="EF Rabi offset"),
-        "ef_rabi_angle": OutputParameterSpec(unit=Unit.RAD, description="EF Rabi angle"),
-        "ef_rabi_noise": OutputParameterSpec(unit=Unit.AU, description="EF Rabi fit noise"),
-        "ef_rabi_distance": OutputParameterSpec(unit=Unit.AU, description="EF IQ distance"),
+        "ef_rabi_amplitude": OutputParameterSpec(unit=Unit.au, description="EF Rabi amplitude"),
+        "ef_rabi_frequency": OutputParameterSpec(unit=Unit.MHz, description="EF Rabi frequency"),
+        "ef_rabi_phase": OutputParameterSpec(unit=Unit.au, description="EF Rabi phase"),
+        "ef_rabi_offset": OutputParameterSpec(unit=Unit.au, description="EF Rabi offset"),
+        "ef_rabi_angle": OutputParameterSpec(unit=Unit.rad, description="EF Rabi angle"),
+        "ef_rabi_noise": OutputParameterSpec(unit=Unit.au, description="EF Rabi fit noise"),
+        "ef_rabi_distance": OutputParameterSpec(unit=Unit.au, description="EF IQ distance"),
         "ef_rabi_reference_phase": OutputParameterSpec(
-            unit=Unit.AU, description="EF Rabi reference phase"
+            unit=Unit.au, description="EF Rabi reference phase"
         ),
-        "ef_rabi_r2": OutputParameterSpec(unit=Unit.NONE, description="EF Rabi fit R²"),
+        "ef_rabi_r2": OutputParameterSpec(unit=Unit.none, description="EF Rabi fit R²"),
     }
 
     def _validation_error(self, rabi_param: object, label: str) -> str | None:

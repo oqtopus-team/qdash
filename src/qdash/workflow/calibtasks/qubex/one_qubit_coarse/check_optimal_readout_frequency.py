@@ -48,13 +48,13 @@ class CheckOptimalReadoutFrequency(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -62,7 +62,7 @@ class CheckOptimalReadoutFrequency(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "readout_frequency": OutputParameterSpec(
-            unit=Unit.GHZ, description="Optimal Readout Frequency"
+            unit=Unit.GHz, description="Optimal Readout Frequency"
         ),
     }
 

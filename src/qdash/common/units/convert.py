@@ -36,8 +36,8 @@ _PINT_REPLACEMENTS: Final[tuple[tuple[str, str], ...]] = (
 # Lenient spellings accepted for Qubex params files, which Qubex matches case-insensitively.
 _SCALED_UNITS_BY_KEY: Final[dict[str, Unit]] = {
     **{unit.value.lower(): unit for unit in FREQUENCY_UNITS | TIME_UNITS},
-    "us": Unit.US,
-    "µs": Unit.US,
+    "us": Unit.us,
+    "µs": Unit.us,
 }
 # Logarithmic units convert only to themselves: QDash stores dB without saying whether it is
 # a power ratio (10 log10) or an amplitude ratio (20 log10), so a linear value is ambiguous.
@@ -113,7 +113,7 @@ def _scaled_unit(unit: Unit | str) -> Unit | None:
 
 
 def _qubex_base(unit: Unit) -> Unit:
-    return Unit.GHZ if unit in FREQUENCY_UNITS else Unit.NS
+    return Unit.GHz if unit in FREQUENCY_UNITS else Unit.ns
 
 
 def to_qubex_base(value: float, unit: Unit | str) -> float:

@@ -35,35 +35,35 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RABI_CONTEXT_PARAMETER_UNITS = {
-    "control_amplitude": Unit.AU,
-    "rabi_amplitude": Unit.AU,
-    "rabi_phase": Unit.AU,
-    "rabi_offset": Unit.AU,
-    "rabi_angle": Unit.RAD,
-    "rabi_noise": Unit.AU,
-    "rabi_distance": Unit.AU,
-    "rabi_reference_phase": Unit.AU,
-    "rabi_r2": Unit.NONE,
-    "maximum_rabi_frequency": Unit.MHZ_PER_AU,
+    "control_amplitude": Unit.au,
+    "rabi_amplitude": Unit.au,
+    "rabi_phase": Unit.au,
+    "rabi_offset": Unit.au,
+    "rabi_angle": Unit.rad,
+    "rabi_noise": Unit.au,
+    "rabi_distance": Unit.au,
+    "rabi_reference_phase": Unit.au,
+    "rabi_r2": Unit.none,
+    "maximum_rabi_frequency": Unit.MHz_per_au,
 }
 
 EF_RABI_CONTEXT_PARAMETER_UNITS = {
-    "ef_rabi_amplitude": Unit.AU,
-    "ef_rabi_frequency": Unit.MHZ,
-    "ef_rabi_phase": Unit.AU,
-    "ef_rabi_offset": Unit.AU,
-    "ef_rabi_angle": Unit.RAD,
-    "ef_rabi_noise": Unit.AU,
-    "ef_rabi_distance": Unit.AU,
-    "ef_rabi_reference_phase": Unit.AU,
-    "ef_rabi_r2": Unit.NONE,
+    "ef_rabi_amplitude": Unit.au,
+    "ef_rabi_frequency": Unit.MHz,
+    "ef_rabi_phase": Unit.au,
+    "ef_rabi_offset": Unit.au,
+    "ef_rabi_angle": Unit.rad,
+    "ef_rabi_noise": Unit.au,
+    "ef_rabi_distance": Unit.au,
+    "ef_rabi_reference_phase": Unit.au,
+    "ef_rabi_r2": Unit.none,
 }
 
 
 def readout_duration_run_parameter() -> RunParameterSpec:
     """Declare the shared Qubex readout duration for a measurement task."""
     return RunParameterSpec(
-        unit=Unit.NS,
+        unit=Unit.ns,
         value_type="float",
         default=DEFAULT_READOUT_DURATION,
         description="Readout pulse duration shared by the Qubex calibration session.",
@@ -726,7 +726,7 @@ class QubexTask(BaseTask):
             elif declaration is None:
                 # Deprecated compatibility behavior for legacy declarations.
                 self.input_parameters[param_name] = InputParameterModel(
-                    unit=Unit.NONE,
+                    unit=Unit.none,
                     description=f"Parameter {param_name} not found in DB",
                 )
 

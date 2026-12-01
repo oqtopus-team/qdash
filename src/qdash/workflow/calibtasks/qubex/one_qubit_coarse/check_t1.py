@@ -69,26 +69,26 @@ class CheckT1(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(100), np.log10(500 * 1000), 51),
             description="Time range for T1 time",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.NONE,
+            unit=Unit.none,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for T1 time",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t1": OutputParameterSpec(unit=Unit.US, description="T1 time"),
+        "t1": OutputParameterSpec(unit=Unit.us, description="T1 time"),
     }
 
     @override

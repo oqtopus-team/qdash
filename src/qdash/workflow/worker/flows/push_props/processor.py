@@ -44,7 +44,7 @@ def _process_data(
         field = field_map.get(key)
         if v is not None and field is not None and field != "":
             if field.startswith("t"):
-                v = convert_unit(v, Unit.US, Unit.NS)
+                v = convert_unit(v, Unit.us, Unit.ns)
             setattr(result, field, v)
         if field == "zx90_gate_fidelity" and v is not None and v > 1.0:
             # Ensure fidelity is within [0, 1]

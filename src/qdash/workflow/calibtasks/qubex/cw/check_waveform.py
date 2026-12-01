@@ -39,37 +39,37 @@ class CheckWaveform(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for waveform measurement",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Shot interval for waveform measurement",
         ),
         "readout_amplitude": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="float",
             default=None,
             description="Readout pulse amplitude. Uses qubex default when unset.",
         ),
         "readout_duration": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout pulse duration. Uses qubex default when unset.",
         ),
         "readout_pre_margin": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout pre-margin. Uses qubex default when unset.",
         ),
         "readout_post_margin": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout post-margin. Uses qubex default when unset.",

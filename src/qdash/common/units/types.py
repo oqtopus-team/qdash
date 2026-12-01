@@ -16,35 +16,35 @@ UnitFamily = Literal["frequency", "time"]
 class Unit(StrEnum):
     """A canonical QDash unit label."""
 
-    HZ = "Hz"
-    KHZ = "kHz"
-    MHZ = "MHz"
-    GHZ = "GHz"
-    S = "s"
-    MS = "ms"
+    Hz = "Hz"
+    kHz = "kHz"
+    MHz = "MHz"
+    GHz = "GHz"
+    s = "s"
+    ms = "ms"
     # QDash writes microseconds with Greek mu (U+03BC). Qubex params files use "us" or
     # the micro sign (U+00B5) instead; see ``convert_param_value_for_yaml``.
-    US = "μs"
-    NS = "ns"
-    AU = "a.u."
-    PERCENT = "%"
-    DB = "dB"
-    RAD = "rad"
-    MHZ_PER_AU = "MHz/a.u."
+    us = "μs"
+    ns = "ns"
+    au = "a.u."
+    percent = "%"
+    dB = "dB"
+    rad = "rad"
+    MHz_per_au = "MHz/a.u."
     # QuEL-1 capture delay counts: ``ndelay`` steps of 128 ns and ``word`` steps of 8 ns.
-    NDELAY = "ndelay"
-    WORD = "word"
-    SAMPLES = "samples"
-    NONE = ""
+    ndelay = "ndelay"
+    word = "word"
+    samples = "samples"
+    none = ""
 
 
-FREQUENCY_UNITS: Final[frozenset[Unit]] = frozenset({Unit.HZ, Unit.KHZ, Unit.MHZ, Unit.GHZ})
-TIME_UNITS: Final[frozenset[Unit]] = frozenset({Unit.S, Unit.MS, Unit.US, Unit.NS})
+FREQUENCY_UNITS: Final[frozenset[Unit]] = frozenset({Unit.Hz, Unit.kHz, Unit.MHz, Unit.GHz})
+TIME_UNITS: Final[frozenset[Unit]] = frozenset({Unit.s, Unit.ms, Unit.us, Unit.ns})
 
 # Spellings other than the canonical value that name the same unit.
 _UNIT_ALIASES: Final[dict[str, Unit]] = {
-    "us": Unit.US,
-    "µs": Unit.US,
+    "us": Unit.us,
+    "µs": Unit.us,
 }
 
 

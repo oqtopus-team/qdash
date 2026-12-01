@@ -96,46 +96,46 @@ class CheckGEFRelaxation(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated GE control frequency",
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
             fallback_parameter_names=("ef_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated EF control frequency",
         ),
         "readout_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated readout frequency",
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             less_than_or_equal=1,
             description="Calibrated readout amplitude",
         ),
         "pi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             description="Calibrated GE pi-pulse amplitude",
         ),
         "pi_duration": InputParameterSpec.required_database(
             parameter_aliases=("pi_length",),
-            unit=Unit.NS,
+            unit=Unit.ns,
             greater_than=0,
             description="Calibrated GE pi-pulse duration",
         ),
         "ef_pi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             description="Calibrated EF pi-pulse amplitude",
         ),
         "ef_pi_duration": InputParameterSpec.required_database(
-            unit=Unit.NS,
+            unit=Unit.ns,
             greater_than=0,
             description="Calibrated EF pi-pulse duration",
         ),
@@ -143,25 +143,25 @@ class CheckGEFRelaxation(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(200.0), np.log10(200_000.0), 18),
             description="Positive GEF relaxation delays; zero is added automatically",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_MEASUREMENT_SHOTS,
             description="Shots for each GEF population measurement",
         ),
         "calibration_shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_CALIBRATION_SHOTS,
             description="Shots for each shared GEF calibration configuration",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
@@ -169,15 +169,15 @@ class CheckGEFRelaxation(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "t1": OutputParameterSpec(
-            unit=Unit.US,
+            unit=Unit.us,
             description="Directional e-to-g relaxation time from the GEF model",
         ),
         "t1_fe": OutputParameterSpec(
-            unit=Unit.US,
+            unit=Unit.us,
             description="Inverse direct f-to-e transition rate",
         ),
         "t1_fg": OutputParameterSpec(
-            unit=Unit.US,
+            unit=Unit.us,
             description="Inverse direct f-to-g transition rate",
         ),
     }

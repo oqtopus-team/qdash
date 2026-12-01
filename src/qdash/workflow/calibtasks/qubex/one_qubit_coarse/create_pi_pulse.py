@@ -64,25 +64,25 @@ class CreatePIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "pi_duration": RunParameterSpec(
-            unit=Unit.NS, value_type="int", default=PI_DURATION, description="PI pulse duration"
+            unit=Unit.ns, value_type="int", default=PI_DURATION, description="PI pulse duration"
         ),
         "shots": RunParameterSpec(
-            unit=Unit.NONE,
+            unit=Unit.none,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for calibration",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for calibration",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "pi_amplitude": OutputParameterSpec(unit=Unit.NONE, description="PI pulse amplitude"),
+        "pi_amplitude": OutputParameterSpec(unit=Unit.none, description="PI pulse amplitude"),
         "pi_duration": OutputParameterSpec(
-            default=None, unit=Unit.NS, description="PI pulse duration"
+            default=None, unit=Unit.ns, description="PI pulse duration"
         ),
     }
 

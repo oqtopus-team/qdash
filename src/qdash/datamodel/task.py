@@ -107,7 +107,7 @@ class TaskDocumentation(BaseModel):
 class ParameterSpec(BaseModel):
     """Common metadata declared for a task parameter."""
 
-    unit: Unit = Unit.NONE
+    unit: Unit = Unit.none
     value_type: str = "float"
     description: str = ""
     ui_group: str = ""

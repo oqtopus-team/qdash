@@ -48,19 +48,19 @@ class FakeBringUp(FakeTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHZ, description="Qubit frequency of the simulated device"
+            unit=Unit.GHz, description="Qubit frequency of the simulated device"
         ),
         "resonator_frequency": OutputParameterSpec(
-            unit=Unit.GHZ, description="Readout resonator frequency of the simulated device"
+            unit=Unit.GHz, description="Readout resonator frequency of the simulated device"
         ),
         "readout_frequency": OutputParameterSpec(
-            unit=Unit.GHZ, description="Readout frequency, equal to the resonator frequency"
+            unit=Unit.GHz, description="Readout frequency, equal to the resonator frequency"
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit=Unit.AU, description="Readout amplitude the simulator expects"
+            unit=Unit.au, description="Readout amplitude the simulator expects"
         ),
         "control_amplitude": OutputParameterSpec(
-            unit=Unit.AU, description="Control amplitude the simulator expects"
+            unit=Unit.au, description="Control amplitude the simulator expects"
         ),
     }
 

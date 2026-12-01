@@ -66,26 +66,26 @@ class CheckAdaptiveChevron(QubexTask):
         "coarse_control_amplitude": InputParameterSpec.required_database(
             greater_than_or_equal=CONTROL_AMPLITUDE_MIN,
             less_than_or_equal=CONTROL_AMPLITUDE_MAX,
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Coarse control pulse amplitude",
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS // 4,
             description="Number of shots for adaptive chevron search and final sweeps",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
         "minimum_peak_background_rms_ratio": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="float",
             default=DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             description="Minimum final peak/background RMS ratio required to accept the result",
@@ -93,7 +93,7 @@ class CheckAdaptiveChevron(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             description="Qubit bare frequency estimated by adaptive Chevron analysis",
             publish_targets=(
                 "qubit_frequency",
@@ -101,7 +101,7 @@ class CheckAdaptiveChevron(QubexTask):
             ),
         ),
         "control_amplitude": OutputParameterSpec(
-            unit=Unit.AU, description="Control pulse amplitude estimated by adaptive Chevron"
+            unit=Unit.au, description="Control pulse amplitude estimated by adaptive Chevron"
         ),
     }
 

@@ -154,7 +154,7 @@ class CheckRabi(QubexTask):
             default=DEFAULT_CONTROL_AMPLITUDE,
             greater_than=CONTROL_AMPLITUDE_MIN,
             less_than=CONTROL_AMPLITUDE_MAX,
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Control pulse amplitude",
         ),
         "readout_frequency": InputParameterSpec.required_database(
@@ -162,26 +162,26 @@ class CheckRabi(QubexTask):
         ),
         "readout_amplitude": InputParameterSpec.database_or_default(
             default=DEFAULT_READOUT_AMPLITUDE,
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Readout amplitude",
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="range",
             default=(0, 401, 8),
             description="Time range for Rabi oscillation",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -189,25 +189,25 @@ class CheckRabi(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "rabi_amplitude": OutputParameterSpec(
-            unit=Unit.AU, description="Rabi oscillation amplitude"
+            unit=Unit.au, description="Rabi oscillation amplitude"
         ),
         "rabi_frequency": OutputParameterSpec(
-            unit=Unit.MHZ, description="Rabi oscillation frequency"
+            unit=Unit.MHz, description="Rabi oscillation frequency"
         ),
-        "rabi_phase": OutputParameterSpec(unit=Unit.AU, description="Rabi oscillation phase"),
-        "rabi_offset": OutputParameterSpec(unit=Unit.AU, description="Rabi oscillation offset"),
-        "rabi_angle": OutputParameterSpec(unit=Unit.RAD, description="Rabi angle (in radians)"),
-        "rabi_noise": OutputParameterSpec(unit=Unit.AU, description="Rabi oscillation noise"),
-        "rabi_distance": OutputParameterSpec(unit=Unit.AU, description="Rabi distance"),
+        "rabi_phase": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation phase"),
+        "rabi_offset": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation offset"),
+        "rabi_angle": OutputParameterSpec(unit=Unit.rad, description="Rabi angle (in radians)"),
+        "rabi_noise": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation noise"),
+        "rabi_distance": OutputParameterSpec(unit=Unit.au, description="Rabi distance"),
         "rabi_reference_phase": OutputParameterSpec(
-            unit=Unit.AU, description="Rabi reference phase"
+            unit=Unit.au, description="Rabi reference phase"
         ),
-        "rabi_r2": OutputParameterSpec(unit=Unit.NONE, description="Rabi fit R²"),
+        "rabi_r2": OutputParameterSpec(unit=Unit.none, description="Rabi fit R²"),
         "control_amplitude": OutputParameterSpec(
-            unit=Unit.AU, description="Control pulse amplitude"
+            unit=Unit.au, description="Control pulse amplitude"
         ),
         "maximum_rabi_frequency": OutputParameterSpec(
-            unit=Unit.MHZ_PER_AU, description="Maximum Rabi frequency per unit control amplitude"
+            unit=Unit.MHz_per_au, description="Maximum Rabi frequency per unit control amplitude"
         ),
     }
 

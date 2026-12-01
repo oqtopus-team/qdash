@@ -95,29 +95,29 @@ class CheckQuantumEfficiency(QubexTask):
         **required_rabi_normalization_inputs(),
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated GE control frequency",
         ),
         "readout_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             greater_than=0,
             description="Calibrated readout frequency",
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             less_than_or_equal=1,
             description="Calibrated readout amplitude",
         ),
         "hpi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.AU,
+            unit=Unit.au,
             greater_than=0,
             description="Calibrated half-pi pulse amplitude",
         ),
         "hpi_duration": InputParameterSpec.required_database(
-            unit=Unit.NS,
+            unit=Unit.ns,
             greater_than=0,
             description="Calibrated half-pi pulse duration",
         ),
@@ -125,7 +125,7 @@ class CheckQuantumEfficiency(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "amplitude_range": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="list",
             default=None,
             description=(
@@ -134,13 +134,13 @@ class CheckQuantumEfficiency(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Shots per Ramsey phase and readout-state measurement",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
@@ -148,7 +148,7 @@ class CheckQuantumEfficiency(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "quantum_efficiency": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Fit-based readout-chain quantum efficiency",
         ),
     }

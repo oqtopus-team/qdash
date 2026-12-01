@@ -70,25 +70,25 @@ class CheckRamsey(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning": RunParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             value_type="float",
             default=0.001,
             description="Detuning for Ramsey oscillation",
         ),
         "time_range": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 10001, 100),
             description="Time range for Rabi oscillation",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -96,17 +96,17 @@ class CheckRamsey(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "ramsey_frequency": OutputParameterSpec(
-            unit=Unit.MHZ, description="Ramsey oscillation frequency"
+            unit=Unit.MHz, description="Ramsey oscillation frequency"
         ),
         "qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHZ,
+            unit=Unit.GHz,
             description="Qubit bare frequency",
             publish_targets=(
                 "qubit_frequency",
                 "control_frequency",
             ),
         ),
-        "t2_star": OutputParameterSpec(unit=Unit.US, description="T2* time"),
+        "t2_star": OutputParameterSpec(unit=Unit.us, description="T2* time"),
     }
 
     def make_figure(self, result_x: Any, result_y: Any, label: str) -> go.Figure:

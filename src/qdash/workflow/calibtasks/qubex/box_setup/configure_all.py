@@ -46,7 +46,7 @@ class ConfigureAll(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "mux_ids": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="list",
             default=[],
             description="List of MUX IDs to configure",

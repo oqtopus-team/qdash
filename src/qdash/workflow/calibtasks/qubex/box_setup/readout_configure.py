@@ -24,7 +24,7 @@ class ReadoutConfigure(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "qubits": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="list",
             default=[],
             description="List of muxes to update readout settings",

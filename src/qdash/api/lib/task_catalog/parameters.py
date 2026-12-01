@@ -12,7 +12,8 @@ Only the forms below are understood; anything else is skipped:
   duration parameter.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
-- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.common.units.Unit`` member.
+- ``unit=Unit.<MEMBER>`` or ``unit=units.<MEMBER>`` publishes the value of that
+  ``qdash.common.units.Unit`` member; the module re-exports every member by name.
 
 Keyword values are read with ``ast.literal_eval`` and, failing that, with the
 restricted evaluator in ``expressions`` against the module constants. A value
@@ -40,17 +41,18 @@ if TYPE_CHECKING:
 ParameterMetadata = dict[str, dict[str, object]]
 
 RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
-    "control_amplitude": Unit.AU,
-    "rabi_amplitude": Unit.AU,
-    "rabi_phase": Unit.AU,
-    "rabi_offset": Unit.AU,
-    "rabi_angle": Unit.RAD,
-    "rabi_noise": Unit.AU,
-    "rabi_distance": Unit.AU,
-    "rabi_reference_phase": Unit.AU,
-    "rabi_r2": Unit.NONE,
-    "maximum_rabi_frequency": Unit.MHZ_PER_AU,
+    "control_amplitude": Unit.au,
+    "rabi_amplitude": Unit.au,
+    "rabi_phase": Unit.au,
+    "rabi_offset": Unit.au,
+    "rabi_angle": Unit.rad,
+    "rabi_noise": Unit.au,
+    "rabi_distance": Unit.au,
+    "rabi_reference_phase": Unit.au,
+    "rabi_r2": Unit.none,
+    "maximum_rabi_frequency": Unit.MHz_per_au,
 }
+_UNIT_NAMESPACES: Final = frozenset({Unit.__name__, "units"})
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
 RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
 READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
@@ -198,7 +200,7 @@ def _parameter_entry(node: ast.expr, namespace: Mapping[str, object]) -> dict[st
 def _constructor_defaults(func: ast.expr) -> dict[str, object]:
     if isinstance(func, ast.Name) and func.id == READOUT_DURATION_HELPER:
         return {
-            "unit": Unit.NS.value,
+            "unit": Unit.ns.value,
             "value_type": "float",
             "default_value": DEFAULT_READOUT_DURATION,
             "description": "Readout pulse duration shared by the Qubex calibration session.",
@@ -230,7 +232,7 @@ def _apply_keyword(
 
 
 def _unit_member(node: ast.Attribute) -> Unit | None:
-    """Return the ``Unit`` member a ``Unit.<MEMBER>`` expression names, if any."""
-    if not isinstance(node.value, ast.Name) or node.value.id != Unit.__name__:
+    """Return the member a ``Unit.<MEMBER>`` or ``units.<MEMBER>`` expression names, if any."""
+    if not isinstance(node.value, ast.Name) or node.value.id not in _UNIT_NAMESPACES:
         return None
     return Unit.__members__.get(node.attr)

@@ -47,38 +47,38 @@ class Check2QGateCoherenceLimit(QubexTask):
             default=0,
             parameter_name="t1_average",
             qid_role="control",
-            unit=Unit.US,
+            unit=Unit.us,
         ),
         "control_t2_echo_average": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="t2_echo_average",
             qid_role="control",
-            unit=Unit.US,
+            unit=Unit.us,
         ),
         "target_t1_average": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="t1_average",
             qid_role="target",
-            unit=Unit.US,
+            unit=Unit.us,
         ),
         "target_t2_echo_average": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="t2_echo_average",
             qid_role="target",
-            unit=Unit.US,
+            unit=Unit.us,
         ),
         "zx90_gate_time": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="zx90_gate_time",
             qid_role="coupling",
-            unit=Unit.NS,
+            unit=Unit.ns,
         ),
     }
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "two_qubit_gate_coherence_limit": OutputParameterSpec(
             qid_role="coupling",
-            unit=Unit.AU,
+            unit=Unit.au,
             description="2Q gate coherence limit fidelity",
         ),
     }

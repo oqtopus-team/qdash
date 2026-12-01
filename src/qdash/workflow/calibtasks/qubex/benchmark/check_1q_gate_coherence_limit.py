@@ -47,7 +47,7 @@ class Check1QGateCoherenceLimit(QubexTask):
 
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "drag_hpi_duration": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=16,
             description="DRAG half-pi pulse duration",
@@ -56,7 +56,7 @@ class Check1QGateCoherenceLimit(QubexTask):
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "one_qubit_gate_coherence_limit": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="1Q gate coherence limit fidelity",
         ),
     }

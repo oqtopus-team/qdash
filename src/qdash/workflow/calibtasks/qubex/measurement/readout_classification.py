@@ -73,13 +73,13 @@ class ReadoutClassification(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -87,15 +87,15 @@ class ReadoutClassification(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "average_readout_fidelity": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Average readout fidelity",
         ),
         "readout_fidelity_0": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Readout fidelity with preparation state 0",
         ),
         "readout_fidelity_1": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Readout fidelity with preparation state 1",
         ),
     }

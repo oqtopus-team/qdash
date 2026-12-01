@@ -60,30 +60,30 @@ class CheckThermalExcitation(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
-        "hpi_duration": InputParameterSpec.required_database(unit=Unit.NS),
-        "ef_pi_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
-        "ef_pi_duration": InputParameterSpec.required_database(unit=Unit.NS),
-        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.AU),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "ef_pi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "ef_pi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHZ
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=1024 * DEFAULT_SHOTS,
             description="Shots per thermal-excitation sequence",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
@@ -91,7 +91,7 @@ class CheckThermalExcitation(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "thermal_excitation_probability": OutputParameterSpec(
-            unit=Unit.AU, description="Estimated thermal excitation probability"
+            unit=Unit.au, description="Estimated thermal excitation probability"
         ),
     }
 

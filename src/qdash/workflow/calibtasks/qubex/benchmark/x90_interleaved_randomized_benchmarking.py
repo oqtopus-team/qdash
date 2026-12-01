@@ -64,19 +64,19 @@ class X90InterleavedRandomizedBenchmarking(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "n_trials": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=10,
             description="Number of trials",
         ),
         "shots": RunParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit=Unit.NS,
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -84,11 +84,11 @@ class X90InterleavedRandomizedBenchmarking(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "x90_gate_fidelity": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="X90 gate fidelity",
         ),
         "x90_depolarizing_rate": OutputParameterSpec(
-            unit=Unit.AU,
+            unit=Unit.au,
             description="Depolarization error of the X90 gate",
         ),
     }
