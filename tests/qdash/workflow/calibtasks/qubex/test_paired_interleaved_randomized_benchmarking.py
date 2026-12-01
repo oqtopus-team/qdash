@@ -1,11 +1,9 @@
 """Tests for paired IRB task parameters, artifacts, and fidelity outputs."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -36,30 +34,9 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def experiment() -> Any:
-    targets = {
-        "Q00": SimpleNamespace(frequency=5.0),
-        "readout-Q00": SimpleNamespace(frequency=7.0),
-    }
-
-    @contextmanager
-    def modified_frequencies(overrides: dict[str, float]) -> Iterator[None]:
-        originals = {label: targets[label].frequency for label in overrides}
-        try:
-            for label, frequency in overrides.items():
-                targets[label].frequency = frequency
-            yield
-        finally:
-            for label, frequency in originals.items():
-                targets[label].frequency = frequency
-
     return SimpleNamespace(
         get_qubit_label=lambda qid: f"Q{qid:02d}",
-        experiment_system=SimpleNamespace(
-            resolve_ge_label=lambda label: label,
-            resolve_read_label=lambda label: f"readout-{label}",
-            get_target=targets.__getitem__,
-        ),
-        modified_frequencies=Mock(side_effect=modified_frequencies),
+        modified_frequencies=Mock(),
         params=SimpleNamespace(readout_amplitude={}),
         drag_hpi_pulse={"Q00": object(), "Q01": object()},
         drag_pi_pulse={"Q00": object()},
@@ -191,53 +168,32 @@ def test_paired_irb_uses_calibrated_pulses_and_publishes_v2_fidelity(
 
 
 @pytest.mark.parametrize(
-    ("task_class", "control", "readout", "overrides", "fails"),
+    ("task_class", "control", "readout", "fails"),
     [
-        (X90InterleavedRandomizedBenchmarkingV2, 5.1, 7.0, {"Q00": 5.1}, False),
-        (X180InterleavedRandomizedBenchmarkingV2, 5.0, 7.1, {"readout-Q00": 7.1}, False),
-        (
-            X180InterleavedRandomizedBenchmarkingV2,
-            5.1,
-            7.1,
-            {"Q00": 5.1, "readout-Q00": 7.1},
-            True,
-        ),
+        (X90InterleavedRandomizedBenchmarkingV2, 5.1, 7.0, False),
+        (X180InterleavedRandomizedBenchmarkingV2, 5.0, 7.1, False),
+        (X180InterleavedRandomizedBenchmarkingV2, 5.1, 7.1, True),
     ],
 )
-def test_paired_irb_scopes_frequency_changes_to_pulse_generation_and_acquisition(
+def test_paired_irb_scopes_readout_amplitude_and_uses_session_frequencies(
     experiment: Any,
     backend: "QubexBackend",
     monkeypatch: pytest.MonkeyPatch,
     task_class: type[irb.PairedIRBTask],
     control: float,
     readout: float,
-    overrides: dict[str, float],
     fails: bool,
 ) -> None:
     task = task_class()
     _set_single_qubit_inputs(task, control, readout)
     experiment.params.readout_amplitude["Q00"] = 0.12
-    system = experiment.experiment_system
-
-    def frequencies() -> tuple[float, float]:
-        return system.get_target("Q00").frequency, system.get_target("readout-Q00").frequency
-
-    def pulse(label: str) -> object:
-        assert label == "Q00"
-        assert frequencies() == (control, readout)
-        return object()
 
     def acquire(*args: Any, **kwargs: Any) -> Result:
-        assert frequencies() == (control, readout)
         assert experiment.params.readout_amplitude["Q00"] == 0.2
         if fails:
             raise RuntimeError("measurement failed")
         return _result("Q00")
 
-    experiment.drag_hpi_pulse = MagicMock()
-    experiment.drag_hpi_pulse.__getitem__.side_effect = pulse
-    experiment.drag_pi_pulse = MagicMock()
-    experiment.drag_pi_pulse.__getitem__.side_effect = pulse
     paired_irb = Mock(side_effect=acquire)
     monkeypatch.setattr(irb, "paired_interleaved_randomized_benchmarking", paired_irb)
 
@@ -247,9 +203,9 @@ def test_paired_irb_scopes_frequency_changes_to_pulse_generation_and_acquisition
     else:
         task.run(backend, "0")
 
-    experiment.modified_frequencies.assert_called_once_with(overrides)
+    # Frequencies come from the active Qubex session, matching existing RB/IRB tasks.
+    experiment.modified_frequencies.assert_not_called()
     paired_irb.assert_called_once()
-    assert frequencies() == (5.0, 7.0)
     assert experiment.params.readout_amplitude["Q00"] == 0.12
 
 

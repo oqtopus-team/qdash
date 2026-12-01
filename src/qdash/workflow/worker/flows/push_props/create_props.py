@@ -24,26 +24,14 @@ qubit_field_map = {
     "t2_star": "t2_star",
     "average_readout_fidelity": "average_readout_fidelity",
     "x90_gate_fidelity": "x90_gate_fidelity",
-    "x90_gate_fidelity_v2": "x90_gate_fidelity_v2",
     "x180_gate_fidelity": "x180_gate_fidelity",
-    "x180_gate_fidelity_v2": "x180_gate_fidelity_v2",
 }
 
 coupling_field_map = {
     "static_zz_interaction": "static_zz_interaction",
     "qubit_qubit_coupling_strength": "qubit_qubit_coupling_strength",
     "zx90_gate_fidelity": "zx90_gate_fidelity",
-    "zx90_gate_fidelity_v2": "zx90_gate_fidelity_v2",
     "bell_state_fidelity": "bell_state_fidelity",
-}
-
-_IRB_FIDELITY_FIELDS = {
-    "x90_gate_fidelity",
-    "x90_gate_fidelity_v2",
-    "x180_gate_fidelity",
-    "x180_gate_fidelity_v2",
-    "zx90_gate_fidelity",
-    "zx90_gate_fidelity_v2",
 }
 
 
@@ -80,11 +68,19 @@ def merge_properties(
 
     for qid, qubit in chip_props.qubits.items():
         for field, value in qubit.model_dump(exclude_none=True).items():
-            if field not in _IRB_FIDELITY_FIELDS or value <= 1.0:
+            if (field == "x90_gate_fidelity" and value > 1.0) or (
+                field == "x180_gate_fidelity" and value > 1.0
+            ):
+                update_if_different(field, qid, None)
+            # elif field == "qubit_frequency":
+            #     continue
+            else:
                 update_if_different(field, qid, value)
     for cid, coupling in chip_props.couplings.items():
         for field, value in coupling.model_dump(exclude_none=True).items():
-            if field not in _IRB_FIDELITY_FIELDS or value <= 1.0:
+            if field == "zx90_gate_fidelity" and (value > 1.0):
+                update_if_different(field, cid, None)
+            else:
                 update_if_different(field, cid, value)
     return base_props
 

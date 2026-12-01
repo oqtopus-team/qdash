@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -98,42 +97,26 @@ class PairedIRBTask(QubexTask):
     ) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        system = exp.experiment_system
-        requested_frequencies = {
-            system.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-            system.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-        }
-        frequency_overrides = {
-            target: frequency
-            for target, frequency in requested_frequencies.items()
-            if not math.isclose(
-                frequency, system.get_target(target).frequency, rel_tol=0.0, abs_tol=1e-9
-            )
-        }
         readout_amplitude = self._get_readout_amplitude_value()
         readout_amplitudes = exp.params.readout_amplitude
         original_readout_amplitude = readout_amplitudes.get(label)
-        frequencies = (
-            exp.modified_frequencies(frequency_overrides) if frequency_overrides else nullcontext()
-        )
-        with frequencies:
-            readout_amplitudes[label] = readout_amplitude
-            try:
-                hpi = exp.drag_hpi_pulse[label]
-                return self._run_paired_irb(
-                    backend,
-                    exp,
-                    qid,
-                    label,
-                    interleaved_clifford=gate,
-                    interleaved_waveform=hpi if gate == "X90" else exp.drag_pi_pulse[label],
-                    x90={label: hpi},
-                )
-            finally:
-                if original_readout_amplitude is None:
-                    readout_amplitudes.pop(label, None)
-                else:
-                    readout_amplitudes[label] = original_readout_amplitude
+        readout_amplitudes[label] = readout_amplitude
+        try:
+            hpi = exp.drag_hpi_pulse[label]
+            return self._run_paired_irb(
+                backend,
+                exp,
+                qid,
+                label,
+                interleaved_clifford=gate,
+                interleaved_waveform=hpi if gate == "X90" else exp.drag_pi_pulse[label],
+                x90={label: hpi},
+            )
+        finally:
+            if original_readout_amplitude is None:
+                readout_amplitudes.pop(label, None)
+            else:
+                readout_amplitudes[label] = original_readout_amplitude
 
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         raw: _PairedIRBRunResult = run_result.raw_result

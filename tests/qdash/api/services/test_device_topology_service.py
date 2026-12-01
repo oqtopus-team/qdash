@@ -99,6 +99,26 @@ def test_build_couplings_uses_fresh_v2_fidelity_by_default(
     assert result.fidelity == expected
 
 
+@pytest.mark.parametrize("invalid_v2", [float("nan"), 1.1, -0.1])
+def test_build_couplings_falls_back_to_v1_when_v2_fidelity_is_invalid(
+    invalid_v2: float,
+) -> None:
+    request = DeviceTopologyRequest(qubits=["0", "1"])
+    timestamp = now()
+    coupling = SimpleNamespace(
+        data={
+            "zx90_gate_fidelity": {"value": 0.95, "calibrated_at": timestamp},
+            "zx90_gate_fidelity_v2": {"value": invalid_v2, "calibrated_at": timestamp},
+        }
+    )
+
+    [result] = _service()._build_couplings(
+        request, {"Q00-Q01": {}}, {"0-1": coupling}, _topology(), {"0": 0, "1": 1}
+    )
+
+    assert result.fidelity == 0.95
+
+
 def test_condition_accepts_camel_case_cr_direction() -> None:
     condition = Condition.model_validate(_condition_payload(crDirection="forward"))
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -77,7 +78,8 @@ def _get_gate_fidelity(
     metrics = (condition.metric,) if condition.metric else (f"{legacy_metric}_v2", legacy_metric)
     for metric in metrics:
         value = _get_calibrated_value(data.get(metric, {}), condition.is_within_24h)
-        if value is not None:
+        # Skip invalid fidelities so a bad v2 value falls back to a valid v1 value.
+        if value is not None and math.isfinite(value) and 0.0 <= value <= 1.0:
             return value
     return 0.25
 
