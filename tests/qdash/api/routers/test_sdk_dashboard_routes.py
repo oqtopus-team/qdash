@@ -7,7 +7,7 @@ version guards are the server's own.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,6 +24,7 @@ from qdash.sdk import (
     Script,
 )
 from qdash.sdk._generated._authoring import MetricScriptEvaluateRequest
+from tests.qdash.api._sdk_client import sdk_http_client
 from tests.qdash.api.routers.test_dashboard import (
     PROJECT,
     _create_project_member,
@@ -34,7 +35,6 @@ from tests.qdash.api.routers.test_metric_script import _seed_chip
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import httpx
     from fastapi.testclient import TestClient
 
 COLLISION_GRID = ("Type0A", "Type0B", "Type1A", "Type3A")
@@ -50,8 +50,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> None:
 def _session(test_client: TestClient, headers: dict[str, str], project_id: str = PROJECT) -> QDash:
     token = headers["Authorization"].removeprefix("Bearer ")
     config = QDashConfig(base_url="http://testserver", api_token=token, project_id=project_id)
-    # TestClient is an httpx.Client that answers from the app in process.
-    return QDash(config, http_client=cast("httpx.Client", test_client))
+    return QDash(config, http_client=sdk_http_client(test_client))
 
 
 def _pins(script_id: str) -> dict[str, list[int]]:

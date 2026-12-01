@@ -140,9 +140,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=custom_generate_unique_id,
         separate_input_output_schemas=False,
         lifespan=lifespan,
-        root_path="/api",
         swagger_ui_parameters={"defaultModelsExpandDepth": -1},
     )
+    # FastAPI deprecated the ``root_path`` constructor argument, but ``__call__`` still
+    # injects ``app.root_path`` into every scope. Assigning it keeps the /api prefix for
+    # every server launcher (uvicorn, gunicorn, TestClient) without per-command flags.
+    app.root_path = "/api"
 
     app_settings = settings or get_settings()
     app.add_middleware(

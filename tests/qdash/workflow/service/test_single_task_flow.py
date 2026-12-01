@@ -349,10 +349,6 @@ def test_single_task_executor_resolves_one_writeback_control(
             "reconfigure": True,
             "task_run_parameters": {"Configure": {"update_calibration_parameters": True}},
         },
-        {
-            "persist_output_parameters": True,
-            "parameter_overrides": {"update_calibration_parameters": False},
-        },
         # Without a top-level control, nested values must agree across executed calls.
         {
             "reconfigure": True,
@@ -384,6 +380,31 @@ def test_single_task_executor_rejects_conflicts_before_hardware(sessions, reques
         )
 
     # No calibration session, hence no hardware connection or lock, was created.
+    assert sessions.instances == []
+
+
+def test_single_task_executor_rejects_legacy_alias_conflicting_with_nested_value(sessions):
+    from qdash.workflow.service.single_task_flow import single_task_executor
+
+    request_fields: dict[str, Any] = {
+        "persist_output_parameters": True,
+        "parameter_overrides": {"update_calibration_parameters": False},
+    }
+    # The legacy alias resolves on its own, so it warns before the nested conflict raises.
+    with (
+        pytest.warns(DeprecationWarning, match="persist_output_parameters"),
+        pytest.raises(ValueError, match="update_calibration_parameters"),
+    ):
+        single_task_executor(
+            username="alice",
+            chip_id="chip-1",
+            qid="0",
+            task_name="CheckRabi",
+            project_id="project-1",
+            backend_name="fake",
+            **request_fields,
+        )
+
     assert sessions.instances == []
 
 
