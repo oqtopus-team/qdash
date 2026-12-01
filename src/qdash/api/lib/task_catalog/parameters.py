@@ -72,6 +72,11 @@ READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
 INPUTS_BUILDER: Final = "inputs"
 OUTPUTS_BUILDER: Final = "outputs"
 INPUT_OVERRIDE_KEYS: Final = InputOverrides.__optional_keys__
+SPEC_CLASS_SUFFIX: Final = "ParameterSpec"
+_SHARED_MODIFIER_FIELDS: Final[dict[str, str]] = {
+    "role": "qid_role",
+    "with_description": "description",
+}
 _INPUT_RESOLUTION_MODIFIERS: Final[dict[str, str]] = {
     "required": "database_required",
     "optional": "database_optional",
@@ -189,7 +194,7 @@ def extract_parameter_metadata(
         if keyword.arg is None:
             parameters.update(expand_rabi_normalization_inputs(keyword.value))
             continue
-        if _reference_chain(keyword.value)[0] is None:
+        if _is_spec_factory_call(keyword.value) or _reference_chain(keyword.value)[0] is None:
             metadata = _parameter_entry(keyword.value, namespace)
         else:
             # An unresolved ``<alias>.<name>`` reference is skipped, not read as a spec call.
@@ -214,6 +219,22 @@ def _is_builder_call(node: ast.expr | None, builder: str) -> TypeGuard[ast.Call]
 
 
 Reference = tuple[dict[str, object], list[ast.Call]]
+
+
+def _is_spec_factory_call(node: ast.expr) -> bool:
+    """Return whether ``node`` calls a spec factory, such as ``task.InputParameterSpec.default_only``.
+
+    A qualified spec class otherwise has the ``<alias>.<name>.<modifier>(...)`` shape of a
+    registry reference.
+    """
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return False
+    if node.func.attr not in FACTORY_METADATA:
+        return False
+    owner = node.func.value
+    if isinstance(owner, ast.Name):
+        return owner.id.endswith(SPEC_CLASS_SUFFIX)
+    return isinstance(owner, ast.Attribute) and owner.attr.endswith(SPEC_CLASS_SUFFIX)
 
 
 def _reference_chain(node: ast.expr) -> tuple[ast.Attribute | None, list[ast.Call]]:
@@ -256,14 +277,26 @@ def _input_from_definition(
         if method in _INPUT_RESOLUTION_MODIFIERS:
             if not _apply_resolution(metadata, method, call, namespace):
                 return None
-        elif method in {"role", "with_description"} and len(call.args) == 1 and not call.keywords:
-            field = "qid_role" if method == "role" else "description"
-            _apply_keyword(metadata, ast.keyword(arg=field, value=call.args[0]), namespace)
+        elif method in _SHARED_MODIFIER_FIELDS:
+            field = _SHARED_MODIFIER_FIELDS[method]
+            value = _single_argument(call, field)
+            if value is None:
+                return None
+            _apply_keyword(metadata, ast.keyword(arg=field, value=value), namespace)
         else:
             return None
     if key != definition["name"]:
         metadata["parameter_name"] = definition["name"]
     return metadata
+
+
+def _single_argument(call: ast.Call, keyword: str) -> ast.expr | None:
+    """Return the one argument of ``call``, passed positionally or as ``keyword``."""
+    if len(call.args) == 1 and not call.keywords:
+        return call.args[0]
+    if not call.args and len(call.keywords) == 1 and call.keywords[0].arg == keyword:
+        return call.keywords[0].value
+    return None
 
 
 def _apply_resolution(

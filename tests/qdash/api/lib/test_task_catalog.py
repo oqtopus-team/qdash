@@ -848,3 +848,67 @@ def test_unreadable_fallback_defaults_are_omitted(tmp_path: Path) -> None:
         "unit": "GHz",
         "description": "Frequency",
     }
+
+
+def _extract_registry_inputs(tmp_path: Path, entries: str) -> dict[str, dict[str, object]]:
+    root, _ = _registry_tree(tmp_path)
+    task = _write(
+        tmp_path / "tasks/qubex/entries_task.py",
+        "import qdash.datamodel.task as task\n"
+        "from qdash.workflow.calibtasks.qubex import params\n\n"
+        "class EntriesTask:\n"
+        '    name = "EntriesTask"\n'
+        f"    input_spec = inputs({entries})\n",
+    )
+    result = extract_tasks_from_source(
+        task.read_text(), "entries_task.py", ConstantCollector(import_roots=(root,)), origin=task
+    )
+    return result.tasks[0].input_parameters
+
+
+def test_qualified_spec_factories_are_read_and_unresolved_references_skipped(
+    tmp_path: Path,
+) -> None:
+    parameters = _extract_registry_inputs(
+        tmp_path,
+        "shots=task.InputParameterSpec.default_only(default=1024),"
+        "unknown=unknown_params.qubit_frequency,"
+        "unknown_chain=unknown_params.qubit_frequency.optional(),"
+        "missing=params.nonexistent",
+    )
+
+    assert parameters == {
+        "shots": {"resolution": "default_only", "user_override": "allowed", "default_value": 1024}
+    }
+
+
+@pytest.mark.parametrize(
+    "modifiers",
+    [
+        '.role("control").with_description("Local")',
+        '.role(qid_role="control").with_description(description="Local")',
+    ],
+)
+def test_shared_modifiers_accept_positional_or_keyword_arguments(
+    tmp_path: Path, modifiers: str
+) -> None:
+    parameters = _extract_registry_inputs(tmp_path, f"local=params.qubit_frequency{modifiers}")
+
+    assert parameters["local"]["qid_role"] == "control"
+    assert parameters["local"]["description"] == "Local"
+
+
+@pytest.mark.parametrize(
+    "modifier",
+    [
+        ".role()",
+        '.role("control", qid_role="control")',
+        '.role(other="control")',
+        '.with_description(text="Local")',
+        '.with_description("Local", "Extra")',
+    ],
+)
+def test_shared_modifiers_with_invalid_arguments_skip_the_input(
+    tmp_path: Path, modifier: str
+) -> None:
+    assert _extract_registry_inputs(tmp_path, f"local=params.qubit_frequency{modifier}") == {}
