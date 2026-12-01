@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { fastForks } from "vitest-pool-fastforks";
 
 export default defineConfig({
   plugins: [react()],
@@ -7,6 +8,9 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   test: {
+    // Vitest runs in CI must use the fast pool; local runs on an older Node.js fall back to
+    // forks. Other config loaders such as knip do not set VITEST, so they never throw.
+    pool: fastForks({ fallback: process.env.VITEST && process.env.CI ? "error" : "forks" }),
     setupFiles: ["./vitest.setup.ts"],
     // Node 25+ enables Web Storage by default, which shadows happy-dom's localStorage.
     execArgv: ["--no-experimental-webstorage"],
