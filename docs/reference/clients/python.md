@@ -82,30 +82,6 @@ names an environment variable; a missing or empty variable is an error. Set eith
 your user (`chmod 600 /path/to/config.toml`). Other environment variables do not override a
 profile; use `from_env()` to configure the session from environment variables instead.
 
-### Migrate Nested TOML Profiles
-
-The SDK no longer accepts `[profiles.<name>]`. Back up your `config.toml`, then change
-headers such as `[profiles.local]` to `[local]`. Keep `default_profile` before the tables
-and leave the profile fields unchanged. The initializer does not migrate existing files.
-Verify the updated profile with the [API read example](#access-the-api-through-the-sdk).
-
-### Migrate an INI Profile
-
-SDK reads of `config.ini` are deprecated and emit `QDashConfigDeprecationWarning`, a
-`FutureWarning`. The SDK uses INI only when the default TOML file is absent, or when an
-explicit `.ini` path is supplied. It never merges the files or falls back after a TOML error.
-
-To migrate, create `config.toml`, retain the `[local]` section name, and quote string
-values as shown above. Rename `timeout_seconds` to `timeout_sec` and `retry_max_attempts` to
-`read_attempts`. Write booleans as `true` or `false` and numeric settings without quotes.
-Omit legacy client-only worker and backoff settings. Set `default_profile` if needed, then
-verify the connection with `qdash.chips.list()`.
-
-Existing `qdash-client` applications continue reading `config.ini` without this deprecation.
-Keep that file if those applications still use it. Their `QDashConfig.save()` writes INI;
-use `qdash config init` to create a new SDK TOML file. The existing-client example below
-requires its own `local` INI profile.
-
 ### Environment Variables
 
 Use `QDash.from_env()` or `QDashClient.from_env()` to read these settings instead:

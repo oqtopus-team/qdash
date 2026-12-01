@@ -52,12 +52,6 @@ Empty targets fail. An explicit topology must resolve; unknown qubits or unwired
 fail instead of falling back to arithmetic. Legacy chips without topology keep their older
 mapping behavior. Keep stage and target ordering deterministic.
 
-### Migrate from the former names
-
-Use `execution_mode` instead of `mode`; replace `serial`, `scheduled`, and `synchronized` with
-`sequential`, `parallel_by_mux`, and `parallel_by_round`. Old names are rejected, not aliased.
-Round APIs use `generate_rounds`, `OneQubitRoundScheduleResult`, and `OneQubitRound`.
-
 ## Source and Tests
 
 The scheduler and ordering contracts live under `src/qdash/workflow/engine/scheduler/`.

@@ -49,9 +49,10 @@ Mixed versions can ignore session or retry fields and start unrecorded work. Fol
 The Python and TypeScript SDKs are now self-contained packages with shared TOML profile
 configuration:
 
-- If you use `[profiles.<name>]` in `config.toml`, back it up and
-  [migrate nested TOML profiles](docs/reference/clients/python.md#migrate-nested-toml-profiles)
-  before using the updated SDK or standalone `pi-qdash`.
+- If your `config.toml` still uses nested `[profiles.<name>]` tables, back it up and change headers
+  such as `[profiles.local]` to top-level `[local]` tables (keeping `default_profile` before the
+  tables) before using the updated SDK or standalone `pi-qdash`. See
+  [Python SDK profiles](docs/reference/clients/python.md#profiles).
 - When both `config.toml` and `config.ini` exist, standalone `pi-qdash` prefers `config.toml`
   for file-based connections. Verify the active project with `/qdash-config` before starting a
   calibration, and keep `config.ini` for legacy clients.
@@ -97,8 +98,8 @@ create a new flow from a [current template](docs/user-guide/creating-workflows.m
 3. Review the proposed changes, select **Apply to editor**, and save the flow. Test it on the
    Fake backend before running it on hardware.
 
-The new syntax uses explicit `TaskCall` objects and per-call settings. For manual edits and
-pipeline version 2 changes, see [saved-flow migration](docs/developer-guide/workflow/task-calls.md#migrate-saved-flows).
+The new syntax uses explicit `TaskCall` objects and per-call settings. See
+[Task Calls](docs/developer-guide/workflow/task-calls.md).
 
 #### AI configuration
 
