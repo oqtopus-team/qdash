@@ -16,6 +16,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.units import convert_param_value_for_yaml
 from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
@@ -299,6 +300,7 @@ class YamlParamsUpdater:
                     self._yaml_key(file_name, label),
                     self._yaml_value(file_name, value),
                     unit=self._yaml_unit(file_name, param),
+                    param_unit=self._param_unit(param),
                     record=record,
                 ):
                     updated_files.add(file_name)
@@ -338,10 +340,13 @@ class YamlParamsUpdater:
                 section = data.get("data") if isinstance(data, dict) else None
                 yaml_key = self._yaml_key(file_name, label)
                 actual = section.get(yaml_key) if isinstance(section, dict) else None
-                if not self._values_equal(actual, expected):
+                expected_yaml = self._converted_value(
+                    file_name, expected, self._param_unit(param), self._file_unit(data)
+                )
+                if not self._values_equal(actual, expected_yaml):
                     raise ValueError(
                         f"Backend verification failed for {file_name}:{yaml_key}: "
-                        f"expected {expected!r}, got {actual!r}"
+                        f"expected {expected_yaml!r}, got {actual!r}"
                     )
                 verified.add(file_name)
         return verified
@@ -491,8 +496,38 @@ class YamlParamsUpdater:
         """
         if file_name not in self._mux_file_names:
             return None
-        unit = param.get("unit") if isinstance(param, dict) else getattr(param, "unit", None)
+        return self._param_unit(param)
+
+    @staticmethod
+    def _param_unit(param: Any) -> str | None:
+        if isinstance(param, ParameterModel):
+            unit: Any = param.unit
+        elif isinstance(param, dict):
+            unit = param.get("unit")
+        else:
+            unit = getattr(param, "unit", None)
         return unit if isinstance(unit, str) and unit.strip() else None
+
+    @staticmethod
+    def _file_unit(data: Any) -> str | None:
+        meta = data.get("meta") if isinstance(data, dict) else None
+        unit = meta.get("unit") if isinstance(meta, dict) else None
+        return str(unit) if unit else None
+
+    def _converted_value(
+        self,
+        file_name: str,
+        value: float | int | str,
+        param_unit: str | None,
+        file_unit: str | None,
+    ) -> float | int | str:
+        """Return the value as written to ``file_name``.
+
+        MUX files keep the task unit and declare it in ``meta.unit`` instead.
+        """
+        if file_name in self._mux_file_names:
+            return value
+        return convert_param_value_for_yaml(value, param_unit, file_unit)
 
     @staticmethod
     def _coerce_value(value: Any) -> float | int | str | None:
@@ -503,9 +538,13 @@ class YamlParamsUpdater:
             with contextlib.suppress(Exception):
                 value = value.item()
 
+        # bool is an int subclass; never write True as 1.0 into a params file.
+        if isinstance(value, bool):
+            return None
+
         if isinstance(value, (int, float)):
             numeric = float(value)
-            if numeric != numeric:  # NaN guard
+            if not math.isfinite(numeric):
                 return None
             return numeric
 
@@ -535,11 +574,13 @@ class YamlParamsUpdater:
         value: float | int | str,
         *,
         unit: str | None = None,
+        param_unit: str | None = None,
         record: ParamsApplyRecord | None = None,
     ) -> bool:
         """Create or update a mapped YAML file under a lock with an atomic write.
 
-        A file without ``meta.unit`` gets ``unit`` when one is given. With a
+        A file without ``meta.unit`` gets ``unit`` when one is given. The value
+        is converted from ``param_unit`` to the unit the file is read in. With a
         ``record``, the replaced value is recorded after the write lands.
         """
         lock_path = file_path.with_suffix(file_path.suffix + ".lock")
@@ -568,6 +609,7 @@ class YamlParamsUpdater:
 
             meta = data.get("meta")
             existing_unit = meta.get("unit") if isinstance(meta, dict) else None
+            value = self._converted_value(file_path.name, value, param_unit, self._file_unit(data))
             if unit is not None and unit != "" and existing_unit and str(existing_unit) != unit:
                 raise ValueError(
                     f"{file_path.name} declares meta.unit={existing_unit!r}, "

@@ -12,6 +12,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHO
 from typing_extensions import override
 
 from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -64,68 +65,68 @@ class CheckAdaptiveFHChevron(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit="GHz"
+            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
         ),
         "qubit_frequency": InputParameterSpec.database_optional(
             user_override="forbidden",
-            unit="GHz",
+            unit=Unit.GHz,
             description="Measured GE resonance preferred for the harmonic fit",
         ),
         "ef_frequency": InputParameterSpec.database_optional(
             user_override="forbidden",
-            unit="GHz",
+            unit=Unit.GHz,
             description="Measured EF resonance preferred for the harmonic fit",
         ),
         "control_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.au,
             description="Calibrated GE amplitude used to derive the initial FH drive amplitude",
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "ef_pi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "ef_pi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "ef_pi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "ef_pi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(-0.05, 0.05, 41),
             description="Final FH detuning sweep around the adaptively estimated frequency",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="range",
             default=(0, 257, 8),
             description="Final FH drive duration sweep",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS // 4,
             description="Number of shots per FH chevron point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
         "minimum_peak_background_rms_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=5.0,
             description="Minimum matched-transform peak/background RMS ratio",
         ),
         "maximum_harmonic_fit_residual": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=0.005,
             description="Maximum absolute GE, EF, or FH residual for publishing EC, EJ1, and EJ2",
@@ -133,22 +134,22 @@ class CheckAdaptiveFHChevron(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "fh_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Measured f-to-h transition frequency",
             publish_targets=("fh_frequency", "control_frequency_fh"),
         ),
         "charging_energy": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             default=None,
             description="Charging energy EC estimated from GE, EF, and FH",
         ),
         "josephson_energy_first_harmonic": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             default=None,
             description="First Josephson harmonic EJ1 estimated from GE, EF, and FH",
         ),
         "josephson_energy_second_harmonic": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             default=None,
             description="Second Josephson harmonic EJ2 estimated from GE, EF, and FH",
         ),

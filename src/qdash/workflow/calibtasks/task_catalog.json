@@ -3215,9 +3215,9 @@
       },
       {
         "class_name": "CheckCouplingStrength",
-        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
+        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative ZZ formula.",
         "documentation": {
-          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
+          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative ZZ formula.",
           "prerequisites": [
             "The first qid is the measured qubit and the second the spectator.",
             "Both qubits have Rabi parameters, control_frequency, hpi_amplitude, hpi_duration, readout_frequency, and readout_amplitude stored.",
@@ -8111,7 +8111,7 @@
           },
           "capture_delay_word_range": {
             "description": "QuEL-1: capture_delay_word sweep at the chosen coarse delay as [start, stop, step] in 8 ns words. Every value must be a multiple of 4 words (32 ns).",
-            "unit": "8 ns",
+            "unit": "word",
             "value": [
               0,
               16,
@@ -8121,7 +8121,7 @@
           },
           "delay_range": {
             "description": "QuEL-1: coarse capture_delay sweep as [start, stop, step] in 128 ns units. The stop value is exclusive.",
-            "unit": "128 ns",
+            "unit": "ndelay",
             "value": [
               0,
               19,

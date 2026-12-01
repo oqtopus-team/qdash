@@ -4,6 +4,7 @@ from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -64,19 +65,19 @@ class CheckHPIPulse(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for pulse verification",
         ),
         "repetitions": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=20,
             description="Number of repetitions for the HPI pulse",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",

@@ -22,6 +22,7 @@ from qdash.analysis.spectroscopy import (
     withheld_mapped_qids,
 )
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -168,7 +169,7 @@ class CheckResonatorQubitMapping(QubexTask):
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -177,7 +178,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "resonator_candidates": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="str",
             default=None,
             description=(
@@ -189,7 +190,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "frequency_step": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_MAPPING_FREQUENCY_STEP,
             description=(
@@ -198,7 +199,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "drive_power": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="float",
             default=DEFAULT_MAPPING_DRIVE_POWER,
             description=(
@@ -206,19 +207,19 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_MAPPING_SHOTS,
             description="Number of shots per drive frequency",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_MAPPING_INTERVAL,
             description="Time interval between shots",
         ),
         "simultaneous_drive": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description=(
@@ -227,7 +228,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "min_response_score": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=DEFAULT_MAPPING_MIN_RESPONSE_SCORE,
             description=(
@@ -236,7 +237,7 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "min_margin_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=DEFAULT_MAPPING_MIN_MARGIN_RATIO,
             description=(
@@ -247,7 +248,7 @@ class CheckResonatorQubitMapping(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Resonator frequency of the candidate mapped to this qubit",
             publish_targets=(
                 "resonator_frequency",
@@ -255,11 +256,11 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Readout amplitude stored with the candidate mapped to this qubit",
         ),
         "optimal_power": OutputParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             description=(
                 "Optimal readout power stored with the candidate mapped to this qubit; "
                 "omitted when the candidate has none."

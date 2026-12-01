@@ -4,6 +4,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -51,19 +52,19 @@ class ZX90InterleavedRandomizedBenchmarking(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "n_trials": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=10,
             description="Number of trials",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -81,52 +82,52 @@ class ZX90InterleavedRandomizedBenchmarking(QubexTask):
             parameter_name="control_frequency",
             fallback_parameter_names=("qubit_frequency",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "control_drag_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="drag_hpi_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "control_drag_hpi_duration": InputParameterSpec.required_database(
             parameter_name="drag_hpi_duration",
             parameter_aliases=("drag_hpi_length",),
             qid_role="control",
-            unit="ns",
+            unit=Unit.ns,
         ),
         "control_drag_hpi_beta": InputParameterSpec.required_database(
             parameter_name="drag_hpi_beta",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "control_drag_pi_amplitude": InputParameterSpec.required_database(
             parameter_name="drag_pi_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "control_drag_pi_duration": InputParameterSpec.required_database(
             parameter_name="drag_pi_duration",
             parameter_aliases=("drag_pi_length",),
             qid_role="control",
-            unit="ns",
+            unit=Unit.ns,
         ),
         "control_drag_pi_beta": InputParameterSpec.required_database(
             parameter_name="drag_pi_beta",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "control_readout_frequency": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_frequency",
             fallback_parameter_names=("resonator_frequency",),
             qid_role="control",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "control_readout_amplitude": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         # Target qubit parameters
         "target_qubit_frequency": InputParameterSpec.database_or_default(
@@ -134,97 +135,97 @@ class ZX90InterleavedRandomizedBenchmarking(QubexTask):
             parameter_name="control_frequency",
             fallback_parameter_names=("qubit_frequency",),
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "target_drag_hpi_amplitude": InputParameterSpec.required_database(
             parameter_name="drag_hpi_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "target_drag_hpi_duration": InputParameterSpec.required_database(
             parameter_name="drag_hpi_duration",
             parameter_aliases=("drag_hpi_length",),
             qid_role="target",
-            unit="ns",
+            unit=Unit.ns,
         ),
         "target_drag_hpi_beta": InputParameterSpec.required_database(
             parameter_name="drag_hpi_beta",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "target_readout_frequency": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_frequency",
             fallback_parameter_names=("resonator_frequency",),
             qid_role="target",
-            unit="GHz",
+            unit=Unit.GHz,
         ),
         "target_readout_amplitude": InputParameterSpec.database_or_default(
             default=0,
             parameter_name="readout_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         # CR parameters (from previous calibration)
         "cr_duration": InputParameterSpec.required_database(
-            parameter_name="cr_duration", qid_role="coupling", unit="ns"
+            parameter_name="cr_duration", qid_role="coupling", unit=Unit.ns
         ),
         "cr_amplitude": InputParameterSpec.required_database(
             parameter_name="cr_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "cr_phase": InputParameterSpec.required_database(
             parameter_name="cr_phase",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "cr_beta": InputParameterSpec.required_database(
-            parameter_name="cr_beta", qid_role="control", unit="a.u."
+            parameter_name="cr_beta", qid_role="control", unit=Unit.au
         ),
         "cancel_amplitude": InputParameterSpec.required_database(
             parameter_name="cancel_amplitude",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "cancel_phase": InputParameterSpec.required_database(
             parameter_name="cancel_phase",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "cancel_beta": InputParameterSpec.required_database(
             parameter_name="cancel_beta",
             qid_role="target",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "rotary_amplitude": InputParameterSpec.required_database(
             parameter_name="rotary_amplitude",
             qid_role="control",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "zx_rotation_rate": InputParameterSpec.required_database(
             parameter_name="zx_rotation_rate",
             qid_role="coupling",
-            unit="a.u.",
+            unit=Unit.au,
         ),
         "cr_ramptime": InputParameterSpec.required_database(
-            parameter_name="cr_ramptime", qid_role="coupling", unit="ns"
+            parameter_name="cr_ramptime", qid_role="coupling", unit=Unit.ns
         ),
         "zx90_gate_time": InputParameterSpec.required_database(
-            parameter_name="zx90_gate_time", qid_role="coupling", unit="ns"
+            parameter_name="zx90_gate_time", qid_role="coupling", unit=Unit.ns
         ),
     }
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "zx90_gate_fidelity": OutputParameterSpec(
             qid_role="coupling",
-            unit="a.u.",
+            unit=Unit.au,
             description="ZX90 gate fidelity",
             value_type="float",
         ),
         "zx90_depolarizing_rate": OutputParameterSpec(
             qid_role="coupling",
-            unit="a.u.",
+            unit=Unit.au,
             description="Depolarization error of the ZX90 gate",
             value_type="float",
         ),

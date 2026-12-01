@@ -42,7 +42,7 @@ def broker() -> FakeBroker:
             },
             "coupling": {
                 "zx90_gate_fidelity": {"0-1": 0.99},
-                "qubit_qubit_coupling_strength": {"1-0": 8.0},
+                "qubit_qubit_coupling_strength": {"1-0": 0.008},
             },
         },
     )

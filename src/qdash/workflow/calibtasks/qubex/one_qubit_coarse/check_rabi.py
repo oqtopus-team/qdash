@@ -8,6 +8,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -153,7 +154,7 @@ class CheckRabi(QubexTask):
             default=DEFAULT_CONTROL_AMPLITUDE,
             greater_than=CONTROL_AMPLITUDE_MIN,
             less_than=CONTROL_AMPLITUDE_MAX,
-            unit="a.u.",
+            unit=Unit.au,
             description="Control pulse amplitude",
         ),
         "readout_frequency": InputParameterSpec.required_database(
@@ -161,26 +162,26 @@ class CheckRabi(QubexTask):
         ),
         "readout_amplitude": InputParameterSpec.database_or_default(
             default=DEFAULT_READOUT_AMPLITUDE,
-            unit="a.u.",
+            unit=Unit.au,
             description="Readout amplitude",
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="range",
             default=(0, 401, 8),
             description="Time range for Rabi oscillation",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -188,23 +189,25 @@ class CheckRabi(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "rabi_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Rabi oscillation amplitude"
+            unit=Unit.au, description="Rabi oscillation amplitude"
         ),
-        "rabi_frequency": OutputParameterSpec(unit="MHz", description="Rabi oscillation frequency"),
-        "rabi_phase": OutputParameterSpec(unit="a.u.", description="Rabi oscillation phase"),
-        "rabi_offset": OutputParameterSpec(unit="a.u.", description="Rabi oscillation offset"),
-        "rabi_angle": OutputParameterSpec(unit="rad", description="Rabi angle (in radians)"),
-        "rabi_noise": OutputParameterSpec(unit="a.u.", description="Rabi oscillation noise"),
-        "rabi_distance": OutputParameterSpec(unit="a.u.", description="Rabi distance"),
+        "rabi_frequency": OutputParameterSpec(
+            unit=Unit.MHz, description="Rabi oscillation frequency"
+        ),
+        "rabi_phase": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation phase"),
+        "rabi_offset": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation offset"),
+        "rabi_angle": OutputParameterSpec(unit=Unit.rad, description="Rabi angle (in radians)"),
+        "rabi_noise": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation noise"),
+        "rabi_distance": OutputParameterSpec(unit=Unit.au, description="Rabi distance"),
         "rabi_reference_phase": OutputParameterSpec(
-            unit="a.u.", description="Rabi reference phase"
+            unit=Unit.au, description="Rabi reference phase"
         ),
-        "rabi_r2": OutputParameterSpec(unit="", description="Rabi fit R²"),
+        "rabi_r2": OutputParameterSpec(unit=Unit.none, description="Rabi fit R²"),
         "control_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Control pulse amplitude"
+            unit=Unit.au, description="Control pulse amplitude"
         ),
         "maximum_rabi_frequency": OutputParameterSpec(
-            unit="MHz/a.u.", description="Maximum Rabi frequency per unit control amplitude"
+            unit=Unit.MHz_per_au, description="Maximum Rabi frequency per unit control amplitude"
         ),
     }
 

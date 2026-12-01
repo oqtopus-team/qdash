@@ -7,6 +7,7 @@ import numpy as np
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -71,7 +72,7 @@ class CheckQubitSpectroscopy(QubexTask):
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "simultaneous_drive": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description=(
@@ -80,19 +81,19 @@ class CheckQubitSpectroscopy(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for qubit spectroscopy",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL,
             description="Time interval between shots",
         ),
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -102,7 +103,7 @@ class CheckQubitSpectroscopy(QubexTask):
             ),
         ),
         "power_range": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="np.arange",
             default=(-60, 0, 5),
             description=(
@@ -123,7 +124,7 @@ class CheckQubitSpectroscopy(QubexTask):
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "coarse_qubit_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description=(
                 "Coarse f01 estimate from spectroscopy (5 MHz grid). NOT a calibrated "
                 "qubit_frequency (those come from a Rabi-detuning fit such as "
@@ -136,21 +137,21 @@ class CheckQubitSpectroscopy(QubexTask):
             ),
         ),
         "f01_repr_db": OutputParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             description=(
                 "Representative power level of the detected f01 peak; "
                 "the y-row at which the f01 mountain first develops a non-trivial width."
             ),
         ),
         "f01_quality_level": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description=(
                 "Discrete quality score (0..len(f01_moment_thresholds)) for the "
                 "detected f01 peak. Higher = more confident."
             ),
         ),
         "coarse_control_amplitude": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description=(
                 "Coarse drive-amplitude threshold derived from f01_repr_db "
                 "with an additional headroom uplift. NOT a calibrated "

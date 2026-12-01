@@ -3,6 +3,7 @@ from typing import ClassVar, cast, get_args
 from qubex.typing import ConfigurationMode
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -45,7 +46,7 @@ class ConfigureAll(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "mux_ids": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="list",
             default=[],
             description="List of MUX IDs to configure",

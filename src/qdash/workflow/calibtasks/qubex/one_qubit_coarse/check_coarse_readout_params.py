@@ -7,6 +7,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -98,36 +99,36 @@ class CheckCoarseReadoutParams(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
+            unit=Unit.GHz,
             greater_than=0,
             description="Qubit drive frequency for the Rabi sweep",
         ),
         "control_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.au,
             greater_than=0,
             less_than=1,
             description="Control pulse amplitude for the Rabi sweep",
         ),
         "readout_frequency": InputParameterSpec.required_database(
             fallback_parameter_names=("resonator_frequency",),
-            unit="GHz",
+            unit=Unit.GHz,
             greater_than=0,
             description="Center frequency of the readout sweep",
         ),
         "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.", greater_than=0, description="Reference amplitude of the readout sweep"
+            unit=Unit.au, greater_than=0, description="Reference amplitude of the readout sweep"
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(-0.015, 0.015, 13),
             description="Offsets from readout_frequency (start, stop, number of points)",
         ),
         "readout_amplitude_ratio_range": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="np.linspace",
             default=(0.8, 1.2, 5),
             description=(
@@ -136,19 +137,19 @@ class CheckCoarseReadoutParams(QubexTask):
             ),
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 101, 4),
             description="Rabi drive durations at each readout point (start, stop, step)",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS // 2,
             description="Number of shots per Rabi drive duration at each readout point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -156,10 +157,10 @@ class CheckCoarseReadoutParams(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "readout_frequency": OutputParameterSpec(
-            unit="GHz", description="Optimal Readout Frequency"
+            unit=Unit.GHz, description="Optimal Readout Frequency"
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Optimal Readout Amplitude"
+            unit=Unit.au, description="Optimal Readout Amplitude"
         ),
     }
 

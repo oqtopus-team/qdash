@@ -23,6 +23,7 @@ from qdash.analysis.spectroscopy import (
     qid_for_sorted_slot,
     remove_known_false_spikes_from_figure,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -84,7 +85,7 @@ class CheckResonatorSpectroscopy(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -94,7 +95,7 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "power_range": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="np.arange",
             default=(-60, 5, 5),
             description=(
@@ -103,19 +104,19 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=1024,
             description="Number of shots for resonator spectroscopy",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL,
             description="Time interval between shots",
         ),
         "resonator_assignment_order": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="list",
             default=[3, 0, 2, 1],
             description=(
@@ -133,7 +134,7 @@ class CheckResonatorSpectroscopy(QubexTask):
     _bare_shift_strength_limit: ClassVar[float] = 4.0
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "resonator_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Estimated resonator frequency from spectroscopy",
             publish_targets=(
                 "resonator_frequency",
@@ -141,14 +142,14 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "optimal_power": OutputParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             description=(
                 "Estimated optimal readout power from the minimum usable power "
                 "and local bare-shift boundary."
             ),
         ),
         "readout_amplitude": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description=(
                 "Readout amplitude converted from optimal_power "
                 "(amplitude = 10**(optimal_power/20))."

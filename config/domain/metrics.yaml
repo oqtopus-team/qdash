@@ -413,8 +413,8 @@ coupling_metrics:
 
   static_zz_interaction:
     title: Static ZZ Interaction
-    unit: KHz
-    scale: 1
+    unit: kHz
+    scale: 1000000 # Convert GHz to kHz
     description: Static ZZ coupling strength between qubits
     evaluation:
       mode: minimize
@@ -422,7 +422,7 @@ coupling_metrics:
   qubit_qubit_coupling_strength:
     title: Coupling Strength
     unit: MHz
-    scale: 1
+    scale: 1000 # Convert GHz to MHz
     description: Qubit coupling strength estimated from JAZZ and qubit anharmonicities
     evaluation:
       mode: none

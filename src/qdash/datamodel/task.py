@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
 )
 
+from qdash.common.units import Unit
 from qdash.common.utils.datetime import format_iso, now
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.system_info import SystemInfoModel
@@ -106,7 +107,7 @@ class TaskDocumentation(BaseModel):
 class ParameterSpec(BaseModel):
     """Common metadata declared for a task parameter."""
 
-    unit: str = ""
+    unit: Unit = Unit.none
     value_type: str = "float"
     description: str = ""
     ui_group: str = ""

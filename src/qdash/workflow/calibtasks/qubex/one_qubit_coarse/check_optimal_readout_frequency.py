@@ -4,6 +4,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -47,13 +48,13 @@ class CheckOptimalReadoutFrequency(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
@@ -61,7 +62,7 @@ class CheckOptimalReadoutFrequency(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "readout_frequency": OutputParameterSpec(
-            unit="GHz", description="Optimal Readout Frequency"
+            unit=Unit.GHz, description="Optimal Readout Frequency"
         ),
     }
 

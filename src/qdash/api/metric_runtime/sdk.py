@@ -36,6 +36,8 @@ from typing import Any, Literal, cast
 
 import pint
 
+from qdash.common.units import pint_unit_name
+
 units: Any = pint.UnitRegistry()
 """Shared pint unit registry; use ``units.us`` or ``Quantity(value, unit)``."""
 units.define("arbitrary_unit = [arbitrary] = au")
@@ -117,24 +119,8 @@ def qid(value: str | int) -> str:
     return str(int(text))
 
 
-_UNIT_ALIASES = {
-    "": "dimensionless",
-    "%": "percent",
-    "μs": "us",
-    "µs": "us",
-    "a.u.": "au",
-    "KHz": "kHz",
-}
-
-
-def unit_name(value: str) -> str:
-    """Normalize QDash unit labels to pint names (``%`` → ``percent``, ``μs`` → ``us``)."""
-    text = value.strip()
-    if text in _UNIT_ALIASES:
-        return _UNIT_ALIASES[text]
-    for alias, name in (("a.u.", "au"), ("μs", "us"), ("µs", "us"), ("KHz", "kHz")):
-        text = text.replace(alias, name)
-    return text
+unit_name = pint_unit_name
+"""Normalize QDash unit labels to pint names (``%`` → ``percent``, ``μs`` → ``us``)."""
 
 
 @dataclass(frozen=True)

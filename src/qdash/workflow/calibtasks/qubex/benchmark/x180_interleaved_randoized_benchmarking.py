@@ -4,6 +4,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -50,19 +51,19 @@ class X180InterleavedRandomizedBenchmarking(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "n_trials": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=10,
             description="Number of trials",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
@@ -70,11 +71,11 @@ class X180InterleavedRandomizedBenchmarking(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "x180_gate_fidelity": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="X180 gate fidelity",
         ),
         "x180_depolarizing_rate": OutputParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             description="Depolarization error of the X180 gate",
         ),
     }

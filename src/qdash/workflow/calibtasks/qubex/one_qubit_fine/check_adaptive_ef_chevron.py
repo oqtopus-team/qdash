@@ -7,6 +7,7 @@ from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -62,47 +63,47 @@ class CheckAdaptiveEFChevron(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
         ),
         "control_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
+            unit=Unit.au,
             description="Calibrated GE amplitude used to derive the initial EF drive amplitude",
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
+        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
+        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
+        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
         "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
+            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
         ),
     }
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(-0.05, 0.05, 41),
             description="Final EF detuning sweep around the adaptively estimated frequency",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="range",
             default=(0, 257, 8),
             description="Final EF drive duration sweep",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS // 4,
             description="Number of shots per EF chevron point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
         "minimum_peak_background_rms_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=5.0,
             description="Minimum matched-transform peak/background RMS ratio",
@@ -110,7 +111,7 @@ class CheckAdaptiveEFChevron(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "ef_frequency": OutputParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             description="Measured e-to-f transition frequency",
             publish_targets=(
                 "ef_frequency",
@@ -118,7 +119,7 @@ class CheckAdaptiveEFChevron(QubexTask):
             ),
         ),
         "qubit_anharmonicity": OutputParameterSpec(
-            unit="GHz", description="Anharmonicity alpha = ef_frequency - control_frequency"
+            unit=Unit.GHz, description="Anharmonicity alpha = ef_frequency - control_frequency"
         ),
     }
 
