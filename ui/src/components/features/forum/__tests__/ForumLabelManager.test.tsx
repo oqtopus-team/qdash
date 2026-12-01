@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, useMutation } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { ForumLabelManager } from "../ForumLabelManager";
 
 const mocks = vi.hoisted(() => ({
@@ -61,6 +63,7 @@ describe("ForumLabelManager", () => {
     const errorId = name.getAttribute("aria-describedby");
     expect(errorId && document.getElementById(errorId)?.textContent).toBe("Name is required");
     expect(mocks.createMutateAsync).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
 
   it("rejects a name longer than 80 characters", async () => {
@@ -117,6 +120,7 @@ describe("ForumLabelManager", () => {
     expect(await form.findByText("Name is required")).toBeTruthy();
     expect(form.getByLabelText("Name").getAttribute("aria-invalid")).toBe("true");
     expect(mocks.updateLabel).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
 
   it("saves trimmed edits and closes the edit form", async () => {
