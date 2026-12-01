@@ -408,6 +408,77 @@ def test_extract_parameter_metadata_reads_unit_members_and_drops_unknown_ones() 
     }
 
 
+def test_extract_parameter_metadata_reads_shared_parameter_specs() -> None:
+    node = _expr(
+        """{
+            "t1": OutputParameterSpec.from_shared("t1"),
+            "zz": OutputParameterSpec.from_shared(
+                "static_zz_interaction", qid_role="coupling", description="Signed ZZ"
+            ),
+            "frequency": InputParameterSpec.from_shared("qubit_frequency"),
+            "anharmonicity": InputParameterSpec.from_shared(
+                "qubit_anharmonicity",
+                resolution="database_or_default",
+                default=-0.3,
+                description=None,
+                parameter_name="qubit_anharmonicity",
+                parameter_aliases=("anharmonicity",),
+                qid_role="control",
+                user_override="forbidden",
+            ),
+            "keyword_input": InputParameterSpec.from_shared(name="t1", qid_role="control"),
+            "keyword_output": OutputParameterSpec.from_shared(name="zx90_gate_time"),
+            "unknown": InputParameterSpec.from_shared("control_frequency"),
+            "dynamic": InputParameterSpec.from_shared(NAME),
+            "no_name": InputParameterSpec.from_shared(),
+            "both_names": InputParameterSpec.from_shared("t1", name="t1"),
+        }"""
+    )
+
+    assert extract_parameter_metadata(node) == {
+        "t1": {"unit": "μs", "description": "Energy relaxation time", "value_type": "float"},
+        "zz": {
+            "unit": "GHz",
+            "description": "Signed ZZ",
+            "value_type": "float",
+            "qid_role": "coupling",
+        },
+        "frequency": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "GHz",
+            "description": "Resonance frequency of the qubit",
+            "value_type": "float",
+        },
+        "anharmonicity": {
+            "resolution": "database_or_default",
+            "user_override": "forbidden",
+            "default_value": -0.3,
+            "unit": "GHz",
+            "description": "Anharmonicity of the qubit energy levels",
+            "value_type": "float",
+            "parameter_name": "qubit_anharmonicity",
+            "parameter_aliases": ("anharmonicity",),
+            "qid_role": "control",
+        },
+        "keyword_input": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "μs",
+            "description": "Energy relaxation time",
+            "value_type": "float",
+            "qid_role": "control",
+        },
+        "keyword_output": {
+            "unit": "ns",
+            "description": "Gate time of the ZX90 pulse",
+            "value_type": "float",
+        },
+    }
+
+
 def test_extract_parameter_metadata_evaluates_defaults_and_drops_unreadable_values() -> None:
     node = _expr(
         """{

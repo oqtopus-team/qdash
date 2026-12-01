@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
 )
 
+from qdash.common.parameters import require_shared_parameter
 from qdash.common.units import Unit
 from qdash.common.utils.datetime import format_iso, now
 from qdash.datamodel.field_types import ElapsedTime
@@ -205,16 +206,20 @@ class RunParameterSpec(ParameterSpec):
         )
 
 
+InputResolution = Literal[
+    "database_required",
+    "database_optional",
+    "database_or_default",
+    "default_only",
+]
+UserOverridePolicy = Literal["allowed", "forbidden"]
+
+
 class InputParameterSpec(ParameterSpec):
     """Declaration describing how a task calibration input is resolved."""
 
-    resolution: Literal[
-        "database_required",
-        "database_optional",
-        "database_or_default",
-        "default_only",
-    ]
-    user_override: Literal["allowed", "forbidden"]
+    resolution: InputResolution
+    user_override: UserOverridePolicy
     default: float | int | None
     parameter_name: str = ""
     parameter_aliases: tuple[str, ...] = ()
@@ -284,6 +289,38 @@ class InputParameterSpec(ParameterSpec):
             resolution="default_only",
             user_override=user_override,
             default=default,
+            **metadata,
+        )
+
+    @classmethod
+    def from_shared(
+        cls,
+        name: str,
+        *,
+        resolution: InputResolution = "database_required",
+        default: float | int | None = None,
+        user_override: UserOverridePolicy = "allowed",
+        description: str | None = None,
+        value_type: str | None = None,
+        **metadata: Any,
+    ) -> Self:
+        """Declare an input whose unit comes from the shared parameter ``name``.
+
+        ``metadata`` accepts the remaining spec fields, such as ``parameter_name``,
+        ``qid_role``, ``fallback_parameter_names``, and the numeric bounds.
+
+        Raises:
+            KeyError: If ``name`` is not a shared parameter.
+
+        """
+        parameter = require_shared_parameter(name)
+        return cls(
+            resolution=resolution,
+            user_override=user_override,
+            default=default,
+            unit=parameter.unit,
+            description=parameter.description if description is None else description,
+            value_type=parameter.value_type if value_type is None else value_type,
             **metadata,
         )
 
@@ -565,6 +602,33 @@ class OutputParameterSpec(ParameterSpec):
     default: float | int | None = 0
     qid_role: str = ""
     publish_targets: tuple[str, ...] = ()
+
+    @classmethod
+    def from_shared(
+        cls,
+        name: str,
+        *,
+        description: str | None = None,
+        qid_role: str = "",
+        default: float | int | None = 0,
+        value_type: str | None = None,
+        publish_targets: tuple[str, ...] = (),
+    ) -> Self:
+        """Declare an output whose unit comes from the shared parameter ``name``.
+
+        Raises:
+            KeyError: If ``name`` is not a shared parameter.
+
+        """
+        parameter = require_shared_parameter(name)
+        return cls(
+            unit=parameter.unit,
+            description=parameter.description if description is None else description,
+            value_type=parameter.value_type if value_type is None else value_type,
+            qid_role=qid_role,
+            default=default,
+            publish_targets=publish_targets,
+        )
 
     def create_model(self) -> OutputParameterModel:
         """Create an independent runtime model from this declaration."""

@@ -12,6 +12,11 @@ Only the forms below are understood; anything else is skipped:
   duration parameter.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
+- ``"name": <Spec>.from_shared("<shared>", ...)``, with the shared name given positionally
+  or as ``name=``, publishes the unit, description, and value type of that
+  ``qdash.common.parameters`` entry and then the keyword overrides.
+  ``InputParameterSpec.from_shared`` also applies the ``required_database`` defaults
+  unless ``resolution=`` names another one. An unknown shared name is skipped.
 - ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.common.units.Unit`` member.
 
 Keyword values are read with ``ast.literal_eval`` and, failing that, with the
@@ -32,6 +37,7 @@ from qdash.api.lib.task_catalog.expressions import (
     validate_value,
 )
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
+from qdash.common.parameters import SHARED_PARAMETERS
 from qdash.common.units import Unit
 
 if TYPE_CHECKING:
@@ -54,6 +60,9 @@ RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
 RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
 READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
+SHARED_FACTORY: Final = "from_shared"
+SHARED_NAME_KEYWORD: Final = "name"
+INPUT_SPEC_CLASS: Final = "InputParameterSpec"
 
 FACTORY_METADATA: Final[dict[str, dict[str, object]]] = {
     "required_database": {
@@ -189,9 +198,19 @@ def _parameter_entry(node: ast.expr, namespace: Mapping[str, object]) -> dict[st
         return {}
     if not isinstance(node, ast.Call):
         return None
-    metadata = _constructor_defaults(node.func)
+    shared: dict[str, object] | None = None
+    if isinstance(node.func, ast.Attribute) and node.func.attr == SHARED_FACTORY:
+        shared = _shared_defaults(node)
+        if shared is None:
+            return None
+    metadata = dict(shared) if shared is not None else _constructor_defaults(node.func)
     for keyword in node.keywords:
         _apply_keyword(metadata, keyword, namespace)
+    if shared is not None:
+        # ``from_shared`` reads an explicit ``None`` as "use the registry value".
+        for key in ("description", "value_type"):
+            if metadata.get(key) is None:
+                metadata[key] = shared[key]
     return metadata
 
 
@@ -206,6 +225,34 @@ def _constructor_defaults(func: ast.expr) -> dict[str, object]:
     if isinstance(func, ast.Attribute):
         return dict(FACTORY_METADATA.get(func.attr, {}))
     return {}
+
+
+def _shared_defaults(node: ast.Call) -> dict[str, object] | None:
+    """Return the metadata ``<Spec>.from_shared("<name>")`` declares before its keywords."""
+    name_nodes = [
+        *node.args,
+        *(keyword.value for keyword in node.keywords if keyword.arg == SHARED_NAME_KEYWORD),
+    ]
+    if len(name_nodes) != 1:
+        return None
+    name_node = name_nodes[0]
+    if not isinstance(name_node, ast.Constant) or not isinstance(name_node.value, str):
+        return None
+    parameter = SHARED_PARAMETERS.get(name_node.value)
+    if parameter is None:
+        return None
+    metadata: dict[str, object] = {}
+    func = node.func
+    if (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id == INPUT_SPEC_CLASS
+    ):
+        metadata.update(FACTORY_METADATA["required_database"])
+    metadata["unit"] = parameter.unit.value
+    metadata["description"] = parameter.description
+    metadata["value_type"] = parameter.value_type
+    return metadata
 
 
 def _apply_keyword(

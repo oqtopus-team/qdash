@@ -13,6 +13,42 @@ Tasks resolve calibration inputs, experiment settings, and output publication se
 Specs are immutable; each task instance creates its own runtime models. History records the
 effective input and run values.
 
+### Shared parameters and units
+
+`qdash.common.parameters.SHARED_PARAMETERS` fixes the storage unit, entity type, and
+description of every dashboard metric in `config/domain/metrics.yaml`, whichever backend
+writes it. Declare such a parameter from the registry so its unit cannot drift:
+
+```python
+output_spec = {
+    "t1": OutputParameterSpec.from_shared("t1"),
+    "zx90_gate_fidelity": OutputParameterSpec.from_shared(
+        "zx90_gate_fidelity", qid_role="coupling"
+    ),
+}
+input_spec = {
+    "qubit_frequency": InputParameterSpec.from_shared("qubit_frequency"),
+    "anharmonicity": InputParameterSpec.from_shared(
+        "qubit_anharmonicity",
+        resolution="database_optional",
+        parameter_name="qubit_anharmonicity",
+    ),
+}
+```
+
+`from_shared` takes the unit from the registry and accepts the other spec fields as keyword
+overrides. `InputParameterSpec.from_shared` defaults to `resolution="database_required"`, and
+its `parameter_name` stays empty, so the database lookup uses the dict key unless you pass
+`parameter_name=`. An unknown name raises `KeyError`. Task-local or backend-specific
+parameters keep inline specs. The task catalog generator reads `from_shared` calls statically.
+
+When a Qubex task resolves a database input whose declared unit is a frequency or time unit,
+it converts the stored value and its error into the declared unit; for example, a stored
+5000 ± 20 MHz becomes 5 ± 0.02 GHz for a GHz input. A stored unit in another dimension, or one
+QDash does not recognize, fails preprocessing. A value stored without a unit, or under an
+input without a frequency or time unit, is used as stored. A `database_or_default` input whose
+record has no value uses the declared default in the declared unit.
+
 ## Task settings and precedence
 
 [Task Calls](./task-calls.md#settings) set `run`, `input`, and `update_calibration_parameters`.
@@ -105,7 +141,9 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](./calibr
 
 ## Implementation files
 
-- `src/qdash/workflow/calibtasks/base.py` and `calibtasks/qubex/base.py`
+- `src/qdash/common/parameters.py` and `src/qdash/datamodel/task.py`
+- `src/qdash/workflow/calibtasks/base.py`, `calibtasks/qubex/base.py`, and
+  `calibtasks/qubex/input_units.py`
 - `src/qdash/workflow/engine/task_parameters.py`
 - `src/qdash/workflow/engine/task/snapshot_loader.py`, `executor.py`, and `backend_saver.py`
 - `src/qdash/workflow/service/_internal/settings.py`

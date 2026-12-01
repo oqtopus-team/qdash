@@ -25,6 +25,7 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex.frequency_settings import backend_settings_for_frequency
+from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
 from qdash.workflow.calibtasks.qubex.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash.workflow.engine.task.provenance_recorder import resolve_qid
@@ -674,12 +675,16 @@ class QubexTask(BaseTask):
                     if isinstance(declaration, InputParameterSpec):
                         if declaration.resolution == "default_only":
                             continue
+                        value, error, unit = stored_input_in_declared_unit(
+                            resolved_parameter_name, declaration, db_value
+                        )
                         self.input_parameters[param_name] = InputParameterModel(
                             parameter_name=resolved_parameter_name,
                             qid_role=declaration.qid_role,
-                            value=db_value.get("value", declaration.default),
+                            value=value,
                             value_type=declaration.value_type,
-                            unit=db_value.get("unit", declaration.unit),
+                            error=error,
+                            unit=unit,
                             description=db_value.get("description", declaration.description),
                             ui_group=declaration.ui_group,
                             ui_group_collapsed=declaration.ui_group_collapsed,
