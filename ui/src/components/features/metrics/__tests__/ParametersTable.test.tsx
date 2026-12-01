@@ -146,4 +146,61 @@ describe("ParametersTable", () => {
     expect(group).not.toHaveAttribute("open");
     expect(within(group as HTMLElement).getByText("normalization_reference")).toBeTruthy();
   });
+
+  it.each([
+    [-4e-7, "-4.0000e-7"],
+    [-0.00002153, "-2.1530e-5"],
+    [1e-4, "1.0000e-4"],
+    [0, "0.000000"],
+    [0.001, "0.001000"],
+    [0.00523, "0.005230"],
+    [6.123, "6.123000"],
+  ])("formats stored value %s as %s with its stored unit", (value, shown) => {
+    render(
+      <ParametersTable
+        title="Output Parameters"
+        parameters={{ static_zz_interaction: { value, unit: "GHz" } }}
+      />,
+    );
+
+    const row = screen.getByText("static_zz_interaction").closest("tr") as HTMLElement;
+    expect(within(row).getByText(shown)).toBeTruthy();
+    expect(within(row).getByText("GHz")).toBeTruthy();
+  });
+
+  it("keeps small previous and overridden values at the same precision", () => {
+    render(
+      <ParametersTable
+        title="Output Parameters"
+        parameters={{
+          static_zz_interaction: {
+            value: -0.00002153,
+            unit: "GHz",
+            previous_database_value: -4e-7,
+            database_updated: true,
+          },
+        }}
+        overrides={{ static_zz_interaction: { currentValue: 1e-4 } }}
+      />,
+    );
+
+    expect(screen.getByText("-4.0000e-7")).toBeTruthy();
+    expect(screen.getByText("-2.1530e-5")).toBeTruthy();
+    expect(screen.getByText("1.0000e-4")).toBeTruthy();
+  });
+
+  it("renders non-finite values without throwing", () => {
+    render(
+      <ParametersTable
+        title="Output Parameters"
+        parameters={{
+          not_a_number: { value: Number.NaN, unit: "GHz" },
+          unbounded: { value: Number.POSITIVE_INFINITY, unit: "GHz" },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("NaN")).toBeTruthy();
+    expect(screen.getByText("Infinity")).toBeTruthy();
+  });
 });
