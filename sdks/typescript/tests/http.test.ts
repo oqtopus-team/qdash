@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+
+import { describe, expect, it, vi } from "vitest";
 
 import { read, sessionAuth } from "../src/_http.js";
 import {
@@ -16,7 +19,8 @@ import {
   type QDashSessionOptions,
 } from "../src/index.js";
 
-type Handler = (request: Request) => Response | Promise<Response>;
+/** `signal` is the caller's own abort signal; `request.signal` only follows it. */
+type Handler = (request: Request, signal: AbortSignal | undefined) => Response | Promise<Response>;
 
 interface Seen {
   method: string;
@@ -39,7 +43,7 @@ function server(routes: Record<string, Handler[]>) {
     seen.push({ method: request.method, path, headers: request.headers, body: await request.clone().text() });
     const handler = routes[key]?.shift();
     if (!handler) throw new Error(`unexpected request ${key}`);
-    return handler(request);
+    return handler(request, init?.signal ?? undefined);
   };
   return { fetch, seen };
 }
@@ -64,11 +68,18 @@ function session(
 }
 
 const spec = { spec_version: 2, targets: qubitTargets(["0"]), steps: [customOneQubit({ tasks: [{ name: "CheckT1" }] })] };
-const hang = (request: Request) =>
+// The handler waits on the caller's signal, which the SDK's timeout timer keeps reachable. On
+// Node 24 and 26, a handler waiting only on request.signal never settled once a GC ran while it
+// was parked: the caller's abort no longer reached request.signal.
+const hang = (_request: Request, signal: AbortSignal | undefined) =>
   new Promise<Response>((_resolve, reject) => {
+    if (!signal) throw new Error("hang needs the caller's abort signal");
     // A short timeout can fire before the handler runs, and an aborted signal fires no event.
-    if (request.signal.aborted) reject(request.signal.reason);
-    request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
 
 describe("writes are sent once", () => {
@@ -96,6 +107,41 @@ describe("writes are sent once", () => {
     const { qdash } = session(fetch, { timeoutSec: 0.05 });
     await expect(qdash.workflows.run("f")).rejects.toBeInstanceOf(QDashTransportError);
     expect(seen).toHaveLength(1);
+  });
+
+  it("a timed-out dispatch still settles when a GC runs while it hangs", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    let markEntered = () => {};
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const parked: Handler = (request, signal) => {
+      markEntered();
+      return hang(request, signal);
+    };
+    const { fetch, seen } = server({ "POST /flows/f/execute": [parked] });
+    const { qdash } = session(fetch, { timeoutSec: 0.1 });
+    // The SDK's timeout fires only when advanced, so it cannot settle the request before the GC
+    // however slow the runner is. setImmediate stays real for the macrotask turn below.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Settle-handling is attached at once, so the rejection is never reported as unhandled.
+      const outcome = qdash.workflows.run("f").then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      await entered;
+      // A GC in the same turn, even after a microtask, left a handler on request.signal working;
+      // after one macrotask turn it reliably did not.
+      await new Promise((resolve) => setImmediate(resolve));
+      gc();
+      vi.advanceTimersByTime(100);
+      expect(await outcome).toBeInstanceOf(QDashTransportError);
+      expect(seen).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a connection failure of a write is a transport error, sent once", async () => {
