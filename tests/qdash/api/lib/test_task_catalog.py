@@ -394,11 +394,8 @@ def test_extract_parameter_metadata_reads_unit_members_and_drops_unknown_ones() 
             "t1": OutputParameterSpec(unit=Unit.us),
             "amplitude": OutputParameterSpec(unit=Unit.none),
             "frequency": OutputParameterSpec(unit=Unit.GHz),
-            "detuning": OutputParameterSpec(unit=units.GHz),
-            "shift": OutputParameterSpec(unit=units.MHz_per_au),
-            "module_typo": OutputParameterSpec(unit=units.GHZ, description="kept"),
             "typo": OutputParameterSpec(unit=Unit.KHz, description="kept"),
-            "foreign": OutputParameterSpec(unit=Other.GHZ, description="kept"),
+            "foreign": OutputParameterSpec(unit=Other.GHz, description="kept"),
         }"""
     )
 
@@ -406,9 +403,6 @@ def test_extract_parameter_metadata_reads_unit_members_and_drops_unknown_ones() 
         "t1": {"unit": "μs"},
         "amplitude": {"unit": ""},
         "frequency": {"unit": "GHz"},
-        "detuning": {"unit": "GHz"},
-        "shift": {"unit": "MHz/a.u."},
-        "module_typo": {"description": "kept"},
         "typo": {"description": "kept"},
         "foreign": {"description": "kept"},
     }

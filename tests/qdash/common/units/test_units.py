@@ -4,7 +4,6 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from qdash.common import units
 from qdash.common.config.metrics import CdfGroup, EvaluationConfig, MetricMetadata
 from qdash.common.units import (
     FREQUENCY_UNITS,
@@ -26,23 +25,11 @@ MICRO_SIGN_US = "µs"
 
 
 def test_unit_values_are_the_stored_strings() -> None:
+    assert Unit.GHz == "GHz"
     assert Unit.us == GREEK_MU_US
     assert Unit.au == "a.u."
     assert Unit.none == ""
     assert json.dumps({"unit": Unit.MHz_per_au}) == '{"unit": "MHz/a.u."}'
-
-
-@pytest.mark.parametrize("member", list(Unit), ids=lambda member: member.name)
-def test_module_exports_every_member_by_name(member: Unit) -> None:
-    assert getattr(units, member.name) is member
-    assert member.name in units.__all__
-
-
-def test_module_aliases_read_like_physical_units() -> None:
-    assert units.GHz is Unit.GHz
-    assert units.us == GREEK_MU_US
-    assert units.MHz_per_au == "MHz/a.u."
-    assert units.none == ""
 
 
 def test_unit_families_do_not_overlap() -> None:
