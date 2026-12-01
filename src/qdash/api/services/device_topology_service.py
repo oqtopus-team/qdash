@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import logging
-import math
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -32,7 +31,6 @@ from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import ensure_timezone, now, to_datetime
 
 if TYPE_CHECKING:
-    from qdash.api.schemas.device_topology import FidelityCondition
     from qdash.repository.protocols import CalibrationNoteRepository, ChipRepository
 
 logger = logging.getLogger(__name__)
@@ -58,30 +56,15 @@ def _is_within_24h(calibrated_at: str | None) -> bool:
         return False
 
 
-def _get_calibrated_value(data: dict[str, Any], use_24h: bool) -> float | None:
-    """Return the calibrated value if it satisfies the freshness condition."""
-    value = data.get("value")
-    if value is None or (use_24h and not _is_within_24h(data.get("calibrated_at"))):
-        return None
-    return float(value)
-
-
 def _get_value_within_24h_fallback(data: dict[str, Any], use_24h: bool, fallback: float) -> float:
-    value = _get_calibrated_value(data, use_24h)
-    return fallback if value is None else value
-
-
-def _get_gate_fidelity(
-    data: dict[str, Any], condition: FidelityCondition, legacy_metric: str
-) -> float:
-    """Use v2 by default and honor explicit metric selections."""
-    metrics = (condition.metric,) if condition.metric else (f"{legacy_metric}_v2", legacy_metric)
-    for metric in metrics:
-        value = _get_calibrated_value(data.get(metric, {}), condition.is_within_24h)
-        # Skip invalid fidelities so a bad v2 value falls back to a valid v1 value.
-        if value is not None and math.isfinite(value) and 0.0 <= value <= 1.0:
-            return value
-    return 0.25
+    """Get calibrated value with optional 24h freshness check."""
+    value = data.get("value")
+    calibrated_at = data.get("calibrated_at")
+    if value is None:
+        return fallback
+    if use_24h:
+        return float(value) if _is_within_24h(calibrated_at) else fallback
+    return float(value)
 
 
 def _search_coupling_data_by_control_qid(
@@ -216,8 +199,9 @@ class DeviceTopologyService:
                 continue
 
             use_24h = request.condition.qubit_fidelity.is_within_24h
-            x90_gate_fidelity = _get_gate_fidelity(
-                qubit_doc.data, request.condition.qubit_fidelity, "x90_gate_fidelity"
+            qubit_fidelity_metric = request.condition.qubit_fidelity.metric or "x90_gate_fidelity"
+            x90_gate_fidelity = _get_value_within_24h_fallback(
+                qubit_doc.data.get(qubit_fidelity_metric, {}), use_24h, 0.25
             )
             t1 = _get_value_within_24h_fallback(qubit_doc.data.get("t1", {}), use_24h, 100.0)
             t2 = _get_value_within_24h_fallback(qubit_doc.data.get("t2_echo", {}), use_24h, 100.0)
@@ -303,10 +287,16 @@ class DeviceTopologyService:
 
                 coupling_key = f"{control}-{target}"
                 coupling_doc = coupling_models.get(coupling_key)
-                zx90_gate_fidelity = _get_gate_fidelity(
-                    coupling_doc.data if coupling_doc else {},
-                    request.condition.coupling_fidelity,
-                    "zx90_gate_fidelity",
+                coupling_fidelity_metric = (
+                    request.condition.coupling_fidelity.metric or "zx90_gate_fidelity"
+                )
+                coupling_data = (
+                    coupling_doc.data.get(coupling_fidelity_metric, {}) if coupling_doc else {}
+                )
+                zx90_gate_fidelity = _get_value_within_24h_fallback(
+                    coupling_data,
+                    request.condition.coupling_fidelity.is_within_24h,
+                    fallback=0.25,
                 )
 
                 if control in id_mapping and target in id_mapping:

@@ -1,4 +1,3 @@
-from datetime import timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal, cast
 from unittest.mock import MagicMock, patch
@@ -8,7 +7,6 @@ from pydantic import ValidationError
 
 from qdash.api.schemas.device_topology import Condition, DeviceTopologyRequest
 from qdash.api.services.device_topology_service import DeviceTopologyService
-from qdash.common.utils.datetime import now
 
 if TYPE_CHECKING:
     from qdash.repository.protocols import CalibrationNoteRepository, ChipRepository
@@ -65,58 +63,6 @@ def _condition_payload(**overrides: Any) -> dict[str, Any]:
     }
     payload.update(overrides)
     return payload
-
-
-@pytest.mark.parametrize(
-    ("metric", "v2_age_hours", "expected"),
-    [
-        (None, 1, 0.99),
-        (None, 25, 0.95),
-        ("zx90_gate_fidelity", 1, 0.95),
-        ("zx90_gate_fidelity_v2", 25, 0.25),
-    ],
-)
-def test_build_couplings_uses_fresh_v2_fidelity_by_default(
-    metric: str | None, v2_age_hours: int, expected: float
-) -> None:
-    request = DeviceTopologyRequest(qubits=["0", "1"])
-    request.condition.coupling_fidelity.metric = metric
-    timestamp = now()
-    coupling = SimpleNamespace(
-        data={
-            "zx90_gate_fidelity": {"value": 0.95, "calibrated_at": timestamp},
-            "zx90_gate_fidelity_v2": {
-                "value": 0.99,
-                "calibrated_at": timestamp - timedelta(hours=v2_age_hours),
-            },
-        }
-    )
-
-    [result] = _service()._build_couplings(
-        request, {"Q00-Q01": {}}, {"0-1": coupling}, _topology(), {"0": 0, "1": 1}
-    )
-
-    assert result.fidelity == expected
-
-
-@pytest.mark.parametrize("invalid_v2", [float("nan"), 1.1, -0.1])
-def test_build_couplings_falls_back_to_v1_when_v2_fidelity_is_invalid(
-    invalid_v2: float,
-) -> None:
-    request = DeviceTopologyRequest(qubits=["0", "1"])
-    timestamp = now()
-    coupling = SimpleNamespace(
-        data={
-            "zx90_gate_fidelity": {"value": 0.95, "calibrated_at": timestamp},
-            "zx90_gate_fidelity_v2": {"value": invalid_v2, "calibrated_at": timestamp},
-        }
-    )
-
-    [result] = _service()._build_couplings(
-        request, {"Q00-Q01": {}}, {"0-1": coupling}, _topology(), {"0": 0, "1": 1}
-    )
-
-    assert result.fidelity == 0.95
 
 
 def test_condition_accepts_camel_case_cr_direction() -> None:

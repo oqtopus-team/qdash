@@ -51,10 +51,10 @@ OPEN_TASK_STATUSES = frozenset({"running", "scheduled", "pending"})
 STOPPED_STATUSES = frozenset({"failed", "cancelled"})
 # Output parameters the candidate comparison shows, by response field.
 MEASURED_PARAMETERS = {
-    "gate_time_ns": ("zx90_gate_time",),
-    "cr_duration_ns": ("cr_duration",),
-    "cr_amplitude": ("cr_amplitude",),
-    "gate_fidelity": ("zx90_gate_fidelity_v2", "zx90_gate_fidelity"),
+    "gate_time_ns": "zx90_gate_time",
+    "cr_duration_ns": "cr_duration",
+    "cr_amplitude": "cr_amplitude",
+    "gate_fidelity": "zx90_gate_fidelity",
 }
 
 
@@ -79,7 +79,7 @@ def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasured
     error = number(output.get("error"))
     return CalibrationMeasuredValue(
         value=value,
-        error=error if parameter == "zx90_gate_fidelity_v2" else error or None,
+        error=error if error else None,
         unit=str(output.get("unit") or ""),
         task_id=str(task["task_id"]),
         task_name=str(task.get("name") or ""),
@@ -112,13 +112,10 @@ def measure(
     completed = [task for task in ordered if task.get("status") == "completed"]
     by_end = sorted(completed, key=lambda task: utc(task.get("end_at")) or EPOCH)
     measured: dict[str, CalibrationMeasuredValue | None] = {}
-    for field_name, parameters in MEASURED_PARAMETERS.items():
+    for field_name, parameter in MEASURED_PARAMETERS.items():
         value = None
         for task in reversed(by_end):
-            for parameter in parameters:
-                value = _measured_value(task, parameter)
-                if value is not None:
-                    break
+            value = _measured_value(task, parameter)
             if value is not None:
                 break
         measured[field_name] = value
