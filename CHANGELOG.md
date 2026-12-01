@@ -74,9 +74,8 @@ preserve rollback compatibility for saved conversations.
 
 - Group calibration runs into automatic calibration sessions with unified **Execution** navigation
   and session audit views.
-- Add the `bringupv2` flow with 1D resonator-qubit mapping and `CheckQubitFrequencyWindow`, publish
-  transmon energy metrics from FH chevron, add scoped CR and ZX90 parameter controls, and export
-  readout classifiers as NetCDF artifacts.
+- Publish transmon energy metrics from FH chevron, add scoped CR and ZX90 parameter controls, and
+  export readout classifiers as NetCDF artifacts.
 - Execute reviewed calibration plans by reference, create chips from existing configuration in the
   UI, and align the Prefect server image with `3.9.5`.
 
