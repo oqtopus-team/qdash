@@ -247,7 +247,7 @@ class CheckRabi(QubexTask):
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
         self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
         output_parameters = self.attach_execution_id(execution_id)
-        figures = [result.data[label].fit()["fig"]]
+        figures = [result.data[label].fit().figure]
         exp = self.get_experiment(backend)
         iq_plotter = IQPlotter(state_centers=exp.state_centers)
         iq_plotter.update({label: result.data[label].data})

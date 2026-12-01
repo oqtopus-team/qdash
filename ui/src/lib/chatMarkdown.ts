@@ -303,15 +303,14 @@ const MERMAID_LOADING = `<div class="${DIAGRAM_FRAME}" data-chat-mermaid="loadin
  * with the cached result.
  */
 export interface ChatDiagramCache {
+  /** Results are only valid for the theme they were rendered with. */
+  theme: MermaidTheme;
   results: Map<string, MermaidResult>;
   pending: Set<string>;
 }
 
-export function createChatPlugins(
-  theme: MermaidTheme,
-  onSettled: () => void,
-  diagrams: ChatDiagramCache,
-): PluginConfig {
+export function createChatPlugins(onSettled: () => void, diagrams: ChatDiagramCache): PluginConfig {
+  const { theme } = diagrams;
   return {
     code: getChatCodePlugin(),
     renderers: [

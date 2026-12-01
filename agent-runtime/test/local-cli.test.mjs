@@ -285,11 +285,15 @@ test("prepareLocalCli selects a profile named in .env", () => {
   assert.equal(plan.model, "openai-compatible-chat/lab-model");
 });
 
-test("prepareLocalCli accepts the legacy QDASH_COPILOT_PROFILE and refuses a conflicting pair", () => {
+test("prepareLocalCli accepts the legacy QDASH_COPILOT_PROFILE and refuses a conflicting pair", (t) => {
   const root = checkout();
   const base = readFileSync(join(root, ".env"), "utf8");
   writeFileSync(join(root, ".env"), `${base}\nQDASH_COPILOT_PROFILE=lab\n`);
+  const warn = t.mock.method(console, "warn", () => undefined);
   assert.equal(prepareLocalCli([], {}, root).profile, "lab");
+  assert.deepEqual(warn.mock.calls[0].arguments, [
+    "QDASH_COPILOT_PROFILE is deprecated; rename it to QDASH_AGENT_PROFILE",
+  ]);
   // The shell's new name and the file's legacy name are compared, not layered.
   assert.throws(
     () => prepareLocalCli([], { QDASH_AGENT_PROFILE: "other" }, root),

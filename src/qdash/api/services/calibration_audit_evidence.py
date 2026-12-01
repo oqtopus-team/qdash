@@ -50,7 +50,7 @@ def conflict(detail: str) -> HTTPException:
 
 def unprocessable(detail: str) -> HTTPException:
     """A 422 for evidence that does not back the statement."""
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
 
 def _pair_target_problem(target: str, spec: dict[str, Any] | None) -> str | None:
@@ -109,7 +109,7 @@ def check_run_decision(
     )
     if decision is None or decision.experiment is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"decision_id {decision_id} names no decision with an experiment in calibration "
                 f"session {session.calibration_session_id}; record the decision first"
@@ -119,7 +119,7 @@ def check_run_decision(
     target = decision.experiment.target
     if qids and not set(target.split("-")) <= set(qids):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"Decision {decision_id} proposes target {target}, outside the spec's targets "
                 f"({', '.join(qids)})"
@@ -129,7 +129,7 @@ def check_run_decision(
         problem = _pair_target_problem(target, spec)
         if problem is not None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Decision {decision_id} {problem}",
             )
     return decision

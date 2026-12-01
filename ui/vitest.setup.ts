@@ -20,6 +20,22 @@ if (typeof window !== "undefined") {
   // happy-dom has no window.alert; give tests a no-op one to spy on.
   window.alert = () => undefined;
 
+  // happy-dom leaves document.compatMode undefined, which KaTeX treats as quirks mode: it
+  // warns on import. The app is served with <!doctype html>, i.e. standards mode.
+  // Patch the instance: happy-dom's document is not an instance of the global Document.
+  Object.defineProperty(document, "compatMode", { configurable: true, value: "CSS1Compat" });
+
+  // Chromium creates <selectedcontent> as HTMLSelectedContentElement; happy-dom does not
+  // know the tag and returns an HTMLUnknownElement, so React warns that it is unrecognized.
+  const createElement = document.createElement.bind(document);
+  document.createElement = ((tagName: string, options?: ElementCreationOptions) => {
+    const element = createElement(tagName, options);
+    if (tagName.toLowerCase() === "selectedcontent") {
+      Object.defineProperty(element, Symbol.toStringTag, { value: "HTMLSelectedContentElement" });
+    }
+    return element;
+  }) as typeof document.createElement;
+
   // happy-dom binds each Storage method onto the instance on first use, so a spy on
   // Storage.prototype, as a browser test would set it, is never reached. Route the
   // instance's methods through the prototype on every call. They stay configurable, so

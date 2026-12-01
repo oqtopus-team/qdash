@@ -700,6 +700,8 @@ async function pressSaveShortcut() {
   if (!save) throw new Error("Cmd/Ctrl+S is not registered");
   await act(async () => {
     save();
+    // Format and save settle over several promises; finish them inside act.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 

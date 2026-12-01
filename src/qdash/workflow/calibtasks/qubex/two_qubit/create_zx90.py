@@ -1,8 +1,11 @@
 import math
+import warnings
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
+from qubex.experiment.models.result import Result
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
@@ -60,6 +63,21 @@ _CR_OUTPUT_NAMES = (
     "zx90_gate_time",
     "cr_ramptime",
 )
+
+
+def _final_fit_figure(raw_result: Mapping[str, Any]) -> Any:
+    """Return the final ZX90 fit figure from a qubex ``calibrate_zx90`` result.
+
+    Qubex deprecates the ``"fig"`` payload key in favor of ``Result.figure``, but its own
+    ``calibrate_zx90`` still sets only the payload key, so fall back to it quietly.
+    """
+    if isinstance(raw_result, Result) and raw_result.figure is not None:
+        return raw_result.figure
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="Accessing legacy figure payload key", category=DeprecationWarning
+        )
+        return raw_result["fig"]
 
 
 class CreateZX90(QubexTask):
@@ -587,7 +605,7 @@ class CreateZX90(QubexTask):
             "zx90_gate_time": zx90_gate_time,
             "n1": raw_result["n1"]["fig"],
             "n3": raw_result["n3"]["fig"],
-            "fig": raw_result["fig"],
+            "fig": _final_fit_figure(raw_result),
             "rough_figures": rough_figures,
             "rejection": rejection,
         }

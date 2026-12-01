@@ -298,7 +298,7 @@ class AgentChatShareService:
             )
         if not chat.messages:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="This chat has no messages to share yet",
             )
         projects: set[str] = set()

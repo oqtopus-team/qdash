@@ -39,6 +39,7 @@ from qdash.sdk.pipeline import (
     sweep,
     to_spec,
 )
+from tests.qdash.api._sdk_client import sdk_http_client
 from tests.qdash.api.routers.test_calibration_pipeline import (  # noqa: F401 - pytest fixtures
     CHIP,
     chip,
@@ -157,7 +158,7 @@ def qdash(test_client: Any, chip: None) -> Iterator[QDash]:  # noqa: F811
         api_token="test_token",
         project_id="test_project",
     )
-    with QDash(config, http_client=test_client) as session:
+    with QDash(config, http_client=sdk_http_client(test_client)) as session:
         yield session
 
 
