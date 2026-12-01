@@ -36,6 +36,21 @@ Preprocessing resolves declared inputs from the database or allowed defaults, th
 applies permitted explicit overrides. A required database input must exist even when an override
 is supplied. Forbidden overrides and batch input overrides are rejected.
 
+### Database input units
+
+When a Qubex task resolves a database input whose `InputParameterSpec.unit` is a frequency
+or time unit, it converts the stored value into the declared unit. For example, 5000 MHz
+becomes 5 GHz for a GHz input, and 25500 ns becomes 25.5 μs for a μs input. The legacy
+spellings `KHz` and `us` are read as kHz and μs. A stored error is converted with its
+value, so 5000 ± 20 MHz becomes 5 ± 0.02 GHz.
+
+- A stored unit in another dimension, or one QDash does not recognize, raises `ValueError`
+  and fails preprocessing.
+- A value stored without a unit, a value that is not a finite number, or an input whose
+  declared unit is not a frequency or time unit is used as stored.
+- A record without a value resolves to the declared default, which is already in the
+  declared unit, with zero error.
+
 ## Execution-level parameter policy
 
 | Operation | Baseline | Write-back default |
@@ -105,7 +120,8 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](./calibr
 
 ## Implementation files
 
-- `src/qdash/workflow/calibtasks/base.py` and `calibtasks/qubex/base.py`
+- `src/qdash/workflow/calibtasks/base.py`, `calibtasks/qubex/base.py`, and
+  `calibtasks/qubex/input_units.py`
 - `src/qdash/workflow/engine/task_parameters.py`
 - `src/qdash/workflow/engine/task/snapshot_loader.py`, `executor.py`, and `backend_saver.py`
 - `src/qdash/workflow/service/_internal/settings.py`
