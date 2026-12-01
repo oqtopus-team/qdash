@@ -7,8 +7,9 @@ Deploy a stable branch or release tag after finishing running calibrations.
 Read the target release notes. Back up affected data and preserve `.env`, configuration, and
 local source changes. A code rollback does not undo data migrations.
 
-Before the first v1.10.0 update, [pin the running MongoDB release](./mongodb-upgrade.md#check-and-pin-the-running-release).
-Upgrade MongoDB separately through its required intermediate releases and FCV steps.
+Before updating from a release older than v1.10.0, [pin the running MongoDB release](./mongodb-upgrade.md#check-and-pin-the-running-release).
+If your deployment still runs an older MongoDB series, upgrade separately to MongoDB `9.0.8` or
+later with FCV `9.0` before QDash v1.12.0 pins MongoDB 9.0 in `compose.yaml`.
 Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
 
 When upgrading from Copilot naming, move custom `config/copilot/` files to `config/agent/` and
@@ -36,7 +37,7 @@ git switch main
 git pull --ff-only origin main
 ```
 
-Or select a specific release with `git switch --detach v1.10.0`, replacing the example tag.
+Or select a specific release with `git switch --detach v1.11.0`, replacing the example tag.
 Resolve conflicting local changes before deploying.
 
 ## Deploy the Release

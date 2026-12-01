@@ -2,6 +2,83 @@
 
 QDash release notes cover changes to calibration workflows, deployments, and daily use.
 
+## 1.11.0
+
+QDash 1.11.0 introduces calibration sessions, renames Copilot surfaces to Agent, and ships
+self-contained Python and TypeScript SDKs. It also expands agent-guided calibration, spectroscopy
+analysis, and bring-up workflows.
+
+### Breaking changes and upgrade requirements
+
+#### MongoDB 9.0 upgrade reminder
+
+> [!WARNING]
+> **If your deployment has not yet upgraded MongoDB to 9.0**, complete the upgrade before
+> QDash v1.12.0. QDash v1.11.0 keeps `MONGO_VERSION` configurable in `.env`, while QDash v1.12.0
+> will pin the MongoDB image to 9.0 in `compose.yaml`. Updating after that pin takes effect
+> without migrating data first can prevent MongoDB from starting.
+
+Before deploying QDash v1.11.0, set or keep `MONGO_VERSION` in `.env` at the exact MongoDB release
+currently running. Then schedule a maintenance window to upgrade to MongoDB `9.0.8` or later and
+set feature compatibility version (FCV) `9.0` by following the
+[MongoDB upgrade guide](docs/user-guide/mongodb-upgrade.md). QDash does not upgrade MongoDB
+automatically.
+
+#### Copilot renamed to Agent
+
+Copilot configuration paths, environment variables, and API routes now use `agent` naming:
+
+- Move custom files from `config/copilot/` to `config/agent/`.
+- Rename `QDASH_COPILOT_PROFILE` to `QDASH_AGENT_PROFILE`. If you set `COPILOT_CONFIG_PATH`,
+  rename it to `AGENT_CONFIG_PATH` and point it at the moved file.
+- Update external clients calling `/copilot/` to `/agent/`; old routes have no aliases.
+
+Saved chats and instructions remain intact. See
+[System Updates](docs/user-guide/system-updates.md#prepare-the-update).
+
+#### Coordinated upgrade for calibration sessions
+
+Calibration runs are now grouped into calibration sessions. For the first deployment with
+calibration sessions, stop new requests and external writers, let running work finish, and replace
+all API instances, UI, `agent-runtime`, and workers with v1.11.0 together before reopening access.
+Mixed versions can ignore session or retry fields and start unrecorded work. Follow the
+[coordinated upgrade and rollback procedure](docs/user-guide/operations.md#upgrade-calibration-session-support).
+
+#### Self-contained SDKs and profile configuration
+
+The Python and TypeScript SDKs are now self-contained packages with shared TOML profile
+configuration:
+
+- If you use `[profiles.<name>]` in `config.toml`, back it up and
+  [migrate nested TOML profiles](docs/reference/clients/python.md#migrate-nested-toml-profiles)
+  before using the updated SDK or standalone `pi-qdash`.
+- When both `config.toml` and `config.ini` exist, standalone `pi-qdash` prefers `config.toml`
+  for file-based connections. Verify the active project with `/qdash-config` before starting a
+  calibration, and keep `config.ini` for legacy clients.
+
+Back up the stopped `agent-runtime-state` volume before upgrading `agent-runtime` if you want to
+preserve rollback compatibility for saved conversations.
+
+### Agent and collaboration highlights
+
+- Run bounded [agent calibrations](docs/user-guide/agent-calibration.md) with automatic Forum
+  intervention threads, slash skill commands, and guided ZX90 optimization.
+- Follow agent progress updates, work history, and live chat turns across windows, share agent chat
+  snapshots within projects, and download chat transcripts.
+- Reanalyze spectroscopy results offline with inline figures, expose calibration builders in Code
+  Mode, and select DeepSeek models alongside unavailable-model filtering.
+- Upgrade the Pi runtime to 1.7.0 with image fitting support.
+
+### Workflow and calibration highlights
+
+- Group calibration runs into automatic calibration sessions with unified **Execution** navigation
+  and session audit views.
+- Add the `bringupv2` flow with 1D resonator-qubit mapping and `CheckQubitFrequencyWindow`, publish
+  transmon energy metrics from FH chevron, add scoped CR and ZX90 parameter controls, and export
+  readout classifiers as NetCDF artifacts.
+- Execute reviewed calibration plans by reference, create chips from existing configuration in the
+  UI, and align the Prefect server image with `3.9.5`.
+
 ## 1.10.0
 
 QDash 1.10.0 introduces explicit task calls, project-shared calibration state, and a Pi-based
@@ -31,7 +108,7 @@ Replace the former shared model and `review.yaml` configuration with
 `OPENAI_COMPATIBLE_BASE_URL_*` and `OPENAI_COMPATIBLE_API_KEY_*` environment variables separately
 for `CHAT` and `EVALUATION`; custom base URLs include `/v1`. Calibrations can run without AI.
 See [AI setup](docs/user-guide/setup/ai.md) and
-[model configuration](docs/developer-guide/copilot/model-configuration.md).
+[model configuration](docs/developer-guide/agent/model-configuration.md).
 
 For an existing Pi deployment, back up the stopped `agent-runtime-state` volume before upgrading:
 conversation migrations can prevent an older runtime from reading it.
