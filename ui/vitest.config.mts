@@ -8,8 +8,9 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   test: {
-    // CI must run the fast pool; local runs on an older Node.js fall back to forks.
-    pool: fastForks({ fallback: process.env.CI ? "error" : "forks" }),
+    // Vitest runs in CI must use the fast pool; local runs on an older Node.js fall back to
+    // forks. Other config loaders such as knip do not set VITEST, so they never throw.
+    pool: fastForks({ fallback: process.env.VITEST && process.env.CI ? "error" : "forks" }),
     setupFiles: ["./vitest.setup.ts"],
     // Node 25+ enables Web Storage by default, which shadows happy-dom's localStorage.
     execArgv: ["--no-experimental-webstorage"],
