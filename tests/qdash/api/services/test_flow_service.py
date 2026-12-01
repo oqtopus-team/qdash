@@ -18,7 +18,10 @@ from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
 from qdash.api.services.flow_service import service as flow_service_module
 from qdash.api.services.flow_service.deployment_client import DeploymentRegistrationError
 from qdash.api.services.flow_service.execution import DispatchResult, FlowDispatchError
-from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+from qdash.api.services.flow_service.prefect_gateway import (
+    SystemDeployment,
+    SystemDeploymentUnavailable,
+)
 from qdash.api.services.flow_service.service import FlowService
 from qdash.api.services.flow_service.source_store import FlowSourceStore
 
@@ -74,6 +77,9 @@ class _FakeFlowRepository:
         self.deleted.append((project_id, name))
 
 
+FENCED_APPLY_SCHEMA: dict[str, Any] = {"properties": {"commit_id": {}, "dispatch_token": {}}}
+
+
 class _StubCoordinator:
     """Execution coordinator stub with configurable results."""
 
@@ -86,7 +92,9 @@ class _StubCoordinator:
         background_failure: Exception | None = None,
         unavailable: bool = False,
         available: tuple[bool, str | None] = (True, None),
+        parameter_schema: dict[str, Any] | None = None,
     ) -> None:
+        self.parameter_schema = parameter_schema
         self.execution_id = execution_id
         self.flow_run_id = flow_run_id
         self.dispatch_failure = dispatch_failure
@@ -123,6 +131,14 @@ class _StubCoordinator:
         if self.unavailable:
             raise SystemDeploymentUnavailable(deployment_name)
         return "deployment-1"
+
+    async def read_deployment(self, deployment_name: str) -> SystemDeployment:
+        """Return a stub deployment with the configured schema, or report it unavailable."""
+        if self.unavailable:
+            raise SystemDeploymentUnavailable(deployment_name)
+        return SystemDeployment(
+            id=cast("Any", "deployment-1"), parameter_schema=self.parameter_schema
+        )
 
     async def delete_deployment(self, deployment_id: str) -> None:
         """Record the deleted deployment."""
@@ -831,6 +847,66 @@ async def test_execute_agent_candidate_apply_dispatches_in_the_background(
     assert response.execution_id == "flow-run-7"
     assert response.flow_run_id == "flow-run-7"
     assert response.flow_run_url.endswith("/prefect/runs/flow-run/flow-run-7")
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_fences_the_run_with_its_dispatch_token(
+    tmp_path: Path,
+) -> None:
+    coordinator = _StubCoordinator(parameter_schema=FENCED_APPLY_SCHEMA)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    await service.execute_agent_candidate_apply(
+        project_id="project-1",
+        session_id="session-1",
+        commit_id="commit-1",
+        push_to_github=False,
+        dispatch_token="token-1",
+    )
+
+    call = coordinator.background_calls[0]
+    assert call["parameters"].get("dispatch_token") == "token-1"
+    assert call["idempotency_key"] == "agent-candidate-apply:commit-1:token-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema", [{"properties": {"commit_id": {}}}, None])
+async def test_execute_agent_candidate_apply_refuses_a_deployment_that_cannot_fence_it(
+    tmp_path: Path, schema: dict[str, Any] | None
+) -> None:
+    """A deployment registered before the token existed would run the apply unfenced."""
+    coordinator = _StubCoordinator(parameter_schema=schema)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+            dispatch_token="token-1",
+        )
+
+    assert exc_info.value.status_code == 503
+    assert "restarted" in str(exc_info.value.detail)
+    assert coordinator.background_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_reports_an_unregistered_deployment(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path, coordinator=_StubCoordinator(unavailable=True))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+        )
+
+    assert exc_info.value.status_code == 503
 
 
 @pytest.mark.asyncio

@@ -43,6 +43,7 @@ from qdash.datamodel.calibration_session import (
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import (
     AgentActionDocument,
+    AgentCandidateCommitDocument,
     AgentCandidateSetCommitDocument,
     AgentSessionDocument,
 )
@@ -1167,12 +1168,15 @@ async def test_apply_candidate_to_backend_dispatches_once(
     assert queued.backend_status == "queued"
     assert queued.backend_operation_id == "backend-operation-1"
     assert retried.backend_operation_id == queued.backend_operation_id
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": committed.commit_id}).run()
+    assert stored is not None
     assert calls == [
         {
             "project_id": "project-1",
             "session_id": session.session_id,
             "commit_id": committed.commit_id,
             "push_to_github": True,
+            "dispatch_token": stored.backend_dispatch_token,
         }
     ]
 

@@ -5,12 +5,31 @@ lock operations.
 """
 
 import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import cast
 
 from qdash.common.execution_resources import ExecutionResourceScope, scopes_conflict
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class LockClaimInfo:
+    """One outstanding claim's owner and when it was taken.
+
+    ``claimed_at`` falls back to the lock record's last update for a claim recorded before
+    claims carried a timestamp, and for a legacy project-wide reservation without claims.
+    """
+
+    execution_id: str
+    claimed_at: datetime
+
+
+def _aware(moment: datetime) -> datetime:
+    """MongoDB returns naive datetimes that are UTC; compare them as UTC."""
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
 
 
 class MongoExecutionLockRepository:
@@ -74,6 +93,36 @@ class MongoExecutionLockRepository:
         if not doc.claims:
             owners.append(doc.execution_id)
         return sorted({owner for owner in owners if owner is not None})
+
+    def list_claims(self, project_id: str) -> list[LockClaimInfo]:
+        """List outstanding owned claims with their age, for stale-claim reconciliation."""
+        doc = cast(
+            "ExecutionLockDocument | None",
+            ExecutionLockDocument.find_one({"project_id": project_id}).run(),
+        )
+        if doc is None or not doc.locked:
+            return []
+        fallback = _aware(doc.system_info.updated_at)
+        if not doc.claims:
+            if doc.execution_id is None:
+                return []
+            return [LockClaimInfo(doc.execution_id, fallback)]
+        oldest: dict[str, datetime] = {}
+        for claim in doc.claims:
+            if claim.execution_id is None:
+                continue
+            claimed_at = _aware(claim.claimed_at) if claim.claimed_at is not None else fallback
+            current = oldest.get(claim.execution_id)
+            if current is None or claimed_at < current:
+                oldest[claim.execution_id] = claimed_at
+        return [LockClaimInfo(owner, claimed_at) for owner, claimed_at in sorted(oldest.items())]
+
+    def list_locked_projects(self) -> list[str]:
+        """List the projects whose execution lock is currently held."""
+        collection = ExecutionLockDocument.get_motor_collection()
+        return sorted(
+            {str(doc["project_id"]) for doc in collection.find({"locked": True}, {"project_id": 1})}
+        )
 
     def has_conflict(self, project_id: str, scope: ExecutionResourceScope) -> bool:
         """Inspect current claims without acquiring a lock or creating a record."""
