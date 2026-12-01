@@ -1,6 +1,8 @@
 """Tests for metrics_service helpers."""
 
-from datetime import datetime
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -8,6 +10,10 @@ from starlette.exceptions import HTTPException
 
 from qdash.api.services.metrics_service import MetricsService, _parse_date_range
 from qdash.common.config.metrics import load_metrics_config
+from qdash.common.units import Unit
+from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 
 def test_coupling_strength_is_extracted_with_mhz_display_config():
@@ -159,3 +165,119 @@ class TestParseDateRange:
             )
         assert exc_info.value.status_code == 400
         assert "start_at must be on or before end_at" in exc_info.value.detail
+
+
+@pytest.mark.parametrize(
+    ("selection_mode", "method"),
+    [
+        ("latest", "aggregate_latest_metrics"),
+        ("best", "aggregate_best_metrics"),
+        ("average", "aggregate_average_metrics"),
+    ],
+)
+def test_extract_entity_metrics_passes_raw_target_units(selection_mode, method):
+    repository = MagicMock()
+    getattr(repository, method).return_value = {}
+    service = MetricsService(repository, MagicMock())
+
+    service.extract_entity_metrics("chip-1", "project-1", "coupling", selection_mode=selection_mode)
+
+    target_units = getattr(repository, method).call_args.kwargs["target_units"]
+    assert target_units["qubit_qubit_coupling_strength"] == Unit.GHz
+    assert target_units["static_zz_interaction"] == Unit.GHz
+    assert target_units["zx90_gate_time"] == Unit.ns
+    assert target_units["bell_state_fidelity"] is None
+
+
+def _insert_anharmonicity(seq: int, value: float, unit: str) -> None:
+    TaskResultHistoryDocument.get_motor_collection().insert_one(
+        {
+            "project_id": "project-1",
+            "chip_id": "chip-1",
+            "username": "test",
+            "task_id": f"task-{seq}",
+            "execution_id": f"exec-{seq}",
+            "name": "CheckQubitSpectroscopy",
+            "upstream_id": "",
+            "status": "completed",
+            "message": "",
+            "input_parameters": {},
+            "output_parameters": {"qubit_anharmonicity": {"value": value, "unit": unit}},
+            "output_parameter_names": ["qubit_anharmonicity"],
+            "note": {},
+            "figure_path": [],
+            "start_at": datetime(2026, 1, seq, tzinfo=timezone.utc),
+            "end_at": None,
+            "elapsed_time": None,
+            "task_type": "qubit",
+            "system_info": SystemInfoModel().model_dump(),
+            "qid": "0",
+            "tags": [],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("selection_mode", "expected_value", "expected_task"),
+    [("latest", -0.23, "task-3"), ("best", -0.2, "task-2")],
+)
+def test_mixed_unit_anharmonicity_is_returned_in_ghz(
+    init_db, selection_mode, expected_value, expected_task, monkeypatch
+):
+    # Make "best" well defined for a metric whose configured mode is "none".
+    config = load_metrics_config()
+    metadata = config.qubit_metrics["qubit_anharmonicity"]
+    patched = metadata.model_copy(
+        update={"evaluation": metadata.evaluation.model_copy(update={"mode": "maximize"})}
+    )
+    monkeypatch.setitem(config.qubit_metrics, "qubit_anharmonicity", patched)
+    _insert_anharmonicity(1, -0.21, "GHz")
+    _insert_anharmonicity(2, -200.0, "MHz")
+    _insert_anharmonicity(3, -230.0, "MHz")
+    service = MetricsService(MongoTaskResultHistoryRepository(), MagicMock())
+
+    metrics = service.extract_entity_metrics(
+        "chip-1", "project-1", "qubit", selection_mode=selection_mode
+    )
+
+    result = metrics["qubit_anharmonicity"]["0"]
+    assert result.value == pytest.approx(expected_value)
+    assert result.task_id == expected_task
+
+
+def _history_doc(seq: int, metric_data: dict[str, Any]) -> SimpleNamespace:
+    output_parameters = {"qubit_anharmonicity": metric_data}
+    return SimpleNamespace(
+        output_parameters=output_parameters,
+        execution_id=f"exec-{seq}",
+        task_id=f"task-{seq}",
+        start_at=datetime(2026, 1, seq, tzinfo=timezone.utc),
+        end_at=None,
+        name="CheckQubitSpectroscopy",
+        input_parameters={},
+        excluded=False,
+        excluded_reason="",
+        excluded_by_user_id=None,
+        excluded_by=None,
+        excluded_at=None,
+    )
+
+
+def test_metric_history_normalizes_each_record_to_the_raw_unit():
+    repository = MagicMock()
+    repository.find.return_value = [
+        _history_doc(3, {"value": -230.0, "unit": "MHz"}),
+        _history_doc(2, {"value": -0.21, "unit": "GHz"}),
+        _history_doc(1, {"value": -0.2}),
+    ]
+    service = MetricsService(repository, MagicMock())
+
+    response = service.get_metric_history(
+        "chip-1", "0", "project-1", "alice", "qubit_anharmonicity", "qubit"
+    )
+
+    assert [item.value for item in response.history] == pytest.approx([-0.23, -0.21, -0.2])
+    # The raw output parameters stay as stored.
+    first_output = response.history[0].output_parameters
+    assert first_output is not None
+    assert first_output["qubit_anharmonicity"]["value"] == -230.0

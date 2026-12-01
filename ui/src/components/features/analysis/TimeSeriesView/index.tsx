@@ -27,6 +27,8 @@ import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
+import { tableFields, toDisplayPoint } from "./displayPoint";
+
 interface TimeSeriesDataPoint {
   calibrated_at: string;
   value: number | string;
@@ -268,9 +270,7 @@ export function TimeSeriesView() {
             qid,
             time: formatDateTime(point.calibrated_at),
             parameter: selectedParameter,
-            value: typeof point.value === "number" ? point.value : 0,
-            error: point.error,
-            unit: point.unit || "a.u.",
+            ...tableFields(toDisplayPoint(point, currentMetricConfig)),
           });
         });
       }
@@ -288,18 +288,17 @@ export function TimeSeriesView() {
 
     Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        const typedPoints = dataPoints as TimeSeriesDataPoint[];
+        // Points in another unit stay in the table but never share the configured axis.
+        const plotted = (dataPoints as TimeSeriesDataPoint[])
+          .map((point) => ({ point, display: toDisplayPoint(point, currentMetricConfig) }))
+          .filter(({ display }) => !display.unitMismatch);
+        if (plotted.length === 0) return;
         qidData[qid] = {
-          x: typedPoints.map(
-            (point) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
+          x: plotted.map(
+            ({ point }) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
           ),
-          y: typedPoints.map((point) => {
-            const value = point.value;
-            if (typeof value === "number") return value;
-            if (typeof value === "string") return Number(value) || 0;
-            return 0;
-          }),
-          error: typedPoints.map((point) => point.error || 0),
+          y: plotted.map(({ display }) => display.value),
+          error: plotted.map(({ display }) => display.error || 0),
         };
       }
     });
@@ -367,9 +366,7 @@ export function TimeSeriesView() {
             qid,
             time: formatDateTime(point.calibrated_at),
             parameter: secondaryParameter,
-            value: typeof point.value === "number" ? point.value : 0,
-            error: point.error,
-            unit: point.unit || "a.u.",
+            ...tableFields(toDisplayPoint(point, secondaryMetricConfig)),
           });
         });
       }
@@ -387,18 +384,17 @@ export function TimeSeriesView() {
 
     Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        const typedPoints = dataPoints as TimeSeriesDataPoint[];
+        // Points in another unit stay in the table but never share the configured axis.
+        const plotted = (dataPoints as TimeSeriesDataPoint[])
+          .map((point) => ({ point, display: toDisplayPoint(point, secondaryMetricConfig) }))
+          .filter(({ display }) => !display.unitMismatch);
+        if (plotted.length === 0) return;
         qidData[qid] = {
-          x: typedPoints.map(
-            (point) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
+          x: plotted.map(
+            ({ point }) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
           ),
-          y: typedPoints.map((point) => {
-            const value = point.value;
-            if (typeof value === "number") return value;
-            if (typeof value === "string") return Number(value) || 0;
-            return 0;
-          }),
-          error: typedPoints.map((point) => point.error || 0),
+          y: plotted.map(({ display }) => display.value),
+          error: plotted.map(({ display }) => display.error || 0),
         };
       }
     });

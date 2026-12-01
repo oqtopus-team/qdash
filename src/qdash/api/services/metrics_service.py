@@ -19,12 +19,17 @@ from qdash.api.schemas.metrics import (
     MetricValue,
     QubitMetricHistoryResponse,
 )
-from qdash.common.config.metrics import load_metrics_config
+from qdash.common.config.metrics import (
+    load_metrics_config,
+    metric_storage_units,
+)
+from qdash.common.units.metrics import convert_metric_value, resolve_metric_storage_unit
 from qdash.common.utils.datetime import local_now, now, to_datetime
 
 if TYPE_CHECKING:
     from io import BytesIO
 
+    from qdash.common.units import Unit
     from qdash.dbmodel.chip import ChipDocument
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
@@ -60,11 +65,11 @@ def normalize_qid(qid: str) -> str:
 
 def _extract_metric_output_info(
     metric_data: Any,
-) -> tuple[float | int | None, datetime | None, str | None]:
-    """Extract value, calibrated_at, and task_id from metric output data."""
+) -> tuple[float | int | None, datetime | None, str | None, str | None]:
+    """Extract value, calibrated_at, task_id, and unit from metric output data."""
 
     if metric_data is None:
-        return None, None, None
+        return None, None, None, None
 
     def _parse_calibrated_at(value: Any) -> datetime | None:
         if value is None:
@@ -80,6 +85,7 @@ def _extract_metric_output_info(
             cast("float | None", metric_data.get("value")),
             _parse_calibrated_at(metric_data.get("calibrated_at")),
             cast("str | None", metric_data.get("task_id")),
+            cast("str | None", metric_data.get("unit")),
         )
 
     if hasattr(metric_data, "model_dump"):
@@ -88,6 +94,7 @@ def _extract_metric_output_info(
             cast("float | None", data.get("value")),
             _parse_calibrated_at(data.get("calibrated_at")),
             cast("str | None", data.get("task_id")),
+            cast("str | None", data.get("unit")),
         )
 
     if hasattr(metric_data, "value"):
@@ -95,9 +102,10 @@ def _extract_metric_output_info(
             cast("float | None", metric_data.value),
             _parse_calibrated_at(getattr(metric_data, "calibrated_at", None)),
             cast("str | None", getattr(metric_data, "task_id", None)),
+            cast("str | None", getattr(metric_data, "unit", None)),
         )
 
-    return cast("float | None", metric_data), None, None
+    return cast("float | None", metric_data), None, None, None
 
 
 def _parse_date_range(
@@ -201,6 +209,7 @@ class MetricsService:
             cutoff_time=cutoff_time,
             end_time=end_at,
             metrics_config=entity_metrics if selection_mode == "best" else None,
+            target_units=metric_storage_units(entity_metrics),
         )
 
     def get_chip_metrics(
@@ -320,13 +329,20 @@ class MetricsService:
         )
 
         history_items: list[MetricHistoryItem] = []
+        config = load_metrics_config()
+        entity_metrics = config.qubit_metrics if entity_type == "qubit" else config.coupling_metrics
+        metadata = entity_metrics.get(metric)
+        target_unit = (
+            resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
+        )
 
         for task_doc in task_results:
             metric_data = task_doc.output_parameters.get(metric)
-            value, calibrated_at, metric_task_id = _extract_metric_output_info(metric_data)
+            value, calibrated_at, metric_task_id, unit = _extract_metric_output_info(metric_data)
 
             if value is None:
                 continue
+            value = convert_metric_value(value, unit, target_unit)
 
             history_items.append(
                 MetricHistoryItem(
@@ -452,6 +468,7 @@ class MetricsService:
         cutoff_time: Any | None,
         end_time: Any | None = None,
         metrics_config: dict[str, Any] | None = None,
+        target_units: dict[str, Unit | None] | None = None,
     ) -> dict[str, dict[str, MetricValue]]:
         """Extract metrics using the appropriate aggregation strategy."""
         if not valid_metric_keys:
@@ -474,6 +491,7 @@ class MetricsService:
                     metric_modes=metric_modes,
                     cutoff_time=cutoff_time,
                     end_time=end_time,
+                    target_units=target_units,
                 )
             elif selection_mode == "average":
                 agg_results = self._task_result_repo.aggregate_average_metrics(
@@ -483,6 +501,7 @@ class MetricsService:
                     metric_keys=valid_metric_keys,
                     cutoff_time=cutoff_time,
                     end_time=end_time,
+                    target_units=target_units,
                 )
             else:  # latest
                 agg_results = self._task_result_repo.aggregate_latest_metrics(
@@ -492,6 +511,7 @@ class MetricsService:
                     metric_keys=valid_metric_keys,
                     cutoff_time=cutoff_time,
                     end_time=end_time,
+                    target_units=target_units,
                 )
         except Exception as e:
             logger.error(f"Failed to aggregate {selection_mode} metrics: {e}")

@@ -1,14 +1,31 @@
 """Tests for task result history repository persistence side effects."""
 
+import statistics
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal, TypedDict
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from qdash.common.units import Unit
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_history import (
+    MetricAggregateResult,
+    MongoTaskResultHistoryRepository,
+)
+
+
+class _AggregationScope(TypedDict, total=False):
+    """Keyword arguments shared by the metric aggregation methods."""
+
+    chip_id: str
+    project_id: str
+    entity_type: Literal["qubit", "coupling"]
+    cutoff_time: datetime | None
+    end_time: datetime | None
 
 
 def _sample_task() -> QubitTaskModel:
@@ -170,7 +187,7 @@ def test_metric_aggregations_share_the_completed_result_match_stage() -> None:
         return query
 
     repo = MongoTaskResultHistoryRepository()
-    common = {
+    common: _AggregationScope = {
         "chip_id": "chip-1",
         "project_id": "project-1",
         "entity_type": "qubit",
@@ -220,3 +237,119 @@ def test_latest_fh_and_harmonic_metrics_keep_their_own_measurement_and_uncertain
     assert (fh["value"], fh["task_id"], fh["stddev"]) == (4.51, "task-2", 0.001)
     ej2 = metrics["josephson_energy_second_harmonic"]["0"]
     assert (ej2["value"], ej2["task_id"], ej2["stddev"]) == (-0.15, "task-1", 0.0)
+
+
+def _seed_mixed_unit_anharmonicity() -> None:
+    """Seed qid 0 with anharmonicity stored in GHz, MHz, and kHz across three runs."""
+    for seq, (value, error, unit) in enumerate(
+        [(-0.21, 0.001, "GHz"), (-230.0, 2.0, "MHz"), (-205_000.0, 1_000.0, "kHz")], start=1
+    ):
+        _insert_task_result_row(
+            _seq=seq,
+            execution_id=f"exec-{seq}",
+            start_at=datetime(2026, 1, seq, tzinfo=timezone.utc),
+            output_parameters={
+                "qubit_anharmonicity": {"value": value, "error": error, "unit": unit}
+            },
+        )
+
+
+_TARGET_GHZ: dict[str, Unit | None] = {"qubit_anharmonicity": Unit.GHz}
+_COMMON: _AggregationScope = {"chip_id": "chip-1", "project_id": "proj-1", "entity_type": "qubit"}
+
+
+def test_latest_metric_is_converted_to_the_target_unit(init_db) -> None:
+    _seed_mixed_unit_anharmonicity()
+    repo = MongoTaskResultHistoryRepository()
+
+    converted = repo.aggregate_latest_metrics(
+        metric_keys={"qubit_anharmonicity"}, target_units=_TARGET_GHZ, **_COMMON
+    )["qubit_anharmonicity"]["0"]
+    raw = repo.aggregate_latest_metrics(metric_keys={"qubit_anharmonicity"}, **_COMMON)[
+        "qubit_anharmonicity"
+    ]["0"]
+
+    assert converted["task_id"] == "task-3"
+    assert converted["value"] == pytest.approx(-0.205)
+    assert converted["stddev"] == pytest.approx(0.001)
+    assert raw["value"] == -205_000.0
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_value", "expected_task"),
+    [("maximize", -0.205, "task-3"), ("minimize", -0.23, "task-2")],
+)
+def test_best_metric_compares_values_across_stored_units(
+    init_db, mode: Literal["maximize", "minimize"], expected_value: float, expected_task: str
+) -> None:
+    _seed_mixed_unit_anharmonicity()
+
+    best = MongoTaskResultHistoryRepository().aggregate_best_metrics(
+        metric_modes={"qubit_anharmonicity": mode},
+        target_units=_TARGET_GHZ,
+        **_COMMON,
+    )["qubit_anharmonicity"]["0"]
+
+    assert best["value"] == pytest.approx(expected_value)
+    assert best["task_id"] == expected_task
+    assert best["execution_id"] == f"exec-{expected_task[-1]}"
+
+
+def _bucket_doc(values: list[float], unit: str | None) -> dict[str, Any]:
+    """Mimic one MongoDB ``$group`` output row of the average pipeline."""
+    return {
+        "_id": {"qid": "0", "metric": "qubit_anharmonicity", "unit": unit},
+        "count": len(values),
+        "value": statistics.mean(values),
+        "stddev": statistics.stdev(values) if len(values) > 1 else None,
+    }
+
+
+def _average_with_buckets(
+    buckets: list[dict[str, Any]], target_units: dict[str, Unit | None] | None
+) -> tuple[MetricAggregateResult, list[dict[str, Any]]]:
+    pipelines: list[list[dict[str, Any]]] = []
+
+    def aggregate(pipeline: list[dict[str, Any]]) -> MagicMock:
+        pipelines.append(pipeline)
+        query = MagicMock()
+        query.run.return_value = buckets
+        return query
+
+    # mongomock does not implement $stdDevSamp, so stub the per-unit group output.
+    with patch.object(TaskResultHistoryDocument, "aggregate", side_effect=aggregate):
+        result = MongoTaskResultHistoryRepository().aggregate_average_metrics(
+            metric_keys={"qubit_anharmonicity"}, target_units=target_units, **_COMMON
+        )
+    return result["qubit_anharmonicity"]["0"], pipelines[0]
+
+
+def test_average_metric_groups_by_stored_unit_and_pools_exactly() -> None:
+    ghz, mhz, khz = [-0.21, -0.22], [-230.0, -240.0, -235.0], [-205_000.0]
+    pooled = ghz + [v / 1000 for v in mhz] + [v / 1_000_000 for v in khz]
+
+    average, pipeline = _average_with_buckets(
+        [_bucket_doc(ghz, "GHz"), _bucket_doc(mhz, "MHz"), _bucket_doc(khz, "kHz")],
+        _TARGET_GHZ,
+    )
+
+    group = next(stage["$group"] for stage in pipeline if "$group" in stage)
+    assert group["_id"] == {"qid": "$qid", "metric": "$metrics.k", "unit": "$metrics.v.unit"}
+    assert group["count"] == {"$sum": 1}
+    assert average["value"] == pytest.approx(statistics.mean(pooled), rel=1e-12)
+    assert average["stddev"] == pytest.approx(statistics.stdev(pooled), rel=1e-9)
+    assert average["task_id"] is None
+
+
+def test_average_metric_of_one_value_has_no_stddev() -> None:
+    average, _ = _average_with_buckets([_bucket_doc([-230.0], "MHz")], _TARGET_GHZ)
+
+    assert average["value"] == pytest.approx(-0.23)
+    assert average["stddev"] is None
+
+
+def test_average_metric_without_target_units_keeps_stored_values() -> None:
+    average, _ = _average_with_buckets([_bucket_doc([-230.0, -240.0], "MHz")], None)
+
+    assert average["value"] == pytest.approx(-235.0)
+    assert average["stddev"] == pytest.approx(statistics.stdev([-230.0, -240.0]))
