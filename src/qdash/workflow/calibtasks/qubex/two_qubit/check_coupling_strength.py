@@ -38,8 +38,9 @@ class CheckCouplingStrength(QubexTask):
         description=(
             "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the "
             "control with simultaneous pi pulses on both qubits) and writes "
-            "static_zz_interaction in kHz. When both anharmonicities are stored it also writes "
-            "qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula."
+            "static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are "
+            "stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative "
+            "ZZ formula."
         ),
         when_to_use=(
             "Run it during coupling characterization to quantify residual ZZ crosstalk on a "
@@ -174,12 +175,12 @@ class CheckCouplingStrength(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "static_zz_interaction": OutputParameterSpec(
             qid_role="coupling",
-            unit="KHz",
+            unit="GHz",
             description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
         ),
         "qubit_qubit_coupling_strength": OutputParameterSpec(
             qid_role="coupling",
-            unit="MHz",
+            unit="GHz",
             description="Coupling strength estimated from JAZZ and QDash qubit frequencies and anharmonicities",
         ),
     }
@@ -245,9 +246,8 @@ class CheckCouplingStrength(QubexTask):
         data = run_result.raw_result.data
         zeta = data.get("zeta")
         zeta_error = finite_value_error(zeta, "static_zz_interaction")
-        self.output_parameters["static_zz_interaction"].value = (
-            zeta * 1e6 if zeta is not None else None
-        )  # GHz to KHz
+        # Qubex reports zeta in GHz and reads it back from props.yaml in GHz.
+        self.output_parameters["static_zz_interaction"].value = zeta
 
         strength = None
         anharmonicities = self._optional_anharmonicities()
@@ -260,9 +260,7 @@ class CheckCouplingStrength(QubexTask):
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
-        self.output_parameters["qubit_qubit_coupling_strength"].value = (
-            strength * 1e3 if strength is not None else None
-        )
+        self.output_parameters["qubit_qubit_coupling_strength"].value = strength
 
         figure = data.get("fig")
         output_parameters = dict(self.attach_execution_id(execution_id))

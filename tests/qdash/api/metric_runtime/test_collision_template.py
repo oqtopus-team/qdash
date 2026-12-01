@@ -47,7 +47,7 @@ def fixture_broker() -> FakeBroker:
                 "t2_echo": dict.fromkeys(qubits, 40.0),
             },
             "coupling": {
-                "qubit_qubit_coupling_strength": {f"{c}-{t}": 8.0 for c, t in COUPLINGS},
+                "qubit_qubit_coupling_strength": {f"{c}-{t}": 0.008 for c, t in COUPLINGS},
             },
         },
     )

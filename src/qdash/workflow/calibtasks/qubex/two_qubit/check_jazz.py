@@ -106,7 +106,7 @@ class CheckJAZZ(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
         "static_zz_interaction": OutputParameterSpec(
             qid_role="coupling",
-            unit="KHz",
+            unit="GHz",
             description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
         ),
     }
@@ -117,9 +117,8 @@ class CheckJAZZ(QubexTask):
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
-        self.output_parameters["static_zz_interaction"].value = (
-            zeta * 1e6 if zeta is not None else None
-        )  # GHz to KHz
+        # Qubex reports zeta in GHz and reads it back from props.yaml in GHz.
+        self.output_parameters["static_zz_interaction"].value = zeta
         figure = data.get("fig")
         return PostProcessResult(
             output_parameters=self.attach_execution_id(execution_id),

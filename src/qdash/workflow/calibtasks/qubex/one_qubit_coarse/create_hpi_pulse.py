@@ -80,7 +80,7 @@ class CreateHPIPulse(QubexTask):
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "hpi_amplitude": OutputParameterSpec(unit="", description="HPI pulse amplitude"),
+        "hpi_amplitude": OutputParameterSpec(unit="a.u.", description="HPI pulse amplitude"),
         "hpi_duration": OutputParameterSpec(
             default=None, unit="ns", description="HPI pulse duration"
         ),

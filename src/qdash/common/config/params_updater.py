@@ -25,6 +25,76 @@ logger = logging.getLogger(__name__)
 
 QUBITS_PER_MUX = 4
 
+# Qubex ConfigLoader stores frequencies in GHz and times in ns, and converts a params
+# file's data by its ``meta.unit``. Scales are relative to Hz and ns so every ratio
+# between two units is an exact power of ten.
+_FREQUENCY_UNIT_SCALES: dict[str, float] = {"hz": 1.0, "khz": 1e3, "mhz": 1e6, "ghz": 1e9}
+# QDash writes microseconds with Greek mu (U+03BC); Qubex accepts "us" and the
+# micro sign (U+00B5). All three are accepted as a parameter unit, but a params
+# file must declare one Qubex recognizes.
+_TIME_UNIT_SCALES: dict[str, float] = {
+    "s": 1e9,
+    "ms": 1e6,
+    "us": 1e3,
+    "\u00b5s": 1e3,
+    "\u03bcs": 1e3,
+    "ns": 1.0,
+}
+_QUBEX_UNRECOGNIZED_FILE_UNITS: frozenset[str] = frozenset({"\u03bcs"})
+_UNIT_FAMILIES: dict[str, tuple[dict[str, float], str]] = {
+    "frequency": (_FREQUENCY_UNIT_SCALES, "GHz"),
+    "time": (_TIME_UNIT_SCALES, "ns"),
+}
+
+
+def _resolve_unit(unit: str) -> tuple[str, float] | None:
+    """Return the unit family and scale of a frequency or time unit, if it is one."""
+    key = unit.strip().lower()
+    for family, (scales, _) in _UNIT_FAMILIES.items():
+        if key in scales:
+            return family, scales[key]
+    return None
+
+
+def _scale_value(value: float, from_scale: float, to_scale: float) -> float:
+    # Multiply or divide by an exact power of ten so the result is rounded only once.
+    if from_scale >= to_scale:
+        return value * (from_scale / to_scale)
+    return value / (to_scale / from_scale)
+
+
+def convert_param_value_for_yaml(
+    value: float | int | str,
+    param_unit: str | None,
+    file_unit: str | None,
+) -> float | int | str:
+    """Convert a parameter value into the unit a Qubex params file expects.
+
+    A file that declares ``meta.unit`` receives the value in that unit. A file
+    without one is read by Qubex in its base units, so frequencies are written
+    in GHz and times in ns. Values whose unit is not a frequency or time unit,
+    such as ``a.u.`` or ``dB``, are written unchanged.
+    """
+    if isinstance(value, str) or param_unit is None:
+        return value
+    source = _resolve_unit(param_unit)
+    if source is None:
+        return value
+    family, from_scale = source
+    scales, base_unit = _UNIT_FAMILIES[family]
+    target_unit = file_unit.strip() if file_unit is not None else ""
+    if not target_unit:
+        return _scale_value(float(value), from_scale, scales[base_unit.lower()])
+    if target_unit.lower() in _QUBEX_UNRECOGNIZED_FILE_UNITS:
+        raise ValueError(
+            f"Params file meta.unit {target_unit!r} uses Greek mu (U+03BC), which Qubex "
+            "does not recognize; declare 'us' or '\u00b5s' (U+00B5) instead"
+        )
+    target = _resolve_unit(target_unit)
+    if target is None or target[0] != family:
+        raise ValueError(f"Cannot convert {param_unit!r} to the params file unit {target_unit!r}")
+    return _scale_value(float(value), from_scale, target[1])
+
 
 def represent_none(representer: Any, _: Any) -> Any:
     """Preserve explicit YAML nulls when updating a parameter file."""
@@ -299,6 +369,7 @@ class YamlParamsUpdater:
                     self._yaml_key(file_name, label),
                     self._yaml_value(file_name, value),
                     unit=self._yaml_unit(file_name, param),
+                    param_unit=self._param_unit(param),
                     record=record,
                 ):
                     updated_files.add(file_name)
@@ -338,10 +409,13 @@ class YamlParamsUpdater:
                 section = data.get("data") if isinstance(data, dict) else None
                 yaml_key = self._yaml_key(file_name, label)
                 actual = section.get(yaml_key) if isinstance(section, dict) else None
-                if not self._values_equal(actual, expected):
+                expected_yaml = self._converted_value(
+                    file_name, expected, self._param_unit(param), self._file_unit(data)
+                )
+                if not self._values_equal(actual, expected_yaml):
                     raise ValueError(
                         f"Backend verification failed for {file_name}:{yaml_key}: "
-                        f"expected {expected!r}, got {actual!r}"
+                        f"expected {expected_yaml!r}, got {actual!r}"
                     )
                 verified.add(file_name)
         return verified
@@ -491,8 +565,38 @@ class YamlParamsUpdater:
         """
         if file_name not in self._mux_file_names:
             return None
-        unit = param.get("unit") if isinstance(param, dict) else getattr(param, "unit", None)
+        return self._param_unit(param)
+
+    @staticmethod
+    def _param_unit(param: Any) -> str | None:
+        if isinstance(param, ParameterModel):
+            unit: Any = param.unit
+        elif isinstance(param, dict):
+            unit = param.get("unit")
+        else:
+            unit = getattr(param, "unit", None)
         return unit if isinstance(unit, str) and unit.strip() else None
+
+    @staticmethod
+    def _file_unit(data: Any) -> str | None:
+        meta = data.get("meta") if isinstance(data, dict) else None
+        unit = meta.get("unit") if isinstance(meta, dict) else None
+        return str(unit) if unit else None
+
+    def _converted_value(
+        self,
+        file_name: str,
+        value: float | int | str,
+        param_unit: str | None,
+        file_unit: str | None,
+    ) -> float | int | str:
+        """Return the value as written to ``file_name``.
+
+        MUX files keep the task unit and declare it in ``meta.unit`` instead.
+        """
+        if file_name in self._mux_file_names:
+            return value
+        return convert_param_value_for_yaml(value, param_unit, file_unit)
 
     @staticmethod
     def _coerce_value(value: Any) -> float | int | str | None:
@@ -503,9 +607,13 @@ class YamlParamsUpdater:
             with contextlib.suppress(Exception):
                 value = value.item()
 
+        # bool is an int subclass; never write True as 1.0 into a params file.
+        if isinstance(value, bool):
+            return None
+
         if isinstance(value, (int, float)):
             numeric = float(value)
-            if numeric != numeric:  # NaN guard
+            if not math.isfinite(numeric):
                 return None
             return numeric
 
@@ -535,11 +643,13 @@ class YamlParamsUpdater:
         value: float | int | str,
         *,
         unit: str | None = None,
+        param_unit: str | None = None,
         record: ParamsApplyRecord | None = None,
     ) -> bool:
         """Create or update a mapped YAML file under a lock with an atomic write.
 
-        A file without ``meta.unit`` gets ``unit`` when one is given. With a
+        A file without ``meta.unit`` gets ``unit`` when one is given. The value
+        is converted from ``param_unit`` to the unit the file is read in. With a
         ``record``, the replaced value is recorded after the write lands.
         """
         lock_path = file_path.with_suffix(file_path.suffix + ".lock")
@@ -568,6 +678,7 @@ class YamlParamsUpdater:
 
             meta = data.get("meta")
             existing_unit = meta.get("unit") if isinstance(meta, dict) else None
+            value = self._converted_value(file_path.name, value, param_unit, self._file_unit(data))
             if unit is not None and unit != "" and existing_unit and str(existing_unit) != unit:
                 raise ValueError(
                     f"{file_path.name} declares meta.unit={existing_unit!r}, "
