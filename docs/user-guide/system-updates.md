@@ -4,10 +4,10 @@ Deploy a stable branch or release tag after finishing running calibrations.
 
 ## Prepare the Update
 
-Read the target release notes in
-[CHANGELOG.md](https://github.com/oqtopus-team/qdash/blob/main/CHANGELOG.md) for version-specific
-breaking changes and upgrade steps. Back up affected data and preserve `.env`, configuration, and
-local source changes. A code rollback does not undo data migrations.
+Read the target release notes in `CHANGELOG.md` or
+[GitHub Releases](https://github.com/oqtopus-team/qdash/releases) for version-specific breaking
+changes and upgrade steps. Back up affected data and preserve `.env`, configuration, and local
+source changes. A code rollback does not undo data migrations.
 
 Before updating from a release older than v1.10.0, [pin the running MongoDB release](./mongodb-upgrade.md#check-and-pin-the-running-release).
 If your deployment still runs an older MongoDB series, upgrade separately to MongoDB `9.0.8` or
@@ -50,8 +50,9 @@ See [service addresses](./setup.md#verify-the-installation) and [logs](./operati
 ## Check Direct Service Access
 
 Caddy owns `UI_PORT` and proxies the API at `http://<host>:<UI_PORT>/api` and Prefect at
-`http://<host>:<UI_PORT>/prefect`. Databases do not publish host ports; use
-[container database shells](./operations.md#open-a-database-shell) for database access.
+`http://<host>:<UI_PORT>/prefect`. Do not publish `UI_PORT` on `ui` in Compose overrides; remove
+any existing `ui` port override so it does not conflict with Caddy. Databases do not publish host
+ports; use [container database shells](./operations.md#open-a-database-shell) for database access.
 
 ## Recover from a Failed Update
 

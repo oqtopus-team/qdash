@@ -108,7 +108,8 @@ Replace the former shared model and `review.yaml` configuration with
 `OPENAI_COMPATIBLE_BASE_URL_*` and `OPENAI_COMPATIBLE_API_KEY_*` environment variables separately
 for `CHAT` and `EVALUATION`; custom base URLs include `/v1`. Calibrations can run without AI.
 See [AI setup](docs/user-guide/setup/ai.md) and
-[model configuration](docs/developer-guide/agent/model-configuration.md).
+[model configuration](docs/developer-guide/agent/model-configuration.md) (documents the current
+`config/agent/` layout).
 
 For an existing Pi deployment, back up the stopped `agent-runtime-state` volume before upgrading:
 conversation migrations can prevent an older runtime from reading it.

@@ -333,4 +333,6 @@ with a new backup instead of using this restore.
 QDash v1.11.0 keeps `MONGO_VERSION` configurable in `.env`. QDash v1.12.0 pins the MongoDB image
 to 9.0 in `compose.yaml`, so complete this MongoDB 9.0 upgrade before updating to v1.12.0. Read
 the v1.12.0 release notes before updating, and confirm its MongoDB image matches your running
-release or a later compatible patch; keep your pin if it would downgrade your data.
+release or a later compatible patch. If `compose.yaml` would downgrade a newer 9.0 patch, pin the
+running patch in `compose.override.yaml` under `services.mongo.image` and confirm the resolved
+image with `docker compose config --images | grep '^mongo:'` before deploying.
