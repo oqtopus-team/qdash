@@ -80,9 +80,9 @@ in the run phase and publication policy in the engine.
 Declare `TaskDocumentation` with a required `description` and optional `when_to_use` and
 `prerequisites`. Use literal keyword values; the API parses source without importing it.
 Prerequisites explain expected state but do not enforce it: `input_spec` does.
-Run `task generate-task-catalog` after editing declarations. Static parsing and catalog coverage
-are tested in `tests/qdash/api/services/test_task_file_service.py` and
-`tests/scripts/test_generate_task_catalog.py`.
+Run `task generate-task-catalog` after editing declarations. Static parsing lives in
+`qdash.api.lib.task_catalog` and is tested in `tests/qdash/api/lib/test_task_catalog.py`; catalog
+coverage is tested in `tests/scripts/test_generate_task_catalog.py`.
 
 ## Add a backend
 

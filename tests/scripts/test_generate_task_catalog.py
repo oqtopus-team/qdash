@@ -1,29 +1,18 @@
 """Task documentation in the generated task catalog."""
 
 import ast
-import importlib.util
 import json
 import re
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
+from qdash.api.lib.task_catalog import build_task_catalog
 from qdash.datamodel.task import TaskDocumentation
 from qdash.workflow.calibtasks.base import BaseTask
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _load_generator() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "generate_task_catalog", ROOT / "scripts/generate_task_catalog.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
@@ -38,13 +27,13 @@ def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
     )
 
     with pytest.raises(RuntimeError, match=r"task\.py:Task: TaskDocumentation\.description"):
-        _load_generator().build_catalog(tmp_path)
+        build_task_catalog(tmp_path)
 
 
 def test_static_documentation_matches_the_runtime_declaration() -> None:
     import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
 
-    catalog = _load_generator().build_catalog(ROOT / "src/qdash/workflow/calibtasks")
+    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks")
     entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
     documented = {
