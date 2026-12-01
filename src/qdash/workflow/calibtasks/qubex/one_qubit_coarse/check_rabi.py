@@ -9,6 +9,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -19,6 +20,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -146,26 +148,18 @@ class CheckRabi(QubexTask):
         ),
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "control_amplitude": InputParameterSpec.database_or_default(
-            default=DEFAULT_CONTROL_AMPLITUDE,
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_amplitude.or_default(
+            DEFAULT_CONTROL_AMPLITUDE,
             greater_than=CONTROL_AMPLITUDE_MIN,
             less_than=CONTROL_AMPLITUDE_MAX,
-            unit=Unit.au,
-            description="Control pulse amplitude",
         ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude.or_default(DEFAULT_READOUT_AMPLITUDE).with_description(
+            "Readout amplitude"
         ),
-        "readout_amplitude": InputParameterSpec.database_or_default(
-            default=DEFAULT_READOUT_AMPLITUDE,
-            unit=Unit.au,
-            description="Readout amplitude",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -187,29 +181,19 @@ class CheckRabi(QubexTask):
             description="Time interval for Rabi oscillation",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "rabi_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Rabi oscillation amplitude"
-        ),
-        "rabi_frequency": OutputParameterSpec(
-            unit=Unit.MHz, description="Rabi oscillation frequency"
-        ),
-        "rabi_phase": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation phase"),
-        "rabi_offset": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation offset"),
-        "rabi_angle": OutputParameterSpec(unit=Unit.rad, description="Rabi angle (in radians)"),
-        "rabi_noise": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation noise"),
-        "rabi_distance": OutputParameterSpec(unit=Unit.au, description="Rabi distance"),
-        "rabi_reference_phase": OutputParameterSpec(
-            unit=Unit.au, description="Rabi reference phase"
-        ),
-        "rabi_r2": OutputParameterSpec(unit=Unit.none, description="Rabi fit R²"),
-        "control_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Control pulse amplitude"
-        ),
-        "maximum_rabi_frequency": OutputParameterSpec(
-            unit=Unit.MHz_per_au, description="Maximum Rabi frequency per unit control amplitude"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.rabi_amplitude,
+        params.rabi_frequency,
+        params.rabi_phase,
+        params.rabi_offset,
+        params.rabi_angle,
+        params.rabi_noise,
+        params.rabi_distance,
+        params.rabi_reference_phase,
+        params.rabi_r2,
+        params.control_amplitude,
+        params.maximum_rabi_frequency,
+    )
 
     @override
     def postprocess(

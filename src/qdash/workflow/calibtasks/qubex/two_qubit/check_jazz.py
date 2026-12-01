@@ -6,8 +6,10 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHO
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec, RunParameterSpec
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -45,72 +47,32 @@ class CheckJAZZ(QubexTask):
     }
 
     # Input parameters from control and target qubits
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
-        "control_qubit_frequency": InputParameterSpec.required_database(
-            parameter_name="control_frequency",
-            qid_role="control",
-            unit=Unit.GHz,
-            fallback_parameter_names=("qubit_frequency",),
+        control_qubit_frequency=params.control_frequency.role("control").required(
+            fallback_parameter_names=("qubit_frequency",)
         ),
-        "control_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="hpi_amplitude",
-            qid_role="control",
-            unit=Unit.au,
+        control_hpi_amplitude=params.hpi_amplitude.role("control"),
+        control_hpi_duration=params.hpi_duration.role("control"),
+        control_readout_frequency=params.readout_frequency.role("control").required(
+            fallback_parameter_names=("resonator_frequency",)
         ),
-        "control_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="hpi_duration",
-            qid_role="control",
-            unit=Unit.ns,
-        ),
-        "control_readout_frequency": InputParameterSpec.required_database(
-            parameter_name="readout_frequency",
-            qid_role="control",
-            unit=Unit.GHz,
-            fallback_parameter_names=("resonator_frequency",),
-        ),
-        "control_readout_amplitude": InputParameterSpec.required_database(
-            parameter_name="readout_amplitude",
-            qid_role="control",
-            unit=Unit.au,
-        ),
+        control_readout_amplitude=params.readout_amplitude.role("control"),
         **required_rabi_normalization_inputs(prefix="target_", qid_role="target"),
-        "target_qubit_frequency": InputParameterSpec.required_database(
-            parameter_name="control_frequency",
-            qid_role="target",
-            unit=Unit.GHz,
-            fallback_parameter_names=("qubit_frequency",),
+        target_qubit_frequency=params.control_frequency.role("target").required(
+            fallback_parameter_names=("qubit_frequency",)
         ),
-        "target_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="hpi_amplitude",
-            qid_role="target",
-            unit=Unit.au,
+        target_hpi_amplitude=params.hpi_amplitude.role("target"),
+        target_hpi_duration=params.hpi_duration.role("target"),
+        target_readout_frequency=params.readout_frequency.role("target").required(
+            fallback_parameter_names=("resonator_frequency",)
         ),
-        "target_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="hpi_duration",
-            qid_role="target",
-            unit=Unit.ns,
-        ),
-        "target_readout_frequency": InputParameterSpec.required_database(
-            parameter_name="readout_frequency",
-            qid_role="target",
-            unit=Unit.GHz,
-            fallback_parameter_names=("resonator_frequency",),
-        ),
-        "target_readout_amplitude": InputParameterSpec.required_database(
-            parameter_name="readout_amplitude",
-            qid_role="target",
-            unit=Unit.au,
-        ),
-    }
+        target_readout_amplitude=params.readout_amplitude.role("target"),
+    )
 
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "static_zz_interaction": OutputParameterSpec(
-            qid_role="coupling",
-            unit=Unit.GHz,
-            description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.static_zz_interaction.role("coupling"),
+    )
 
     @override
     def postprocess(

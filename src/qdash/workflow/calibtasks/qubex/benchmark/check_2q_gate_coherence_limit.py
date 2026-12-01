@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 from qubex.analysis.util import calc_2q_gate_coherence_limit
 from typing_extensions import override
 
-from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -15,6 +15,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
 
@@ -42,46 +43,17 @@ class Check2QGateCoherenceLimit(QubexTask):
         ),
     )
 
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_t1_average": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="t1_average",
-            qid_role="control",
-            unit=Unit.us,
-        ),
-        "control_t2_echo_average": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="t2_echo_average",
-            qid_role="control",
-            unit=Unit.us,
-        ),
-        "target_t1_average": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="t1_average",
-            qid_role="target",
-            unit=Unit.us,
-        ),
-        "target_t2_echo_average": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="t2_echo_average",
-            qid_role="target",
-            unit=Unit.us,
-        ),
-        "zx90_gate_time": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="zx90_gate_time",
-            qid_role="coupling",
-            unit=Unit.ns,
-        ),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.zx90_gate_time.role("coupling").or_default(0),
+        control_t1_average=params.t1_average.role("control").or_default(0),
+        control_t2_echo_average=params.t2_echo_average.role("control").or_default(0),
+        target_t1_average=params.t1_average.role("target").or_default(0),
+        target_t2_echo_average=params.t2_echo_average.role("target").or_default(0),
+    )
 
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "two_qubit_gate_coherence_limit": OutputParameterSpec(
-            qid_role="coupling",
-            unit=Unit.au,
-            description="2Q gate coherence limit fidelity",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.two_qubit_gate_coherence_limit.role("coupling"),
+    )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

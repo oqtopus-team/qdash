@@ -42,6 +42,7 @@ from qdash.analysis.capture_delay import (
 )
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -49,6 +50,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 
 if TYPE_CHECKING:
@@ -186,18 +188,10 @@ class CorrectCaptureDelay(QubexTask):
         ),
         "readout_duration": readout_duration_run_parameter(),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "capture_delay": OutputParameterSpec(
-            unit=Unit.ndelay,
-            value_type="float",
-            description=("Capture delay of the MUX: 128 ns units (ndelay) on QuEL-1, ns on QuEL-3"),
-        ),
-        "capture_delay_word": OutputParameterSpec(
-            unit=Unit.word,
-            value_type="int",
-            description="QuEL-1 capture delay word of the MUX in 8 ns units",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.capture_delay,
+        params.capture_delay_word,
+    )
 
     def _mux(self, exp: Any, label: str) -> int:
         """Return the MUX of ``label``, requiring ``label`` to be active."""

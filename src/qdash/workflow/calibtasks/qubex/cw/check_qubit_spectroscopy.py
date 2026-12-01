@@ -9,6 +9,7 @@ from typing_extensions import override
 
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -19,6 +20,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.analysis import (
     EstimateQubitFrequencyConfig,
     compute_coarse_control_amplitude,
@@ -62,14 +64,12 @@ class CheckQubitSpectroscopy(QubexTask):
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "qubit_frequency_window_min": InputParameterSpec.database_optional(),
-        "qubit_frequency_window_max": InputParameterSpec.database_optional(),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude,
+        params.qubit_frequency_window_min.optional(),
+        params.qubit_frequency_window_max.optional(),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "simultaneous_drive": RunParameterSpec(
             unit=Unit.au,
@@ -122,45 +122,25 @@ class CheckQubitSpectroscopy(QubexTask):
         self._auto_resolved_frequency_range: bool = False
         self._resolved_frequency_ranges: dict[str, tuple[float, float, float]] = {}
 
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "coarse_qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description=(
-                "Coarse f01 estimate from spectroscopy (5 MHz grid). NOT a calibrated "
-                "qubit_frequency (those come from a Rabi-detuning fit such as "
-                "CheckAdaptiveChevron); this is intended as a seed for downstream "
-                "frequency-refinement tasks."
-            ),
-            publish_targets=(
-                "coarse_qubit_frequency",
-                "control_frequency",
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.coarse_qubit_frequency.publish(
+            "coarse_qubit_frequency", "control_frequency"
+        ).with_description(
+            "Coarse f01 estimate from spectroscopy (5 MHz grid). NOT a calibrated "
+            "qubit_frequency (those come from a Rabi-detuning fit such as "
+            "CheckAdaptiveChevron); this is intended as a seed for downstream "
+            "frequency-refinement tasks."
         ),
-        "f01_repr_db": OutputParameterSpec(
-            unit=Unit.dB,
-            description=(
-                "Representative power level of the detected f01 peak; "
-                "the y-row at which the f01 mountain first develops a non-trivial width."
-            ),
+        params.f01_repr_db,
+        params.f01_quality_level,
+        params.coarse_control_amplitude.with_description(
+            "Coarse drive-amplitude threshold derived from f01_repr_db "
+            "with an additional headroom uplift. NOT a calibrated "
+            "control_amplitude (those come from a Rabi-rate-based fit such as "
+            "CheckControlAmplitude); this is a spectroscopy-derived seed for "
+            "downstream chevron/amplitude calibration."
         ),
-        "f01_quality_level": OutputParameterSpec(
-            unit=Unit.au,
-            description=(
-                "Discrete quality score (0..len(f01_moment_thresholds)) for the "
-                "detected f01 peak. Higher = more confident."
-            ),
-        ),
-        "coarse_control_amplitude": OutputParameterSpec(
-            unit=Unit.au,
-            description=(
-                "Coarse drive-amplitude threshold derived from f01_repr_db "
-                "with an additional headroom uplift. NOT a calibrated "
-                "control_amplitude (those come from a Rabi-rate-based fit such as "
-                "CheckControlAmplitude); this is a spectroscopy-derived seed for "
-                "downstream chevron/amplitude calibration."
-            ),
-        ),
-    }
+    )
 
     def _compute_coarse_control_amplitude(self, repr_db: float) -> tuple[float, float]:
         return compute_coarse_control_amplitude(

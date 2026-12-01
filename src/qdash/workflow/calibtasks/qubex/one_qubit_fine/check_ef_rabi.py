@@ -10,6 +10,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -17,6 +18,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -68,21 +70,15 @@ class CheckEFRabi(QubexTask):
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
 
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_frequency_ef.required(fallback_parameter_names=("ef_frequency",)),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
-        ),
-        "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
-        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -104,19 +100,17 @@ class CheckEFRabi(QubexTask):
             description="Time interval between shots",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "ef_rabi_amplitude": OutputParameterSpec(unit=Unit.au, description="EF Rabi amplitude"),
-        "ef_rabi_frequency": OutputParameterSpec(unit=Unit.MHz, description="EF Rabi frequency"),
-        "ef_rabi_phase": OutputParameterSpec(unit=Unit.au, description="EF Rabi phase"),
-        "ef_rabi_offset": OutputParameterSpec(unit=Unit.au, description="EF Rabi offset"),
-        "ef_rabi_angle": OutputParameterSpec(unit=Unit.rad, description="EF Rabi angle"),
-        "ef_rabi_noise": OutputParameterSpec(unit=Unit.au, description="EF Rabi fit noise"),
-        "ef_rabi_distance": OutputParameterSpec(unit=Unit.au, description="EF IQ distance"),
-        "ef_rabi_reference_phase": OutputParameterSpec(
-            unit=Unit.au, description="EF Rabi reference phase"
-        ),
-        "ef_rabi_r2": OutputParameterSpec(unit=Unit.none, description="EF Rabi fit R²"),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.ef_rabi_amplitude,
+        params.ef_rabi_frequency,
+        params.ef_rabi_phase,
+        params.ef_rabi_offset,
+        params.ef_rabi_angle,
+        params.ef_rabi_noise,
+        params.ef_rabi_distance,
+        params.ef_rabi_reference_phase,
+        params.ef_rabi_r2,
+    )
 
     def _validation_error(self, rabi_param: object, label: str) -> str | None:
         values = {

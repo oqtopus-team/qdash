@@ -20,7 +20,10 @@ from qdash.api.lib.task_catalog import catalog as catalog_module
 from qdash.api.lib.task_catalog.catalog import select_tasks_by_name
 from qdash.api.lib.task_catalog.constants import MAX_IMPORT_DEPTH
 from qdash.api.lib.task_catalog.expressions import MAX_EXPRESSION_NODES, validate_value
+from qdash.api.lib.task_catalog.registry import read_parameter_definitions
 from qdash.api.schemas.task_file import TaskInfo
+
+QDASH_TASKS_DIR = Path(__file__).resolve().parents[4] / "src/qdash/workflow/calibtasks"
 
 
 def _expr(source: str) -> ast.expr:
@@ -643,3 +646,205 @@ def test_build_task_catalog_rejects_non_literal_documentation(catalog_tree: Path
 
     with pytest.raises(TaskCatalogError, match=r"documented\.py:Documented"):
         build_task_catalog(catalog_tree)
+
+
+REGISTRY_SOURCE = """
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import ParameterDef
+
+import qdash.workflow  # never executed by the catalog
+
+drag_hpi_duration = ParameterDef(name="drag_hpi_duration", unit=Unit.ns, description="Duration")
+qubit_frequency = ParameterDef("qubit_frequency", Unit.GHz, "Frequency")
+capture_word = ParameterDef(
+    name="capture_word", unit=Unit.word, description="Word", value_type="int"
+)
+dynamic = ParameterDef(name=NAME, unit=Unit.ns, description="Skipped")
+unitless = ParameterDef(name="unitless", unit="ns", description="Skipped")
+"""
+
+REGISTRY_TASK_SOURCE = """
+from qdash.datamodel.parameter_spec import inputs, outputs
+from qdash.workflow.calibtasks.qubex import params as qp
+
+DEFAULT = 0.25
+
+
+class RegistryTask:
+    name = "RegistryTask"
+    input_spec = inputs(
+        qp.qubit_frequency.or_default(DEFAULT, fallback_parameter_names=("resonator_frequency",)),
+        qp.capture_word.optional(less_than=8),
+        control_drag_hpi_duration=qp.drag_hpi_duration.role("control").required(
+            parameter_aliases=("drag_hpi_length",)
+        ),
+        target_qubit_frequency=qp.qubit_frequency.role("target").with_description("Target"),
+        shots=InputParameterSpec.default_only(default=1024),
+        published=qp.qubit_frequency.publish("control_frequency"),
+        unknown_modifier=qp.qubit_frequency.scaled(2),
+        unknown_override=qp.qubit_frequency.required(unit=Unit.MHz),
+        missing=qp.not_defined,
+        **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
+    )
+    output_spec = outputs(
+        qp.qubit_frequency.publish("control_frequency"),
+        qp.drag_hpi_duration.role("coupling").with_default(None),
+        custom=OutputParameterSpec(unit=Unit.au),
+    )
+"""
+
+
+def _registry_tree(tmp_path: Path) -> tuple[Path, Path]:
+    root = tmp_path / "root"
+    for package in ("qdash", "qdash/workflow", "qdash/workflow/calibtasks"):
+        _write(root / package / "__init__.py", "raise RuntimeError('imported')\n")
+    _write(root / "qdash/workflow/calibtasks/qubex/__init__.py", "raise RuntimeError\n")
+    _write(root / "qdash/workflow/calibtasks/qubex/params.py", REGISTRY_SOURCE)
+    task = _write(tmp_path / "tasks/qubex/registry_task.py", REGISTRY_TASK_SOURCE)
+    return root, task
+
+
+def test_registry_definitions_are_read_statically(tmp_path: Path) -> None:
+    root, _ = _registry_tree(tmp_path)
+    module = ast.parse((root / "qdash/workflow/calibtasks/qubex/params.py").read_text())
+
+    assert read_parameter_definitions(module) == {
+        "drag_hpi_duration": {"name": "drag_hpi_duration", "unit": "ns", "description": "Duration"},
+        "qubit_frequency": {"name": "qubit_frequency", "unit": "GHz", "description": "Frequency"},
+        "capture_word": {
+            "name": "capture_word",
+            "unit": "word",
+            "description": "Word",
+            "value_type": "int",
+        },
+    }
+
+
+def test_inputs_and_outputs_calls_resolve_registry_references(tmp_path: Path) -> None:
+    root, task = _registry_tree(tmp_path)
+    collector = ConstantCollector(import_roots=(root,))
+
+    result = extract_tasks_from_source(task.read_text(), "registry_task.py", collector, origin=task)
+
+    [info] = result.tasks
+    rabi = {
+        f"control_{name}": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "parameter_name": name,
+            "qid_role": "control",
+            "unit": unit.value,
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": True,
+        }
+        for name, unit in RABI_NORMALIZATION_INPUT_UNITS.items()
+    }
+    assert info.input_parameters == {
+        "qubit_frequency": {
+            "resolution": "database_or_default",
+            "user_override": "allowed",
+            "default_value": 0.25,
+            "unit": "GHz",
+            "description": "Frequency",
+            "fallback_parameter_names": ("resonator_frequency",),
+        },
+        "capture_word": {
+            "resolution": "database_optional",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "word",
+            "description": "Word",
+            "value_type": "int",
+            "less_than": 8,
+        },
+        "control_drag_hpi_duration": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "ns",
+            "description": "Duration",
+            "qid_role": "control",
+            "parameter_aliases": ("drag_hpi_length",),
+            "parameter_name": "drag_hpi_duration",
+        },
+        "target_qubit_frequency": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "GHz",
+            "description": "Target",
+            "qid_role": "target",
+            "parameter_name": "qubit_frequency",
+        },
+        "shots": {"resolution": "default_only", "user_override": "allowed", "default_value": 1024},
+        **rabi,
+    }
+    assert info.output_parameters == ["qubit_frequency", "drag_hpi_duration", "custom"]
+
+
+def test_registry_references_need_an_imported_registry_module(tmp_path: Path) -> None:
+    _, task = _registry_tree(tmp_path)
+
+    result = extract_tasks_from_source(
+        task.read_text(), "registry_task.py", ConstantCollector(()), origin=task
+    )
+
+    [info] = result.tasks
+    assert set(info.input_parameters) == {"shots"} | {
+        f"control_{name}" for name in RABI_NORMALIZATION_INPUT_UNITS
+    }
+    assert info.output_parameters == ["custom"]
+
+
+def test_registry_aliases_follow_relative_imports(tmp_path: Path) -> None:
+    root, _ = _registry_tree(tmp_path)
+    task = _write(
+        root / "qdash/workflow/calibtasks/qubex/local_task.py",
+        "from . import params\n\n"
+        "class LocalTask:\n"
+        '    name = "LocalTask"\n'
+        "    input_spec = inputs(params.qubit_frequency)\n",
+    )
+
+    result = extract_tasks_from_source(
+        task.read_text(), "local_task.py", ConstantCollector(import_roots=(root,)), origin=task
+    )
+
+    assert result.tasks[0].input_parameters["qubit_frequency"]["unit"] == "GHz"
+
+
+def test_catalog_modules_do_not_import_workflow_code() -> None:
+    import subprocess
+    import sys
+
+    probe = (
+        "import sys\n"
+        "import qdash.api.lib.task_catalog\n"
+        "from qdash.api.lib.task_catalog import build_task_catalog\n"
+        f"build_task_catalog(__import__('pathlib').Path({str(QDASH_TASKS_DIR)!r}))\n"
+        "assert not [m for m in sys.modules if m.startswith('qdash.workflow')], 'imported'\n"
+    )
+    subprocess.run([sys.executable, "-c", probe], check=True)  # noqa: S603
+
+
+def test_unreadable_fallback_defaults_are_omitted(tmp_path: Path) -> None:
+    root, _ = _registry_tree(tmp_path)
+    task = _write(
+        tmp_path / "tasks/qubex/fallback_task.py",
+        "from qdash.workflow.calibtasks.qubex import params\n\n"
+        "class FallbackTask:\n"
+        '    name = "FallbackTask"\n'
+        "    input_spec = inputs(params.qubit_frequency.or_default(compute()))\n",
+    )
+
+    result = extract_tasks_from_source(
+        task.read_text(), "fallback_task.py", ConstantCollector(import_roots=(root,)), origin=task
+    )
+
+    assert result.tasks[0].input_parameters["qubit_frequency"] == {
+        "resolution": "database_or_default",
+        "user_override": "allowed",
+        "unit": "GHz",
+        "description": "Frequency",
+    }

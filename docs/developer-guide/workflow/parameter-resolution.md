@@ -13,6 +13,49 @@ Tasks resolve calibration inputs, experiment settings, and output publication se
 Specs are immutable; each task instance creates its own runtime models. History records the
 effective input and run values.
 
+### Shared parameter definitions
+
+Qubex tasks declare calibration inputs and outputs from the registry in
+`src/qdash/workflow/calibtasks/qubex/params.py`. Each `ParameterDef` there fixes one
+parameter's storage unit, value type, and description, so tasks do not repeat them.
+`inputs(...)` and `outputs(...)` from `qdash.datamodel.parameter_spec` build the same
+`input_spec` and `output_spec` dicts a task could write by hand:
+
+```python
+from qdash.datamodel.parameter_spec import inputs, outputs
+from qdash.datamodel.task import InputParameterSpec
+from qdash.workflow.calibtasks.qubex import params
+
+input_spec = inputs(
+    params.control_frequency,
+    params.readout_amplitude.or_default(0),
+    params.pi_duration.optional(parameter_aliases=("pi_length",)),
+    control_drag_hpi_amplitude=params.drag_hpi_amplitude.role("control"),
+    shots=InputParameterSpec.default_only(default=1024),
+)
+output_spec = outputs(
+    params.qubit_frequency.publish("qubit_frequency", "control_frequency"),
+    params.cr_duration.role("coupling"),
+)
+```
+
+- A bare definition in `inputs(...)` is a `database_required` input. `.optional()` and
+  `.or_default(default)` select the other database resolutions, and `.required()` keeps the
+  default resolution; all three accept the `InputParameterSpec` override and bound fields.
+- A keyword entry publishes the input under the keyword and reads the definition's name from
+  the database, so `control_drag_hpi_amplitude=` sets `parameter_name="drag_hpi_amplitude"`.
+- `.role(...)` sets `qid_role` and `.with_description(...)` replaces the shared description
+  for one task. Outputs also accept `.publish(*targets)` and `.with_default(default)`.
+- Duplicate keys raise `ValueError`; an output-only modifier on an input, or the reverse,
+  raises `TypeError`.
+
+The task catalog reads these declarations and the registry module statically, without
+importing workflow code. Keep every definition a module-level `name = ParameterDef(...)`
+call with literal arguments and `unit=Unit.<MEMBER>`, and reference it as
+`<module alias>.<name>` from a `from ... import params` import. Tests in
+`tests/qdash/workflow/calibtasks/qubex/test_params.py` require every Qubex task to declare
+the registry unit and every Qubex metric in `config/domain/metrics.yaml` to agree with it.
+
 ## Task settings and precedence
 
 [Task Calls](./task-calls.md#settings) set `run`, `input`, and `update_calibration_parameters`.
@@ -120,8 +163,9 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](./calibr
 
 ## Implementation files
 
-- `src/qdash/workflow/calibtasks/base.py`, `calibtasks/qubex/base.py`, and
-  `calibtasks/qubex/input_units.py`
+- `src/qdash/workflow/calibtasks/base.py`, `calibtasks/qubex/base.py`,
+  `calibtasks/qubex/params.py`, and `calibtasks/qubex/input_units.py`
+- `src/qdash/datamodel/parameter_spec.py` and `src/qdash/api/lib/task_catalog/parameters.py`
 - `src/qdash/workflow/engine/task_parameters.py`
 - `src/qdash/workflow/engine/task/snapshot_loader.py`, `executor.py`, and `backend_saver.py`
 - `src/qdash/workflow/service/_internal/settings.py`

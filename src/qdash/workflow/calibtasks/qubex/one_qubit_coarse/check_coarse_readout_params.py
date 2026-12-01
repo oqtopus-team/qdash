@@ -8,6 +8,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -18,6 +19,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -96,29 +98,20 @@ class CheckCoarseReadoutParams(QubexTask):
         ),
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Qubit drive frequency for the Rabi sweep",
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
+        ).with_description("Qubit drive frequency for the Rabi sweep"),
+        params.control_amplitude.required(greater_than=0, less_than=1).with_description(
+            "Control pulse amplitude for the Rabi sweep"
         ),
-        "control_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            less_than=1,
-            description="Control pulse amplitude for the Rabi sweep",
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Center frequency of the readout sweep"),
+        params.readout_amplitude.required(greater_than=0).with_description(
+            "Reference amplitude of the readout sweep"
         ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Center frequency of the readout sweep",
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au, greater_than=0, description="Reference amplitude of the readout sweep"
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
@@ -155,14 +148,10 @@ class CheckCoarseReadoutParams(QubexTask):
             description="Time interval for Rabi oscillation",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "readout_frequency": OutputParameterSpec(
-            unit=Unit.GHz, description="Optimal Readout Frequency"
-        ),
-        "readout_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Optimal Readout Amplitude"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.readout_frequency.with_description("Optimal Readout Frequency"),
+        params.readout_amplitude.with_description("Optimal Readout Amplitude"),
+    )
 
     def _readout_sweep(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         frequency = self._get_calibration_value("readout_frequency")

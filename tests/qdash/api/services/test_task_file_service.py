@@ -430,6 +430,8 @@ def test_list_task_info_includes_database_input_parameter_dependencies() -> None
         "resolution": "database_required",
         "user_override": "allowed",
         "default_value": None,
+        "unit": "GHz",
+        "description": "Calibrated GE control frequency",
         "fallback_parameter_names": ["qubit_frequency"],
     }
     assert task.input_parameters["readout_frequency"]["fallback_parameter_names"] == [

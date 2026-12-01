@@ -10,6 +10,7 @@ from typing_extensions import override
 
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import ParameterDef
 from qdash.datamodel.task import (
     InputParameterModel,
     InputParameterSpec,
@@ -24,6 +25,7 @@ from qdash.workflow.calibtasks.base import (
     PreProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.frequency_settings import backend_settings_for_frequency
 from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
@@ -35,30 +37,30 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-RABI_CONTEXT_PARAMETER_UNITS = {
-    "control_amplitude": Unit.au,
-    "rabi_amplitude": Unit.au,
-    "rabi_phase": Unit.au,
-    "rabi_offset": Unit.au,
-    "rabi_angle": Unit.rad,
-    "rabi_noise": Unit.au,
-    "rabi_distance": Unit.au,
-    "rabi_reference_phase": Unit.au,
-    "rabi_r2": Unit.none,
-    "maximum_rabi_frequency": Unit.MHz_per_au,
-}
+RABI_CONTEXT_PARAMETERS: tuple[ParameterDef, ...] = (
+    params.control_amplitude,
+    params.rabi_amplitude,
+    params.rabi_phase,
+    params.rabi_offset,
+    params.rabi_angle,
+    params.rabi_noise,
+    params.rabi_distance,
+    params.rabi_reference_phase,
+    params.rabi_r2,
+    params.maximum_rabi_frequency,
+)
 
-EF_RABI_CONTEXT_PARAMETER_UNITS = {
-    "ef_rabi_amplitude": Unit.au,
-    "ef_rabi_frequency": Unit.MHz,
-    "ef_rabi_phase": Unit.au,
-    "ef_rabi_offset": Unit.au,
-    "ef_rabi_angle": Unit.rad,
-    "ef_rabi_noise": Unit.au,
-    "ef_rabi_distance": Unit.au,
-    "ef_rabi_reference_phase": Unit.au,
-    "ef_rabi_r2": Unit.none,
-}
+EF_RABI_CONTEXT_PARAMETERS: tuple[ParameterDef, ...] = (
+    params.ef_rabi_amplitude,
+    params.ef_rabi_frequency,
+    params.ef_rabi_phase,
+    params.ef_rabi_offset,
+    params.ef_rabi_angle,
+    params.ef_rabi_noise,
+    params.ef_rabi_distance,
+    params.ef_rabi_reference_phase,
+    params.ef_rabi_r2,
+)
 
 
 def readout_duration_run_parameter() -> RunParameterSpec:
@@ -78,14 +80,14 @@ def required_rabi_normalization_inputs(
 ) -> dict[str, InputParameterSpec]:
     """Declare the persisted Rabi parameters required for signal normalization."""
     return {
-        f"{prefix}{name}": InputParameterSpec.required_database(
-            parameter_name=name,
+        f"{prefix}{parameter.name}": InputParameterSpec.required_database(
+            parameter_name=parameter.name,
             qid_role=qid_role,
-            unit=unit,
+            unit=parameter.unit,
             ui_group="Rabi normalization",
             ui_group_collapsed=True,
         )
-        for name, unit in RABI_CONTEXT_PARAMETER_UNITS.items()
+        for parameter in RABI_CONTEXT_PARAMETERS
     }
 
 
@@ -189,7 +191,7 @@ class QubexTask(BaseTask):
 
     def _restore_rabi_context(self, backend: "QubexBackend", qid: str) -> None:
         """Restore Qubex Rabi context from successful QDash calibration inputs."""
-        suffixes = tuple(RABI_CONTEXT_PARAMETER_UNITS)
+        suffixes = tuple(parameter.name for parameter in RABI_CONTEXT_PARAMETERS)
         if "-" in qid:
             control_qid, target_qid = qid.split("-", maxsplit=1)
             role_qids = {
@@ -235,7 +237,7 @@ class QubexTask(BaseTask):
 
     def _restore_ef_rabi_context(self, backend: "QubexBackend", qid: str) -> None:
         """Restore an EF Rabi fit persisted as transition-specific QDash inputs."""
-        names = tuple(EF_RABI_CONTEXT_PARAMETER_UNITS)
+        names = tuple(parameter.name for parameter in EF_RABI_CONTEXT_PARAMETERS)
         values = self._resolved_input_values(names)
         if values is None:
             return

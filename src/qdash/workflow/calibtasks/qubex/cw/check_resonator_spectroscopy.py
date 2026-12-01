@@ -25,6 +25,7 @@ from qdash.analysis.spectroscopy import (
 )
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -35,6 +36,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 
 if TYPE_CHECKING:
@@ -132,30 +134,18 @@ class CheckResonatorSpectroscopy(QubexTask):
     )
     _bare_shift_estimator_type: ClassVar[str] = "high_frequency_strength"
     _bare_shift_strength_limit: ClassVar[float] = 4.0
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "resonator_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Estimated resonator frequency from spectroscopy",
-            publish_targets=(
-                "resonator_frequency",
-                "readout_frequency",
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.resonator_frequency.publish(
+            "resonator_frequency", "readout_frequency"
+        ).with_description("Estimated resonator frequency from spectroscopy"),
+        params.optimal_power.with_description(
+            "Estimated optimal readout power from the minimum usable power "
+            "and local bare-shift boundary."
         ),
-        "optimal_power": OutputParameterSpec(
-            unit=Unit.dB,
-            description=(
-                "Estimated optimal readout power from the minimum usable power "
-                "and local bare-shift boundary."
-            ),
+        params.readout_amplitude.with_description(
+            "Readout amplitude converted from optimal_power (amplitude = 10**(optimal_power/20))."
         ),
-        "readout_amplitude": OutputParameterSpec(
-            unit=Unit.au,
-            description=(
-                "Readout amplitude converted from optimal_power "
-                "(amplitude = 10**(optimal_power/20))."
-            ),
-        ),
-    }
+    )
 
     @override
     def postprocess(
