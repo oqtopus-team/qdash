@@ -426,14 +426,30 @@ export function relayStdin(
 ): void {
   // pi may exit before it reads everything; a closed pipe is not an error here.
   output.on("error", () => {});
+  // The idle timeout, input's end (pipe() ends output) and an input error each
+  // finish the relay; only the first may end output.
+  let finished = false;
+  const finish = (): boolean => {
+    clearTimeout(timer);
+    if (finished) return false;
+    finished = true;
+    return true;
+  };
   const timer = setTimeout(() => {
+    if (!finish()) return;
     input.unpipe(output);
     input.pause();
     output.end();
     onIdle();
   }, graceMs);
   input.once("data", () => clearTimeout(timer));
-  input.once("end", () => clearTimeout(timer));
+  input.once("end", finish);
+  // pipe() does not forward a source error; end pi's stdin as if input ended.
+  input.on("error", () => {
+    if (!finish()) return;
+    input.unpipe(output);
+    output.end();
+  });
   input.pipe(output);
 }
 

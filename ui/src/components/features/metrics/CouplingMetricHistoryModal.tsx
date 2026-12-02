@@ -14,6 +14,8 @@ interface CouplingMetricHistoryModalProps {
   couplingId: string;
   metricName: string;
   metricUnit: string;
+  /** Factor from the raw API value to `metricUnit`; see `TargetMetricHistoryModal`. */
+  metricScale?: number;
   startAt?: string | null;
   endAt?: string | null;
 }
@@ -24,6 +26,7 @@ export function CouplingMetricHistoryModal({
   couplingId,
   metricName,
   metricUnit,
+  metricScale,
   startAt,
   endAt,
 }: CouplingMetricHistoryModalProps) {
@@ -68,6 +71,7 @@ export function CouplingMetricHistoryModal({
       targetKind="coupling"
       metricName={metricName}
       metricUnit={metricUnit}
+      metricScale={metricScale}
       startAt={startAt}
       endAt={endAt}
       query={{

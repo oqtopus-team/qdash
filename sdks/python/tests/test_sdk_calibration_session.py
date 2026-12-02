@@ -325,7 +325,8 @@ def test_close_ends_admission_without_closing_the_client() -> None:
         with pytest.raises(CalibrationSessionClosedError):
             session.submit(targets(), steps())
         # The client still works after the session closed.
-        assert CalibrationSession.open(client, session_id="cs-1").session_id == "cs-1"
+        opened_again = CalibrationSession.open(client, session_id="cs-1")
+        assert opened_again.session_id == "cs-1"
     assert json_body(server.requests[1]) == {
         "closing_note": "done",
         "acknowledge_unknown_runs": False,

@@ -37,9 +37,11 @@ skips the rough scan and its retry. Compare published duration with input when u
 `CheckCrossResonance` reports **CR Classical Crosstalk** in dB for the directed control-target
 pair. QDash subtracts the estimated quantum contribution from the first tomography with the
 cancel tone off and normalizes the remaining rotation by the Rabi rate of the applied CR drive.
-The estimate uses the control qubit's measured `qubit_anharmonicity` from the calibration database.
-If that value is unavailable or invalid, QDash omits the metric for that run and continues CR
-calibration.
+The estimate uses the control qubit's measured `qubit_anharmonicity` from the calibration database,
+which preprocessing converts to MHz, the declared input unit. If that value is missing,
+non-finite, or not negative, QDash omits the metric for that run and continues CR calibration.
+A value stored in a non-frequency unit fails preprocessing, as described in
+[database input units](parameter-resolution.md#database-input-units).
 
 ## Accepting a result
 

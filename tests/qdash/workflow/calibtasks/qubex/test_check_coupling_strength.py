@@ -10,6 +10,7 @@ import pytest
 
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
 from qdash.workflow.calibtasks.base import RunResult
+from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.two_qubit.check_coupling_strength import CheckCouplingStrength
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 
@@ -17,9 +18,10 @@ from qdash.workflow.engine.task.backend_saver import BackendSaver
 def _set_measurement_inputs(
     task: CheckCouplingStrength,
     *,
-    control_qubit_anharmonicity: float | None = -0.3,
-    target_qubit_anharmonicity: float | None = -0.31,
+    control_qubit_anharmonicity: float | None = -300.0,
+    target_qubit_anharmonicity: float | None = -310.0,
 ) -> None:
+    """Set resolved inputs in their declared units; anharmonicities are in MHz."""
     values = {
         "control_qubit_frequency": 5.0,
         "control_qubit_anharmonicity": control_qubit_anharmonicity,
@@ -77,7 +79,7 @@ def test_run_passes_pulses_sweep_and_returns_r2(task_and_experiment) -> None:
 
 @pytest.mark.parametrize(
     ("control_qubit_anharmonicity", "target_qubit_anharmonicity"),
-    [(None, -0.31), (-0.3, None), (None, None)],
+    [(None, -310.0), (-300.0, None), (None, None)],
 )
 def test_postprocess_omits_strength_when_either_anharmonicity_is_missing(
     task_and_experiment,
@@ -113,7 +115,7 @@ def test_postprocess_omits_strength_output_when_not_calculated() -> None:
 
 
 @pytest.mark.parametrize("zeta", [-0.00002, 0.0])
-def test_postprocess_calculates_coupling_strength_in_ghz(zeta: float) -> None:
+def test_postprocess_calculates_coupling_strength_in_mhz(zeta: float) -> None:
     task = CheckCouplingStrength()
     _set_measurement_inputs(task)
     figure = go.Figure()
@@ -132,8 +134,8 @@ def test_postprocess_calculates_coupling_strength_in_ghz(zeta: float) -> None:
         target_qubit_anharmonicity=-0.31,
     )
     metric = result.output_parameters["qubit_qubit_coupling_strength"]
-    assert metric.value == pytest.approx(expected)
-    assert metric.unit == "GHz"
+    assert metric.value == pytest.approx(expected * 1e3)
+    assert metric.unit == "MHz"
     assert metric.qid_role == "coupling"
     assert metric.execution_id == "exec-1"
     assert result.figures == [figure]
@@ -176,12 +178,12 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
         target_qubit_anharmonicity=-0.31,
     )
     assert saved["output_parameters"]["qubit_qubit_coupling_strength"].value == pytest.approx(
-        expected
+        expected * 1e3
     )
-    assert saved["output_parameters"]["qubit_qubit_coupling_strength"].unit == "GHz"
+    assert saved["output_parameters"]["qubit_qubit_coupling_strength"].unit == "MHz"
 
-    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-0.00002)
-    assert saved["output_parameters"]["static_zz_interaction"].unit == "GHz"
+    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-20.0)
+    assert saved["output_parameters"]["static_zz_interaction"].unit == "kHz"
 
 
 def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
@@ -203,7 +205,7 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
 
     with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {
-            "qubit_qubit_coupling_strength": {"value": 0.0045, "unit": "GHz"}
+            "qubit_qubit_coupling_strength": {"value": 4.5, "unit": "MHz"}
         }
         saver.save(task, cast("Any", execution), "0-1", backend, success=True)
 
@@ -212,7 +214,7 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
 
 
 @pytest.mark.parametrize("zeta", [0.00002, -0.00002, 0.0])
-def test_postprocess_stores_signed_static_zz_in_ghz(zeta) -> None:
+def test_postprocess_stores_signed_static_zz_in_khz(zeta) -> None:
     result = CheckCouplingStrength().postprocess(
         cast("Any", object()),
         "exec-1",
@@ -220,14 +222,43 @@ def test_postprocess_stores_signed_static_zz_in_ghz(zeta) -> None:
         "0-1",
     )
     metric = result.output_parameters["static_zz_interaction"]
-    assert metric.value == pytest.approx(zeta)
-    assert metric.unit == "GHz"
+    assert metric.value == pytest.approx(zeta * 1e6)
+    assert metric.unit == "kHz"
     assert metric.qid_role == "coupling"
     assert metric.execution_id == "exec-1"
     assert result.validation_error is None
 
 
-@pytest.mark.parametrize("zeta", [None, np.nan, np.inf, -np.inf])
+def test_coupling_strength_matches_hand_calculation_in_mhz() -> None:
+    # xi = -1e-5 GHz, detuning = -0.2 GHz, alphas = -0.3 and -0.31 GHz:
+    # g = sqrt(|1e-5 * (-0.5) * (0.11) / (-0.61)|) GHz = 0.949546 MHz.
+    task = CheckCouplingStrength()
+    _set_measurement_inputs(task)
+    result = task.postprocess(
+        cast("Any", object()),
+        "exec-1",
+        RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00002})),
+        "0-1",
+    )
+    assert result.output_parameters["qubit_qubit_coupling_strength"].value == pytest.approx(
+        0.949546, rel=1e-6
+    )
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [{"value": -0.3, "unit": "GHz"}, {"value": -300.0, "unit": "MHz"}],
+)
+def test_legacy_ghz_and_new_mhz_anharmonicity_inputs_resolve_to_mhz(stored) -> None:
+    declaration = CheckCouplingStrength.input_spec["control_qubit_anharmonicity"]
+    value, _error, unit = stored_input_in_declared_unit(
+        "control_qubit_anharmonicity", declaration, stored
+    )
+    assert value == pytest.approx(-300.0)
+    assert unit == "MHz"
+
+
+@pytest.mark.parametrize("zeta", [None, np.nan, np.inf, -np.inf, True, "bad"])
 def test_postprocess_rejects_missing_or_non_finite_static_zz(zeta) -> None:
     result = CheckCouplingStrength().postprocess(
         cast("Any", object()),

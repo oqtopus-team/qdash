@@ -31,7 +31,7 @@ import type { MentionCandidate } from "@/components/ui/MarkdownEditor";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useForumLabels } from "@/hooks/useForumLabels";
-import { useMetricsConfig } from "@/hooks/useMetricsConfig";
+import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
 import { useMetricsUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
 import {
@@ -489,9 +489,7 @@ export function OverviewPageContent() {
 
   const [editingNote, setEditingNote] = useState<{
     targetId: string;
-    metricKey: string;
-    metricTitle: string;
-    metricUnit: string;
+    metric: MetricConfig;
   } | null>(null);
   const [editingTargetNote, setEditingTargetNote] = useState<string | null>(null);
   const [couplingDirection, setCouplingDirection] = useState<"forward" | "reverse">("forward");
@@ -501,13 +499,13 @@ export function OverviewPageContent() {
   const isReverseCouplingDirection = couplingDirection === "reverse";
 
   const editingLegacyMetricNote =
-    editingNote && notesByMetric[editingNote.metricKey]?.[editingNote.targetId]
-      ? notesByMetric[editingNote.metricKey][editingNote.targetId]
+    editingNote && notesByMetric[editingNote.metric.key]?.[editingNote.targetId]
+      ? notesByMetric[editingNote.metric.key][editingNote.targetId]
       : undefined;
 
   const editingLegacyMetricNotes = editingNote
     ? (notesByTarget[editingNote.targetId] ?? []).filter(
-        (n) => n.metricKey !== editingNote.metricKey,
+        (n) => n.metricKey !== editingNote.metric.key,
       )
     : [];
 
@@ -930,12 +928,7 @@ export function OverviewPageContent() {
                               targetNotesByTarget={targetNotesByTarget}
                               metricKey={m.key}
                               onQubitClick={(qid) => {
-                                setEditingNote({
-                                  targetId: qid,
-                                  metricKey: m.key,
-                                  metricTitle: m.title,
-                                  metricUnit: m.unit,
-                                });
+                                setEditingNote({ targetId: qid, metric: m });
                               }}
                             />
                           </EmptyMetricDisclosure>
@@ -970,12 +963,7 @@ export function OverviewPageContent() {
                                   targetNotesByTarget={targetNotesByTarget}
                                   metricKey={m.key}
                                   onQubitClick={(qid) => {
-                                    setEditingNote({
-                                      targetId: qid,
-                                      metricKey: m.key,
-                                      metricTitle: m.title,
-                                      metricUnit: m.unit,
-                                    });
+                                    setEditingNote({ targetId: qid, metric: m });
                                   }}
                                 />
                               </div>
@@ -1109,12 +1097,7 @@ export function OverviewPageContent() {
                               targetNotesByTarget={targetNotesByTarget}
                               metricKey={m.key}
                               onCouplingClick={(couplingId) => {
-                                setEditingNote({
-                                  targetId: couplingId,
-                                  metricKey: m.key,
-                                  metricTitle: m.title,
-                                  metricUnit: m.unit,
-                                });
+                                setEditingNote({ targetId: couplingId, metric: m });
                               }}
                             />
                           </EmptyMetricDisclosure>
@@ -1150,12 +1133,7 @@ export function OverviewPageContent() {
                                   targetNotesByTarget={targetNotesByTarget}
                                   metricKey={m.key}
                                   onCouplingClick={(couplingId) => {
-                                    setEditingNote({
-                                      targetId: couplingId,
-                                      metricKey: m.key,
-                                      metricTitle: m.title,
-                                      metricUnit: m.unit,
-                                    });
+                                    setEditingNote({ targetId: couplingId, metric: m });
                                   }}
                                 />
                               </div>
@@ -1184,9 +1162,10 @@ export function OverviewPageContent() {
         <OverviewMetricModal
           chipId={selectedChip}
           targetId={editingNote.targetId}
-          metricKey={editingNote.metricKey}
-          metricTitle={editingNote.metricTitle}
-          metricUnit={editingNote.metricUnit}
+          metricKey={editingNote.metric.key}
+          metricTitle={editingNote.metric.title}
+          metricUnit={editingNote.metric.unit}
+          metricScale={editingNote.metric.scale}
           startAt={queryParams.start_at}
           endAt={queryParams.end_at}
           cooldownId={selectedCooldownId}

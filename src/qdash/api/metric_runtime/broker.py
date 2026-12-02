@@ -337,7 +337,7 @@ class MetricDataBroker:
         records: list[dict[str, Any]] = []
         for doc in docs:
             output = doc.output_parameters.get(metric)
-            value, _calibrated_at, metric_task_id = _extract_metric_output_info(output)
+            value, _calibrated_at, metric_task_id, _unit = _extract_metric_output_info(output)
             if value is None:
                 continue
             unit = output.get("unit") if isinstance(output, dict) else None

@@ -216,3 +216,46 @@ describe("CouplingMetricHistoryModal", () => {
     expect(last(mocks.executionCalls)).toBe("exec-old");
   });
 });
+
+describe("metric history display scale", () => {
+  it("multiplies raw values by the configured scale", () => {
+    render(
+      <QubitMetricHistoryModal
+        chipId="64Q"
+        qid="3"
+        metricName="qubit_anharmonicity"
+        metricUnit="MHz"
+        metricScale={1000}
+      />,
+    );
+
+    // The newest execution appears in the list and as the selected metric value.
+    expect(screen.getAllByText(/^1000\.0000/)).toHaveLength(2);
+    expect(screen.getByText(/^2000\.0000/)).not.toBeNull();
+    expect(screen.queryByText(/^1\.0000/)).toBeNull();
+  });
+
+  it("keeps raw values when no scale is given for a non-percent unit", () => {
+    render(<QubitMetricHistoryModal chipId="64Q" qid="3" metricName="t1" metricUnit="μs" />);
+
+    expect(screen.getAllByText(/^1\.0000/)).toHaveLength(2);
+  });
+
+  it.each([
+    ["the configured scale", 100],
+    ["the percent default", undefined],
+  ])("shows a percent metric with %s", (_label, metricScale) => {
+    render(
+      <CouplingMetricHistoryModal
+        chipId="64Q"
+        couplingId="0-1"
+        metricName="zx90_gate_fidelity"
+        metricUnit="%"
+        metricScale={metricScale}
+      />,
+    );
+
+    expect(screen.getAllByText(/^90\.0000/)).toHaveLength(2);
+    expect(screen.getByText(/^80\.0000/)).not.toBeNull();
+  });
+});

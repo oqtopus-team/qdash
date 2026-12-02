@@ -8,6 +8,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -18,6 +19,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
 
@@ -61,22 +63,18 @@ class CheckControlAmplitude(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         # Coarse f01 from CheckQubitSpectroscopy (5 MHz grid). The sqrt-Lorentzian
         # fit refines this to sub-MHz precision. New workflows pass it through
         # control_frequency; coarse_qubit_frequency remains a legacy fallback.
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("coarse_qubit_frequency",)
-        ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
+        params.control_frequency.required(fallback_parameter_names=("coarse_qubit_frequency",)),
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude,
         # Seed drive amplitude. Comes from CheckQubitSpectroscopy and is the
         # threshold amplitude where f01 first appears in the spectroscopy heatmap
         # — NOT a Rabi-rate-derived control_amplitude.
-        "coarse_control_amplitude": InputParameterSpec.required_database(),
-    }
+        params.coarse_control_amplitude,
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "simultaneous_drive": RunParameterSpec(
             unit=Unit.au,
@@ -124,29 +122,21 @@ class CheckControlAmplitude(QubexTask):
             description="Shot interval",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "coarse_control_amplitude": OutputParameterSpec(
-            unit=Unit.au,
-            description=(
-                "Refined coarse drive-amplitude seed for downstream chevron tasks. "
-                "Still a coarse calibration value, but improved over the spectroscopy seed "
-                "and capped at 1.0 a.u."
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.coarse_control_amplitude.with_description(
+            "Refined coarse drive-amplitude seed for downstream chevron tasks. "
+            "Still a coarse calibration value, but improved over the spectroscopy seed "
+            "and capped at 1.0 a.u."
         ),
-        "coarse_qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description=(
-                "Refined f01 estimate from the bounded sqrt-Lorentzian fit "
-                "(better than the spectroscopy 5 MHz grid, but still NOT a "
-                "calibrated qubit_frequency — that comes from CheckAdaptiveChevron's "
-                "Rabi-detuning fit)."
-            ),
-            publish_targets=(
-                "coarse_qubit_frequency",
-                "control_frequency",
-            ),
+        params.coarse_qubit_frequency.publish(
+            "coarse_qubit_frequency", "control_frequency"
+        ).with_description(
+            "Refined f01 estimate from the bounded sqrt-Lorentzian fit "
+            "(better than the spectroscopy 5 MHz grid, but still NOT a "
+            "calibrated qubit_frequency — that comes from CheckAdaptiveChevron's "
+            "Rabi-detuning fit)."
         ),
-    }
+    )
 
     def _build_frequency_range(self, qubit_frequency: float) -> Any:
         span = float(self.run_parameters["frequency_span"].get_value())

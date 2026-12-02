@@ -26,6 +26,7 @@ from qdash.api.schemas.agent_session import (
     RecordAgentDecisionRequest,
 )
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
+from qdash.api.services.agent_session_audit_notes import AUDIT_NOTES
 from qdash.api.services.agent_session_gate import given, load_agent_session
 from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.api.services.audit_timeline import (
@@ -43,7 +44,6 @@ from qdash.api.services.audit_timeline import (
     decision_request_hash,
     decode_cursor,
     encode_cursor,
-    event_sort_key,
     fingerprint,
     json_safe,
     number_events,
@@ -75,7 +75,6 @@ from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
-AUDIT_SCHEMA_VERSION = "qdash.agent-session-audit.v1"
 # Decisions one session may record; far above any real loop, it bounds a runaway client.
 MAX_DECISIONS_PER_SESSION = 2000
 # Shared with the calibration session audit (audit_timeline): page sizes, export bound,
@@ -108,31 +107,6 @@ KIND_RANK = {
     "intervention_resumed": 10,
     "resume_outcome": 11,
 }
-
-AUDIT_NOTES = [
-    "Every event comes from a QDash record; nothing is inferred to fill a gap. A fact the "
-    "records do not hold is listed in the event's `missing`.",
-    "`agent_reported` text (intent, decisions, intervention summaries) is the agent's own "
-    "statement; `server_record` and `server_computed` fields are QDash's. A decision's "
-    "`evidence_snapshot` is what QDash's records said when the decision was recorded.",
-    "`status_is_current` marks a status read live from a record that can still change "
-    "(a running measurement, a commit, a backend apply, an evaluation, an intervention).",
-    "Candidate gate results are recomputed from the task result and the session's immutable "
-    "policy. Figures and raw data are referenced by task_id; read them through the task-result "
-    "API, which checks project access.",
-    "A response is one snapshot of the records, read when its first page or the export was "
-    "requested: two consecutive reads of every record agreed, so it is what the records held "
-    "at one instant, provided no record changed and then changed back in between. Records "
-    "written later are not in it; a new read includes them. Pages of one snapshot share its "
-    "`snapshot_id`; a page is refused when the records changed since the first page.",
-    "`model` is the provider and model the client host (pi CLI, the QDash web Agent, or "
-    "another API client) reported for that record, read from its own runtime rather than from "
-    "the agent's arguments. QDash records it as reported and does not verify it; a record "
-    "without one lists `model` in `missing`. A model switch shows as a different `model` on "
-    "later records and changes no scope or approval.",
-    "Records are append-only through the QDash API. This is an application audit, not a "
-    "tamper-proof ledger: a database administrator can change stored records.",
-]
 
 
 def _snapshot_value(snapshot: dict[str, Any] | None) -> Any:
@@ -1069,7 +1043,6 @@ _Snapshot = AuditSnapshot[AgentAuditSessionHeader]
 _CursorPosition = CursorPosition
 _encode_cursor = encode_cursor
 _decode_cursor = decode_cursor
-_sort_key = event_sort_key(KIND_RANK)
 # Decisions of agent sessions; the quota read goes through the service so it stays observable.
 _LEDGER: DecisionLedger[AgentDecisionDocument] = DecisionLedger(
     AgentDecisionDocument,

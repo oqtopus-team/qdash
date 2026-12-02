@@ -38,11 +38,13 @@ def test_apply_uses_both_maps_and_preserves_yaml(updater, tmp_path):
 
 def test_db_failure_restores_all_files_byte_for_byte(updater, tmp_path):
     before = {p.name: p.read_bytes() for p in tmp_path.glob("*.yaml")}
-    with (
-        pytest.raises(RuntimeError, match="DB failed"),
-        updater.applied("4", {"frequency": {"value": 5.0}}),
-    ):
-        raise RuntimeError("DB failed")
+
+    def commit_fails():
+        with updater.applied("4", {"frequency": {"value": 5.0}}):
+            raise RuntimeError("DB failed")
+
+    with pytest.raises(RuntimeError, match="DB failed"):
+        commit_fails()
     assert {p.name: p.read_bytes() for p in tmp_path.glob("*.yaml")} == before
 
 
@@ -95,12 +97,14 @@ def test_rollback_removes_new_files_and_restores_existing_files(updater, tmp_pat
     new_file = tmp_path / "control.yaml"
     new_file.unlink()
     original = (tmp_path / "frequency.yaml").read_bytes()
-    with (
-        pytest.raises(RuntimeError, match="DB failed"),
-        updater.applied("4", {"frequency": {"value": 5.0}}),
-    ):
-        assert new_file.exists()
-        raise RuntimeError("DB failed")
+
+    def commit_fails():
+        with updater.applied("4", {"frequency": {"value": 5.0}}):
+            assert new_file.exists()
+            raise RuntimeError("DB failed")
+
+    with pytest.raises(RuntimeError, match="DB failed"):
+        commit_fails()
     assert not new_file.exists()
     assert (tmp_path / "frequency.yaml").read_bytes() == original
 
@@ -310,6 +314,7 @@ def unit_updater(tmp_path, monkeypatch):
                     "t1": "t1.yaml",
                     "dispersive_shift": "dispersive_shift.yaml",
                     "readout_amplitude": "readout_amplitude.yaml",
+                    "qubit_anharmonicity": "qubit_anharmonicity.yaml",
                 },
             }
         },
@@ -360,6 +365,19 @@ def test_frequency_is_written_in_ghz_when_file_has_no_unit(unit_updater, tmp_pat
 
     assert _load(tmp_path / "dispersive_shift.yaml")["data"]["Q04"] == pytest.approx(-0.0015)
     assert unit_updater.verify("4", {"dispersive_shift": shift}) == {"dispersive_shift.yaml"}
+
+
+@pytest.mark.parametrize(
+    "anharmonicity",
+    [ParameterModel(value=-330.0, unit="MHz"), ParameterModel(value=-0.33, unit="GHz")],
+)
+def test_mhz_and_legacy_ghz_anharmonicity_are_written_in_ghz(unit_updater, tmp_path, anharmonicity):
+    params = {"qubit_anharmonicity": anharmonicity}
+
+    unit_updater.update("4", params)
+
+    assert _load(tmp_path / "qubit_anharmonicity.yaml")["data"]["Q04"] == pytest.approx(-0.33)
+    assert unit_updater.verify("4", params) == {"qubit_anharmonicity.yaml"}
 
 
 def test_frequency_keeps_declared_file_unit(unit_updater, tmp_path):

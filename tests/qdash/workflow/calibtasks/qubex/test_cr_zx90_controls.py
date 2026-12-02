@@ -22,6 +22,7 @@ from qubex.experiment.models.result import Result
 from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterModel
+from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
     CheckCrossResonance,
 )
@@ -465,14 +466,13 @@ def _cr_task(run: dict[str, Any] | None = None) -> CheckCrossResonance:
     return task
 
 
-@pytest.mark.parametrize(("alpha", "unit"), [(-0.25, "GHz"), (-250.0, "MHz")])
 def test_check_cr_publishes_classical_xt_from_first_tomography_and_db_anharmonicity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alpha: float, unit: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     exp = _cr_exp(_note(tmp_path))
     task = _cr_task()
-    task.input_parameters["control_qubit_anharmonicity"].value = alpha
-    task.input_parameters["control_qubit_anharmonicity"].unit = unit
+    # Resolved inputs arrive in the declared unit; anharmonicity is stored in MHz.
+    task.input_parameters["control_qubit_anharmonicity"].value = -250.0
 
     post, save = _run_task(task, exp, monkeypatch)
 
@@ -487,17 +487,13 @@ def test_check_cr_publishes_classical_xt_from_first_tomography_and_db_anharmonic
     save.assert_called_once()
 
 
-@pytest.mark.parametrize(
-    ("alpha", "unit"),
-    [(None, "GHz"), (0.0, "GHz"), (0.25, "GHz"), (math.nan, "GHz"), (-0.25, "ns")],
-)
+@pytest.mark.parametrize("alpha", [None, 0.0, 250.0, math.nan, True])
 def test_check_cr_omits_classical_xt_without_valid_db_anharmonicity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alpha: float | None, unit: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alpha: float | None
 ) -> None:
     exp = _cr_exp(_note(tmp_path))
     task = _cr_task()
     task.input_parameters["control_qubit_anharmonicity"].value = alpha
-    task.input_parameters["control_qubit_anharmonicity"].unit = unit
 
     post, save = _run_task(task, exp, monkeypatch)
 
@@ -526,13 +522,33 @@ def test_check_cr_omits_classical_xt_when_tomography_cannot_be_used(
     exp = _cr_exp(_note(tmp_path), result_data=result_data)
     exp.calc_rabi_rate.return_value = rabi_rate
     task = _cr_task()
-    task.input_parameters["control_qubit_anharmonicity"].value = -0.25
+    task.input_parameters["control_qubit_anharmonicity"].value = -250.0
 
     post, save = _run_task(task, exp, monkeypatch)
 
     assert post.validation_error is None
     assert "classical_xt_leakage_db" not in post.output_parameters
     save.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "stored", [{"value": -0.25, "unit": "GHz"}, {"value": -250.0, "unit": "MHz"}]
+)
+def test_check_cr_resolves_legacy_ghz_and_mhz_anharmonicity_to_mhz(stored: dict[str, Any]) -> None:
+    declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
+    value, _error, unit = stored_input_in_declared_unit(
+        "control_qubit_anharmonicity", declaration, stored
+    )
+    assert value == pytest.approx(-250.0)
+    assert unit == "MHz"
+
+
+def test_check_cr_rejects_anharmonicity_stored_in_a_non_frequency_unit() -> None:
+    declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
+    with pytest.raises(ValueError, match="cannot be converted"):
+        stored_input_in_declared_unit(
+            "control_qubit_anharmonicity", declaration, {"value": -0.25, "unit": "ns"}
+        )
 
 
 @pytest.mark.parametrize("ramptime", [None, 24.0])

@@ -25,23 +25,29 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -130,20 +136,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -238,15 +250,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -306,10 +322,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -324,15 +342,19 @@
           },
           "pi_amplitude": {
             "default_value": null,
+            "description": "PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "pi_duration": {
             "default_value": null,
+            "description": "PI pulse duration",
             "parameter_aliases": [
               "pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "rabi_amplitude": {
@@ -417,15 +439,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -483,10 +509,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
@@ -498,10 +526,12 @@
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -577,20 +607,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -685,15 +721,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -767,20 +807,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -875,15 +921,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -950,20 +1000,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -978,15 +1034,19 @@
           },
           "pi_amplitude": {
             "default_value": null,
+            "description": "PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "pi_duration": {
             "default_value": null,
+            "description": "PI pulse duration",
             "parameter_aliases": [
               "pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "rabi_amplitude": {
@@ -1071,15 +1131,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -1144,10 +1208,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -1242,15 +1308,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -1312,10 +1382,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -1410,15 +1482,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -1494,12 +1570,16 @@
         "input_parameters": {
           "t1_average": {
             "default_value": null,
+            "description": "Mean T1 time",
             "resolution": "database_required",
+            "unit": "μs",
             "user_override": "allowed"
           },
           "t2_echo_average": {
             "default_value": null,
+            "description": "Mean T2 echo time",
             "resolution": "database_required",
+            "unit": "μs",
             "user_override": "allowed"
           }
         },
@@ -1532,6 +1612,7 @@
         "input_parameters": {
           "control_t1_average": {
             "default_value": 0,
+            "description": "Mean T1 time",
             "parameter_name": "t1_average",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -1540,6 +1621,7 @@
           },
           "control_t2_echo_average": {
             "default_value": 0,
+            "description": "Mean T2 echo time",
             "parameter_name": "t2_echo_average",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -1548,6 +1630,7 @@
           },
           "target_t1_average": {
             "default_value": 0,
+            "description": "Mean T1 time",
             "parameter_name": "t1_average",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -1556,6 +1639,7 @@
           },
           "target_t2_echo_average": {
             "default_value": 0,
+            "description": "Mean T2 echo time",
             "parameter_name": "t2_echo_average",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -1564,7 +1648,7 @@
           },
           "zx90_gate_time": {
             "default_value": 0,
-            "parameter_name": "zx90_gate_time",
+            "description": "Duration of the ZX90 pulse.",
             "qid_role": "coupling",
             "resolution": "database_or_default",
             "unit": "ns",
@@ -1601,23 +1685,29 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "coarse_qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -1656,9 +1746,9 @@
       },
       {
         "class_name": "CheckAdaptiveEFChevron",
-        "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency.",
+        "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, stored in MHz.",
         "documentation": {
-          "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency.",
+          "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, stored in MHz.",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency, control_amplitude, readout_frequency, and readout_amplitude are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse."
@@ -1676,6 +1766,7 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -1685,24 +1776,28 @@
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -1788,6 +1883,7 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -1797,6 +1893,7 @@
           },
           "control_frequency_ef": {
             "default_value": null,
+            "description": "Calibrated EF control frequency",
             "fallback_parameter_names": [
               "ef_frequency"
             ],
@@ -1813,24 +1910,28 @@
           },
           "ef_pi_amplitude": {
             "default_value": null,
+            "description": "EF pi amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "ef_pi_duration": {
             "default_value": null,
+            "description": "EF pi duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
@@ -1844,12 +1945,14 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -1935,7 +2038,7 @@
         "input_parameters": {
           "cancel_amplitude": {
             "default_value": null,
-            "parameter_name": "cancel_amplitude",
+            "description": "Amplitude of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -1943,7 +2046,7 @@
           },
           "cancel_beta": {
             "default_value": null,
-            "parameter_name": "cancel_beta",
+            "description": "Beta of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -1951,7 +2054,7 @@
           },
           "cancel_phase": {
             "default_value": null,
-            "parameter_name": "cancel_phase",
+            "description": "Phase of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -1959,6 +2062,7 @@
           },
           "control_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -1967,6 +2071,7 @@
           },
           "control_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -1975,6 +2080,7 @@
           },
           "control_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -1986,6 +2092,7 @@
           },
           "control_drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "parameter_name": "drag_pi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -1994,6 +2101,7 @@
           },
           "control_drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "parameter_name": "drag_pi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -2002,6 +2110,7 @@
           },
           "control_drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
@@ -2013,6 +2122,7 @@
           },
           "control_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -2024,6 +2134,7 @@
           },
           "control_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -2032,6 +2143,7 @@
           },
           "control_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -2043,7 +2155,7 @@
           },
           "cr_amplitude": {
             "default_value": null,
-            "parameter_name": "cr_amplitude",
+            "description": "Amplitude of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2051,7 +2163,7 @@
           },
           "cr_beta": {
             "default_value": null,
-            "parameter_name": "cr_beta",
+            "description": "Beta of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2059,7 +2171,7 @@
           },
           "cr_duration": {
             "default_value": null,
-            "parameter_name": "cr_duration",
+            "description": "Duration of the CR pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -2067,7 +2179,7 @@
           },
           "cr_phase": {
             "default_value": null,
-            "parameter_name": "cr_phase",
+            "description": "Phase of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2075,7 +2187,7 @@
           },
           "cr_ramptime": {
             "default_value": null,
-            "parameter_name": "cr_ramptime",
+            "description": "CR pulse ramp time.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -2083,7 +2195,7 @@
           },
           "rotary_amplitude": {
             "default_value": null,
-            "parameter_name": "rotary_amplitude",
+            "description": "Amplitude of the rotary pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2091,6 +2203,7 @@
           },
           "target_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "target",
             "resolution": "database_required",
@@ -2099,6 +2212,7 @@
           },
           "target_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "target",
             "resolution": "database_required",
@@ -2107,6 +2221,7 @@
           },
           "target_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -2118,6 +2233,7 @@
           },
           "target_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -2129,6 +2245,7 @@
           },
           "target_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -2137,6 +2254,7 @@
           },
           "target_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -2148,7 +2266,7 @@
           },
           "zx90_gate_time": {
             "default_value": null,
-            "parameter_name": "zx90_gate_time",
+            "description": "Duration of the ZX90 pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -2156,7 +2274,7 @@
           },
           "zx_rotation_rate": {
             "default_value": null,
-            "parameter_name": "zx_rotation_rate",
+            "description": "ZX rotation rate.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2203,7 +2321,7 @@
         "input_parameters": {
           "cancel_amplitude": {
             "default_value": null,
-            "parameter_name": "cancel_amplitude",
+            "description": "Amplitude of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2211,7 +2329,7 @@
           },
           "cancel_beta": {
             "default_value": null,
-            "parameter_name": "cancel_beta",
+            "description": "Beta of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2219,7 +2337,7 @@
           },
           "cancel_phase": {
             "default_value": null,
-            "parameter_name": "cancel_phase",
+            "description": "Phase of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2227,6 +2345,7 @@
           },
           "control_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -2235,6 +2354,7 @@
           },
           "control_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -2243,6 +2363,7 @@
           },
           "control_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -2254,6 +2375,7 @@
           },
           "control_drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "parameter_name": "drag_pi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -2262,6 +2384,7 @@
           },
           "control_drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "parameter_name": "drag_pi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -2270,6 +2393,7 @@
           },
           "control_drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
@@ -2281,6 +2405,7 @@
           },
           "control_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -2292,6 +2417,7 @@
           },
           "control_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -2300,6 +2426,7 @@
           },
           "control_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -2311,7 +2438,7 @@
           },
           "cr_amplitude": {
             "default_value": null,
-            "parameter_name": "cr_amplitude",
+            "description": "Amplitude of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2319,7 +2446,7 @@
           },
           "cr_beta": {
             "default_value": null,
-            "parameter_name": "cr_beta",
+            "description": "Beta of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2327,7 +2454,7 @@
           },
           "cr_duration": {
             "default_value": null,
-            "parameter_name": "cr_duration",
+            "description": "Duration of the CR pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -2335,7 +2462,7 @@
           },
           "cr_phase": {
             "default_value": null,
-            "parameter_name": "cr_phase",
+            "description": "Phase of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2343,7 +2470,7 @@
           },
           "cr_ramptime": {
             "default_value": null,
-            "parameter_name": "cr_ramptime",
+            "description": "CR pulse ramp time.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -2351,7 +2478,7 @@
           },
           "rotary_amplitude": {
             "default_value": null,
-            "parameter_name": "rotary_amplitude",
+            "description": "Amplitude of the rotary pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2359,6 +2486,7 @@
           },
           "target_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "target",
             "resolution": "database_required",
@@ -2367,6 +2495,7 @@
           },
           "target_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "target",
             "resolution": "database_required",
@@ -2375,6 +2504,7 @@
           },
           "target_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -2386,6 +2516,7 @@
           },
           "target_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -2397,6 +2528,7 @@
           },
           "target_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -2405,6 +2537,7 @@
           },
           "target_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -2416,7 +2549,7 @@
           },
           "zx90_gate_time": {
             "default_value": null,
-            "parameter_name": "zx90_gate_time",
+            "description": "Duration of the ZX90 pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -2424,7 +2557,7 @@
           },
           "zx_rotation_rate": {
             "default_value": null,
-            "parameter_name": "zx_rotation_rate",
+            "description": "ZX rotation rate.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -2941,23 +3074,29 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -3143,28 +3282,36 @@
         "input_parameters": {
           "coarse_control_amplitude": {
             "default_value": null,
+            "description": "Coarse control pulse amplitude used to seed chevron calibration",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "coarse_qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -3215,9 +3362,9 @@
       },
       {
         "class_name": "CheckCouplingStrength",
-        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative ZZ formula.",
+        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
         "documentation": {
-          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative ZZ formula.",
+          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
           "prerequisites": [
             "The first qid is the measured qubit and the second the spectator.",
             "Both qubits have Rabi parameters, control_frequency, hpi_amplitude, hpi_duration, readout_frequency, and readout_amplitude stored.",
@@ -3239,6 +3386,7 @@
           },
           "control_hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "greater_than": 0,
             "parameter_name": "hpi_amplitude",
             "qid_role": "control",
@@ -3248,6 +3396,7 @@
           },
           "control_hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "greater_than": 0,
             "parameter_name": "hpi_duration",
             "qid_role": "control",
@@ -3275,7 +3424,7 @@
             "parameter_name": "qubit_anharmonicity",
             "qid_role": "control",
             "resolution": "database_optional",
-            "unit": "GHz",
+            "unit": "MHz",
             "user_override": "forbidden"
           },
           "control_qubit_frequency": {
@@ -3373,6 +3522,7 @@
           },
           "control_readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "greater_than": 0,
             "less_than_or_equal": 1,
             "parameter_name": "readout_amplitude",
@@ -3383,6 +3533,7 @@
           },
           "control_readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -3405,6 +3556,7 @@
           },
           "target_hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "greater_than": 0,
             "parameter_name": "hpi_amplitude",
             "qid_role": "target",
@@ -3414,6 +3566,7 @@
           },
           "target_hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "greater_than": 0,
             "parameter_name": "hpi_duration",
             "qid_role": "target",
@@ -3441,7 +3594,7 @@
             "parameter_name": "qubit_anharmonicity",
             "qid_role": "target",
             "resolution": "database_optional",
-            "unit": "GHz",
+            "unit": "MHz",
             "user_override": "forbidden"
           },
           "target_qubit_frequency": {
@@ -3539,6 +3692,7 @@
           },
           "target_readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "greater_than": 0,
             "less_than_or_equal": 1,
             "parameter_name": "readout_amplitude",
@@ -3549,6 +3703,7 @@
           },
           "target_readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -3622,6 +3777,7 @@
           },
           "control_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -3630,6 +3786,7 @@
           },
           "control_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -3638,6 +3795,7 @@
           },
           "control_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -3666,11 +3824,12 @@
             "parameter_name": "qubit_anharmonicity",
             "qid_role": "control",
             "resolution": "database_optional",
-            "unit": "GHz",
+            "unit": "MHz",
             "user_override": "forbidden"
           },
           "control_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -3762,6 +3921,7 @@
           },
           "control_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -3770,6 +3930,7 @@
           },
           "control_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -3791,6 +3952,7 @@
           },
           "target_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "target",
             "resolution": "database_required",
@@ -3799,6 +3961,7 @@
           },
           "target_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "target",
             "resolution": "database_required",
@@ -3807,6 +3970,7 @@
           },
           "target_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -3828,6 +3992,7 @@
           },
           "target_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -3919,6 +4084,7 @@
           },
           "target_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -3927,6 +4093,7 @@
           },
           "target_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -4025,28 +4192,36 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -4141,15 +4316,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -4209,28 +4388,36 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -4325,15 +4512,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -4395,6 +4586,7 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -4404,6 +4596,7 @@
           },
           "control_frequency_ef": {
             "default_value": null,
+            "description": "Calibrated EF control frequency",
             "fallback_parameter_names": [
               "ef_frequency"
             ],
@@ -4413,12 +4606,14 @@
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
@@ -4515,12 +4710,14 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -4737,20 +4934,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -4845,15 +5048,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -4905,6 +5112,7 @@
           },
           "control_hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "parameter_name": "hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -4913,6 +5121,7 @@
           },
           "control_hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "parameter_name": "hpi_duration",
             "qid_role": "control",
             "resolution": "database_required",
@@ -4931,6 +5140,7 @@
           },
           "control_qubit_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -5022,6 +5232,7 @@
           },
           "control_readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -5030,6 +5241,7 @@
           },
           "control_readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -5051,6 +5263,7 @@
           },
           "target_hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "parameter_name": "hpi_amplitude",
             "qid_role": "target",
             "resolution": "database_required",
@@ -5059,6 +5272,7 @@
           },
           "target_hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "parameter_name": "hpi_duration",
             "qid_role": "target",
             "resolution": "database_required",
@@ -5077,6 +5291,7 @@
           },
           "target_qubit_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -5168,6 +5383,7 @@
           },
           "target_readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_required",
@@ -5176,6 +5392,7 @@
           },
           "target_readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -5345,10 +5562,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -5363,15 +5582,19 @@
           },
           "pi_amplitude": {
             "default_value": null,
+            "description": "PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "pi_duration": {
             "default_value": null,
+            "description": "PI pulse duration",
             "parameter_aliases": [
               "pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "rabi_amplitude": {
@@ -5456,15 +5679,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -5706,15 +5933,19 @@
         "input_parameters": {
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -5788,25 +6019,33 @@
         "input_parameters": {
           "qubit_frequency_window_max": {
             "default_value": null,
+            "description": "Upper bound of the narrowed search range for CheckQubitSpectroscopy",
             "resolution": "database_optional",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "qubit_frequency_window_min": {
             "default_value": null,
+            "description": "Lower bound of the narrowed search range for CheckQubitSpectroscopy",
             "resolution": "database_optional",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -5879,10 +6118,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "readout_amplitude": {
@@ -5894,10 +6135,12 @@
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -5973,20 +6216,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -6081,15 +6330,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -6281,15 +6534,19 @@
         "input_parameters": {
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_optional",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_optional",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -6674,20 +6931,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -6782,15 +7045,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -6856,20 +7123,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -6964,15 +7237,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -7046,20 +7323,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -7074,15 +7357,19 @@
           },
           "pi_amplitude": {
             "default_value": null,
+            "description": "PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "pi_duration": {
             "default_value": null,
+            "description": "PI pulse duration",
             "parameter_aliases": [
               "pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "rabi_amplitude": {
@@ -7167,15 +7454,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -7242,20 +7533,26 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -7270,15 +7567,19 @@
           },
           "pi_amplitude": {
             "default_value": null,
+            "description": "PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "pi_duration": {
             "default_value": null,
+            "description": "PI pulse duration",
             "parameter_aliases": [
               "pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "rabi_amplitude": {
@@ -7363,15 +7664,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -7436,6 +7741,7 @@
         "input_parameters": {
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -7445,6 +7751,7 @@
           },
           "control_frequency_ef": {
             "default_value": null,
+            "description": "Calibrated EF control frequency",
             "fallback_parameter_names": [
               "ef_frequency"
             ],
@@ -7454,36 +7761,42 @@
           },
           "ef_pi_amplitude": {
             "default_value": null,
+            "description": "EF pi amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "ef_pi_duration": {
             "default_value": null,
+            "description": "EF pi duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -7588,7 +7901,7 @@
         "input_parameters": {
           "cancel_amplitude": {
             "default_value": null,
-            "parameter_name": "cancel_amplitude",
+            "description": "Amplitude of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7596,7 +7909,7 @@
           },
           "cancel_beta": {
             "default_value": null,
-            "parameter_name": "cancel_beta",
+            "description": "Beta of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7604,7 +7917,7 @@
           },
           "cancel_phase": {
             "default_value": null,
-            "parameter_name": "cancel_phase",
+            "description": "Phase of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7622,6 +7935,7 @@
           },
           "control_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -7630,6 +7944,7 @@
           },
           "control_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -7638,6 +7953,7 @@
           },
           "control_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -7649,6 +7965,7 @@
           },
           "control_drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "parameter_name": "drag_pi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -7657,6 +7974,7 @@
           },
           "control_drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "parameter_name": "drag_pi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -7665,6 +7983,7 @@
           },
           "control_drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
@@ -7686,6 +8005,7 @@
           },
           "control_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -7777,6 +8097,7 @@
           },
           "control_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -7785,6 +8106,7 @@
           },
           "control_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -7796,7 +8118,7 @@
           },
           "cr_amplitude": {
             "default_value": null,
-            "parameter_name": "cr_amplitude",
+            "description": "Amplitude of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7804,7 +8126,7 @@
           },
           "cr_beta": {
             "default_value": null,
-            "parameter_name": "cr_beta",
+            "description": "Beta of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7812,7 +8134,7 @@
           },
           "cr_duration": {
             "default_value": null,
-            "parameter_name": "cr_duration",
+            "description": "Duration of the CR pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -7820,7 +8142,7 @@
           },
           "cr_phase": {
             "default_value": null,
-            "parameter_name": "cr_phase",
+            "description": "Phase of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7828,7 +8150,7 @@
           },
           "cr_ramptime": {
             "default_value": null,
-            "parameter_name": "cr_ramptime",
+            "description": "CR pulse ramp time.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -7836,7 +8158,7 @@
           },
           "rotary_amplitude": {
             "default_value": null,
-            "parameter_name": "rotary_amplitude",
+            "description": "Amplitude of the rotary pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -7864,6 +8186,7 @@
           },
           "target_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -7955,6 +8278,7 @@
           },
           "target_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -7963,6 +8287,7 @@
           },
           "target_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -7974,7 +8299,7 @@
           },
           "zx90_gate_time": {
             "default_value": null,
-            "parameter_name": "zx90_gate_time",
+            "description": "Duration of the ZX90 pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -7982,7 +8307,7 @@
           },
           "zx_rotation_rate": {
             "default_value": null,
-            "parameter_name": "zx_rotation_rate",
+            "description": "ZX rotation rate.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -8200,10 +8525,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -8298,15 +8625,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -8369,10 +8700,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -8467,15 +8800,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -8530,12 +8867,14 @@
         "input_parameters": {
           "control_amplitude": {
             "default_value": null,
+            "description": "Control pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -8545,6 +8884,7 @@
           },
           "control_frequency_ef": {
             "default_value": null,
+            "description": "Calibrated EF control frequency",
             "fallback_parameter_names": [
               "ef_frequency"
             ],
@@ -8554,6 +8894,7 @@
           },
           "ef_rabi_amplitude": {
             "default_value": null,
+            "description": "EF Rabi amplitude",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8562,6 +8903,7 @@
           },
           "ef_rabi_angle": {
             "default_value": null,
+            "description": "EF Rabi angle",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8570,6 +8912,7 @@
           },
           "ef_rabi_distance": {
             "default_value": null,
+            "description": "EF IQ distance",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8578,6 +8921,7 @@
           },
           "ef_rabi_frequency": {
             "default_value": null,
+            "description": "EF Rabi frequency",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8586,6 +8930,7 @@
           },
           "ef_rabi_noise": {
             "default_value": null,
+            "description": "EF Rabi fit noise",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8594,6 +8939,7 @@
           },
           "ef_rabi_offset": {
             "default_value": null,
+            "description": "EF Rabi offset",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8602,6 +8948,7 @@
           },
           "ef_rabi_phase": {
             "default_value": null,
+            "description": "EF Rabi phase",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8610,13 +8957,16 @@
           },
           "ef_rabi_r2": {
             "default_value": null,
+            "description": "EF Rabi fit R²",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
+            "unit": "",
             "user_override": "allowed"
           },
           "ef_rabi_reference_phase": {
             "default_value": null,
+            "description": "EF Rabi reference phase",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8625,24 +8975,28 @@
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -8701,12 +9055,14 @@
         "input_parameters": {
           "control_amplitude": {
             "default_value": null,
+            "description": "Control pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -8716,6 +9072,7 @@
           },
           "control_frequency_ef": {
             "default_value": null,
+            "description": "Calibrated EF control frequency",
             "fallback_parameter_names": [
               "ef_frequency"
             ],
@@ -8725,6 +9082,7 @@
           },
           "ef_rabi_amplitude": {
             "default_value": null,
+            "description": "EF Rabi amplitude",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8733,6 +9091,7 @@
           },
           "ef_rabi_angle": {
             "default_value": null,
+            "description": "EF Rabi angle",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8741,6 +9100,7 @@
           },
           "ef_rabi_distance": {
             "default_value": null,
+            "description": "EF IQ distance",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8749,6 +9109,7 @@
           },
           "ef_rabi_frequency": {
             "default_value": null,
+            "description": "EF Rabi frequency",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8757,6 +9118,7 @@
           },
           "ef_rabi_noise": {
             "default_value": null,
+            "description": "EF Rabi fit noise",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8765,6 +9127,7 @@
           },
           "ef_rabi_offset": {
             "default_value": null,
+            "description": "EF Rabi offset",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8773,6 +9136,7 @@
           },
           "ef_rabi_phase": {
             "default_value": null,
+            "description": "EF Rabi phase",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8781,13 +9145,16 @@
           },
           "ef_rabi_r2": {
             "default_value": null,
+            "description": "EF Rabi fit R²",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
+            "unit": "",
             "user_override": "allowed"
           },
           "ef_rabi_reference_phase": {
             "default_value": null,
+            "description": "EF Rabi reference phase",
             "resolution": "database_required",
             "ui_group": "EF Rabi normalization",
             "ui_group_collapsed": true,
@@ -8796,24 +9163,28 @@
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -8880,10 +9251,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -8978,15 +9351,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -9048,10 +9425,12 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -9146,15 +9525,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -9207,7 +9590,7 @@
         "input_parameters": {
           "cancel_amplitude": {
             "default_value": null,
-            "parameter_name": "cancel_amplitude",
+            "description": "Amplitude of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9215,7 +9598,7 @@
           },
           "cancel_beta": {
             "default_value": null,
-            "parameter_name": "cancel_beta",
+            "description": "Beta of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9223,7 +9606,7 @@
           },
           "cancel_phase": {
             "default_value": null,
-            "parameter_name": "cancel_phase",
+            "description": "Phase of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9241,6 +9624,7 @@
           },
           "control_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -9249,6 +9633,7 @@
           },
           "control_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -9257,6 +9642,7 @@
           },
           "control_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -9268,6 +9654,7 @@
           },
           "control_drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "parameter_name": "drag_pi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -9276,6 +9663,7 @@
           },
           "control_drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "parameter_name": "drag_pi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -9284,6 +9672,7 @@
           },
           "control_drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
@@ -9305,6 +9694,7 @@
           },
           "control_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -9396,6 +9786,7 @@
           },
           "control_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -9404,6 +9795,7 @@
           },
           "control_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -9415,7 +9807,7 @@
           },
           "cr_adiabatic_safe_factor": {
             "default_value": null,
-            "parameter_name": "cr_adiabatic_safe_factor",
+            "description": "Adiabatic safety factor approved for this pair; CreateZX90 inherits it.",
             "qid_role": "coupling",
             "resolution": "database_optional",
             "unit": "a.u.",
@@ -9423,7 +9815,7 @@
           },
           "cr_amplitude": {
             "default_value": null,
-            "parameter_name": "cr_amplitude",
+            "description": "Amplitude of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9431,7 +9823,7 @@
           },
           "cr_beta": {
             "default_value": null,
-            "parameter_name": "cr_beta",
+            "description": "Beta of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9439,7 +9831,7 @@
           },
           "cr_duration": {
             "default_value": null,
-            "parameter_name": "cr_duration",
+            "description": "Duration of the CR pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -9447,7 +9839,7 @@
           },
           "cr_max_amplitude": {
             "default_value": null,
-            "parameter_name": "cr_max_amplitude",
+            "description": "CR amplitude cap approved for this pair; CreateZX90 inherits it.",
             "qid_role": "coupling",
             "resolution": "database_optional",
             "unit": "a.u.",
@@ -9455,7 +9847,7 @@
           },
           "cr_phase": {
             "default_value": null,
-            "parameter_name": "cr_phase",
+            "description": "Phase of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9463,7 +9855,7 @@
           },
           "cr_ramptime": {
             "default_value": null,
-            "parameter_name": "cr_ramptime",
+            "description": "CR pulse ramp time.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -9471,7 +9863,7 @@
           },
           "rotary_amplitude": {
             "default_value": null,
-            "parameter_name": "rotary_amplitude",
+            "description": "Amplitude of the rotary pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9499,6 +9891,7 @@
           },
           "target_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -9590,6 +9983,7 @@
           },
           "target_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -9598,6 +9992,7 @@
           },
           "target_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -9609,7 +10004,7 @@
           },
           "zx_rotation_rate": {
             "default_value": null,
-            "parameter_name": "zx_rotation_rate",
+            "description": "ZX rotation rate.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -9723,6 +10118,7 @@
         "input_parameters": {
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -9732,6 +10128,7 @@
           },
           "control_frequency_ef": {
             "default_value": null,
+            "description": "Calibrated EF control frequency",
             "fallback_parameter_names": [
               "ef_frequency"
             ],
@@ -9741,36 +10138,42 @@
           },
           "ef_hpi_amplitude": {
             "default_value": null,
+            "description": "EF half-pi amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "ef_hpi_duration": {
             "default_value": null,
+            "description": "EF half-pi duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "hpi_amplitude": {
             "default_value": null,
+            "description": "HPI pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "hpi_duration": {
             "default_value": null,
+            "description": "HPI pulse duration",
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -9844,28 +10247,36 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -9960,15 +10371,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -10020,41 +10435,53 @@
         "input_parameters": {
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -10122,46 +10549,60 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -10256,15 +10697,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -10326,28 +10771,36 @@
           },
           "control_frequency": {
             "default_value": null,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           },
           "drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
             "resolution": "database_required",
+            "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
@@ -10442,15 +10895,19 @@
           },
           "readout_amplitude": {
             "default_value": null,
+            "description": "Readout pulse amplitude",
             "resolution": "database_required",
+            "unit": "a.u.",
             "user_override": "allowed"
           },
           "readout_frequency": {
             "default_value": null,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
             "resolution": "database_required",
+            "unit": "GHz",
             "user_override": "allowed"
           }
         },
@@ -10503,7 +10960,7 @@
         "input_parameters": {
           "cancel_amplitude": {
             "default_value": null,
-            "parameter_name": "cancel_amplitude",
+            "description": "Amplitude of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10511,7 +10968,7 @@
           },
           "cancel_beta": {
             "default_value": null,
-            "parameter_name": "cancel_beta",
+            "description": "Beta of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10519,7 +10976,7 @@
           },
           "cancel_phase": {
             "default_value": null,
-            "parameter_name": "cancel_phase",
+            "description": "Phase of the cancel pulse.",
             "qid_role": "target",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10537,6 +10994,7 @@
           },
           "control_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -10545,6 +11003,7 @@
           },
           "control_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -10553,6 +11012,7 @@
           },
           "control_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -10564,6 +11024,7 @@
           },
           "control_drag_pi_amplitude": {
             "default_value": null,
+            "description": "DRAG PI pulse amplitude",
             "parameter_name": "drag_pi_amplitude",
             "qid_role": "control",
             "resolution": "database_required",
@@ -10572,6 +11033,7 @@
           },
           "control_drag_pi_beta": {
             "default_value": null,
+            "description": "DRAG PI pulse beta",
             "parameter_name": "drag_pi_beta",
             "qid_role": "control",
             "resolution": "database_required",
@@ -10580,6 +11042,7 @@
           },
           "control_drag_pi_duration": {
             "default_value": null,
+            "description": "DRAG PI pulse duration",
             "parameter_aliases": [
               "drag_pi_length"
             ],
@@ -10601,6 +11064,7 @@
           },
           "control_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -10692,6 +11156,7 @@
           },
           "control_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "control",
             "resolution": "database_or_default",
@@ -10700,6 +11165,7 @@
           },
           "control_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -10711,7 +11177,7 @@
           },
           "cr_amplitude": {
             "default_value": null,
-            "parameter_name": "cr_amplitude",
+            "description": "Amplitude of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10719,7 +11185,7 @@
           },
           "cr_beta": {
             "default_value": null,
-            "parameter_name": "cr_beta",
+            "description": "Beta of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10727,7 +11193,7 @@
           },
           "cr_duration": {
             "default_value": null,
-            "parameter_name": "cr_duration",
+            "description": "Duration of the CR pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -10735,7 +11201,7 @@
           },
           "cr_phase": {
             "default_value": null,
-            "parameter_name": "cr_phase",
+            "description": "Phase of the CR pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10743,7 +11209,7 @@
           },
           "cr_ramptime": {
             "default_value": null,
-            "parameter_name": "cr_ramptime",
+            "description": "CR pulse ramp time.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -10751,7 +11217,7 @@
           },
           "rotary_amplitude": {
             "default_value": null,
-            "parameter_name": "rotary_amplitude",
+            "description": "Amplitude of the rotary pulse.",
             "qid_role": "control",
             "resolution": "database_required",
             "unit": "a.u.",
@@ -10769,6 +11235,7 @@
           },
           "target_drag_hpi_amplitude": {
             "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
             "parameter_name": "drag_hpi_amplitude",
             "qid_role": "target",
             "resolution": "database_required",
@@ -10777,6 +11244,7 @@
           },
           "target_drag_hpi_beta": {
             "default_value": null,
+            "description": "DRAG HPI pulse beta",
             "parameter_name": "drag_hpi_beta",
             "qid_role": "target",
             "resolution": "database_required",
@@ -10785,6 +11253,7 @@
           },
           "target_drag_hpi_duration": {
             "default_value": null,
+            "description": "DRAG HPI pulse duration",
             "parameter_aliases": [
               "drag_hpi_length"
             ],
@@ -10806,6 +11275,7 @@
           },
           "target_qubit_frequency": {
             "default_value": 0,
+            "description": "Calibrated GE control frequency",
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
@@ -10897,6 +11367,7 @@
           },
           "target_readout_amplitude": {
             "default_value": 0,
+            "description": "Readout pulse amplitude",
             "parameter_name": "readout_amplitude",
             "qid_role": "target",
             "resolution": "database_or_default",
@@ -10905,6 +11376,7 @@
           },
           "target_readout_frequency": {
             "default_value": 0,
+            "description": "Readout frequency",
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
@@ -10916,7 +11388,7 @@
           },
           "zx90_gate_time": {
             "default_value": null,
-            "parameter_name": "zx90_gate_time",
+            "description": "Duration of the ZX90 pulse.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "ns",
@@ -10924,7 +11396,7 @@
           },
           "zx_rotation_rate": {
             "default_value": null,
-            "parameter_name": "zx_rotation_rate",
+            "description": "ZX rotation rate.",
             "qid_role": "coupling",
             "resolution": "database_required",
             "unit": "a.u.",

@@ -13,6 +13,7 @@ from typing_extensions import override
 
 from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -20,6 +21,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.validation import (
     finite_value_error,
@@ -63,36 +65,25 @@ class CheckAdaptiveFHChevron(QubexTask):
             "ef_pi_amplitude and ef_pi_duration stored by CreateEFPIPulse.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit=Unit.GHz
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_frequency_ef.required(fallback_parameter_names=("ef_frequency",)),
+        params.qubit_frequency.optional(user_override="forbidden").with_description(
+            "Measured GE resonance preferred for the harmonic fit"
         ),
-        "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit=Unit.GHz
+        params.ef_frequency.optional(user_override="forbidden").with_description(
+            "Measured EF resonance preferred for the harmonic fit"
         ),
-        "qubit_frequency": InputParameterSpec.database_optional(
-            user_override="forbidden",
-            unit=Unit.GHz,
-            description="Measured GE resonance preferred for the harmonic fit",
+        params.control_amplitude.with_description(
+            "Calibrated GE amplitude used to derive the initial FH drive amplitude"
         ),
-        "ef_frequency": InputParameterSpec.database_optional(
-            user_override="forbidden",
-            unit=Unit.GHz,
-            description="Measured EF resonance preferred for the harmonic fit",
-        ),
-        "control_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            description="Calibrated GE amplitude used to derive the initial FH drive amplitude",
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "hpi_duration": InputParameterSpec.required_database(unit=Unit.ns),
-        "ef_pi_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "ef_pi_duration": InputParameterSpec.required_database(unit=Unit.ns),
-        "readout_amplitude": InputParameterSpec.required_database(unit=Unit.au),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit=Unit.GHz
-        ),
-    }
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.ef_pi_amplitude,
+        params.ef_pi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
@@ -132,28 +123,12 @@ class CheckAdaptiveFHChevron(QubexTask):
             description="Maximum absolute GE, EF, or FH residual for publishing EC, EJ1, and EJ2",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "fh_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Measured f-to-h transition frequency",
-            publish_targets=("fh_frequency", "control_frequency_fh"),
-        ),
-        "charging_energy": OutputParameterSpec(
-            unit=Unit.GHz,
-            default=None,
-            description="Charging energy EC estimated from GE, EF, and FH",
-        ),
-        "josephson_energy_first_harmonic": OutputParameterSpec(
-            unit=Unit.GHz,
-            default=None,
-            description="First Josephson harmonic EJ1 estimated from GE, EF, and FH",
-        ),
-        "josephson_energy_second_harmonic": OutputParameterSpec(
-            unit=Unit.GHz,
-            default=None,
-            description="Second Josephson harmonic EJ2 estimated from GE, EF, and FH",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.fh_frequency.publish("fh_frequency", "control_frequency_fh"),
+        params.charging_energy.with_default(None),
+        params.josephson_energy_first_harmonic.with_default(None),
+        params.josephson_energy_second_harmonic.with_default(None),
+    )
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:

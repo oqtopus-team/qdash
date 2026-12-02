@@ -27,6 +27,9 @@ import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
+import { plotSeries, summarizeUnitMismatch, tableFields, toDisplayPoint } from "./displayPoint";
+import { UnitMismatchNotice } from "./UnitMismatchNotice";
+
 interface TimeSeriesDataPoint {
   calibrated_at: string;
   value: number | string;
@@ -268,9 +271,7 @@ export function TimeSeriesView() {
             qid,
             time: formatDateTime(point.calibrated_at),
             parameter: selectedParameter,
-            value: typeof point.value === "number" ? point.value : 0,
-            error: point.error,
-            unit: point.unit || "a.u.",
+            ...tableFields(toDisplayPoint(point, currentMetricConfig)),
           });
         });
       }
@@ -288,19 +289,8 @@ export function TimeSeriesView() {
 
     Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        const typedPoints = dataPoints as TimeSeriesDataPoint[];
-        qidData[qid] = {
-          x: typedPoints.map(
-            (point) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
-          ),
-          y: typedPoints.map((point) => {
-            const value = point.value;
-            if (typeof value === "number") return value;
-            if (typeof value === "string") return Number(value) || 0;
-            return 0;
-          }),
-          error: typedPoints.map((point) => point.error || 0),
-        };
+        const series = plotSeries(dataPoints as TimeSeriesDataPoint[], currentMetricConfig);
+        if (series) qidData[qid] = series;
       }
     });
 
@@ -367,9 +357,7 @@ export function TimeSeriesView() {
             qid,
             time: formatDateTime(point.calibrated_at),
             parameter: secondaryParameter,
-            value: typeof point.value === "number" ? point.value : 0,
-            error: point.error,
-            unit: point.unit || "a.u.",
+            ...tableFields(toDisplayPoint(point, secondaryMetricConfig)),
           });
         });
       }
@@ -387,19 +375,8 @@ export function TimeSeriesView() {
 
     Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        const typedPoints = dataPoints as TimeSeriesDataPoint[];
-        qidData[qid] = {
-          x: typedPoints.map(
-            (point) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
-          ),
-          y: typedPoints.map((point) => {
-            const value = point.value;
-            if (typeof value === "number") return value;
-            if (typeof value === "string") return Number(value) || 0;
-            return 0;
-          }),
-          error: typedPoints.map((point) => point.error || 0),
-        };
+        const series = plotSeries(dataPoints as TimeSeriesDataPoint[], secondaryMetricConfig);
+        if (series) qidData[qid] = series;
       }
     });
 
@@ -460,6 +437,11 @@ export function TimeSeriesView() {
   const plotData = useMemo(() => {
     return [...primaryTraces, ...secondaryTraces];
   }, [primaryTraces, secondaryTraces]);
+
+  const unitMismatch = summarizeUnitMismatch([
+    [timeseriesResponse?.data?.data, currentMetricConfig],
+    [secondaryParameter ? secondaryTimeseriesResponse?.data?.data : null, secondaryMetricConfig],
+  ]);
 
   // Combined table data
   const combinedTableData = useMemo(() => {
@@ -1004,7 +986,7 @@ export function TimeSeriesView() {
         emptyStateMessage={
           !selectedChip || !selectedParameter
             ? "Select chip and parameters to visualize data"
-            : "No data available for the selected parameters"
+            : (unitMismatch.emptyMessage ?? "No data available for the selected parameters")
         }
         plotData={plotData}
         layout={layout}
@@ -1018,7 +1000,9 @@ export function TimeSeriesView() {
           },
         }}
         className="col-span-1 lg:col-span-3"
-      />
+      >
+        <UnitMismatchNotice message={unitMismatch.notice} />
+      </PlotCard>
 
       {/* Data Table */}
       <DataTable

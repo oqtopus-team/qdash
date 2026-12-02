@@ -124,7 +124,6 @@ _KNOWN_METHODS = frozenset(
 )
 
 
-_EXITS = (ast.Return, ast.Raise, ast.Assert)
 _CATCHES = (ast.With, ast.AsyncWith)
 
 _CONDITIONAL_EXPRESSIONS = (
