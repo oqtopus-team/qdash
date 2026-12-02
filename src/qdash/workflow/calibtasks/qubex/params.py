@@ -280,6 +280,11 @@ static_zz_interaction = ParameterDef(
     unit=Unit.kHz,
     description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
 )
+classical_xt_leakage_db = ParameterDef(
+    name="classical_xt_leakage_db",
+    unit=Unit.dB,
+    description="Classical crosstalk from the first CR tomography relative to the CR drive.",
+)
 cr_amplitude = ParameterDef(
     name="cr_amplitude", unit=Unit.au, description="Amplitude of the CR pulse."
 )

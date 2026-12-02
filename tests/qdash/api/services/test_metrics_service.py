@@ -16,28 +16,32 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 
-def test_coupling_strength_is_extracted_with_mhz_display_config():
+@pytest.mark.parametrize(
+    ("key", "value", "unit", "evaluation_mode"),
+    [
+        ("qubit_qubit_coupling_strength", 5.0, "MHz", "none"),
+        ("classical_xt_leakage_db", -40.0, "dB", "minimize"),
+    ],
+)
+def test_coupling_metrics_use_display_config(
+    key: str, value: float, unit: str, evaluation_mode: str
+) -> None:
     repository = MagicMock()
     repository.aggregate_latest_metrics.return_value = {
-        "qubit_qubit_coupling_strength": {
-            "0-1": {"value": 5.0, "task_id": "task-1", "execution_id": "exec-1"}
-        }
+        key: {"0-1": {"value": value, "task_id": "task-1", "execution_id": "exec-1"}}
     }
     service = MetricsService(repository, MagicMock())
 
     metrics = service.extract_entity_metrics("chip-1", "project-1", "coupling")
 
-    assert (
-        "qubit_qubit_coupling_strength"
-        in repository.aggregate_latest_metrics.call_args.kwargs["metric_keys"]
-    )
-    result = metrics["qubit_qubit_coupling_strength"]["0-1"]
-    assert result.value == pytest.approx(5.0)
+    assert key in repository.aggregate_latest_metrics.call_args.kwargs["metric_keys"]
+    result = metrics[key]["0-1"]
+    assert result.value == pytest.approx(value)
     assert result.task_id == "task-1"
-    metadata = load_metrics_config().coupling_metrics["qubit_qubit_coupling_strength"]
-    assert metadata.unit == "MHz"
+    metadata = load_metrics_config().coupling_metrics[key]
+    assert metadata.unit == unit
     assert metadata.scale == 1
-    assert metadata.evaluation.mode == "none"
+    assert metadata.evaluation.mode == evaluation_mode
 
 
 @pytest.mark.parametrize(
