@@ -24,7 +24,7 @@ from qdash.workflow.service._internal.settings import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
     from qdash.workflow.service.context import CalibContext
@@ -131,7 +131,7 @@ def workflow_settings(
     tags: list[str] | None,
     note: dict[str, Any] | None,
     default_run_parameters: dict[str, Any] | None,
-    task_defaults: dict[str, dict[str, Any]] | None = None,
+    task_defaults: Mapping[str, Mapping[str, Any]] | None = None,
     saved_flow_name: str | None | EllipsisType = ...,
 ) -> SessionSettings:
     """Settings of a workflow run.
@@ -159,7 +159,7 @@ def workflow_settings(
         tags=tags,
         note=note,
         default_run_parameters=defaults,
-        task_defaults=task_defaults or {},
+        task_defaults={name: dict(entry) for name, entry in (task_defaults or {}).items()},
         snapshot=SnapshotSource(execution_id=source_execution_id),
         github=GitHubPolicy.from_deployment(context.backend_name),
     )

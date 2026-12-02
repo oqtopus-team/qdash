@@ -58,11 +58,13 @@ from qdash.workflow.engine.scheduler.cr_utils import (
 from qdash.workflow.engine.scheduler.wiring import load_wiring_config
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from qdash.common.config.topology import TopologyDefinition
     from qdash.datamodel.chip import ChipModel
     from qdash.repository.protocols import ChipRepository
+    from qdash.repository.types import CalibrationEntity
 
 logger = logging.getLogger(__name__)
 
@@ -187,7 +189,7 @@ class CRScheduler:
         self._topology: TopologyDefinition | None = None
         self._mux_mapping = mux_mapping
         # Cached individual document data (scalable approach for 256+ qubits)
-        self._qubit_models: dict[str, Any] | None = None
+        self._qubit_models: Mapping[str, CalibrationEntity] | None = None
         self._coupling_ids: list[str] | None = None
 
     def _ensure_chip_repo(self) -> ChipRepository:
@@ -216,7 +218,7 @@ class CRScheduler:
             self._chip = chip
         return self._chip
 
-    def _load_qubit_models(self) -> dict[str, Any]:
+    def _load_qubit_models(self) -> Mapping[str, CalibrationEntity]:
         """Load qubit models from individual QubitDocument collection (scalable)."""
         if self._qubit_models is None:
             chip_repo = self._ensure_chip_repo()

@@ -62,7 +62,7 @@ from qdash.datamodel.task_call import (
     normalize_calls,
     plan_digest,
 )
-from qdash.datamodel.task_settings import task_parameters_from_run_parameters
+from qdash.datamodel.task_settings import TaskParametersDict, task_parameters_from_run_parameters
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,
     TwoQubitExecutionMode,
@@ -890,7 +890,7 @@ class CalibrationPipelineSpec(BaseModel):
         """Every task name the pipeline runs, in order, with repeats."""
         return [call.name for _, call in self.all_calls()]
 
-    def canonical_task_parameters(self) -> dict[str, dict[str, Any]]:
+    def canonical_task_parameters(self) -> TaskParametersDict:
         """``task_parameters`` in the canonical entry form the worker merges."""
         return {name: settings.settings() for name, settings in self.task_parameters.items()}
 

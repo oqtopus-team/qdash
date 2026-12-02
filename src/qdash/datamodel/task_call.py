@@ -63,7 +63,7 @@ from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.datamodel.task_settings import (
     INPUT,
     RUN,
-    UPDATE_CALIBRATION_PARAMETERS,
+    TaskSettingsDict,
     merge_task_parameters,
     normalize_input_entries,
     normalize_run_entries,
@@ -104,10 +104,10 @@ def _settings_entry(
     run: Mapping[str, Any] | None,
     input_: Mapping[str, Any] | None,
     update_calibration_parameters: bool | None,
-) -> dict[str, Any]:
-    entry: dict[str, Any] = {RUN: dict(run or {}), INPUT: dict(input_ or {})}
+) -> TaskSettingsDict:
+    entry: TaskSettingsDict = {"run": dict(run or {}), "input": dict(input_ or {})}
     if update_calibration_parameters is not None:
-        entry[UPDATE_CALIBRATION_PARAMETERS] = update_calibration_parameters
+        entry["update_calibration_parameters"] = update_calibration_parameters
     return entry
 
 
@@ -128,7 +128,7 @@ class TaskSettings(BaseModel):
     _normalize_run = field_validator("run", mode="before")(_run_or_none)
     _normalize_input = field_validator("input", mode="before")(_input_or_none)
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> TaskSettingsDict:
         """These settings as one canonical ``task_parameters`` entry.
 
         ``update_calibration_parameters`` is only present when it is set, so the
@@ -149,7 +149,7 @@ class TaskCall(TaskCallDefinition):
     _normalize_run = field_validator("run", mode="before")(_run_or_none)
     _normalize_input = field_validator("input", mode="before")(_input_or_none)
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> TaskSettingsDict:
         """This call's own settings as one canonical ``task_parameters`` entry."""
         return _settings_entry(self.run, self.input, self.update_calibration_parameters)
 
@@ -159,7 +159,7 @@ class TaskCall(TaskCallDefinition):
         """The call id, or the task name when none was given."""
         return self.call_id or self.name
 
-    def effective_settings(self, task_defaults: Mapping[str, Any] | None) -> dict[str, Any]:
+    def effective_settings(self, task_defaults: Mapping[str, Any] | None) -> TaskSettingsDict:
         """This call's settings merged over the common per-task defaults."""
         defaults = (task_defaults or {}).get(self.name, {RUN: {}, INPUT: {}})
         return merge_task_parameters({self.name: defaults}, {self.name: self.settings()})[self.name]

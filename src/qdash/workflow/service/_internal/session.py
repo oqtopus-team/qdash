@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.repository import MongoExecutionRepository, MongoTaskResultHistoryRepository
@@ -105,7 +105,7 @@ _FINALIZE_RETRY_DELAYS = (0.5, 1, 2, 3, 5)
 
 
 def _with_settings(
-    invocation: TaskInvocation | None, settings: dict[str, Any]
+    invocation: TaskInvocation | None, settings: Mapping[str, Any]
 ) -> TaskInvocation | None:
     """Record the effective call settings on a planned call's invocation."""
     if invocation is None:
@@ -593,7 +593,7 @@ class ExecutionRuntime:
         qid: str,
         upstream_id: str | None = None,
         *,
-        parameters: dict[str, Any] | None = None,
+        parameters: Mapping[str, Any] | None = None,
         invocation: TaskInvocation | None = None,
     ) -> dict[str, Any]:
         """Execute a calibration task with integrated save processing.
@@ -657,7 +657,7 @@ class ExecutionRuntime:
         qids: list[str],
         upstream_id: str | None = None,
         *,
-        parameters: dict[str, Any] | None = None,
+        parameters: Mapping[str, Any] | None = None,
         invocation: TaskInvocation | None = None,
     ) -> dict[str, dict[str, Any]]:
         """Execute one calibration task with a single batch_run over qids.

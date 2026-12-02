@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from io import BytesIO
 
     from qdash.common.units import Unit
-    from qdash.dbmodel.chip import ChipDocument
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
 
@@ -250,7 +249,7 @@ class MetricsService:
         qubit_count = self._chip_repo.get_qubit_count(project_id, chip_id)
         if qubit_count == 0:
             chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
-            if not chip:
+            if chip is None:
                 raise HTTPException(
                     status_code=404,
                     detail=f"Chip {chip_id} not found in project {project_id}",
@@ -425,10 +424,7 @@ class MetricsService:
         """
         from qdash.api.lib.metrics_pdf import MetricsPDFGenerator
 
-        chip = cast(
-            "ChipDocument | None",
-            self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id}),
-        )
+        chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
         if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")
 

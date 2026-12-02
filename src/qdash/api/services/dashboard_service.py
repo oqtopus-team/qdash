@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 
 from qdash.api.metric_runtime.template_library import TEMPLATES as SCRIPT_TEMPLATES
@@ -55,6 +55,7 @@ from qdash.datamodel.dashboard import (
     DashboardPanelModel,
     DashboardVisibility,
     MetricScriptPanelConfig,
+    PanelConfig,
 )
 from qdash.datamodel.project import ProjectRole
 from qdash.dbmodel.dashboard import DashboardDocument
@@ -110,14 +111,14 @@ def script_pins(panels: list[DashboardPanelModel]) -> dict[str, list[int]]:
     return {script_id: sorted(revisions) for script_id, revisions in pins.items()}
 
 
-def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[BaseModel]:
+def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[PanelConfig]:
     """Validate panel IDs and type-specific configs; return the parsed configs.
 
     Raises:
         HTTPException: 422 naming the first invalid panel.
     """
     seen: set[str] = set()
-    configs: list[BaseModel] = []
+    configs: list[PanelConfig] = []
     for panel in panels:
         if panel.panel_id in seen:
             raise HTTPException(

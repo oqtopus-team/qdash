@@ -24,6 +24,7 @@ from prefect import flow, get_run_logger
 from qdash.common.config.backend import get_default_backend
 from qdash.datamodel.task_settings import (
     LEGACY_UPDATE_CALIBRATION_PARAMETERS_DEPRECATION,
+    TaskParametersDict,
     resolve_update_calibration_parameters_alias,
 )
 from qdash.workflow.engine.task_parameters import (
@@ -142,7 +143,7 @@ def _single_task_defaults(
     parameter_overrides: dict[str, Any] | None,
     task_run_parameters: dict[str, dict[str, Any]] | None,
     update_calibration_parameters: bool,
-) -> dict[str, dict[str, Any]]:
+) -> TaskParametersDict:
     """Return the per-task defaults of one single-task run.
 
     The run's resolved ``update_calibration_parameters`` applies to the requested

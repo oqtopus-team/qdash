@@ -11,7 +11,7 @@ The protocols follow the Repository pattern, providing:
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
 from qdash.common.units import Unit
 from qdash.datamodel.calibration_note import CalibrationNoteModel
@@ -20,6 +20,18 @@ from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel
+from qdash.dbmodel.chip import ChipDocument
+from qdash.repository.types import (
+    CalibrationEntity,
+    ChipMetricsSummaryDict,
+    ChipSummaryDict,
+    EntityBriefDict,
+    EntityRecordDict,
+    MetricAggregates,
+    MetricHeatmapDict,
+)
+
+ProjectionT = TypeVar("ProjectionT")
 
 
 @runtime_checkable
@@ -102,24 +114,24 @@ class TaskResultHistoryRepository(Protocol):
     def find_with_projection(
         self,
         query: dict[str, Any],
-        projection_model: type[Any],
+        projection_model: type[ProjectionT],
         sort: list[tuple[str, Any]] | None = None,
-    ) -> list[Any]:
+    ) -> list[ProjectionT]:
         """Find task results with a projection model.
 
         Parameters
         ----------
         query : dict[str, Any]
             MongoDB-style query filter
-        projection_model : type[Any]
+        projection_model : type[ProjectionT]
             Projection model class
         sort : list[tuple[str, Any]] | None
             Sort specification
 
         Returns
         -------
-        list[Any]
-            List of projected results
+        list[ProjectionT]
+            List of results projected into ``projection_model``
 
         """
         ...
@@ -134,7 +146,7 @@ class TaskResultHistoryRepository(Protocol):
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> MetricAggregates:
         """Aggregate latest metric values for each entity.
 
         Parameters
@@ -156,7 +168,7 @@ class TaskResultHistoryRepository(Protocol):
 
         Returns
         -------
-        dict[str, dict[str, Any]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> result
 
         """
@@ -172,7 +184,7 @@ class TaskResultHistoryRepository(Protocol):
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> MetricAggregates:
         """Aggregate best metric values for each entity.
 
         Takes the arguments of ``aggregate_latest_metrics``, with ``metric_modes`` giving the
@@ -190,7 +202,7 @@ class TaskResultHistoryRepository(Protocol):
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> MetricAggregates:
         """Aggregate average metric values for each entity.
 
         Takes the arguments and returns the shape of ``aggregate_latest_metrics``.
@@ -324,11 +336,11 @@ class ChipRepository(Protocol):
 
     # Optimized methods for scalability
 
-    def list_summary_by_project(self, project_id: str) -> list[dict[str, Any]]:
+    def list_summary_by_project(self, project_id: str) -> list[ChipSummaryDict]:
         """List chips with summary info only."""
         ...
 
-    def find_summary_by_id(self, project_id: str, chip_id: str) -> dict[str, Any] | None:
+    def find_summary_by_id(self, project_id: str, chip_id: str) -> ChipSummaryDict | None:
         """Find chip summary by ID."""
         ...
 
@@ -339,11 +351,11 @@ class ChipRepository(Protocol):
         limit: int = 50,
         offset: int = 0,
         qids: list[str] | None = None,
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> tuple[list[EntityRecordDict], int]:
         """List qubits with pagination."""
         ...
 
-    def find_qubit(self, project_id: str, chip_id: str, qid: str) -> dict[str, Any] | None:
+    def find_qubit(self, project_id: str, chip_id: str, qid: str) -> EntityRecordDict | None:
         """Find a single qubit."""
         ...
 
@@ -353,13 +365,13 @@ class ChipRepository(Protocol):
         chip_id: str,
         limit: int = 100,
         offset: int = 0,
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> tuple[list[EntityRecordDict], int]:
         """List couplings with pagination."""
         ...
 
     def find_coupling(
         self, project_id: str, chip_id: str, coupling_id: str
-    ) -> dict[str, Any] | None:
+    ) -> EntityRecordDict | None:
         """Find a single coupling."""
         ...
 
@@ -369,7 +381,7 @@ class ChipRepository(Protocol):
         chip_id: str,
         metric_keys: list[str] | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ChipMetricsSummaryDict | None:
         """Aggregate metrics summary, converting values to ``target_units`` per metric."""
         ...
 
@@ -380,7 +392,7 @@ class ChipRepository(Protocol):
         metric: str,
         is_coupling: bool = False,
         target_unit: Unit | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> MetricHeatmapDict | None:
         """Aggregate heatmap data for a single metric, converting values to ``target_unit``."""
         ...
 
@@ -394,25 +406,25 @@ class ChipRepository(Protocol):
 
     def get_qubits_by_ids(
         self, project_id: str, chip_id: str, qids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, EntityBriefDict]:
         """Get multiple qubits by their IDs."""
         ...
 
     def get_couplings_by_ids(
         self, project_id: str, chip_id: str, coupling_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, EntityBriefDict]:
         """Get multiple couplings by their IDs."""
         ...
 
     def get_all_qubit_models(
         self, project_id: str, chip_id: str, username: str | None = None
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, CalibrationEntity]:
         """Get all qubit documents as a dict keyed by qubit ID."""
         ...
 
     def get_all_coupling_models(
         self, project_id: str, chip_id: str, username: str | None = None
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, CalibrationEntity]:
         """Get all coupling documents as a dict keyed by coupling ID."""
         ...
 
@@ -420,7 +432,7 @@ class ChipRepository(Protocol):
         """Get the number of qubits for a chip."""
         ...
 
-    def find_one_document(self, query: dict[str, Any]) -> Any:
+    def find_one_document(self, query: dict[str, Any]) -> ChipDocument | None:
         """Find a single chip document by query.
 
         Parameters
@@ -430,7 +442,7 @@ class ChipRepository(Protocol):
 
         Returns
         -------
-        Any
+        ChipDocument | None
             The chip document if found, None otherwise
 
         """
