@@ -75,12 +75,6 @@ def test_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -> Non
         for call in getattr(step, "tasks", None) or ():
             # Only pulse creation carries settings; the CR search uses task defaults.
             expected = settings(run=PULSE_DURATIONS.get(call.name, {}))
-            if call.name == "X90InterleavedRandomizedBenchmarkingV2":
-                expected = settings(
-                    run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)}
-                )
-            elif call.name == "ZX90InterleavedRandomizedBenchmarkingV2":
-                expected = settings(run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)})
             assert call.effective_settings({}) == expected, call.resolved_call_id
             if call.name in PULSE_DURATIONS:
                 pulse_calls.append(call.resolved_call_id)

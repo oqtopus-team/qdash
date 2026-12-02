@@ -94,10 +94,6 @@ def test_one_qubit_template_sets_durations_on_every_pulse_call(monkeypatch, chec
     for step in result["steps"]:
         for call in getattr(step, "tasks", None) or ():
             expected = settings(run=PULSE_DURATIONS.get(call.name, {}))
-            if call.name == "X90InterleavedRandomizedBenchmarkingV2":
-                expected = settings(
-                    run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)}
-                )
             assert call.effective_settings({}) == expected, call.resolved_call_id
             pulse_calls += call.name in PULSE_DURATIONS
     # Four pulse types in the coarse stage, plus three rounds of them in the fine stage.
@@ -210,7 +206,7 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
         "CheckDRAGPIPulse",
         "ReadoutClassification",
         "RandomizedBenchmarking",
-        "X90InterleavedRandomizedBenchmarkingV2",
+        "X90InterleavedRandomizedBenchmarking",
     ]
     full = one_qubit_module.one_qubit(username="alice", chip_id="64Q", qids=["8"])
     assert result["kwargs"]["default_run_parameters"] == full["kwargs"]["default_run_parameters"]
@@ -262,5 +258,5 @@ def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
         *pulse_round("final"),
         "ReadoutClassification",
         "RandomizedBenchmarking",
-        "X90InterleavedRandomizedBenchmarkingV2",
+        "X90InterleavedRandomizedBenchmarking",
     ]

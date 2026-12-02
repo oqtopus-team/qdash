@@ -64,30 +64,13 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     assert "CheckT2Echo" not in names(one_qubit_check.tasks)
 
     one_qubit_fine_tune = steps[4]
-    irb_1q = one_qubit_fine_tune.tasks[-1]
-    assert irb_1q.name == "X90InterleavedRandomizedBenchmarkingV2"
-    assert irb_1q.run is not None
-    assert list(irb_1q.run["n_cliffords_range"]["value"]) == [
-        0,
-        32,
-        64,
-        128,
-        256,
-        512,
-        1024,
-        2048,
-        4096,
-    ]
+    assert "X90InterleavedRandomizedBenchmarking" in names(one_qubit_fine_tune.tasks)
     assert "CheckT1Average" not in names(one_qubit_fine_tune.tasks)
     assert "CheckT2EchoAverage" not in names(one_qubit_fine_tune.tasks)
     assert "Check1QGateCoherenceLimit" not in names(one_qubit_fine_tune.tasks)
 
     # The fast template keeps its explicit order while omitting the expensive coherence task.
     assert names(steps[7].tasks) == names(fast_full_module.FAST_2Q_TASKS)
-    irb_2q = steps[7].tasks[-1]
-    assert irb_2q.name == "ZX90InterleavedRandomizedBenchmarkingV2"
-    assert irb_2q.run is not None
-    assert list(irb_2q.run["n_cliffords_range"]["value"]) == [0, 2, 4, 8, 16, 32, 64, 128, 256]
     assert "Check2QGateCoherenceLimit" not in names(steps[7].tasks)
 
 
@@ -157,13 +140,8 @@ def test_fast_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -
     pulse_calls = []
     for step in result["steps"]:
         for call in getattr(step, "tasks", None) or ():
+            # Only pulse creation carries settings; the CR search uses task defaults.
             expected = settings(run=PULSE_DURATIONS.get(call.name, {}))
-            if call.name == "X90InterleavedRandomizedBenchmarkingV2":
-                expected = settings(
-                    run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)}
-                )
-            elif call.name == "ZX90InterleavedRandomizedBenchmarkingV2":
-                expected = settings(run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)})
             assert call.effective_settings({}) == expected, call.resolved_call_id
             if call.name in PULSE_DURATIONS:
                 pulse_calls.append(call.resolved_call_id)

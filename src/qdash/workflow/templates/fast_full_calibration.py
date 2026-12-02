@@ -56,10 +56,12 @@ FAST_1Q_FINE_TUNE_TASKS: list[TaskCall] = [
     TaskCall(name="CheckDRAGPIPulse"),
     TaskCall(name="ReadoutClassification"),
     TaskCall(name="RandomizedBenchmarking"),
-    TaskCall(
-        name="X90InterleavedRandomizedBenchmarkingV2",
-        run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
-    ),
+    TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="X90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+    # ),
 ]
 
 # Final step: calibrate and validate each scheduled coupling, then benchmark it.
@@ -77,10 +79,12 @@ FAST_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckZX90"),
     TaskCall(name="CheckBellState"),
     TaskCall(name="CheckBellStateTomography"),
-    TaskCall(
-        name="ZX90InterleavedRandomizedBenchmarkingV2",
-        run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
-    ),
+    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 

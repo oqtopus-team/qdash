@@ -36,8 +36,9 @@ results of the selected qubits in that cooldown.
   bring-up provides.
 - `fine_one`: after coarse calibration, two rounds of pulse calibration with readout amplitude
   and frequency optimization and `Configure` between them, a final pulse calibration, then
-  `ReadoutClassification`, `RandomizedBenchmarking`, and `X90InterleavedRandomizedBenchmarkingV2`.
-  The paired benchmark records `x90_gate_fidelity_v2` with its bootstrap error.
+  `ReadoutClassification`, `RandomizedBenchmarking`, and `X90InterleavedRandomizedBenchmarking`.
+  The opt-in `X90InterleavedRandomizedBenchmarkingV2` task runs paired IRB in a custom flow and
+  records `x90_gate_fidelity_v2` with its bootstrap error.
 - `one_qubit`: the `coarse_one` stage, `FilterByStatus`, then the `fine_one` stage. Only
   qubits whose coarse stage succeeded enter the fine stage, and each stage records its own
   execution. `check_only=true` runs the coarse stage alone.

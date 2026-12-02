@@ -29,7 +29,8 @@ Load the `qdash` skill first for execution paths and approval scope, and use
 | `ZX90InterleavedRandomizedBenchmarking` per arm | Paired multi-arm IRB and its paired statistics; agent sessions on couplings (agent sessions target qubits) |
 | A calibration session for the search: `qdash_create_calibration_session`, `qdash_list_calibration_sessions`, `qdash_get_calibration_session`, `qdash_record_calibration_decision`, `qdash_get_calibration_session_audit` | Any authority from it: it groups coupling pipelines and records history, and grants no run, bound, or budget |
 
-The built-in calibration templates use `ZX90InterleavedRandomizedBenchmarkingV2` and record
+The built-in calibration templates use `ZX90InterleavedRandomizedBenchmarking` and record
+`zx90_gate_fidelity`. The opt-in `ZX90InterleavedRandomizedBenchmarkingV2` task records
 `zx90_gate_fidelity_v2`. For comparisons in this search, benchmark all arms with the same
 task version and read that version's fidelity key.
 

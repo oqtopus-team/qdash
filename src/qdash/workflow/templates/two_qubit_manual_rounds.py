@@ -48,10 +48,12 @@ TWO_QUBIT_MANUAL_ROUNDS_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellState"),
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
-    TaskCall(
-        name="ZX90InterleavedRandomizedBenchmarkingV2",
-        run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
-    ),
+    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 
@@ -77,7 +79,7 @@ def two_qubit_manual_rounds(
             - CheckBellState
             - CheckBellStateTomography
             - Check2QGateCoherenceLimit
-            - ZX90InterleavedRandomizedBenchmarkingV2
+            - ZX90InterleavedRandomizedBenchmarking
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)

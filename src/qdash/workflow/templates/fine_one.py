@@ -113,10 +113,12 @@ def fine_one(
     fine_tasks += [
         TaskCall(name="ReadoutClassification"),
         TaskCall(name="RandomizedBenchmarking"),
-        TaskCall(
-            name="X90InterleavedRandomizedBenchmarkingV2",
-            run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
-        ),
+        TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+        # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+        # TaskCall(
+        #     name="X90InterleavedRandomizedBenchmarkingV2",
+        #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+        # ),
     ]
 
     steps = [OneQubitFineTune(execution_mode="parallel_by_round", tasks=fine_tasks)]

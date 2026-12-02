@@ -449,7 +449,7 @@ class OneQubitFineTune(_OneQubitStep):
     """Advanced 1-qubit calibration step.
 
     Executes FULL_1Q_TASKS_AFTER_CHECK: DRAG pulses, ReadoutClassification,
-    RandomizedBenchmarking, X90InterleavedRandomizedBenchmarkingV2.
+    RandomizedBenchmarking, X90InterleavedRandomizedBenchmarking.
 
     Requires: candidate_qids (optional, uses targets if not available)
     Provides: one_qubit_fine_tune

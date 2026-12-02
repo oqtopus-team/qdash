@@ -318,8 +318,7 @@ export function buildCalibrationPlan(report: TargetOperationsReport): Calibratio
       { order: 4, action: "CheckRabi", mode: "validate", requiresConfirmation: true, reason: "Validate the Chevron-derived operating point without committing candidates." },
     );
   } else if (report.target.kind === "coupling" && failed && /randomized|bell|zx90|cross.?resonance/i.test(`${task} ${message}`)) {
-    const benchmark = task === "ZX90InterleavedRandomizedBenchmarking" ? task : "ZX90InterleavedRandomizedBenchmarkingV2";
-    for (const [index, action] of ["CheckCrossResonance", "CreateZX90", "CheckZX90", "CheckBellState", "CheckBellStateTomography", benchmark].entries()) {
+    for (const [index, action] of ["CheckCrossResonance", "CreateZX90", "CheckZX90", "CheckBellState", "CheckBellStateTomography", "ZX90InterleavedRandomizedBenchmarking"].entries()) {
       steps.push({ order: index + 2, action, mode: index === 0 ? "diagnostic" : "validate", requiresConfirmation: true, reason: "Walk back through two-qubit prerequisites before RB validation." });
     }
   } else if (report.recommendation?.status === "stop" || report.recommendation?.status === "human") {

@@ -75,10 +75,12 @@ FULL_1Q_FINE_TUNE_TASKS: list[TaskCall] = [
     TaskCall(name="CheckT2EchoAverage"),
     TaskCall(name="Check1QGateCoherenceLimit"),
     TaskCall(name="RandomizedBenchmarking"),
-    TaskCall(
-        name="X90InterleavedRandomizedBenchmarkingV2",
-        run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
-    ),
+    TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="X90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+    # ),
 ]
 
 FULL_2Q_TASKS: list[TaskCall] = [
@@ -96,10 +98,12 @@ FULL_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellState"),
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
-    TaskCall(
-        name="ZX90InterleavedRandomizedBenchmarkingV2",
-        run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
-    ),
+    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 
