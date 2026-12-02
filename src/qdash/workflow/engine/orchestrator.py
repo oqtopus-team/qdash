@@ -9,7 +9,6 @@ This module handles the lifecycle of a calibration session:
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import math
 import traceback
@@ -319,96 +318,6 @@ class CalibOrchestrator:
             )
 
         return backend
-
-    def complete(
-        self,
-        update_chip_history: bool = True,
-        export_note_to_file: bool = False,
-    ) -> None:
-        """Mark the session as complete.
-
-        Args:
-            update_chip_history: Whether to update ChipHistoryDocument
-            export_note_to_file: Whether to export calibration note to file
-        """
-        if not self._initialized:
-            return
-
-        from qdash.repository import (
-            MongoChipHistoryRepository,
-            MongoChipRepository,
-        )
-
-        logger = get_run_logger()
-        config = self.config
-
-        # Skip execution lifecycle management for isolated sessions
-        if config.skip_execution:
-            logger.info("Skipping finalization (no owned Execution)")
-            return
-
-        # Reload and complete execution
-        self._execution_service = self.execution_service.reload().complete()
-
-        # Update chip history
-        if update_chip_history:
-            if config.project_id is None:
-                logger.warning("Project ID is not set, skipping chip history update")
-            else:
-                try:
-                    chip_repo = MongoChipRepository()
-                    chip = chip_repo.find_by_id(
-                        project_id=config.project_id, chip_id=config.chip_id
-                    )
-                    if chip is not None:
-                        history_repo = MongoChipHistoryRepository()
-                        history_repo.create_history(
-                            username=config.username,
-                            chip_id=config.chip_id,
-                            project_id=config.project_id,
-                        )
-                    else:
-                        logger.warning(
-                            "Chip '%s' not found in project '%s', skipping history update",
-                            config.chip_id,
-                            config.project_id,
-                        )
-                except Exception as e:
-                    logger.warning("Failed to update chip history: %s", e)
-
-        # Export calibration note to file if requested
-        if export_note_to_file:
-            self._export_note_to_file(logger)
-
-    def fail(self) -> None:
-        """Mark the session as failed."""
-        if not self.config.skip_execution and self._execution_service is not None:
-            self._execution_service = self._execution_service.reload().fail()
-
-    def _export_note_to_file(self, logger: Any) -> None:
-        """Export calibration note to a JSON file."""
-        from qdash.repository import MongoCalibrationNoteRepository
-
-        config = self.config
-
-        try:
-            repo = MongoCalibrationNoteRepository()
-            latest_note = repo.find_one(
-                username=config.username,
-                task_id=self.task_context.id,
-                execution_id=config.execution_id,
-                chip_id=config.chip_id,
-            )
-
-            if latest_note:
-                note_path = Path(f"{config.calib_data_path}/calib_note/{self.task_context.id}.json")
-                note_path.parent.mkdir(parents=True, exist_ok=True)
-                note_path.write_text(json.dumps(latest_note.note, indent=2, ensure_ascii=False))
-                logger.info("Exported calibration note to %s", note_path)
-            else:
-                logger.warning("No calibration note found for task_id=%s", self.task_context.id)
-        except Exception:
-            logger.exception("Failed to export calibration note")
 
     # =========================================================================
     # Task Execution

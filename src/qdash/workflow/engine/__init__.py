@@ -72,11 +72,10 @@ Most users should use CalibrationSession. Direct engine usage:
 >>> orchestrator = CalibOrchestrator(config)
 >>> orchestrator.initialize()
 >>> result = orchestrator.run_task("CheckRabi", qid="0")
->>> orchestrator.complete()
 
 See Also
 --------
-- docs/development/workflow/engine-architecture.md for detailed architecture
+- docs/developer-guide/workflow/engine-architecture.md for detailed architecture
 - qdash.workflow.CalibrationSession for the high-level API
 """
 

@@ -132,12 +132,6 @@ class MockCalibOrchestrator:
     def initialize(self):
         self._initialized = True
 
-    def complete(self, update_chip_history=True, export_note_to_file=False):
-        self._execution_service.complete()
-
-    def fail(self):
-        self._execution_service.fail()
-
 
 class MockGitHubIntegration:
     """Mock GitHubIntegration for testing."""
