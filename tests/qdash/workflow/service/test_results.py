@@ -59,8 +59,8 @@ def test_one_qubit_fine_tune_filters_serialized_fidelity() -> None:
         "Box_A": {
             "0": target(
                 ok(
-                    "X90InterleavedRandomizedBenchmarking",
-                    x90_gate_fidelity={"value": 0.95, "error": 0.01},
+                    "X90InterleavedRandomizedBenchmarkingV2",
+                    x90_gate_fidelity_v2={"value": 0.95, "error": 0.01},
                 )
             ),
             "1": target(
@@ -92,6 +92,20 @@ def test_step_metrics_use_the_latest_call_of_a_task_without_fallback() -> None:
         ok("CheckT1Average", "t1_fine", t1_average={"value": 42.0}),
     )
     assert OneQubitCheck()._extract_metrics(raw_ok) == {"t1_average": 42.0}
+
+
+def test_failed_paired_irb_withholds_metrics_even_with_a_successful_original_benchmark() -> None:
+    qubit = target(
+        ok("X90InterleavedRandomizedBenchmarking", x90_gate_fidelity=0.99),
+        failed("X90InterleavedRandomizedBenchmarkingV2"),
+    )
+    coupling = target(
+        ok("ZX90InterleavedRandomizedBenchmarking", zx90_gate_fidelity=0.99),
+        failed("ZX90InterleavedRandomizedBenchmarkingV2"),
+    )
+
+    assert OneQubitFineTune()._extract_metrics(qubit) == {}
+    assert TwoQubitCalibration()._extract_metrics(coupling) == {}
 
 
 def test_calls_are_ordered_and_addressable_by_call_id() -> None:
@@ -173,7 +187,8 @@ def test_bringup_normalizes_serialized_metrics() -> None:
 def test_two_qubit_calibration_normalizes_serialized_metrics() -> None:
     metrics = TwoQubitCalibration()._extract_metrics(
         target(
-            ok("ZX90InterleavedRandomizedBenchmarking", zx90_gate_fidelity={"value": 0.94}),
+            ok("ZX90InterleavedRandomizedBenchmarking", zx90_gate_fidelity={"value": 0.92}),
+            ok("ZX90InterleavedRandomizedBenchmarkingV2", zx90_gate_fidelity_v2={"value": 0.94}),
             ok("CheckBellState", bell_fidelity=SimpleNamespace(value=0.91)),
             ok("Check2QGateCoherenceLimit", two_qubit_gate_coherence_limit=0.89),
         )

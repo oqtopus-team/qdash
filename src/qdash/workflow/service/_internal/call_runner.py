@@ -262,17 +262,23 @@ def call_results(target_result: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [call for call in calls if isinstance(call, dict)] if isinstance(calls, list) else []
 
 
-def latest_call_output(target_result: Mapping[str, Any], task_name: str) -> dict[str, Any]:
+def latest_call_output(
+    target_result: Mapping[str, Any], task_name: str, *, fallback_task_name: str | None = None
+) -> dict[str, Any]:
     """Output of the target's last call of ``task_name``, empty when it did not succeed.
 
     This is the "latest by task" view the built-in steps' metrics use. It never
     falls back to an earlier call of the task when the last one failed.
+    A fallback task is used only when the preferred task has no call.
     """
-    for call in reversed(call_results(target_result)):
-        if call.get("name") != task_name:
-            continue
-        if call.get("status") != SUCCESS:
-            return {}
-        output = call.get("output")
-        return dict(output) if isinstance(output, dict) else {}
+    calls = call_results(target_result)
+    task_names = (task_name,) if fallback_task_name is None else (task_name, fallback_task_name)
+    for name in task_names:
+        for call in reversed(calls):
+            if call.get("name") != name:
+                continue
+            if call.get("status") != SUCCESS:
+                return {}
+            output = call.get("output")
+            return dict(output) if isinstance(output, dict) else {}
     return {}

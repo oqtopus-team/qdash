@@ -57,6 +57,11 @@ TWO_QUBIT_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 

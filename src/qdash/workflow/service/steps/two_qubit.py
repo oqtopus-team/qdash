@@ -549,8 +549,17 @@ class TwoQubitCalibration(CalibrationStep):
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""
         metrics = {}
+        fidelity = latest_call_output(
+            raw,
+            "ZX90InterleavedRandomizedBenchmarkingV2",
+            fallback_task_name="ZX90InterleavedRandomizedBenchmarking",
+        )
+        value = normalize_metric_value(
+            fidelity.get("zx90_gate_fidelity_v2", fidelity.get("zx90_gate_fidelity"))
+        )
+        if value is not None:
+            metrics["zx90_fidelity"] = value
         for task_name, parameter, metric in (
-            ("ZX90InterleavedRandomizedBenchmarking", "zx90_gate_fidelity", "zx90_fidelity"),
             ("CheckBellState", "bell_fidelity", "bell_fidelity"),
             (
                 "Check2QGateCoherenceLimit",
