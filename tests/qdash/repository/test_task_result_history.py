@@ -353,3 +353,17 @@ def test_average_metric_without_target_units_keeps_stored_values() -> None:
 
     assert average["value"] == pytest.approx(-235.0)
     assert average["stddev"] == pytest.approx(statistics.stdev([-230.0, -240.0]))
+
+
+def test_average_metric_rejects_array_values_before_counting() -> None:
+    _, pipeline = _average_with_buckets([_bucket_doc([-0.21], "GHz")], _TARGET_GHZ)
+
+    group_index = next(i for i, stage in enumerate(pipeline) if "$group" in stage)
+    numeric_filters = [
+        stage["$match"]
+        for stage in pipeline[:group_index]
+        if "$match" in stage and "$expr" in stage["$match"]
+    ]
+    # `$type: "number"` would match arrays holding numbers and inflate `$sum: 1`.
+    assert numeric_filters == [{"$expr": {"$isNumber": "$metrics.v.value"}}]
+    assert not any("metrics.v.value" in stage.get("$match", {}) for stage in pipeline[:group_index])

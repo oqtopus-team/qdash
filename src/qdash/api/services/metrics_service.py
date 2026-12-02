@@ -23,7 +23,11 @@ from qdash.common.config.metrics import (
     load_metrics_config,
     metric_storage_units,
 )
-from qdash.common.units.metrics import convert_metric_value, resolve_metric_storage_unit
+from qdash.common.units.metrics import (
+    can_convert_metric_unit,
+    convert_metric_value,
+    resolve_metric_storage_unit,
+)
 from qdash.common.utils.datetime import local_now, now, to_datetime
 
 if TYPE_CHECKING:
@@ -342,7 +346,16 @@ class MetricsService:
 
             if value is None:
                 continue
-            value = convert_metric_value(value, unit, target_unit)
+            # MetricHistoryItem has no unit field, so a value the client would scale as
+            # target_unit must not carry another dimension (e.g. volts on a frequency).
+            labeled = unit is not None and unit.strip() != ""
+            if (
+                labeled
+                and target_unit is not None
+                and not can_convert_metric_unit(unit, target_unit)
+            ):
+                continue
+            value = convert_metric_value(value, unit if labeled else None, target_unit)
 
             history_items.append(
                 MetricHistoryItem(

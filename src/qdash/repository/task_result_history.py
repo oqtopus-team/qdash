@@ -634,8 +634,9 @@ class MongoTaskResultHistoryRepository:
             },
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": list(metric_keys)}}},
-            # Keep numeric values only, so each bucket's count matches its $avg sample.
-            {"$match": {"metrics.v.value": {"$type": "number"}}},
+            # Keep scalar numeric values only, so each bucket's count matches its $avg sample.
+            # A `$type` match would also accept arrays holding numbers, which `$avg` ignores.
+            {"$match": {"$expr": {"$isNumber": "$metrics.v.value"}}},
             {
                 "$group": {
                     "_id": {"qid": "$qid", "metric": "$metrics.k", "unit": "$metrics.v.unit"},

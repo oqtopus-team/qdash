@@ -281,3 +281,21 @@ def test_metric_history_normalizes_each_record_to_the_raw_unit():
     first_output = response.history[0].output_parameters
     assert first_output is not None
     assert first_output["qubit_anharmonicity"]["value"] == -230.0
+
+
+def test_metric_history_omits_records_in_an_incompatible_unit():
+    repository = MagicMock()
+    repository.find.return_value = [
+        _history_doc(4, {"value": -0.2, "unit": "V"}),
+        _history_doc(3, {"value": -230.0, "unit": "MHz"}),
+        _history_doc(2, {"value": -0.21, "unit": "  "}),
+        _history_doc(1, {"value": -0.22}),
+    ]
+    service = MetricsService(repository, MagicMock())
+
+    response = service.get_metric_history(
+        "chip-1", "0", "project-1", "alice", "qubit_anharmonicity", "qubit"
+    )
+
+    assert [item.execution_id for item in response.history] == ["exec-3", "exec-2", "exec-1"]
+    assert [item.value for item in response.history] == pytest.approx([-0.23, -0.21, -0.22])

@@ -1,4 +1,5 @@
 import type { MetricConfig } from "@/hooks/useMetricsConfig";
+import { formatDateTime } from "@/lib/utils/datetime";
 
 export interface RawTimeSeriesPoint {
   value: number | string;
@@ -98,4 +99,66 @@ export function toDisplayPoint(
 /** Keeps the table and CSV columns; the mismatch flag only filters plotted points. */
 export function tableFields({ value, error, unit }: DisplayTimeSeriesPoint) {
   return { value, error, unit };
+}
+
+type DisplayConfig = Pick<MetricConfig, "unit" | "scale"> | null | undefined;
+
+/**
+ * Builds one QID's chart series in the configured unit. Points whose unit cannot share that
+ * axis are left out; they stay in the table and CSV with their stored unit.
+ */
+export function plotSeries(
+  points: (RawTimeSeriesPoint & { calibrated_at: string })[],
+  config: DisplayConfig,
+): { x: string[]; y: number[]; error: number[] } | null {
+  const plotted = points
+    .map((point) => ({ point, display: toDisplayPoint(point, config) }))
+    .filter(({ display }) => !display.unitMismatch);
+  if (plotted.length === 0) return null;
+  return {
+    x: plotted.map(
+      ({ point }) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
+    ),
+    y: plotted.map(({ display }) => display.value),
+    error: plotted.map(({ display }) => display.error || 0),
+  };
+}
+
+export interface UnitMismatchSummary {
+  /** Message replacing the generic empty state when every point was excluded. */
+  emptyMessage: string | null;
+  /** Notice shown next to the chart when only some points were excluded. */
+  notice: string | null;
+}
+
+/** Counts, across the plotted axes, the returned points excluded for an incompatible unit. */
+export function summarizeUnitMismatch(
+  axes: [Record<string, unknown> | null | undefined, DisplayConfig][],
+): UnitMismatchSummary {
+  let total = 0;
+  let excluded = 0;
+  for (const [series, config] of axes) {
+    for (const points of Object.values(series ?? {})) {
+      if (!Array.isArray(points)) continue;
+      for (const point of points as RawTimeSeriesPoint[]) {
+        total += 1;
+        if (toDisplayPoint(point, config).unitMismatch) excluded += 1;
+      }
+    }
+  }
+  if (excluded === 0) return { emptyMessage: null, notice: null };
+  if (excluded === total) {
+    const [subject, stored] =
+      excluded === 1
+        ? ["point uses a unit", "its stored value"]
+        : [`${excluded} points use units`, "their stored values"];
+    return {
+      emptyMessage: `The returned ${subject} incompatible with the configured metric unit. See the data table for ${stored}.`,
+      notice: null,
+    };
+  }
+  return {
+    emptyMessage: null,
+    notice: `${excluded} of ${total} points hidden from the chart: incompatible units (shown in the table)`,
+  };
 }

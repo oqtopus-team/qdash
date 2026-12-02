@@ -27,7 +27,8 @@ import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
-import { tableFields, toDisplayPoint } from "./displayPoint";
+import { plotSeries, summarizeUnitMismatch, tableFields, toDisplayPoint } from "./displayPoint";
+import { UnitMismatchNotice } from "./UnitMismatchNotice";
 
 interface TimeSeriesDataPoint {
   calibrated_at: string;
@@ -288,18 +289,8 @@ export function TimeSeriesView() {
 
     Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        // Points in another unit stay in the table but never share the configured axis.
-        const plotted = (dataPoints as TimeSeriesDataPoint[])
-          .map((point) => ({ point, display: toDisplayPoint(point, currentMetricConfig) }))
-          .filter(({ display }) => !display.unitMismatch);
-        if (plotted.length === 0) return;
-        qidData[qid] = {
-          x: plotted.map(
-            ({ point }) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
-          ),
-          y: plotted.map(({ display }) => display.value),
-          error: plotted.map(({ display }) => display.error || 0),
-        };
+        const series = plotSeries(dataPoints as TimeSeriesDataPoint[], currentMetricConfig);
+        if (series) qidData[qid] = series;
       }
     });
 
@@ -384,18 +375,8 @@ export function TimeSeriesView() {
 
     Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        // Points in another unit stay in the table but never share the configured axis.
-        const plotted = (dataPoints as TimeSeriesDataPoint[])
-          .map((point) => ({ point, display: toDisplayPoint(point, secondaryMetricConfig) }))
-          .filter(({ display }) => !display.unitMismatch);
-        if (plotted.length === 0) return;
-        qidData[qid] = {
-          x: plotted.map(
-            ({ point }) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
-          ),
-          y: plotted.map(({ display }) => display.value),
-          error: plotted.map(({ display }) => display.error || 0),
-        };
+        const series = plotSeries(dataPoints as TimeSeriesDataPoint[], secondaryMetricConfig);
+        if (series) qidData[qid] = series;
       }
     });
 
@@ -456,6 +437,11 @@ export function TimeSeriesView() {
   const plotData = useMemo(() => {
     return [...primaryTraces, ...secondaryTraces];
   }, [primaryTraces, secondaryTraces]);
+
+  const unitMismatch = summarizeUnitMismatch([
+    [timeseriesResponse?.data?.data, currentMetricConfig],
+    [secondaryParameter ? secondaryTimeseriesResponse?.data?.data : null, secondaryMetricConfig],
+  ]);
 
   // Combined table data
   const combinedTableData = useMemo(() => {
@@ -1000,7 +986,7 @@ export function TimeSeriesView() {
         emptyStateMessage={
           !selectedChip || !selectedParameter
             ? "Select chip and parameters to visualize data"
-            : "No data available for the selected parameters"
+            : (unitMismatch.emptyMessage ?? "No data available for the selected parameters")
         }
         plotData={plotData}
         layout={layout}
@@ -1014,7 +1000,9 @@ export function TimeSeriesView() {
           },
         }}
         className="col-span-1 lg:col-span-3"
-      />
+      >
+        <UnitMismatchNotice message={unitMismatch.notice} />
+      </PlotCard>
 
       {/* Data Table */}
       <DataTable

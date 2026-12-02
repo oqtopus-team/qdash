@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   isUnitCompatible,
+  plotSeries,
+  summarizeUnitMismatch,
   toDisplayPoint,
 } from "@/components/features/analysis/TimeSeriesView/displayPoint";
 
@@ -108,5 +110,86 @@ describe("isUnitCompatible", () => {
     ["GHz/a.u.", { unit: "MHz/a.u.", scale: 1 }, false],
   ])("%s with %o is %s", (unit, config, expected) => {
     expect(isUnitCompatible(unit, config)).toBe(expected);
+  });
+});
+
+const AT = "2026-01-01T00:00:00Z";
+
+describe("plotSeries", () => {
+  it("plots compatible points in the configured unit and drops mismatched ones", () => {
+    const series = plotSeries(
+      [
+        { calibrated_at: AT, value: -0.23, unit: "GHz" },
+        { calibrated_at: AT, value: -0.2, unit: "V" },
+        { calibrated_at: AT, value: -0.21 },
+      ],
+      ANHARMONICITY,
+    );
+
+    expect(series?.x).toHaveLength(2);
+    expect(series?.y[0]).toBeCloseTo(-230);
+    expect(series?.y[1]).toBeCloseTo(-210);
+  });
+
+  it("returns null when every point is in an incompatible unit", () => {
+    expect(plotSeries([{ calibrated_at: AT, value: -0.2, unit: "V" }], ANHARMONICITY)).toBeNull();
+  });
+});
+
+describe("summarizeUnitMismatch", () => {
+  const compatible = { value: -0.23, unit: "GHz" };
+  const mismatched = { value: -0.2, unit: "V" };
+
+  it("reports nothing when every point can be plotted", () => {
+    expect(summarizeUnitMismatch([[{ "0": [compatible] }, ANHARMONICITY]])).toEqual({
+      emptyMessage: null,
+      notice: null,
+    });
+  });
+
+  it("replaces the empty state when every returned point is excluded", () => {
+    const summary = summarizeUnitMismatch([
+      [{ "0": [mismatched], "1": [mismatched] }, ANHARMONICITY],
+      [null, STATIC_ZZ],
+    ]);
+
+    expect(summary.notice).toBeNull();
+    expect(summary.emptyMessage).toBe(
+      "The returned 2 points use units incompatible with the configured metric unit. " +
+        "See the data table for their stored values.",
+    );
+  });
+
+  it("uses the singular form when the only returned point is excluded", () => {
+    expect(summarizeUnitMismatch([[{ "0": [mismatched] }, ANHARMONICITY]])).toEqual({
+      emptyMessage:
+        "The returned point uses a unit incompatible with the configured metric unit. " +
+        "See the data table for its stored value.",
+      notice: null,
+    });
+  });
+
+  it("counts partial exclusions across both axes", () => {
+    const summary = summarizeUnitMismatch([
+      [{ "0": [compatible, mismatched] }, ANHARMONICITY],
+      [
+        {
+          "0": [
+            { value: 1, unit: "MHz" },
+            { value: 2e-6, unit: "GHz" },
+          ],
+        },
+        STATIC_ZZ,
+      ],
+    ]);
+
+    expect(summary.emptyMessage).toBeNull();
+    expect(summary.notice).toBe(
+      "2 of 4 points hidden from the chart: incompatible units (shown in the table)",
+    );
+  });
+
+  it("ignores unconfigured parameters, which keep their stored unit", () => {
+    expect(summarizeUnitMismatch([[{ "0": [mismatched] }, null]]).emptyMessage).toBeNull();
   });
 });
