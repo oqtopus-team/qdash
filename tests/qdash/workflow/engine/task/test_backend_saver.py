@@ -258,6 +258,7 @@ def test_resolve_publish_targets_defaults_to_output_name() -> None:
 def test_save_calibration_publishes_measurement_and_operational_frequency() -> None:
     class FrequencyTask:
         backend = "qubex"
+        persist_calibration_note = True
         output_spec = {
             "qubit_frequency": OutputParameterSpec(
                 unit="GHz",

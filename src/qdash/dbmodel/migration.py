@@ -55,8 +55,6 @@ from pymongo import ASCENDING, MongoClient, ReturnDocument
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, OperationFailure
 
-from qdash.dbmodel.task_name_migration import migrate_task_name
-
 logger = logging.getLogger(__name__)
 
 # Constants for migration safety
@@ -69,6 +67,16 @@ RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID = (
 )
 AGENT_CAMPAIGN_COMMITS_COLLECTION = "agent_campaign_commits"
 AGENT_CANDIDATE_SET_COMMITS_COLLECTION = "agent_candidate_set_commits"
+
+_TASK_NAME_HISTORY_FIELDS: tuple[tuple[str, str], ...] = (
+    ("task_result_history", "name"),
+    ("parameter_versions", "task_name"),
+    ("provenance_activities", "task_name"),
+    ("issue_knowledge", "task_name"),
+    ("note_event", "extra.task_name"),
+    ("agent_candidate_commits", "task_name"),
+    ("agent_actions", "task_name"),
+)
 
 DatabaseMigration = Callable[[Database[Any], bool], dict[str, Any]]
 
@@ -1487,7 +1495,7 @@ def migrate_remove_coupling_from_qubit(dry_run: bool = True) -> dict[str, Any]:
 
 def migrate_rename_check_chevron(database: Database[Any], dry_run: bool = True) -> dict[str, Any]:
     """Rename historical adaptive CheckChevron references without touching the task catalog."""
-    return migrate_task_name(
+    return _migrate_task_name(
         database,
         old_name="CheckChevron",
         new_name="CheckAdaptiveChevron",
@@ -1499,22 +1507,7 @@ def migrate_rename_check_ef_chevron(
     database: Database[Any], dry_run: bool = True
 ) -> dict[str, Any]:
     """Rename historical adaptive EF-chevron references."""
-    # Fixed-sweep runs reuse the old name. Some collections hold only the name,
-    # so once the fixed task is in use the bulk rename cannot classify every row.
-    fixed_run = database["task_result_history"].find_one(
-        {
-            "name": "CheckEFChevron",
-            "run_parameters.center_frequency": {"$exists": True},
-            "run_parameters.drive_amplitude": {"$exists": True},
-        },
-        {"_id": 1},
-    )
-    if fixed_run is not None:
-        raise MigrationError(
-            "The legacy CheckEFChevron rename must run before fixed-sweep CheckEFChevron "
-            "is used. Fixed-sweep history already exists and the references require review."
-        )
-    return migrate_task_name(
+    return _migrate_task_name(
         database,
         old_name="CheckEFChevron",
         new_name="CheckAdaptiveEFChevron",
@@ -1551,6 +1544,32 @@ def migrate_rename_agent_candidate_set_commits(
             new.insert_one(doc)
             stats["moved"] += 1
     old.drop()
+    return stats
+
+
+def _migrate_task_name(
+    database: Database[Any], *, old_name: str, new_name: str, dry_run: bool
+) -> dict[str, Any]:
+    """Rename a task in historical records without touching the task catalog."""
+    stats: dict[str, Any] = {"collections": {}, "matched": 0, "updated": 0}
+    for collection_name, field_name in _TASK_NAME_HISTORY_FIELDS:
+        collection = database[collection_name]
+        query = {field_name: old_name}
+        matched = collection.count_documents(query)
+        updated = 0
+        if not dry_run and matched:
+            result = collection.update_many(
+                query,
+                {"$set": {field_name: new_name}},
+            )
+            updated = result.modified_count
+        stats["collections"][collection_name] = {
+            "field": field_name,
+            "matched": matched,
+            "updated": updated,
+        }
+        stats["matched"] += matched
+        stats["updated"] += updated
     return stats
 
 

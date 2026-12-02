@@ -1,5 +1,6 @@
 """Tests for TaskExecutor."""
 
+from collections.abc import Mapping
 from typing import Any
 from unittest.mock import ANY, MagicMock
 
@@ -27,6 +28,8 @@ from qdash.workflow.engine.task.types import TaskExecutionError, TaskProtocol
 
 class MockTask:
     """Mock task for testing."""
+
+    persist_calibration_note = True
 
     def __init__(
         self,
@@ -60,6 +63,9 @@ class MockTask:
 
     def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
         return PreProcessResult(input_parameters={"param1": InputParameterModel(value=1.0)})
+
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        pass
 
     def prepare_run(self, backend: Any, qid: str) -> None:
         pass

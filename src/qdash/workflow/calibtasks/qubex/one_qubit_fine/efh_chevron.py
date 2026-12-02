@@ -6,7 +6,7 @@ import logging
 import math
 from abc import abstractmethod
 from contextlib import ExitStack, contextmanager
-from typing import TYPE_CHECKING, ClassVar, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
 import numpy as np
 from numpy.linalg import LinAlgError
@@ -64,7 +64,8 @@ class HigherTransitionChevronTask(QubexTask):
 
     fixed_sweep: ClassVar[bool] = False
 
-    def validate_run_snapshot(self, parameters: Mapping[str, object]) -> None:
+    @override
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
         """Check that a replay uses settings recorded by a fixed run."""
         if self.fixed_sweep and not {"center_frequency", "drive_amplitude"} <= parameters.keys():
             raise ValueError(

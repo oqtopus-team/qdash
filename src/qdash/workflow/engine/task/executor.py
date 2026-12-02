@@ -844,9 +844,7 @@ class TaskExecutor:
             return
 
         snap_input, snap_run = snapshot
-        validate_run_snapshot = getattr(task, "validate_run_snapshot", None)
-        if callable(validate_run_snapshot):
-            validate_run_snapshot(snap_run)
+        task.validate_run_snapshot(snap_run)
 
         # Explicit overrides are part of the requested execution conditions, so
         # they replace the recorded values before the snapshot is applied.
