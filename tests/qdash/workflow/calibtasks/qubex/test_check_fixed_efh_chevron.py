@@ -27,9 +27,7 @@ from qdash.workflow.engine.task.executor import TaskExecutor
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import (
-        HigherTransitionChevronTask,
-    )
+    from qdash.workflow.calibtasks.qubex.base import QubexTask
 
 
 @pytest.fixture(params=["ef", "fh"])
@@ -38,11 +36,9 @@ def transition(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture
-def task(transition: str) -> HigherTransitionChevronTask:
+def task(transition: str) -> QubexTask:
     name = f"Check{transition.upper()}Chevron"
-    instance = cast(
-        "HigherTransitionChevronTask", generate_task_instances([name], {name: {}}, "qubex")[name]
-    )
+    instance = cast("QubexTask", generate_task_instances([name], {name: {}}, "qubex")[name])
     values = {
         "control_frequency": 5.001,
         "control_amplitude": 0.12,
@@ -92,7 +88,7 @@ def _result(transition: str, frequency: float, *, center: float, ratio: float = 
 
 @pytest.mark.parametrize("mode", ["configured", "fallback", "explicit"])
 def test_run_uses_fixed_estimator_and_records_drive(
-    task: HigherTransitionChevronTask,
+    task: QubexTask,
     transition: str,
     experiment: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
@@ -152,7 +148,7 @@ def test_run_uses_fixed_estimator_and_records_drive(
     ],
 )
 def test_invalid_settings_stop_before_the_sweep(
-    task: HigherTransitionChevronTask, experiment: MagicMock, parameter: str, value: Any
+    task: QubexTask, experiment: MagicMock, parameter: str, value: Any
 ) -> None:
     backend: Any = SimpleNamespace(get_instance=lambda: experiment)
     task.run_parameters[parameter].value = value
@@ -164,7 +160,7 @@ def test_invalid_settings_stop_before_the_sweep(
 
 @pytest.mark.parametrize("overrides", [{}, {"shots": 128}])
 def test_cannot_replay_a_snapshot_without_fixed_drive_parameters(
-    task: HigherTransitionChevronTask, experiment: MagicMock, overrides: dict[str, int]
+    task: QubexTask, experiment: MagicMock, overrides: dict[str, int]
 ) -> None:
     backend: Any = SimpleNamespace(get_instance=lambda: experiment)
     task.run_overrides = overrides
@@ -187,7 +183,7 @@ def test_cannot_replay_a_snapshot_without_fixed_drive_parameters(
 
 
 def test_measurement_failure_restores_session_inputs(
-    task: HigherTransitionChevronTask,
+    task: QubexTask,
     transition: str,
     experiment: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
@@ -225,7 +221,7 @@ def test_measurement_failure_restores_session_inputs(
     ],
 )
 def test_rejection_keeps_both_figures(
-    task: HigherTransitionChevronTask,
+    task: QubexTask,
     transition: str,
     experiment: MagicMock,
     offset: float,
@@ -247,7 +243,7 @@ def test_rejection_keeps_both_figures(
 
 @pytest.mark.parametrize("writeback", [False, True])
 def test_accepted_results_support_optional_calibration_writeback(
-    task: HigherTransitionChevronTask,
+    task: QubexTask,
     transition: str,
     experiment: MagicMock,
     writeback: bool,

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+import math
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from qubex.contrib.experiment import estimate_ef_frequency_from_chevron
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
@@ -16,21 +17,35 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex.base import readout_duration_run_parameter
-from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import EFChevronTask
+from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import (
+    fixed_chevron_inputs,
+    fixed_sweep_frequency_error,
+    order_chevron_figures,
+    resolve_ef_seed_frequency,
+    run_fixed_chevron_sweep,
+    validate_fixed_chevron_snapshot,
+)
+from qdash.workflow.calibtasks.qubex.output_units import from_ghz
+from qdash.workflow.calibtasks.qubex.validation import (
+    finite_value_error,
+    first_validation_error,
+    require_ef_configuration,
+)
 
 if TYPE_CHECKING:
-    from qubex import Experiment
-    from qubex.experiment.models.result import Result
+    from collections.abc import Mapping
+
+    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
-class CheckEFChevron(EFChevronTask):
+class CheckEFChevron(QubexTask):
     """Measure the EF resonance in a fixed detuning and duration range."""
 
     name: str = "CheckEFChevron"
     task_type: str = "qubit"
-    fixed_sweep: ClassVar[bool] = True
     persist_calibration_note: ClassVar[bool] = False
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
@@ -111,9 +126,75 @@ class CheckEFChevron(EFChevronTask):
     )
 
     @override
-    def _estimate_chevron(
-        self, exp: Experiment, label: str, frequency: float, amplitude: float
-    ) -> Result:
-        return self._run_fixed_sweep(
-            estimate_ef_frequency_from_chevron, exp, label, frequency, amplitude
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        validate_fixed_chevron_snapshot(self.name, parameters)
+
+    @override
+    def prepare_run(self, backend: QubexBackend, qid: str) -> None:
+        """Leave the session untouched; ``run`` applies and restores pulse inputs in place."""
+
+    @override
+    def postprocess(
+        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        exp = self.get_experiment(backend)
+        label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
+        result = run_result.raw_result
+        frequency = result.data["resonant_frequencies"].get(label)
+        ge_frequency = self._get_calibration_value("control_frequency")
+        anharmonicity = None if frequency is None else frequency - ge_frequency
+        threshold = self.run_parameters["minimum_peak_background_rms_ratio"].get_value()
+        threshold_error = finite_value_error(
+            threshold, "minimum_peak_background_rms_ratio", minimum=0
         )
+        self.output_parameters["ef_frequency"].value = frequency
+        # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
+        self.output_parameters["qubit_anharmonicity"].value = from_ghz(anharmonicity, Unit.MHz)
+        return PostProcessResult(
+            output_parameters=self.attach_execution_id(execution_id),
+            figures=order_chevron_figures(result, label),
+            validation_error=first_validation_error(
+                finite_value_error(frequency, "ef_frequency", minimum=0),
+                finite_value_error(anharmonicity, "qubit_anharmonicity", maximum=0),
+                fixed_sweep_frequency_error(result, label, frequency),
+                threshold_error,
+                finite_value_error(
+                    result.data["peak_background_rms_ratios"].get(label),
+                    "EF chevron peak/background RMS ratio",
+                    minimum=threshold if threshold_error is None else None,
+                ),
+            ),
+        )
+
+    @override
+    def run(self, backend: QubexBackend, qid: str) -> RunResult:
+        exp = self.get_experiment(backend)
+        label = self.get_qubit_label(backend, qid)
+        require_ef_configuration(exp, label)
+        control_amplitude = self._get_calibration_value("control_amplitude")
+        ge_frequency = self._get_calibration_value("control_frequency")
+        ef_frequency = resolve_ef_seed_frequency(exp, label, ge_frequency)
+        with (
+            fixed_chevron_inputs(self, backend, qid, label, control_amplitude),
+            exp.modified_frequencies(
+                {
+                    exp.ctx.resolve_ge_label(label): ge_frequency,
+                    exp.ctx.resolve_read_label(label): self._get_calibration_value(
+                        "readout_frequency"
+                    ),
+                }
+            ),
+        ):
+            result = run_fixed_chevron_sweep(
+                self,
+                estimate_ef_frequency_from_chevron,
+                exp,
+                label,
+                ef_frequency,
+                control_amplitude / math.sqrt(2),
+            )
+        return RunResult(raw_result=result)
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        raise NotImplementedError(f"{self.name} does not support batch execution")
