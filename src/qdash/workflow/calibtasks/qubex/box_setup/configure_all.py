@@ -17,6 +17,7 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.engine.backend.qubex_params_overlay import prepare_qubex_params_overlay
 from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
 from qdash.workflow.logging_config import run_logger
 
@@ -105,31 +106,34 @@ class ConfigureAll(QubexTask):
             f"[ConfigureAll] Loading system_manager for mux_ids={mux_ids} "
             f"(mode={configuration_mode})"
         )
-        exp = Experiment(
-            chip_id=chip_id,
-            muxes=mux_ids,
-            config_dir=config_dir,
-            params_dir=params_dir,
-            configuration_mode=configuration_mode,
-        )
-        exp.system_manager.load(
-            chip_id=exp.chip_id,
-            config_dir=exp.config_path,
-            params_dir=exp.params_path,
-            configuration_mode=configuration_mode,
-        )
-        # Experiment.targets is scoped to the qubits in the selected MUXes,
-        # whereas system_manager.load rebuilds the complete system model.
-        target_labels = sorted(exp.targets)
-        run_logger(logger).info(
-            f"[ConfigureAll] Pushing system_manager "
-            f"(box_ids={exp.box_ids}, target_labels={target_labels})"
-        )
-        exp.system_manager.push(
-            box_ids=exp.box_ids,
-            confirm=False,
-            parallel=False,
-            target_labels=target_labels,
-        )
+        with prepare_qubex_params_overlay(
+            config_dir, params_dir, chip_id=chip_id, muxes=mux_ids
+        ) as overlay:
+            exp = Experiment(
+                chip_id=chip_id,
+                muxes=mux_ids,
+                config_dir=config_dir,
+                params_dir=str(overlay.path),
+                configuration_mode=configuration_mode,
+            )
+            exp.system_manager.load(
+                chip_id=exp.chip_id,
+                config_dir=exp.config_path,
+                params_dir=exp.params_path,
+                configuration_mode=configuration_mode,
+            )
+            # Experiment.targets is scoped to the qubits in the selected MUXes,
+            # whereas system_manager.load rebuilds the complete system model.
+            target_labels = sorted(exp.targets)
+            run_logger(logger).info(
+                f"[ConfigureAll] Pushing system_manager "
+                f"(box_ids={exp.box_ids}, target_labels={target_labels})"
+            )
+            exp.system_manager.push(
+                box_ids=exp.box_ids,
+                confirm=False,
+                parallel=False,
+                target_labels=target_labels,
+            )
         run_logger(logger).info("[ConfigureAll] Done")
         return RunResult(raw_result={"mux_ids": mux_ids, "box_ids": exp.box_ids})

@@ -80,6 +80,16 @@ class _QubexParamsUpdater(YamlParamsUpdater):
         self._backend = backend
         self._chip_id = chip_id
 
+    def _real_params_dir(self) -> Path | None:
+        try:
+            from qdash.workflow.engine.backend.qubex import QubexBackend
+        except ImportError:
+            return None
+
+        if isinstance(self._backend, QubexBackend):
+            return self._backend.params_dir
+        return None
+
     @override
     def _resolve_params_dir(self) -> Path | None:
         config_dir = getattr(self._backend, "config", {}).get("params_dir")
@@ -87,6 +97,11 @@ class _QubexParamsUpdater(YamlParamsUpdater):
             path = Path(config_dir)
             if path.exists():
                 return path
+
+        # The Qubex session may read a temporary params overlay; write to the real directory.
+        real_params_dir = self._real_params_dir()
+        if real_params_dir is not None and real_params_dir.exists():
+            return real_params_dir
 
         # Only request the session if already connected (avoid reconnecting with empty qids).
         session_obj = None
