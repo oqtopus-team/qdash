@@ -121,7 +121,9 @@ def test_saved_shape_matches_plain_save(init_db) -> None:
     stored = _raw(doc.script_id)
     assert stored is not None
     assert set(stored) == set(plain)
-    assert stored.pop("version") == plain.pop("version") + 1
+    stored_version = stored.pop("version")
+    plain_version = plain.pop("version")
+    assert stored_version == plain_version + 1
     plain["system_info"].pop("updated_at")
     stored["system_info"].pop("updated_at")
     assert stored == plain

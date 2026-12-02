@@ -364,8 +364,10 @@ class TestOther:
     [
         '@pytest.mark.xdist_group("calibration")\nclass TestCalibration:',
         'class TestCalibration:\n    pytestmark = pytest.mark.xdist_group("calibration")',
-        "class TestCalibration:\n"
-        '    pytestmark: list[pytest.MarkDecorator] = [pytest.mark.xdist_group("c")]',
+        (
+            "class TestCalibration:\n"
+            '    pytestmark: list[pytest.MarkDecorator] = [pytest.mark.xdist_group("c")]'
+        ),
     ],
     ids=["decorator", "class-pytestmark", "annotated-class-pytestmark"],
 )

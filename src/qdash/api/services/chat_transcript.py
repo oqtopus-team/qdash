@@ -11,6 +11,7 @@ a saved answer exactly like one it folded itself. Kept free of I/O.
 from __future__ import annotations
 
 import json
+import math
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -171,7 +172,8 @@ def _is_probability(value: Any) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and value == value  # not NaN
+        # Only a float can be NaN; math.isnan() overflows on a huge int.
+        and not (isinstance(value, float) and math.isnan(value))
         and 0 <= value <= 1
     )
 
@@ -191,7 +193,11 @@ def _tool_classification(value: Any) -> dict[str, Any] | None:
     if _is_probability(value.get("probability")):
         result["probability"] = value["probability"]
     margin = value.get("margin")
-    if isinstance(margin, (int, float)) and not isinstance(margin, bool) and margin == margin:
+    if (
+        isinstance(margin, (int, float))
+        and not isinstance(margin, bool)
+        and not (isinstance(margin, float) and math.isnan(margin))
+    ):
         result["margin"] = margin
     ranked = [
         {"category": e["category"], "probability": e["probability"]}

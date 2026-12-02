@@ -38,11 +38,13 @@ def test_apply_uses_both_maps_and_preserves_yaml(updater, tmp_path):
 
 def test_db_failure_restores_all_files_byte_for_byte(updater, tmp_path):
     before = {p.name: p.read_bytes() for p in tmp_path.glob("*.yaml")}
-    with (
-        pytest.raises(RuntimeError, match="DB failed"),
-        updater.applied("4", {"frequency": {"value": 5.0}}),
-    ):
-        raise RuntimeError("DB failed")
+
+    def commit_fails():
+        with updater.applied("4", {"frequency": {"value": 5.0}}):
+            raise RuntimeError("DB failed")
+
+    with pytest.raises(RuntimeError, match="DB failed"):
+        commit_fails()
     assert {p.name: p.read_bytes() for p in tmp_path.glob("*.yaml")} == before
 
 
@@ -95,12 +97,14 @@ def test_rollback_removes_new_files_and_restores_existing_files(updater, tmp_pat
     new_file = tmp_path / "control.yaml"
     new_file.unlink()
     original = (tmp_path / "frequency.yaml").read_bytes()
-    with (
-        pytest.raises(RuntimeError, match="DB failed"),
-        updater.applied("4", {"frequency": {"value": 5.0}}),
-    ):
-        assert new_file.exists()
-        raise RuntimeError("DB failed")
+
+    def commit_fails():
+        with updater.applied("4", {"frequency": {"value": 5.0}}):
+            assert new_file.exists()
+            raise RuntimeError("DB failed")
+
+    with pytest.raises(RuntimeError, match="DB failed"):
+        commit_fails()
     assert not new_file.exists()
     assert (tmp_path / "frequency.yaml").read_bytes() == original
 

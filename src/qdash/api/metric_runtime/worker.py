@@ -135,6 +135,7 @@ def _address_space_in_use() -> int:
                 if line.startswith("VmSize:"):
                     return int(line.split()[1]) * 1024
     except (OSError, ValueError, IndexError):
+        # No readable /proc status (non-Linux or restricted): report no usage.
         pass
     return 0
 
@@ -699,6 +700,8 @@ def main() -> None:
             result = execute(request, channel)
         payload = {"ok": True, "result": result, "skipped_limits": skipped}
     except BaseException as exc:
+        # A script may raise SystemExit or KeyboardInterrupt (``sys.exit()``,
+        # ``exit()``); the worker still has to report a result to the parent.
         payload = {
             "ok": False,
             "error": error_message(exc)[:MAX_TEXT],

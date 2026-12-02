@@ -3,7 +3,11 @@
 import json
 from typing import Any
 
-from qdash.api.services.chat_transcript import TurnTranscript, transcript_digest
+from qdash.api.services.chat_transcript import (
+    TurnTranscript,
+    _tool_classification,
+    transcript_digest,
+)
 from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSteer
 
 
@@ -245,3 +249,33 @@ def test_a_restart_folds_the_replayed_turn_once() -> None:
     fold.apply("result", {"blocks": [{"type": "text", "content": "Hello", "chart": None}]})
     assert [m.role for m in fold.messages()] == ["user", "assistant"]
     assert _payload(fold.messages()[-1])["blocks"][0]["content"] == "Hello"
+
+
+def test_a_classification_drops_nan_and_out_of_range_numbers_without_overflowing() -> None:
+    huge = 10**400
+    nan = float("nan")
+    parsed = _tool_classification(
+        {
+            "classifier": "fit",
+            "outcome": "classified",
+            "probability": huge,
+            "margin": huge,
+            "probabilities": [
+                {"category": "huge", "probability": huge},
+                {"category": "nan", "probability": nan},
+                {"category": "ok", "probability": 1},
+            ],
+        }
+    )
+    assert parsed == {
+        "classifier": "fit",
+        "outcome": "classified",
+        "margin": huge,
+        "probabilities": [{"category": "ok", "probability": 1}],
+    }
+    assert "margin" not in (
+        _tool_classification(
+            {"classifier": "fit", "outcome": "classified", "probability": nan, "margin": nan}
+        )
+        or {}
+    )

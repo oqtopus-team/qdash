@@ -240,8 +240,6 @@ def _update_md_files(copied: dict[str, list[str]]) -> int:
             alt = f"Example result for {task_name}"
             img_lines.append(f"![{alt}](./{fname})")
 
-        img_block = "\n".join(img_lines)
-
         # Find "## Expected result" section and insert images at its end
         # (before the next ## heading)
         lines = content.splitlines()

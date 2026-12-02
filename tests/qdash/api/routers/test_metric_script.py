@@ -183,7 +183,8 @@ def test_create_get_list_and_visibility(test_client, users, runtime):
 
     hijack = test_client.patch(f"/metric-scripts/{script_id}", json={"name": "Mine"}, headers=other)
     assert hijack.status_code == 403
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=other).status_code == 403
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=other)
+    assert delete_response.status_code == 403
     renamed = test_client.patch(
         f"/metric-scripts/{script_id}", json={"name": "Owner rename"}, headers=owner
     )
@@ -795,7 +796,8 @@ def test_delete_and_unshare_blocked_while_dashboards_reference_script(test_clien
     test_client.patch(
         f"/dashboards/{dashboard['dashboard_id']}", json={"panels": []}, headers=editor
     )
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=editor).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=editor)
+    assert delete_response.status_code == 200
 
 
 # --- evaluation ----------------------------------------------------------------
@@ -1223,7 +1225,8 @@ def test_ambiguous_dashboard_write_preserves_pins(
             test_client.patch(f"/dashboards/{dashboard_id}", json={"panels": []}, headers=owner)
     # Even a noncommitted write cannot be distinguished from a lost acknowledgement.
     assert _stored_doc(script_id).pins
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 409
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 409
     for dashboard in DashboardDocument.find({"project_id": PROJECT}).run():
         for item in dashboard.panels:
             assert item.config["script_revision"] in _stored_doc(script_id).pinned_revisions()
@@ -1245,7 +1248,8 @@ def test_pin_failure_before_insert_releases_new_dashboard_pins(
         _post_dashboard(test_client, owner, [_pinned_panel(script_id, 1)])
     assert DashboardDocument.find({"project_id": PROJECT}).count() == 0
     assert _stored_doc(script_id).pins == {}
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 @pytest.mark.parametrize("operation", ["narrow_pin", "clear_dashboard_pins"])
@@ -1272,7 +1276,8 @@ def test_pin_release_failures_preserve_live_references(
         else:
             test_client.delete(f"/dashboards/{first}", headers=owner)
     assert _stored_doc(script_id).pins[second].revisions == [1]
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 409
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 409
 
 
 def test_unacknowledged_delete_does_not_release_pins(test_client, users, runtime, monkeypatch):
@@ -1323,10 +1328,10 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
             assert (
                 panel.config["script_revision"] in script.pins[persisted[0].dashboard_id].revisions
             )
-            assert (
-                test_client.delete(f"/metric-scripts/{script.script_id}", headers=owner).status_code
-                == 409
+            delete_response = test_client.delete(
+                f"/metric-scripts/{script.script_id}", headers=owner
             )
+            assert delete_response.status_code == 409
 
 
 NON_INTEGER_REVISIONS = [True, False, "1", "1.0", " 1 ", 1.0, 1.5]
@@ -1358,7 +1363,8 @@ def test_non_integer_revision_is_rejected_without_pin_side_effects(
     script = _stored_doc(script_id)
     assert script.pins == {}
     assert script.version == version
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 def test_integer_revision_is_pinned_and_other_fields_keep_normalizing(test_client, users, runtime):
@@ -1374,7 +1380,8 @@ def test_integer_revision_is_pinned_and_other_fields_keep_normalizing(test_clien
     assert config["hops"] == [1, 2]
     assert config["period"] == {"kind": "relative", "days": 14}
     assert _stored_doc(script_id).pins[dashboard_id].revisions == [1]
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 409
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 409
     assert (
         test_client.patch(
             f"/metric-scripts/{script_id}", json={"visibility": "private"}, headers=owner
@@ -1388,7 +1395,8 @@ def test_integer_revision_is_pinned_and_other_fields_keep_normalizing(test_clien
     for dashboard in (dashboard_id, copy_id):
         response = test_client.delete(f"/dashboards/{dashboard}", headers=owner)
         assert response.status_code == 200
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 @pytest.mark.parametrize("value", NON_INTEGER_REVISIONS)

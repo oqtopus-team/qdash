@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import uuid
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -796,21 +797,16 @@ async def stream_payload(
     through the legacy adapter.
     """
     try:
-        async with (
+        headers = {**_runtime_headers(), **auth.headers(), "Accept": PRESENTATION_ACCEPT}
+        async with AsyncExitStack() as stack:
             # trust_env=False: the runtime is an internal service, so an ambient
             # HTTP(S)_PROXY must not be applied to it.
-            httpx.AsyncClient(timeout=REQUEST_TIMEOUT, trust_env=False) as client,
-            client.stream(
-                "POST",
-                f"{RUNTIME_URL}/chat",
-                headers={
-                    **_runtime_headers(),
-                    **auth.headers(),
-                    "Accept": PRESENTATION_ACCEPT,
-                },
-                json=payload,
-            ) as response,
-        ):
+            client = await stack.enter_async_context(
+                httpx.AsyncClient(timeout=REQUEST_TIMEOUT, trust_env=False)
+            )
+            response = await stack.enter_async_context(
+                client.stream("POST", f"{RUNTIME_URL}/chat", headers=headers, json=payload)
+            )
             if response.status_code != httpx.codes.OK:
                 await response.aread()
                 detail = _status_detail(response)

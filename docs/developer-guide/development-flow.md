@@ -119,6 +119,35 @@ them. To force a rerun, delete `.task/` or pass `--force`, for example
 4. Require exit status 0 before pushing. Fix failures; never bypass them.
 5. Record the command and result in the PR and handoff.
 
+### Check Code Quality Locally
+
+GitHub Code Quality runs the CodeQL `code-quality` suites for Python and
+JavaScript/TypeScript. To see the same findings before pushing, run the pinned CodeQL bundle
+from the opt-in `codeql` Nix shell:
+
+```bash
+nix develop .#codeql -c task code-quality-local
+```
+
+The task analyzes the files Git would check out, including local edits, so virtualenvs and
+`node_modules` are skipped. It writes SARIF to `.cache/codeql/results/` and prints the
+findings grouped by rule. A full run takes about two minutes.
+
+- `LANGS=python` or `LANGS=javascript` analyzes one language.
+- `EXTENDED=true` uses the `*-code-quality-extended` suites, which GitHub does not run by default.
+- Findings in generated code, such as `ui/src/client/` and the SDK `_generated/` directories,
+  are counted but not listed; `nix develop .#codeql -c task code-quality-local -- --show-generated`
+  lists them.
+
+The task is an inspection command and exits 0 when findings exist. It is not part of
+`task check`.
+
+`.github/workflows/code-quality-weekly.yml` runs the same suites every Monday at 00:00 UTC
+and keeps one open issue, `chore(quality): weekly Code Quality report`, that lists the
+actionable findings. The issue counts `py/ineffectual-statement`, `py/unused-import`, and
+`py/unused-global-variable` separately as noisy rules, and the workflow closes it once no
+actionable finding remains.
+
 ## Publish a Release
 
 Each push to `develop` updates the release PR targeting `main`. Merge it with **Create a
