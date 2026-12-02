@@ -11,9 +11,8 @@ coherence measurements.
 
 ### Targets of the Template
 
-The template's `MUX_IDS` defaults to MUX 0 to 3: qubits 0 to 15. List MUX 0 to 15 to calibrate
-all 64 qubits; 16 MUXes run at once and need far more memory for Docker than four. Edit it to
-choose other MUXes, use `exclude_qids` to omit qubits, or pass `qids` without `mux_ids` for
+The template's `MUX_IDS` defaults to MUX 0 to 3: all 16 qubits of the virtual device. Edit it to
+choose fewer MUXes, use `exclude_qids` to omit qubits, or pass `qids` without `mux_ids` for
 individual targets.
 The execution dialog can override targets for one run. Previously saved flows retain their
 own source and defaults.
@@ -26,8 +25,8 @@ As a project editor:
 2. Enter a **Chip ID**.
 3. Select **Create Chip**, then **Open template** to continue to a workflow.
 
-In this default **Create new** mode, every Fake chip uses the same 64-qubit virtual device and
-**Square Lattice with MUX** topology. QDash creates virtual configuration under `CONFIG_PATH`
+In this default **Create new** mode, every Fake chip uses the same 16-qubit, 4-MUX virtual device
+and **Square Lattice with MUX** topology. QDash creates virtual configuration under `CONFIG_PATH`
 (the example uses `./config/qubex-config`), preserving an existing chip directory. Creation is
 blocked if this configuration tree is not mounted.
 
