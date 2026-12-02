@@ -368,8 +368,9 @@ class ChipRepository(Protocol):
         project_id: str,
         chip_id: str,
         metric_keys: list[str] | None = None,
+        target_units: Mapping[str, Unit | None] | None = None,
     ) -> dict[str, Any] | None:
-        """Aggregate metrics summary using MongoDB pipeline."""
+        """Aggregate metrics summary, converting values to ``target_units`` per metric."""
         ...
 
     def aggregate_metric_heatmap(
@@ -378,8 +379,9 @@ class ChipRepository(Protocol):
         chip_id: str,
         metric: str,
         is_coupling: bool = False,
+        target_unit: Unit | None = None,
     ) -> dict[str, Any] | None:
-        """Aggregate heatmap data for a single metric."""
+        """Aggregate heatmap data for a single metric, converting values to ``target_unit``."""
         ...
 
     def get_qubit_ids(self, project_id: str, chip_id: str) -> list[str]:

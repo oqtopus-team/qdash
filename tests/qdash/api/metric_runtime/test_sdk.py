@@ -36,13 +36,13 @@ def broker() -> FakeBroker:
         latest={
             "qubit": {
                 "qubit_frequency": {"0": 7.0, "1": 7.5},
-                "qubit_anharmonicity": {"0": -0.3},
+                "qubit_anharmonicity": {"0": -300.0},
                 "t1": {"0": 50.0},
                 "average_readout_fidelity": {"0": 0.97},
             },
             "coupling": {
                 "zx90_gate_fidelity": {"0-1": 0.99},
-                "qubit_qubit_coupling_strength": {"1-0": 0.008},
+                "qubit_qubit_coupling_strength": {"1-0": 8.0},
             },
         },
     )

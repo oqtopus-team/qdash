@@ -55,6 +55,7 @@ call with literal arguments and `unit=Unit.<MEMBER>`, and reference it as
 `<module alias>.<name>` from a `from ... import params` import. Tests in
 `tests/qdash/workflow/calibtasks/qubex/test_params.py` require every Qubex task to declare
 the registry unit and every Qubex metric in `config/domain/metrics.yaml` to agree with it.
+[Unit Handling](../conventions/units.md) lists the storage units and conversion boundaries.
 
 ## Task settings and precedence
 

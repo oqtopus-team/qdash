@@ -53,6 +53,7 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResponse,
 )
 from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.units import Unit, convert_unit
 from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
@@ -552,13 +553,11 @@ class ReanalysisService:
                     ),
                 ]
             )
-        if freq_result.anharmonicity is not None:
+        alpha_ghz = freq_result.anharmonicity
+        if alpha_ghz is not None and math.isfinite(alpha_ghz):
+            alpha_mhz = convert_unit(float(alpha_ghz), Unit.GHz, Unit.MHz)
             outputs.append(
-                ReanalyzeOutputParameter(
-                    name="qubit_anharmonicity",
-                    value=float(freq_result.anharmonicity),
-                    unit="GHz",
-                )
+                ReanalyzeOutputParameter(name="qubit_anharmonicity", value=alpha_mhz, unit="MHz")
             )
 
         return self._build_response(source, qid, marked_fig, outputs, include_image=include_image)

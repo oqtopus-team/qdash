@@ -41,7 +41,7 @@ fh_frequency = ParameterDef(
 )
 qubit_anharmonicity = ParameterDef(
     name="qubit_anharmonicity",
-    unit=Unit.GHz,
+    unit=Unit.MHz,
     description="Anharmonicity alpha = ef_frequency - control_frequency",
 )
 charging_energy = ParameterDef(
@@ -272,12 +272,12 @@ ramsey_frequency = ParameterDef(
 # Two-qubit coupling and cross-resonance
 qubit_qubit_coupling_strength = ParameterDef(
     name="qubit_qubit_coupling_strength",
-    unit=Unit.GHz,
+    unit=Unit.MHz,
     description="Coupling strength estimated from JAZZ and QDash qubit frequencies and anharmonicities",
 )
 static_zz_interaction = ParameterDef(
     name="static_zz_interaction",
-    unit=Unit.GHz,
+    unit=Unit.kHz,
     description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
 )
 cr_amplitude = ParameterDef(

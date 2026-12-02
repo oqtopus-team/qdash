@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Final
 
 from qdash.common.units.convert import convert_unit
 from qdash.common.units.types import FREQUENCY_UNITS, TIME_UNITS, Unit, parse_unit
@@ -25,9 +25,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# Legacy calibration records spell kilohertz "KHz", which ``parse_unit`` rejects.
+_LEGACY_UNITS: Final[dict[str, Unit]] = {"KHz": Unit.kHz}
+
+
 def _parse(unit: Unit | str) -> Unit | None:
     if isinstance(unit, Unit):
         return unit
+    if unit.strip() in _LEGACY_UNITS:
+        return _LEGACY_UNITS[unit.strip()]
     try:
         return parse_unit(unit)
     except ValueError:
@@ -89,6 +95,24 @@ def convert_metric_value(value: float, from_unit: str | None, target_unit: Unit 
     except ValueError as exc:
         logger.warning("Cannot convert metric value %r: %s", value, exc)
         return value
+
+
+def metric_value_in_unit(value: Any, unit: Any, target_unit: Unit | None) -> float | None:
+    """Return a stored metric value in ``target_unit``, or ``None`` when it cannot be read.
+
+    Non-numeric values, including bools, and values recorded in a unit that does not convert
+    to ``target_unit`` give ``None``, so they never enter an average or a chart. A record
+    without a unit is taken to be in ``target_unit`` already, as in
+    :func:`convert_metric_value`. With no target, a number is returned unchanged.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if target_unit is None or not isinstance(unit, str) or not unit.strip():
+        return number
+    if not can_convert_metric_unit(unit, target_unit):
+        return None
+    return convert_metric_value(number, unit, target_unit)
 
 
 def merge_unit_average_buckets(

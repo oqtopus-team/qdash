@@ -2,6 +2,7 @@
 
 import logging
 import statistics
+from typing import Any
 
 import pytest
 
@@ -11,6 +12,7 @@ from qdash.common.units.metrics import (
     can_convert_metric_unit,
     convert_metric_value,
     merge_unit_average_buckets,
+    metric_value_in_unit,
     resolve_metric_storage_unit,
 )
 
@@ -41,17 +43,17 @@ def test_resolve_metric_storage_unit_rejects_a_scale_no_unit_produces() -> None:
     assert resolve_metric_storage_unit("MHz", 7) is None
 
 
-def test_metrics_config_storage_units_keep_current_raw_units() -> None:
+def test_metrics_config_storage_units_match_parameter_storage_units() -> None:
     config = load_metrics_config()
     qubit = metric_storage_units(config.qubit_metrics)
     coupling = metric_storage_units(config.coupling_metrics)
 
-    assert qubit["qubit_anharmonicity"] == Unit.GHz
+    assert qubit["qubit_anharmonicity"] == Unit.MHz
     assert qubit["t1"] == Unit.us
     assert qubit["dispersive_shift"] == Unit.MHz
     assert qubit["average_readout_fidelity"] is None
-    assert coupling["static_zz_interaction"] == Unit.GHz
-    assert coupling["qubit_qubit_coupling_strength"] == Unit.GHz
+    assert coupling["static_zz_interaction"] == Unit.kHz
+    assert coupling["qubit_qubit_coupling_strength"] == Unit.MHz
 
 
 @pytest.mark.parametrize(
@@ -138,3 +140,32 @@ def test_merge_unit_average_buckets_of_singletons_gives_their_stddev() -> None:
 def test_merge_unit_average_buckets_requires_values() -> None:
     with pytest.raises(ValueError, match="without values"):
         merge_unit_average_buckets([])
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "target", "expected"),
+    [
+        (-0.3, "GHz", Unit.MHz, -300.0),
+        (100.0, "KHz", Unit.kHz, 100.0),
+        (-310.0, "", Unit.MHz, -310.0),
+        (-310.0, None, Unit.MHz, -310.0),
+        (-310.0, "ns", None, -310.0),
+        (-300.0, "ns", Unit.MHz, None),
+        (-300.0, "furlong", Unit.MHz, None),
+        ("bad", "MHz", Unit.MHz, None),
+        (True, "MHz", Unit.MHz, None),
+        (None, "MHz", Unit.MHz, None),
+    ],
+)
+def test_metric_value_in_unit(
+    value: Any, unit: str | None, target: Unit | None, expected: float | None
+) -> None:
+    result = metric_value_in_unit(value, unit, target)
+    if expected is None:
+        assert result is None
+    else:
+        assert result == pytest.approx(expected)
+
+
+def test_convert_metric_value_reads_legacy_khz_spelling() -> None:
+    assert convert_metric_value(100.0, "KHz", Unit.GHz) == pytest.approx(0.0001)

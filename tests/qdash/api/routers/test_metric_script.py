@@ -140,7 +140,7 @@ def test_templates_and_catalog_are_readable_by_viewers(test_client, users):
     qubit = {entry["name"]: entry for entry in catalog["qubit_metrics"]}
     coupling = {entry["name"]: entry for entry in catalog["coupling_metrics"]}
     assert qubit["qubit_anharmonicity"]["unit"] == "MHz"
-    assert qubit["qubit_anharmonicity"]["scale"] == 1000
+    assert qubit["qubit_anharmonicity"]["scale"] == 1
     assert coupling["zx90_gate_fidelity"]["unit"] == "%"
     assert coupling["zx90_gate_fidelity"]["title"] == "ZX90 Gate Fidelity"
 

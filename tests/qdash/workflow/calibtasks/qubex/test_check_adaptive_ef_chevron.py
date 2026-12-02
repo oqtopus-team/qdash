@@ -160,10 +160,14 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
     result = _task().postprocess(_backend(), "exec-1", _result(figures=figures), "0")
     assert result.validation_error is None
     assert result.output_parameters["ef_frequency"].value == 4.72
-    assert result.output_parameters["qubit_anharmonicity"].value == pytest.approx(-0.281)
+    assert result.output_parameters["qubit_anharmonicity"].value == pytest.approx(-281.0)
+    assert result.output_parameters["qubit_anharmonicity"].unit == "MHz"
     assert all(
-        p.unit == "GHz" and p.execution_id == "exec-1" for p in result.output_parameters.values()
+        p.unit == "GHz"
+        for name, p in result.output_parameters.items()
+        if name != "qubit_anharmonicity"
     )
+    assert all(p.execution_id == "exec-1" for p in result.output_parameters.values())
     expected_keys = [
         "Q00-ef_measurement",
         "Q00-ef_transform",
@@ -204,11 +208,12 @@ def test_registered_task_saves_both_qubit_metrics() -> None:
     assert saved["qid"] == "0" and saved["project_id"] == "proj-1"
     assert saved["output_parameters"]["ef_frequency"]["value"] == 4.72
     assert saved["output_parameters"]["control_frequency_ef"]["value"] == 4.72
-    assert saved["output_parameters"]["qubit_anharmonicity"].value == pytest.approx(-0.281)
+    assert saved["output_parameters"]["qubit_anharmonicity"].value == pytest.approx(-281.0)
+    assert saved["output_parameters"]["qubit_anharmonicity"].unit == "MHz"
     metrics = load_metrics_config().qubit_metrics
     assert metrics["ef_frequency"].unit == "GHz" and metrics["ef_frequency"].scale == 1
     assert metrics["qubit_anharmonicity"].unit == "MHz"
-    assert metrics["qubit_anharmonicity"].scale == 1000
+    assert metrics["qubit_anharmonicity"].scale == 1
 
 
 def test_legacy_task_name_is_not_registered() -> None:

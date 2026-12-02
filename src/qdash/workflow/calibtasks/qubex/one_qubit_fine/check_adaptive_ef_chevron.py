@@ -24,6 +24,7 @@ from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
 )
+from qdash.workflow.calibtasks.qubex.output_units import from_ghz
 from qdash.workflow.calibtasks.qubex.validation import (
     finite_value_error,
     first_validation_error,
@@ -45,7 +46,8 @@ class CheckAdaptiveEFChevron(QubexTask):
         description=(
             "Prepares the first excited state with the session's GE pulse and runs an adaptive "
             "chevron on the e-to-f transition. It writes ef_frequency (also published as "
-            "control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency."
+            "control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, "
+            "stored in MHz."
         ),
         when_to_use=(
             "Run it to start EF calibration. The search starts from the configured EF frequency"
@@ -126,7 +128,8 @@ class CheckAdaptiveEFChevron(QubexTask):
             threshold, "minimum_peak_background_rms_ratio", minimum=0
         )
         self.output_parameters["ef_frequency"].value = frequency
-        self.output_parameters["qubit_anharmonicity"].value = anharmonicity
+        # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
+        self.output_parameters["qubit_anharmonicity"].value = from_ghz(anharmonicity, Unit.MHz)
         # Keep the final chevron and its transform together at the front.
         final_keys = (f"{label}_measurement", f"{label}_transform")
         figures = [result.figures[key] for key in final_keys if key in result.figures]
