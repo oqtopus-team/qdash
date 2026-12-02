@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     )
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.service._internal.types import CalibrationPlanDict
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step, StepContext
     from qdash.workflow.service.steps.base import TransformStep
@@ -1698,7 +1699,7 @@ class ExecutionRuntime:
             results["transforms"] = transform_results
         return results
 
-    def calibration_plan(self, steps: Sequence[Step]) -> dict[str, Any]:
+    def calibration_plan(self, steps: Sequence[Step]) -> CalibrationPlanDict:
         """The validated plan recorded in every step Execution's note.
 
         Lists each step's step_id and its resolved calls together with the
@@ -1709,11 +1710,12 @@ class ExecutionRuntime:
         does not recreate hardware or calibration state.
         """
         from qdash.datamodel.task_call import calls_json, plan_digest
+        from qdash.workflow.service._internal.types import PlanContentDict, PlannedStepDict
         from qdash.workflow.service.steps.base import CalibrationStep
 
-        planned_steps: list[dict[str, Any]] = []
+        planned: list[PlannedStepDict] = []
         for index, step in enumerate(steps, start=1):
-            entry: dict[str, Any] = {
+            entry: PlannedStepDict = {
                 "index": index,
                 "name": step.name,
                 "type": type(step).__name__,
@@ -1731,12 +1733,9 @@ class ExecutionRuntime:
                 }
                 if reference:
                     entry["reference"] = reference
-            planned_steps.append(entry)
-        plan: dict[str, Any] = {
-            "steps": planned_steps,
-            "task_parameters": self.task_parameters,
-            "default_run_parameters": self.default_run_parameters,
-        }
+            planned.append(entry)
+        params, run = self.task_parameters, self.default_run_parameters
+        plan = PlanContentDict(steps=planned, task_parameters=params, default_run_parameters=run)
         return {"digest": plan_digest(plan), **plan}
 
 

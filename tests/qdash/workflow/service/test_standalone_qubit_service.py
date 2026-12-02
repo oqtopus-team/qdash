@@ -478,6 +478,8 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
     assert result["status"] == "failed"
     statuses = [call["status"] for call in result["calls"]]
     assert statuses == ["failed", "success"]
-    assert "standalone qubit 6" in result["calls"][0]["error"]
+    failed = result["calls"][0]
+    assert failed["status"] == "failed"
+    assert "standalone qubit 6" in failed["error"]
     session.execute_task.assert_called_once()
     assert session.execute_task.call_args.args[:2] == ("CheckRabi", "6")

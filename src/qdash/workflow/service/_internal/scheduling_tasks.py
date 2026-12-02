@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from importlib import import_module
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from prefect import flow, get_run_logger, task
 
@@ -40,6 +40,10 @@ from qdash.workflow.service._internal.call_runner import (
 )
 from qdash.workflow.service._internal.session import borrowed_session
 from qdash.workflow.service._internal.settings import WorkerSpec  # noqa: TC001
+from qdash.workflow.service._internal.types import (  # noqa: TC001
+    TargetCallSummaryDict,
+    TargetResultsMap,
+)
 
 # DaskTaskRunner is optional - only needed for multiprocess parallel execution
 DaskTaskRunner: Any
@@ -61,6 +65,8 @@ except Exception as exc:
     DaskTaskRunner = None
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.service._internal.session import ExecutionRuntime
 
@@ -210,7 +216,7 @@ def _should_skip_task_for_qid(
     return False
 
 
-def _mux_skip(session: ExecutionRuntime) -> Any:
+def _mux_skip(session: ExecutionRuntime) -> Callable[[TaskCall, str], bool]:
     """A ``skip_call`` that skips MUX tasks on non-representative qubits.
 
     The session's MUX mapping decides the representative; a MUX task on a
@@ -264,7 +270,7 @@ def _execute_mux_qubits_with_session(
     qids: list[str],
     plan: StepCalls,
     logger: Any,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run the step's calls for each qubit of a MUX group, one qubit after another."""
     skip = _mux_skip(session)
     return {qid: run_target_calls(session, qid, plan, logger, skip_call=skip) for qid in qids}
@@ -275,7 +281,7 @@ def calibrate_mux_qubits(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec | None = None,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Execute a step's calls for qubits in a single MUX sequentially (Prefect task).
 
     For MUX-level tasks, only the representative qubit (local slot 0) executes
@@ -315,7 +321,7 @@ def _execute_single_qubit_with_session(
     qid: str,
     plan: StepCalls,
     logger: Any,
-) -> dict[str, Any]:
+) -> TargetCallSummaryDict:
     """Run the step's calls for a single qubit using the provided session."""
     return run_target_calls(session, qid, plan, logger, skip_call=_mux_skip(session))
 
@@ -325,7 +331,7 @@ def calibrate_single_qubit(
     qid: str,
     plan: StepCalls,
     worker: WorkerSpec | None = None,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, TargetCallSummaryDict]:
     """Execute a step's calls for a single qubit (Prefect task).
 
     For MUX-level tasks, only the representative qubit (local slot 0) executes
@@ -361,7 +367,7 @@ def calibrate_round_qubits_parallel(
     parallel_qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec | None = None,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Execute the step's calls for every qubit of one round in parallel.
 
     The qubits of a ``parallel_by_round`` round come from different MUXes;
@@ -396,7 +402,7 @@ def _execute_coupling_pair_with_session(
     coupling_qid: str,
     plan: StepCalls,
     logger: Any,
-) -> dict[str, Any]:
+) -> TargetCallSummaryDict:
     """Run the step's calls for a coupling pair using the provided session."""
     return run_target_calls(session, coupling_qid, plan, logger)
 
@@ -406,7 +412,7 @@ def execute_coupling_pair(
     coupling_qid: str,
     plan: StepCalls,
     worker: WorkerSpec | None = None,
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, TargetCallSummaryDict]:
     """Execute a step's calls for a single coupling pair.
 
     Args:
@@ -442,7 +448,7 @@ def calibrate_parallel_group(
     coupling_qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec | None = None,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Execute coupling tasks for a parallel group.
 
     Note: This Prefect task uses threading. For true parallel execution with
@@ -494,17 +500,20 @@ def _get_dask_task_runner(n_workers: int = _DEFAULT_DASK_WORKERS) -> Any:
     )
 
 
-def _qubit_batch_task_run_name(parameters: dict[str, Any]) -> str:
-    qids = parameters.get("qids", [])
+def _qubit_batch_task_run_name() -> str:
+    """Generate dynamic task name for simultaneous qubit batch tasks."""
+    from prefect.runtime import task_run
+
+    qids = task_run.parameters.get("qids", [])
     return f"simultaneous-Q{'-'.join(map(str, qids))}"
 
 
-@task(task_run_name=cast("Any", _qubit_batch_task_run_name), log_prints=True)
+@task(task_run_name=_qubit_batch_task_run_name, log_prints=True)
 def calibrate_qubit_batch(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Execute batch-capable calls for qids in one isolated session."""
     _ensure_prefect_logging()
     logger = get_run_logger()
@@ -519,7 +528,7 @@ def run_qubit_batch_calibration_isolated(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run batch-capable qubit calls in one isolated process.
 
     This is used for hardware-aware tasks that must receive all qids in one
@@ -532,20 +541,18 @@ def run_qubit_batch_calibration_isolated(
         qids: list[str],
         plan: StepCalls,
         worker: WorkerSpec,
-    ) -> dict[str, Any]:
+    ) -> TargetResultsMap:
         future = calibrate_qubit_batch.submit(
             qids=qids,
             plan=plan,
             worker=worker,
         )
-        result: dict[str, Any] = future.result()
-        return result
+        return future.result()
 
-    result: dict[str, Any] = _run_qubit_batch_flow(qids, plan, worker)
-    return result
+    return _run_qubit_batch_flow(qids, plan, worker)
 
 
-def _log_subprocess_failures(logger: Any, kind: str, results: dict[str, Any]) -> None:
+def _log_subprocess_failures(logger: Any, kind: str, results: TargetResultsMap) -> None:
     """Log error details from subprocesses, whose own logs do not propagate."""
     for target, target_result in results.items():
         if target_result.get("status") == "failed" and "error_details" in target_result:
@@ -561,7 +568,7 @@ def run_mux_calibrations_parallel(
     mux_groups: list[list[str]],
     plan: StepCalls,
     worker: WorkerSpec,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run multiple MUX group calibrations in parallel using separate processes.
 
     Each MUX group runs in its own process with isolated memory space,
@@ -583,7 +590,7 @@ def run_mux_calibrations_parallel(
         mux_groups: list[list[str]],
         plan: StepCalls,
         worker: WorkerSpec,
-    ) -> dict[str, Any]:
+    ) -> TargetResultsMap:
         logger = get_run_logger()
         logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
 
@@ -592,22 +599,21 @@ def run_mux_calibrations_parallel(
             for group in mux_groups
         ]
 
-        all_results: dict[str, Any] = {}
+        all_results: TargetResultsMap = {}
         for future in futures:
             mux_result = future.result()
             _log_subprocess_failures(logger, "qubit", mux_result)
             all_results.update(mux_result)
         return all_results
 
-    result: dict[str, Any] = _run_mux_parallel_flow(mux_groups, plan, worker)
-    return result
+    return _run_mux_parallel_flow(mux_groups, plan, worker)
 
 
 def run_qubit_calibrations_parallel(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run multiple qubit calibrations in parallel using separate processes.
 
     Each qubit runs in its own process with isolated memory space,
@@ -628,7 +634,7 @@ def run_qubit_calibrations_parallel(
         qids: list[str],
         plan: StepCalls,
         worker: WorkerSpec,
-    ) -> dict[str, Any]:
+    ) -> TargetResultsMap:
         logger = get_run_logger()
         logger.info("Running %s qubits in parallel processes", len(qids))
 
@@ -637,15 +643,14 @@ def run_qubit_calibrations_parallel(
         _log_subprocess_failures(logger, "qubit", results)
         return results
 
-    result: dict[str, Any] = _run_qubit_parallel_flow(qids, plan, worker)
-    return result
+    return _run_qubit_parallel_flow(qids, plan, worker)
 
 
 def run_coupling_calibrations_parallel(
     coupling_qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run multiple coupling pair calibrations in parallel using separate processes.
 
     Each coupling pair runs in its own process with isolated memory space,
@@ -666,7 +671,7 @@ def run_coupling_calibrations_parallel(
         coupling_qids: list[str],
         plan: StepCalls,
         worker: WorkerSpec,
-    ) -> dict[str, Any]:
+    ) -> TargetResultsMap:
         logger = get_run_logger()
         logger.info("Running %s coupling pairs in parallel processes", len(coupling_qids))
 
@@ -678,5 +683,4 @@ def run_coupling_calibrations_parallel(
         _log_subprocess_failures(logger, "coupling", results)
         return results
 
-    result: dict[str, Any] = _run_coupling_parallel_flow(coupling_qids, plan, worker)
-    return result
+    return _run_coupling_parallel_flow(coupling_qids, plan, worker)
