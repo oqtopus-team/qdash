@@ -69,7 +69,6 @@ CONFIG_TEMPLATES_DIR = "domain/qubex-config"
 # Files that name the system and are rewritten for the new chip; every other
 # file in the source's config/ is hardware description and copied verbatim.
 _KEYED_FILES = frozenset({"chip.yaml", "system.yaml", "wiring.yaml"})
-_HARDWARE_FILES = ("box.yaml", "skew.yaml", "cable_delay.yaml", "external_devices.yaml")
 _SKIP_DIRS = RESERVED_CHIP_IDS
 
 # Qubex activates a qubit only when its readout and control frequencies resolve.

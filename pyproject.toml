@@ -57,6 +57,7 @@ lint.select = [
     "RUF", # ruff-specific rules
     "S",   # flake8-bandit (security)
     "PGH003",  # blanket-type-ignore
+    "PLR0124", # comparison-with-itself (also GitHub Code Quality py/comparison-of-identical-expressions)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)

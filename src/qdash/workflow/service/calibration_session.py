@@ -37,7 +37,6 @@ itself, so the flow does not pass it on.
 from __future__ import annotations
 
 import copy
-import logging
 from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
@@ -49,7 +48,6 @@ from qdash.workflow.service.context import CalibContext
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-logger = logging.getLogger(__name__)
 
 __all__ = ["CalibrationSession"]
 
