@@ -43,7 +43,7 @@ See [API Integration](./api-integration.md) for project-specific keys and reques
 | Shareable filters | `nuqs` URL-state hooks |
 | Authentication, project, theme | Context |
 | Local interaction | React state or a focused hook |
-| Multi-field forms | React Hook Form and Zod |
+| Multi-field forms | [React Hook Form and Zod](./guidelines.md#build-multi-field-forms-with-react-hook-form-and-zod) |
 
 Use `useProject()` rather than reading browser storage. Keep server records out of duplicate
 context state.
