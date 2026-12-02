@@ -72,8 +72,6 @@ def merge_properties(
                 field == "x180_gate_fidelity" and value > 1.0
             ):
                 update_if_different(field, qid, None)
-            # elif field == "qubit_frequency":
-            #     continue
             else:
                 update_if_different(field, qid, value)
     for cid, coupling in chip_props.couplings.items():

@@ -27,7 +27,6 @@ Migration:
 from __future__ import annotations
 
 import copy
-import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
@@ -48,7 +47,6 @@ if TYPE_CHECKING:
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
-logger = logging.getLogger(__name__)
 
 __all__ = [
     "CalibService",

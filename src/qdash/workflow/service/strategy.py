@@ -188,9 +188,6 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
         if not all_qids:
             return {}
 
-        # Deduplicate while preserving order
-        all_qids = list(dict.fromkeys(all_qids))
-
         # Workers borrow the Execution owned by the pipeline step.
         worker = session.worker_spec()
 

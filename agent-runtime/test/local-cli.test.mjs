@@ -411,6 +411,50 @@ test("relayStdin forwards input that starts within the grace period to EOF", asy
   assert.equal(idle, false);
 });
 
+function countedRelay(graceMs) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const state = { ends: 0, idle: 0 };
+  const end = output.end.bind(output);
+  output.end = (...args) => {
+    state.ends += 1;
+    return end(...args);
+  };
+  relayStdin(input, output, graceMs, () => {
+    state.idle += 1;
+  });
+  return { input, output, state };
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("relayStdin ends pi's stdin once when the input fails before the grace period", async () => {
+  const { input, state } = countedRelay(50);
+  input.emit("error", new Error("stdin broke"));
+  input.emit("error", new Error("again"));
+  assert.equal(state.ends, 1);
+  await delay(100);
+  assert.deepEqual(state, { ends: 1, idle: 0 });
+});
+
+test("relayStdin ignores an input error after the idle timeout ended pi's stdin", async () => {
+  const { input, state } = countedRelay(20);
+  await delay(60);
+  assert.deepEqual(state, { ends: 1, idle: 1 });
+  input.emit("error", new Error("stdin broke"));
+  assert.deepEqual(state, { ends: 1, idle: 1 });
+});
+
+test("relayStdin ignores an input error after the input ended", async () => {
+  const { input, output, state } = countedRelay(1_000);
+  output.resume();
+  input.end("abc");
+  await delay(20);
+  assert.equal(state.ends, 1);
+  input.emit("error", new Error("late"));
+  assert.deepEqual(state, { ends: 1, idle: 0 });
+});
+
 test("forwardSignals passes stop signals to pi and exitStatus reports them", () => {
   const sent = [];
   const target = new EventEmitter();

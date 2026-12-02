@@ -101,7 +101,9 @@ class FakeRunner:
                 runner = Runner(conn)
                 self.request = runner.read()
                 self.play(runner)
-        except BaseException as exc:  # surfaced by join()
+        except BaseException as exc:
+            # pytest.fail() raises a BaseException subclass; join() re-raises it
+            # in the test thread instead of letting it die with this thread.
             self.error = exc
 
     def join(self) -> None:

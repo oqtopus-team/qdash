@@ -166,7 +166,6 @@ class Check2QGateCoherenceLimit(QubexTask):
             annotation_position="top right",
         )
 
-        _ctrl, _tgt = qid.split("-")
         fig.update_layout(
             title=(
                 f"2Q Gate Coherence Limit - {qid}"

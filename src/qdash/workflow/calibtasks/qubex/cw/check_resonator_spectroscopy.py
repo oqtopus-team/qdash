@@ -20,7 +20,6 @@ from qdash.analysis.spectroscopy import (
     estimate_resonator_frequency_from_figure,
     guess_sorted_slots_for_partial_mux,
     peak_positions_from_assignment_order,
-    qid_for_sorted_slot,
     remove_known_false_spikes_from_figure,
 )
 from qdash.common.units import Unit
@@ -49,8 +48,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 0.0
 
 _guess_sorted_slots_for_partial_mux = guess_sorted_slots_for_partial_mux
-_qid_for_sorted_slot = qid_for_sorted_slot
-_peak_positions_from_assignment_order = peak_positions_from_assignment_order
 
 
 class CheckResonatorSpectroscopy(QubexTask):

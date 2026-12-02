@@ -1136,8 +1136,12 @@ class TestOwnedExecution:
         for name, mock in handlers.items():
             monkeypatch.setattr(session, name, mock)
 
-        with pytest.raises(type(exc)), session.owned_execution(["0"]):
-            raise exc
+        def abort():
+            with session.owned_execution(["0"]):
+                raise exc
+
+        with pytest.raises(type(exc)):
+            abort()
 
         for name, mock in handlers.items():
             assert mock.called is (name == handler)

@@ -142,7 +142,6 @@ async def test_delete_deployment_tolerates_a_missing_deployment() -> None:
 async def test_create_flow_run_forwards_context_separately_from_parameters():
     from unittest.mock import AsyncMock
 
-    client = _FakeClient()
     client = AsyncMock(spec=_FakeClient)
     client.create_flow_run_from_deployment = AsyncMock(
         return_value=type("Run", (), {"id": "run-1"})()

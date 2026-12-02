@@ -35,6 +35,21 @@ class _FallbackResult(dict):
         self.figure = figure
         self.figures = figures or {}
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _FallbackResult):
+            return NotImplemented
+        # The mapping content already reflects ``data``; figures live outside it.
+        return (
+            dict.__eq__(self, other)
+            and self.figure == other.figure
+            and self.figures == other.figures
+        )
+
+    def __ne__(self, other: object) -> bool:
+        # dict.__ne__ would ignore the figures that __eq__ compares.
+        equal = self.__eq__(other)
+        return equal if equal is NotImplemented else not equal
+
     def plot(self, *args: Any, **kwargs: Any) -> None:
         if self.figure is not None:
             _display_if_interactive(self.figure)

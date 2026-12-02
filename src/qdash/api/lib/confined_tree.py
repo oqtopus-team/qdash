@@ -78,7 +78,10 @@ class ConfinedTree:
     def __init__(self, anchor: Path, root_parts: tuple[str, ...] = ()) -> None:
         anchor_path = os.path.realpath(anchor)
         anchor_fd = os.open(anchor_path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-        self._fd = self._descend(anchor_fd, root_parts)
+        try:
+            self._fd = self._descend(anchor_fd, root_parts)
+        finally:
+            os.close(anchor_fd)
         self.root = Path(anchor_path, *root_parts)
 
     def close(self) -> None:
@@ -235,11 +238,15 @@ class ConfinedTree:
         return Path(relative).parts
 
     def _open_dir(self, parts: tuple[str, ...]) -> int:
-        return self._descend(os.open(os.curdir, _DIR_FLAGS, dir_fd=self._fd), parts)
+        return self._descend(self._fd, parts)
 
     @classmethod
-    def _descend(cls, fd: int, parts: tuple[str, ...]) -> int:
-        """Open ``parts`` below ``fd`` without following links; always consumes ``fd``."""
+    def _descend(cls, base_fd: int, parts: tuple[str, ...]) -> int:
+        """Open ``parts`` below ``base_fd`` without following links.
+
+        Returns a new descriptor; ``base_fd`` stays open and owned by the caller.
+        """
+        fd = os.open(os.curdir, _DIR_FLAGS, dir_fd=base_fd)
         try:
             for part in parts:
                 parent_fd, fd = fd, os.open(cls._check_part(part), _DIR_FLAGS, dir_fd=fd)
