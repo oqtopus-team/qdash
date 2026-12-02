@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from bunnet import SortDirection
 
-from qdash.common.units.metrics import convert_metric_value, merge_unit_average_buckets
+from qdash.common.units.metrics import (
+    can_convert_metric_unit,
+    convert_metric_value,
+    merge_unit_average_buckets,
+)
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -47,10 +51,19 @@ def _to_target(
     metric: str,
     target_units: "Mapping[str, Unit | None] | None",
 ) -> float | None:
-    """Convert a value recorded in ``unit`` to the metric's target unit, if one is given."""
+    """Convert a value recorded in ``unit`` to the metric's target unit, if one is given.
+
+    Returns ``None`` for a value labeled with a unit that cannot convert to the target, so
+    callers never select or pool it as if it were in the target unit. Unlabeled values are
+    assumed to already be in the target unit.
+    """
     if value is None or target_units is None:
         return value
-    return convert_metric_value(value, unit, target_units.get(metric))
+    target = target_units.get(metric)
+    labeled = isinstance(unit, str) and unit.strip() != ""
+    if target is not None and labeled and not can_convert_metric_unit(unit, target):
+        return None
+    return convert_metric_value(value, unit if labeled else None, target)
 
 
 def _build_start_at_filter(
@@ -714,8 +727,9 @@ class MongoTaskResultHistoryRepository:
             },
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": list(metric_keys)}}},
-            # Filter out null values before sorting
-            {"$match": {"metrics.v.value": {"$ne": None}}},
+            # Keep scalar numbers only. MongoDB sorts an array by its extreme element, so an
+            # array could win a unit group and push out every valid candidate in `$first`.
+            {"$match": {"$expr": {"$isNumber": "$metrics.v.value"}}},
             {"$sort": {"metrics.v.value": sort_direction}},
             {
                 "$group": {

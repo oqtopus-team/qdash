@@ -367,3 +367,104 @@ def test_average_metric_rejects_array_values_before_counting() -> None:
     # `$type: "number"` would match arrays holding numbers and inflate `$sum: 1`.
     assert numeric_filters == [{"$expr": {"$isNumber": "$metrics.v.value"}}]
     assert not any("metrics.v.value" in stage.get("$match", {}) for stage in pipeline[:group_index])
+
+
+def _seed_anharmonicity(*samples: tuple[Any, str | None]) -> None:
+    """Seed qid 0 with one run per ``(value, unit)`` sample, oldest first."""
+    for seq, (value, unit) in enumerate(samples, start=1):
+        metric: dict[str, Any] = {"value": value}
+        if unit is not None:
+            metric["unit"] = unit
+        _insert_task_result_row(
+            _seq=seq,
+            execution_id=f"exec-{seq}",
+            start_at=datetime(2026, 1, seq, tzinfo=timezone.utc),
+            output_parameters={"qubit_anharmonicity": metric},
+        )
+
+
+def test_latest_metric_in_an_incompatible_unit_is_omitted(init_db) -> None:
+    _seed_anharmonicity((-0.21, "GHz"), (-0.1, "s"))
+    repo = MongoTaskResultHistoryRepository()
+
+    converted = repo.aggregate_latest_metrics(
+        metric_keys={"qubit_anharmonicity"}, target_units=_TARGET_GHZ, **_COMMON
+    )
+    raw = repo.aggregate_latest_metrics(metric_keys={"qubit_anharmonicity"}, **_COMMON)
+
+    assert converted["qubit_anharmonicity"] == {}
+    assert raw["qubit_anharmonicity"]["0"]["value"] == -0.1
+
+
+@pytest.mark.parametrize("unit", [None, "  "])
+def test_latest_unlabeled_metric_is_kept_as_the_target_unit(init_db, unit: str | None) -> None:
+    _seed_anharmonicity((-0.22, unit))
+
+    latest = MongoTaskResultHistoryRepository().aggregate_latest_metrics(
+        metric_keys={"qubit_anharmonicity"}, target_units=_TARGET_GHZ, **_COMMON
+    )["qubit_anharmonicity"]["0"]
+
+    assert latest["value"] == pytest.approx(-0.22)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_value", "expected_task"),
+    [("maximize", -0.21, "task-1"), ("minimize", -0.22, "task-3")],
+)
+def test_best_metric_skips_incompatible_units_and_keeps_unlabeled_values(
+    init_db, mode: Literal["maximize", "minimize"], expected_value: float, expected_task: str
+) -> None:
+    # 5 s would win "maximize" if it were read as GHz.
+    _seed_anharmonicity((-0.21, "GHz"), (5.0, "s"), (-0.22, None))
+
+    best = MongoTaskResultHistoryRepository().aggregate_best_metrics(
+        metric_modes={"qubit_anharmonicity": mode}, target_units=_TARGET_GHZ, **_COMMON
+    )["qubit_anharmonicity"]["0"]
+
+    assert best["value"] == pytest.approx(expected_value)
+    assert best["task_id"] == expected_task
+
+
+def test_best_metric_ignores_array_values(init_db) -> None:
+    _seed_anharmonicity((-0.21, "GHz"), ([999.0], "GHz"))
+
+    best = MongoTaskResultHistoryRepository().aggregate_best_metrics(
+        metric_modes={"qubit_anharmonicity": "maximize"}, target_units=_TARGET_GHZ, **_COMMON
+    )["qubit_anharmonicity"]["0"]
+
+    assert (best["value"], best["task_id"]) == (pytest.approx(-0.21), "task-1")
+
+
+def test_best_metric_filters_scalar_numbers_before_sorting_and_grouping() -> None:
+    pipelines: list[list[dict[str, Any]]] = []
+
+    def record(pipeline: list[dict[str, Any]]) -> MagicMock:
+        pipelines.append(pipeline)
+        query = MagicMock()
+        query.run.return_value = []
+        return query
+
+    with patch.object(TaskResultHistoryDocument, "aggregate", side_effect=record):
+        MongoTaskResultHistoryRepository().aggregate_best_metrics(
+            metric_modes={"qubit_anharmonicity": "maximize"}, **_COMMON
+        )
+
+    stages = [next(iter(stage)) for stage in pipelines[0]]
+    numeric = pipelines[0].index({"$match": {"$expr": {"$isNumber": "$metrics.v.value"}}})
+    assert numeric < stages.index("$sort") < stages.index("$group")
+
+
+def test_average_metric_skips_incompatible_unit_buckets() -> None:
+    average, _ = _average_with_buckets(
+        [_bucket_doc([-0.21], "GHz"), _bucket_doc([-5.0, -6.0], "s"), _bucket_doc([-0.23], None)],
+        _TARGET_GHZ,
+    )
+
+    assert average["value"] == pytest.approx(-0.22)
+    assert average["stddev"] == pytest.approx(statistics.stdev([-0.21, -0.23]))
+
+
+def test_average_metric_without_target_units_keeps_every_bucket() -> None:
+    average, _ = _average_with_buckets([_bucket_doc([-0.2], "GHz"), _bucket_doc([-0.4], "s")], None)
+
+    assert average["value"] == pytest.approx(-0.3)
