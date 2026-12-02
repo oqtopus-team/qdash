@@ -32,11 +32,14 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import FunctionType, MappingProxyType
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pint
 
 from qdash.common.units import pint_unit_name
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime import types as rt
 
 units: Any = pint.UnitRegistry()
 """Shared pint unit registry; use ``units.us`` or ``Quantity(value, unit)``."""
@@ -238,7 +241,7 @@ class Parameter:
             raise ValueError(f"Invalid {self.kind} parameter value: {value!r}")
         return int(value) if self.kind == "integer" else value
 
-    def metadata(self) -> dict[str, Any]:
+    def metadata(self) -> rt.ParameterMetadataDict:
         """Default, kind and constraints for building an input form."""
         return {
             "default": self.default,
@@ -489,7 +492,7 @@ class Legend:
         """
         return cls("continuous", tuple(tuple(stop) for stop in stops))
 
-    def serialize(self, declared: str, output: str) -> dict[str, Any]:
+    def serialize(self, declared: str, output: str) -> rt.SerializedLegendDict:
         """Return the legend for display, converting continuous stops to ``output``."""
         if self.kind == "categorical":
             return {
@@ -497,7 +500,7 @@ class Legend:
                 "items": [{"color": color(c), "label": label} for c, label in self.entries],
                 "stops": [],
             }
-        stops = []
+        stops: list[rt.LegendStopDict] = []
         previous = -math.inf
         for value, shade in self.entries:
             converted = float(Quantity(value, unit_name(declared)).to(unit_name(output)).magnitude)
@@ -521,7 +524,7 @@ class Topology:
         positions: Normalized qubit ID → ``(row, col)``.
     """
 
-    def __init__(self, raw: dict[str, Any]) -> None:
+    def __init__(self, raw: rt.TopologyPayloadDict) -> None:
         self.raw = raw
         self.positions: dict[str, tuple[int, int]] = {
             qid(key): (int(value["row"]), int(value["col"]))
@@ -592,7 +595,7 @@ class Measurement:
     task_id: str | None
     execution_id: str | None
     excluded: bool
-    raw: dict[str, Any] = field(repr=False)
+    raw: rt.HistoryRecordDict = field(repr=False)
 
 
 class AnalysisContext:
@@ -618,42 +621,48 @@ class AnalysisContext:
         if start > end:
             raise ValueError("Start must be before end")
         self._broker = broker
+        self._call: rt.BrokerCall = self._request
         self.chip_id, self.start, self.end = chip_id, start, end
         self.params: MappingProxyType[str, Any] = MappingProxyType(dict(params or {}))
-        self._cache: dict[str, Any] = {}
+        self._catalog: rt.MetricsCatalogDict | None = None
+        self._topology: Topology | None = None
+        self._latest_values: dict[tuple[rt.MetricKind, str], rt.LatestMetricDict] = {}
+        self._history: dict[str, list[rt.HistoryRecordDict]] = {}
+        # Whatever ``record`` was given: scripts may add their own detail keys, and the
+        # worker normalizes each entry when it serializes the cell.
         self.references: list[dict[str, Any]] = []
         self.data = MetricStore(self)
         self.notices: list[str] = []
 
-    def _call(self, op: str, **args: Any) -> Any:
+    def _request(self, op: rt.BrokerOp, **args: str) -> Any:
         return self._broker(op, args)
 
     @property
-    def catalog(self) -> dict[str, dict[str, Any]]:
+    def catalog(self) -> rt.MetricsCatalogDict:
         """``{"qubit_metrics": {...}, "coupling_metrics": {...}}`` with title/unit/scale."""
-        if "catalog" not in self._cache:
-            self._cache["catalog"] = self._call("metrics_config")
-        return self._cache["catalog"]
+        if self._catalog is None:
+            self._catalog = self._call("metrics_config")
+        return self._catalog
 
     @property
-    def config(self) -> dict[str, Any]:
+    def config(self) -> dict[str, rt.MetricCatalogEntryDict]:
         """Qubit metric catalog entries (playground compatibility)."""
         return self.catalog.get("qubit_metrics", {})
 
     @property
     def topology(self) -> Topology:
         """Topology of the evaluated chip."""
-        if "topology" not in self._cache:
-            self._cache["topology"] = Topology(self._call("topology"))
-        return cast("Topology", self._cache["topology"])
+        if self._topology is None:
+            self._topology = Topology(self._call("topology"))
+        return self._topology
 
-    def _latest(self, kind: str, metric: str) -> dict[str, Any]:
-        key = f"latest:{kind}:{metric}"
-        if key not in self._cache:
-            self._cache[key] = self._call("latest", kind=kind, metric=metric)
-        return self._cache[key]
+    def _latest(self, kind: rt.MetricKind, metric: str) -> rt.LatestMetricDict:
+        key = (kind, metric)
+        if key not in self._latest_values:
+            self._latest_values[key] = self._call("latest", kind=kind, metric=metric)
+        return self._latest_values[key]
 
-    def metric_kind(self, metric: str) -> str:
+    def metric_kind(self, metric: str) -> rt.MetricKind:
         """``"qubit"`` or ``"coupling"`` for a catalog metric.
 
         Raises:
@@ -730,7 +739,7 @@ class MetricStore:
 class MetricTargets:
     """``ctx.data[metric_name]``: select a qubit or a directed coupling."""
 
-    def __init__(self, ctx: AnalysisContext, metric: str, kind: str) -> None:
+    def __init__(self, ctx: AnalysisContext, metric: str, kind: rt.MetricKind) -> None:
         self.ctx, self.metric, self.kind = ctx, metric, kind
 
     def __getitem__(self, target: str | int | QubitPair) -> MetricSeries:
@@ -757,14 +766,14 @@ class MetricSeries:
     Units and the catalog scale are applied here; do not apply the scale again.
     """
 
-    def __init__(self, ctx: AnalysisContext, metric: str, kind: str, target: str) -> None:
+    def __init__(self, ctx: AnalysisContext, metric: str, kind: rt.MetricKind, target: str) -> None:
         self.ctx, self.metric, self.kind, self.target = ctx, metric, kind, target
 
     @property
     def _label(self) -> str:
         return f"Q{self.target}" if self.kind == "qubit" else self.target
 
-    def _config(self) -> dict[str, Any]:
+    def _config(self) -> rt.MetricCatalogEntryDict:
         section = "qubit_metrics" if self.kind == "qubit" else "coupling_metrics"
         return self.ctx.catalog[section][self.metric]
 
@@ -849,7 +858,7 @@ class MetricSeries:
         if lower > upper:
             raise ValueError("Start must be before end")
         key = f"history:{self.kind}:{self.metric}:{self.target}:{lower.isoformat()}:{upper.isoformat()}"
-        if key not in self.ctx._cache:
+        if key not in self.ctx._history:
             answer = self.ctx._call(
                 "history",
                 kind=self.kind,
@@ -865,9 +874,9 @@ class MetricSeries:
                 )
                 if notice not in self.ctx.notices:
                     self.ctx.notices.append(notice)
-            self.ctx._cache[key] = answer.get("records", [])
+            self.ctx._history[key] = answer.get("records", [])
         records: list[Measurement] = []
-        for raw in self.ctx._cache[key]:
+        for raw in self.ctx._history[key]:
             excluded = bool(raw.get("excluded", False))
             if excluded and not include_excluded:
                 continue
@@ -918,7 +927,7 @@ class Metric:
     legend: LegendSpec = None
     result: MetricResultKind = "scalar"
 
-    def metadata(self) -> dict[str, Any]:
+    def metadata(self) -> rt.CatalogMetricDict:
         """Catalog entry stored with a script revision."""
         return {
             "id": self.id,

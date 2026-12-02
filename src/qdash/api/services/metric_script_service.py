@@ -64,6 +64,7 @@ from qdash.dbmodel.metric_script import MetricScriptDocument
 
 if TYPE_CHECKING:
     from qdash.api.lib.project import ProjectContext
+    from qdash.api.metric_runtime.types import MetricCatalogEntryDict, TopologyPayloadDict
     from qdash.api.services.metrics_service import MetricsService
     from qdash.repository.chip import MongoChipRepository
     from qdash.repository.dashboard import MongoDashboardRepository
@@ -220,7 +221,9 @@ def normalize_targets(metric: MetricInfo | None, targets: list[str] | None) -> l
     return keys
 
 
-def check_targets_on_chip(metric: MetricInfo, keys: list[str], topology: dict[str, Any]) -> None:
+def check_targets_on_chip(
+    metric: MetricInfo, keys: list[str], topology: TopologyPayloadDict
+) -> None:
     """Check that every selected qubit is on the chip and every pair is coupled at its hops.
 
     Raises:
@@ -359,7 +362,7 @@ class MetricScriptService:
     def catalog() -> MetricScriptCatalogResponse:
         data = metrics_catalog()
 
-        def entries(section: dict[str, dict[str, Any]]) -> list[MetricCatalogEntry]:
+        def entries(section: dict[str, MetricCatalogEntryDict]) -> list[MetricCatalogEntry]:
             return [MetricCatalogEntry(name=name, **meta) for name, meta in section.items()]
 
         return MetricScriptCatalogResponse(
@@ -632,7 +635,7 @@ class MetricScriptService:
 
     # -- evaluation --------------------------------------------------------
 
-    def _topology(self, project_id: str, chip_id: str) -> dict[str, Any]:
+    def _topology(self, project_id: str, chip_id: str) -> TopologyPayloadDict:
         chip = self._chips.find_one_document({"project_id": project_id, "chip_id": chip_id})
         if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip '{chip_id}' not found")

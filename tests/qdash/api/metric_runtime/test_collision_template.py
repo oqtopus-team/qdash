@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -19,6 +19,9 @@ from qdash.api.metric_runtime import executor, sdk, worker
 from qdash.api.metric_runtime.executor import RuntimeSettings
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import ScalarCellDict, SerializedCellDict
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
 # this module's tests on one worker.
@@ -67,7 +70,7 @@ def evaluate(definitions):
         target: str | sdk.QubitPair,
         broker: FakeBroker | None = None,
         params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> ScalarCellDict:
         definition = definitions[kind]
         effective = sdk.resolve_parameters(definition.parameters, params)
         ctx = sdk.AnalysisContext(broker or fixture_broker(), "chip-1", START, END, effective)
@@ -268,7 +271,7 @@ def test_resolve_params_validates_names_and_ranges(definitions):
 def test_whole_chip_through_the_real_worker(evaluate):
     settings = RuntimeSettings(mode="local", timeout_seconds=60)
 
-    def run(kind: str) -> dict[str, dict[str, Any]]:
+    def run(kind: str) -> dict[str, SerializedCellDict]:
         outcome = executor.evaluate(
             source=TEMPLATES["collision"].source,
             metric_id=kind,
@@ -279,7 +282,9 @@ def test_whole_chip_through_the_real_worker(evaluate):
             broker=fixture_broker(),
             settings=settings,
         )
-        assert outcome.result["legend"]["kind"] == "categorical"
+        legend = outcome.result["legend"]
+        assert legend is not None
+        assert legend["kind"] == "categorical"
         return {cell["key"]: cell for cell in outcome.result["cells"]}
 
     qubits = run("Type0A")

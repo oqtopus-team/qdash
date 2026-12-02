@@ -56,10 +56,32 @@ import sys
 import types
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from qdash.api.metric_runtime import sdk
 from qdash.api.metric_runtime.policy import diagnostic, error_message
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from qdash.api.metric_runtime.types import (
+        AssessmentCheckDict,
+        CatalogRequestDict,
+        CatalogResultDict,
+        CellBaseDict,
+        EvaluateRequestDict,
+        EvaluationResultDict,
+        ReferenceDict,
+        ScalarCellDict,
+        SerializedAssessmentDict,
+        SerializedCellDict,
+        SerializedLegendDict,
+        SerializedSeriesPointDict,
+        SeriesCellDict,
+        WorkerReplyDict,
+        WorkerRequestDict,
+        WorkerResultDict,
+    )
 
 LOG_LIMIT = 16 * 1024
 FILE_SIZE_LIMIT = 1024 * 1024
@@ -103,7 +125,7 @@ class Channel:
     def __init__(self, output: IO[str], answers: IO[str]) -> None:
         self._output, self._answers = output, answers
 
-    def send(self, prefix: str, payload: dict[str, Any]) -> None:
+    def send(self, prefix: str, payload: Mapping[str, object]) -> None:
         self._output.write(f"{prefix} {json.dumps(payload, allow_nan=False)}\n")
         self._output.flush()
 
@@ -221,7 +243,7 @@ def _check_value(value: Any) -> float | str | None:
         return str(value)[:MAX_TEXT]
 
 
-def serialize_assessment(assessment: Any) -> tuple[str | None, dict[str, Any] | None]:
+def serialize_assessment(assessment: Any) -> tuple[str | None, SerializedAssessmentDict | None]:
     """Return ``(label, {checks, estimates, count})`` from a CellResult assessment.
 
     Raises:
@@ -234,7 +256,7 @@ def serialize_assessment(assessment: Any) -> tuple[str | None, dict[str, Any] | 
     label = assessment.get("label")
     if label is not None and not isinstance(label, str):
         raise ValueError("assessment['label'] must be a string")
-    checks = []
+    checks: list[AssessmentCheckDict] = []
     for item in list(assessment.get("checks") or [])[:MAX_CHECKS]:
         if not isinstance(item, (tuple, list)) or len(item) != 2:
             raise ValueError("assessment['checks'] must contain (label, value) pairs")
@@ -249,7 +271,7 @@ def serialize_assessment(assessment: Any) -> tuple[str | None, dict[str, Any] | 
     )
 
 
-def _reference(raw: dict[str, Any]) -> dict[str, Any]:
+def _reference(raw: dict[str, Any]) -> ReferenceDict:
     return {
         "metric": str(raw.get("metric", "")),
         "target": str(raw.get("target", "")),
@@ -261,7 +283,7 @@ def _reference(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _cell_base(target: str | sdk.QubitPair) -> dict[str, Any]:
+def _cell_base(target: str | sdk.QubitPair) -> CellBaseDict:
     if isinstance(target, sdk.QubitPair):
         return {
             "key": f"{target.source}>{target.target}",
@@ -298,7 +320,9 @@ def _series_time(value: Any, what: str, ctx: sdk.AnalysisContext) -> datetime:
     return moment
 
 
-def serialize_series(points: Any, unit: str, ctx: sdk.AnalysisContext) -> list[dict[str, Any]]:
+def serialize_series(
+    points: Any, unit: str, ctx: sdk.AnalysisContext
+) -> list[SerializedSeriesPointDict]:
     """Check the points of a :class:`~sdk.SeriesResult` and return them as JSON objects.
 
     Nothing is sorted, resampled, clipped or dropped: a point that breaks a rule raises, and
@@ -314,7 +338,7 @@ def serialize_series(points: Any, unit: str, ctx: sdk.AnalysisContext) -> list[d
             f"The series has {len(points)} points, more than MAX_SERIES_POINTS = "
             f"{sdk.MAX_SERIES_POINTS}; use a coarser time bin or a shorter period"
         )
-    serialized: list[dict[str, Any]] = []
+    serialized: list[SerializedSeriesPointDict] = []
     previous = None
     for index, point in enumerate(points):
         where = f"points[{index}]"
@@ -384,9 +408,10 @@ def _reject_series_result(result: object) -> None:
 
 def evaluate_series_cell(
     definition: sdk.Metric, target: str | sdk.QubitPair, ctx: sdk.AnalysisContext
-) -> dict[str, Any]:
+) -> SeriesCellDict:
     """Evaluate one selected target of a series metric; never raises for script errors."""
-    cell: dict[str, Any] = {
+    # Key order is the order of the protocol JSON; the references are filled in last.
+    cell: SeriesCellDict = {
         **_cell_base(target),
         "status": "ok",
         "value": None,
@@ -396,12 +421,15 @@ def evaluate_series_cell(
         "diagnostic": None,
         "assessment": None,
         "series": None,
+        "references_truncated": False,
+        "references": [],
     }
     ctx.references = []
     try:
         result = definition.function(target, ctx)
         if result is None:
-            cell.update(status="empty", message="Function returned None")
+            cell["status"] = "empty"
+            cell["message"] = "Function returned None"
         else:
             result = _require_series_result(result)
             label = result.label
@@ -422,14 +450,14 @@ def evaluate_series_cell(
                     + ", ".join(f"{count} {name}" for name, count in gaps.items() if count)
                 )
     except sdk.MissingData as exc:
-        cell.update(status="missing", series=None, message=str(exc)[:MAX_TEXT])
+        cell["status"] = "missing"
+        cell["series"] = None
+        cell["message"] = str(exc)[:MAX_TEXT]
     except Exception as exc:
-        cell.update(
-            status="error",
-            series=None,
-            message=error_message(exc)[:MAX_TEXT],
-            diagnostic=diagnostic(exc),
-        )
+        cell["status"] = "error"
+        cell["series"] = None
+        cell["message"] = error_message(exc)[:MAX_TEXT]
+        cell["diagnostic"] = diagnostic(exc)
     references = [_reference(ref) for ref in ctx.references]
     cell["references_truncated"] = len(references) > MAX_SERIES_REFERENCES
     cell["references"] = references[-MAX_SERIES_REFERENCES:]
@@ -461,7 +489,7 @@ def check_series_period(start: datetime, end: datetime) -> None:
         raise ValueError(message)
 
 
-def encoded_size(value: Any) -> int:
+def encoded_size(value: object) -> int:
     """Bytes ``value`` takes on the protocol stream, encoded exactly as :meth:`Channel.send`.
 
     The protocol JSON escapes non-ASCII text, so the encoded string is ASCII and its length
@@ -542,9 +570,9 @@ def select_targets(
 
 def evaluate_cell(
     definition: sdk.Metric, target: str | sdk.QubitPair, ctx: sdk.AnalysisContext
-) -> dict[str, Any]:
+) -> ScalarCellDict:
     """Evaluate one target; never raises for script errors."""
-    cell: dict[str, Any] = {
+    cell: ScalarCellDict = {
         **_cell_base(target),
         "status": "ok",
         "value": None,
@@ -553,6 +581,7 @@ def evaluate_cell(
         "message": None,
         "diagnostic": None,
         "assessment": None,
+        "references": [],
     }
     ctx.references = []
     try:
@@ -571,15 +600,15 @@ def evaluate_cell(
         else:
             cell["value"] = _number_in_unit(result, definition.unit)
     except sdk.MissingData as exc:
-        cell.update(status="missing", value=None, message=str(exc)[:MAX_TEXT])
+        cell["status"] = "missing"
+        cell["value"] = None
+        cell["message"] = str(exc)[:MAX_TEXT]
     except Exception as exc:
-        cell.update(
-            status="error",
-            value=None,
-            color=None,
-            message=error_message(exc)[:MAX_TEXT],
-            diagnostic=diagnostic(exc),
-        )
+        cell["status"] = "error"
+        cell["value"] = None
+        cell["color"] = None
+        cell["message"] = error_message(exc)[:MAX_TEXT]
+        cell["diagnostic"] = diagnostic(exc)
     cell["references"] = [_reference(ref) for ref in ctx.references]
     return cell
 
@@ -589,13 +618,13 @@ def evaluate_cell(
 # ---------------------------------------------------------------------------
 
 
-def catalog(request: dict[str, Any]) -> dict[str, Any]:
+def catalog(request: CatalogRequestDict) -> CatalogResultDict:
     """Compile the script and return its metric metadata."""
     definitions = sdk.load_source(request["source"])
     return {"metrics": [definition.metadata() for definition in definitions.values()]}
 
 
-def evaluate(request: dict[str, Any], channel: Channel) -> dict[str, Any]:
+def evaluate(request: EvaluateRequestDict, channel: Channel) -> EvaluationResultDict:
     """Evaluate one metric over every qubit or directed pair of the chip."""
     definitions = sdk.load_source(request["source"])
     metric_id = request["metric_id"]
@@ -618,7 +647,7 @@ def evaluate(request: dict[str, Any], channel: Channel) -> dict[str, Any]:
     requested = request.get("targets")
     if definition.result == "series":
         targets = select_targets(definition, topology, requested)
-        series_cells = []
+        series_cells: list[SerializedCellDict] = []
         total = 0
         size = 0
         for target in targets:
@@ -641,7 +670,7 @@ def evaluate(request: dict[str, Any], channel: Channel) -> dict[str, Any]:
             "cells": series_cells,
             "notices": list(ctx.notices),
         }
-    if requested:
+    if bool(requested):
         raise ValueError(
             f"targets apply only to series metrics; '{definition.id}' is evaluated for every "
             "qubit or pair of the chip"
@@ -650,13 +679,13 @@ def evaluate(request: dict[str, Any], channel: Channel) -> dict[str, Any]:
         targets = list(topology.pairs(definition.hops))
     else:
         targets = list(topology.qubits)
-    legend = None
+    legend: SerializedLegendDict | None = None
     if definition.legend is not None:
         declared = definition.legend(ctx) if callable(definition.legend) else definition.legend
         if not isinstance(declared, sdk.Legend):
             raise ValueError("The legend function must return a Legend")
         legend = declared.serialize(definition.unit, definition.unit)
-    cells = [evaluate_cell(definition, target, ctx) for target in targets]
+    cells: list[SerializedCellDict] = [evaluate_cell(definition, target, ctx) for target in targets]
     return {
         "metric": definition.metadata(),
         "params": effective,
@@ -666,13 +695,14 @@ def evaluate(request: dict[str, Any], channel: Channel) -> dict[str, Any]:
     }
 
 
-def execute(request: dict[str, Any], channel: Channel) -> dict[str, Any]:
+def execute(request: WorkerRequestDict, channel: Channel) -> WorkerResultDict:
     """Run one request; raises on script-level failures."""
-    if request.get("mode") == "catalog":
+    # The request is the parent's unvalidated JSON line: report a missing mode by name.
+    if request.get("mode") not in ("catalog", "evaluate"):
+        raise ValueError(f"Unknown worker mode: {request.get('mode')!r}")
+    if request["mode"] == "catalog":
         return catalog(request)
-    if request.get("mode") == "evaluate":
-        return evaluate(request, channel)
-    raise ValueError(f"Unknown worker mode: {request.get('mode')!r}")
+    return evaluate(request, channel)
 
 
 def _private_streams() -> tuple[IO[str], IO[str]]:
@@ -695,7 +725,7 @@ def main() -> None:
     output, answers = _private_streams()
     channel = Channel(output, answers)
     log = BoundedLog()
-    payload: dict[str, Any]
+    payload: WorkerReplyDict
     try:
         request = json.loads(answers.readline())
         install_public_module()
@@ -710,7 +740,13 @@ def main() -> None:
         sys.stdin = Path(os.devnull).open()  # noqa: SIM115 - scripts never read stdin
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
             result = execute(request, channel)
-        payload = {"ok": True, "result": result, "skipped_limits": skipped}
+        payload = {
+            "ok": True,
+            "result": result,
+            "skipped_limits": skipped,
+            "log": log.getvalue(),
+            "log_truncated": log.truncated,
+        }
     except BaseException as exc:
         # A script may raise SystemExit or KeyboardInterrupt (``sys.exit()``,
         # ``exit()``); the worker still has to report a result to the parent.
@@ -718,9 +754,9 @@ def main() -> None:
             "ok": False,
             "error": error_message(exc)[:MAX_TEXT],
             "diagnostics": [diagnostic(exc)],
+            "log": log.getvalue(),
+            "log_truncated": log.truncated,
         }
-    payload["log"] = log.getvalue()
-    payload["log_truncated"] = log.truncated
     try:
         channel.send("RESULT", payload)
     except ValueError:

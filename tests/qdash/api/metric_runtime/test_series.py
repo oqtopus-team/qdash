@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -16,6 +16,9 @@ from qdash.api.metric_runtime.template_library import TEMPLATES
 from qdash.datamodel import metric_script as models
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
 
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import TopologyPayloadDict
+
 FAST = RuntimeSettings(mode="local", timeout_seconds=30)
 # Thursday 2026-11-12 06:00 UTC .. Friday 2026-11-20 18:00 UTC.
 START = datetime(2026, 11, 12, 6, tzinfo=UTC)
@@ -23,7 +26,7 @@ END = datetime(2026, 11, 20, 18, tzinfo=UTC)
 TREND = TEMPLATES["zx90_daily_trend"].source
 
 
-def line_topology() -> dict[str, Any]:
+def line_topology() -> TopologyPayloadDict:
     return grid_topology([0, 1, 2, 3], [[0, 1], [1, 2], [2, 3]])
 
 
