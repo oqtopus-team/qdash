@@ -314,6 +314,7 @@ def unit_updater(tmp_path, monkeypatch):
                     "t1": "t1.yaml",
                     "dispersive_shift": "dispersive_shift.yaml",
                     "readout_amplitude": "readout_amplitude.yaml",
+                    "qubit_anharmonicity": "qubit_anharmonicity.yaml",
                 },
             }
         },
@@ -364,6 +365,19 @@ def test_frequency_is_written_in_ghz_when_file_has_no_unit(unit_updater, tmp_pat
 
     assert _load(tmp_path / "dispersive_shift.yaml")["data"]["Q04"] == pytest.approx(-0.0015)
     assert unit_updater.verify("4", {"dispersive_shift": shift}) == {"dispersive_shift.yaml"}
+
+
+@pytest.mark.parametrize(
+    "anharmonicity",
+    [ParameterModel(value=-330.0, unit="MHz"), ParameterModel(value=-0.33, unit="GHz")],
+)
+def test_mhz_and_legacy_ghz_anharmonicity_are_written_in_ghz(unit_updater, tmp_path, anharmonicity):
+    params = {"qubit_anharmonicity": anharmonicity}
+
+    unit_updater.update("4", params)
+
+    assert _load(tmp_path / "qubit_anharmonicity.yaml")["data"]["Q04"] == pytest.approx(-0.33)
+    assert unit_updater.verify("4", params) == {"qubit_anharmonicity.yaml"}
 
 
 def test_frequency_keeps_declared_file_unit(unit_updater, tmp_path):

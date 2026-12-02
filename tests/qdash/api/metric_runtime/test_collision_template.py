@@ -38,16 +38,17 @@ def fixture_broker() -> FakeBroker:
         topology=grid_topology(
             list(range(24, 29)), COUPLINGS, muxes={"6": [24, 25, 26, 27], "7": [28]}
         ),
+        # Raw API units from metrics.yaml: anharmonicity and coupling strength are in MHz.
         latest={
             "qubit": {
                 "qubit_frequency": {"24": 7.0, "25": 7.5, "26": 7.7, "27": 7.2, "28": 8.0},
-                "qubit_anharmonicity": dict.fromkeys(qubits, -0.3),
+                "qubit_anharmonicity": dict.fromkeys(qubits, -300.0),
                 "resonator_frequency": dict.fromkeys(qubits, 8.3),
                 "t1": dict.fromkeys(qubits, 50.0),
                 "t2_echo": dict.fromkeys(qubits, 40.0),
             },
             "coupling": {
-                "qubit_qubit_coupling_strength": {f"{c}-{t}": 0.008 for c, t in COUPLINGS},
+                "qubit_qubit_coupling_strength": {f"{c}-{t}": 8.0 for c, t in COUPLINGS},
             },
         },
     )
@@ -208,7 +209,7 @@ def test_notes_deduplicated_and_preserved_when_unevaluated(evaluate):
     broker.latest["coupling"] = {}
     cell = evaluate("Type2B", Pair("24", "25", 1), broker)
     assert sum(n.startswith("Default coupling") for n in estimates(cell)) == 1
-    broker.latest["qubit"]["qubit_anharmonicity"]["24"] = 0.5
+    broker.latest["qubit"]["qubit_anharmonicity"]["24"] = 500.0
     cell = evaluate("Type2A", Pair("24", "25", 1), broker)
     assert cell["value"] is None
     assert any(n.startswith("Default coupling") for n in estimates(cell))
@@ -218,7 +219,7 @@ def test_notes_deduplicated_and_preserved_when_unevaluated(evaluate):
 def test_overflowing_drive_is_unevaluated(evaluate):
     broker = fixture_broker()
     # A vanishing measured coupling makes the estimated CR drive overflow when squared.
-    broker.latest["coupling"]["qubit_qubit_coupling_strength"]["24-25"] = 1e-197
+    broker.latest["coupling"]["qubit_qubit_coupling_strength"]["24-25"] = 1e-194
     cell = evaluate("Type2A", Pair("24", "25", 1), broker)
     assert cell["value"] is None
     assert cell["color"] == GRAY

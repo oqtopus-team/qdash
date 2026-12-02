@@ -24,8 +24,9 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.common.config.metrics import load_metrics_config
+from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
+from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
 from qdash.datamodel.note import NoteModel
 from qdash.dbmodel.chip import ChipDocument
@@ -771,7 +772,12 @@ class ChipService:
         metrics_config = load_metrics_config()
         metric_keys = list(metrics_config.qubit_metrics.keys())
 
-        summary = self._chip_repo.aggregate_metrics_summary(project_id, chip_id, metric_keys)
+        summary = self._chip_repo.aggregate_metrics_summary(
+            project_id,
+            chip_id,
+            metric_keys,
+            target_units=metric_storage_units(metrics_config.qubit_metrics),
+        )
         if summary is None:
             return None
         return MetricsSummaryResponse(
@@ -802,13 +808,18 @@ class ChipService:
             Metric values keyed by qubit/coupling ID
 
         """
-        is_coupling = metric in load_metrics_config().coupling_metrics
+        config = load_metrics_config()
+        is_coupling = metric in config.coupling_metrics
+        metadata = (config.coupling_metrics if is_coupling else config.qubit_metrics).get(metric)
 
         result = self._chip_repo.aggregate_metric_heatmap(
             project_id=project_id,
             chip_id=chip_id,
             metric=metric,
             is_coupling=is_coupling,
+            target_unit=(
+                resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
+            ),
         )
         if result is None:
             return None

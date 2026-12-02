@@ -15,6 +15,7 @@ from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+from qdash.workflow.calibtasks.qubex.output_units import from_ghz
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error
 from qdash.workflow.engine.backend.qubex import QubexBackend
 
@@ -80,13 +81,13 @@ class CheckJAZZ(QubexTask):
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
-        # Qubex reports zeta in GHz and reads it back from props.yaml in GHz.
-        self.output_parameters["static_zz_interaction"].value = zeta
+        # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
+        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
         figure = data.get("fig")
         return PostProcessResult(
             output_parameters=self.attach_execution_id(execution_id),
             figures=[figure] if figure is not None else [],
-            validation_error=finite_value_error(data.get("zeta"), "static_zz_interaction"),
+            validation_error=finite_value_error(zeta, "static_zz_interaction"),
         )
 
     @override

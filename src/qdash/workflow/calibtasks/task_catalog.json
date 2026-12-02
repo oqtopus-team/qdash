@@ -1746,9 +1746,9 @@
       },
       {
         "class_name": "CheckAdaptiveEFChevron",
-        "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency.",
+        "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, stored in MHz.",
         "documentation": {
-          "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency.",
+          "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, stored in MHz.",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency, control_amplitude, readout_frequency, and readout_amplitude are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse."
@@ -3362,9 +3362,9 @@
       },
       {
         "class_name": "CheckCouplingStrength",
-        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative ZZ formula.",
+        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
         "documentation": {
-          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative ZZ formula.",
+          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
           "prerequisites": [
             "The first qid is the measured qubit and the second the spectator.",
             "Both qubits have Rabi parameters, control_frequency, hpi_amplitude, hpi_duration, readout_frequency, and readout_amplitude stored.",
@@ -3424,7 +3424,7 @@
             "parameter_name": "qubit_anharmonicity",
             "qid_role": "control",
             "resolution": "database_optional",
-            "unit": "GHz",
+            "unit": "MHz",
             "user_override": "forbidden"
           },
           "control_qubit_frequency": {
@@ -3594,7 +3594,7 @@
             "parameter_name": "qubit_anharmonicity",
             "qid_role": "target",
             "resolution": "database_optional",
-            "unit": "GHz",
+            "unit": "MHz",
             "user_override": "forbidden"
           },
           "target_qubit_frequency": {
