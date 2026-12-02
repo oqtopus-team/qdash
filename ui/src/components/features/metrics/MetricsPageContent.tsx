@@ -611,6 +611,7 @@ export function MetricsPageContent() {
                 title={currentMetricConfig.title}
                 metricKey={currentMetricConfig.key}
                 unit={currentMetricConfig.unit}
+                scale={currentMetricConfig.scale}
                 colorScale={gridColorScale}
                 gridSize={gridSize}
                 chipId={selectedChip}
@@ -625,6 +626,7 @@ export function MetricsPageContent() {
                 title={currentMetricConfig.title}
                 metricKey={currentMetricConfig.key}
                 unit={currentMetricConfig.unit}
+                scale={currentMetricConfig.scale}
                 colorScale={gridColorScale}
                 gridSize={gridSize}
                 chipId={selectedChip}
