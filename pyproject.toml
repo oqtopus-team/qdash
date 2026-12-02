@@ -73,6 +73,7 @@ lint.select = [
     "N",   # pep8-naming
     "ERA", # eradicate (commented-out code)
     "G",   # flake8-logging-format
+    "ANN", # flake8-annotations
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
@@ -84,6 +85,7 @@ lint.ignore = [
     "PT018",   # pytest-composite-assertion (readability preference)
     "N806",    # non-lowercase-variable-in-function (physics names such as T1, T2, X, Y, Z)
     "N818",    # error-suffix-on-exception-name (renaming existing exceptions would break callers)
+    "ANN401",  # any-type (Any is legitimate at unvalidated JSON, Mongo, and dynamic boundaries)
 ]
 
 [tool.ruff.lint.flake8-bugbear]
@@ -109,12 +111,14 @@ extend-immutable-calls = [
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type
 "clients/python/src/qdash/client/services/models.py" = ["TC003", "S105", "ERA001"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
+"src/qdash/api/metric_runtime/templates/*.py" = ["ANN"]  # User-script templates import only qdash_metrics
 "src/qdash/workflow/templates/**" = ["ERA001"]  # User-facing templates ship commented-out overrides to uncomment
 "clients/python/src/qdash/client/services/agent_cli.py" = ["T201"]  # CLI output
 "sdks/python/src/qdash/sdk/_cli.py" = ["T201"]  # CLI output
 "sdks/python/examples/**" = ["T201", "ERA001"]  # Example scripts; opt-in cells ship commented out
 "docs/demos/**" = ["T201", "S101"]  # Demo scripts print results and assert sanity checks
 "tests/**" = [
+    "ANN",  # Test functions and fixtures stay unannotated
     "S101",
     "T201",
     "S106",  # Test data passwords
@@ -122,6 +126,7 @@ extend-immutable-calls = [
     "RUF002", # Japanese in docstrings
 ]
 "{clients,sdks}/python/tests/**" = [
+    "ANN",
     "S101",
     "T201",
     "S106",  # Test data passwords

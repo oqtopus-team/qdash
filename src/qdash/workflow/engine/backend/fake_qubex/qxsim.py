@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .labels import _qid_to_label
+
+if TYPE_CHECKING:
+    from qxsimulator import QuantumSystem
 
 
 def filter_pulse_schedule_for_simulation(
@@ -123,7 +126,7 @@ def build_qxsimulator_system(
     include_resonators: bool = False,
     resonator_dimension: int = 2,
     default_coupling_strength: float | None = None,
-):
+) -> QuantumSystem:
     """Build a ``qxsimulator.QuantumSystem`` from a fake experiment model.
 
     Frequencies and anharmonicities are interpreted in GHz. Qubit lifetimes in

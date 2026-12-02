@@ -25,7 +25,7 @@ class FidelityFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, min_fidelity: float, fidelity_key: str = "x90_fidelity"):
+    def __init__(self, min_fidelity: float, fidelity_key: str = "x90_fidelity") -> None:
         """Initialize fidelity filter.
 
         Args:

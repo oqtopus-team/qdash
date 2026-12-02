@@ -61,7 +61,7 @@ class MetricsPDFGenerator:
         within_hours: int | None = None,
         selection_mode: Literal["latest", "best", "average"] = "latest",
         topology_id: str | None = None,
-    ):
+    ) -> None:
         """Initialize the PDF generator.
 
         Args:

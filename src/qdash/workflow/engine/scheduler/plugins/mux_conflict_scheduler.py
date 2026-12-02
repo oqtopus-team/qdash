@@ -29,7 +29,9 @@ class MuxConflictScheduler(CRSchedulingStrategy):
         ```
     """
 
-    def __init__(self, max_parallel_ops: int = 10, coloring_strategy: str = "largest_first"):
+    def __init__(
+        self, max_parallel_ops: int = 10, coloring_strategy: str = "largest_first"
+    ) -> None:
         """Initialize MUX conflict scheduler.
 
         Args:

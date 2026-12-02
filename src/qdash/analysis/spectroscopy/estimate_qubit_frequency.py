@@ -194,7 +194,7 @@ class QubitResponse:
         zs: Sequence[Sequence[float]],
         config: EstimateQubitFrequencyConfig,
         peak_repr_y_strategy: PeakRepresentativeYStrategy | None = None,
-    ):
+    ) -> None:
         self.xs = np.asarray(xs, dtype=np.float64)
         self.ys = np.asarray(ys, dtype=np.float64)
         self.zs = np.asarray(zs, dtype=np.float64)

@@ -27,7 +27,7 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
         ```
     """
 
-    def __init__(self, inner_scheduler: CRSchedulingStrategy):
+    def __init__(self, inner_scheduler: CRSchedulingStrategy) -> None:
         """Initialize intra-then-inter MUX scheduler.
 
         Args:

@@ -73,7 +73,7 @@ class ExecutionService:
         self,
         state_manager: ExecutionStateManager,
         repository: ExecutionRepository | None = None,
-    ):
+    ) -> None:
         self.state_manager = state_manager
         self.repository = repository or MongoExecutionRepository()
 

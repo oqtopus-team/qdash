@@ -27,7 +27,7 @@ class CandidateQubitFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, candidate_qubits: list[str] | None):
+    def __init__(self, candidate_qubits: list[str] | None) -> None:
         """Initialize candidate qubit filter.
 
         Args:
