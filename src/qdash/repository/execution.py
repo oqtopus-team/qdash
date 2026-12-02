@@ -179,7 +179,7 @@ class MongoExecutionRepository:
                 return None
             return str(doc["execution_id"])
         except Exception as e:
-            logger.warning(f"Failed to claim scheduled execution: {e}")
+            logger.warning("Failed to claim scheduled execution: %s", e)
             return None
 
     def update_with_optimistic_lock(

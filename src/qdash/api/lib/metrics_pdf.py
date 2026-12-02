@@ -82,7 +82,7 @@ class MetricsPDFGenerator:
             try:
                 self.topology = load_topology(topology_id)
             except Exception as e:
-                logger.warning(f"Failed to load topology {topology_id}: {e}")
+                logger.warning("Failed to load topology %s: %s", topology_id, e)
 
         # Build shared ChipGeometry used by chart helpers
         if self.topology:

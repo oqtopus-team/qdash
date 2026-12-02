@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 
 
 class FakeLogger:
-    def error(self, message: str) -> None:
-        _ = message
+    def error(self, message: str, *args: object) -> None:
+        _ = message, args
 
-    def info(self, message: str) -> None:
-        _ = message
+    def info(self, message: str, *args: object) -> None:
+        _ = message, args
 
 
 class FakeSession:

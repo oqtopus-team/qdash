@@ -140,8 +140,10 @@ class BringUp(CalibrationStep):
         plan = self.step_calls(session)
 
         logger.info(
-            f"[{self.name}] Starting with execution_mode={self.execution_mode}, "
-            f"{len(plan.calls)} calls"
+            "[%s] Starting with execution_mode=%s, %s calls",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
         )
 
         from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
@@ -183,9 +185,10 @@ class BringUp(CalibrationStep):
         total_muxes = len(targets.mux_ids) if isinstance(targets, MuxTargets) else 0
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{executed_count} MUX(es) processed"
-            + (f" (out of {total_muxes} MUXes)" if total_muxes else "")
+            "[%s] Completed. %s MUX(es) processed%s",
+            self.name,
+            executed_count,
+            f" (out of {total_muxes} MUXes)" if total_muxes else "",
         )
         return ctx
 

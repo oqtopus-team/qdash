@@ -298,7 +298,7 @@ def get_historical_qubit_task_results(
 
     """
     logger.debug(
-        f"Getting historical qubit task results for chip {chip_id}, task {task}, date {date}"
+        "Getting historical qubit task results for chip %s, task %s, date %s", chip_id, task, date
     )
     return service.get_historical_results(
         ctx.project_id,
@@ -355,7 +355,7 @@ def get_qubit_task_history(
         If the chip is not found for the current project
 
     """
-    logger.debug(f"Getting qubit task history for chip {chip_id}, qid {qid}, task {task}")
+    logger.debug("Getting qubit task history for chip %s, qid %s, task %s", chip_id, qid, task)
     return service.get_history(ctx.project_id, chip_id, task, qid)
 
 
@@ -461,7 +461,10 @@ def get_historical_coupling_task_results(
 
     """
     logger.debug(
-        f"Getting historical coupling task results for chip {chip_id}, task {task}, date {date}"
+        "Getting historical coupling task results for chip %s, task %s, date %s",
+        chip_id,
+        task,
+        date,
     )
     return service.get_historical_results(
         ctx.project_id,
@@ -519,7 +522,10 @@ def get_coupling_task_history(
 
     """
     logger.debug(
-        f"Getting coupling task history for chip {chip_id}, coupling {coupling_id}, task {task}"
+        "Getting coupling task history for chip %s, coupling %s, task %s",
+        chip_id,
+        coupling_id,
+        task,
     )
     return service.get_history(ctx.project_id, chip_id, task, coupling_id)
 

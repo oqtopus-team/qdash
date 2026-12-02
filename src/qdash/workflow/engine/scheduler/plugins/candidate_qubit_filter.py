@@ -60,7 +60,7 @@ class CandidateQubitFilter(CRPairFilter):
         ]
 
         self._filtered_count = len(filtered)
-        logger.info(f"CandidateQubitFilter: {self._total_count} → {self._filtered_count} pairs")
+        logger.info("CandidateQubitFilter: %s → %s pairs", self._total_count, self._filtered_count)
         return filtered
 
     @override

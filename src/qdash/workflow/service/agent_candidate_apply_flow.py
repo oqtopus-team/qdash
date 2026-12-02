@@ -175,7 +175,7 @@ def _finalize_agent_candidate_apply_hook(hook_name: str, flow_run: Any, message:
             # The lease is keyed by this attempt's token, so a newer retry's lease stays.
             release_backend_apply_lock(chip_id, commit_id, commit.backend_dispatch_token)
     except Exception:
-        _logger.error("%s failed", hook_name, exc_info=True)
+        _logger.exception("%s failed", hook_name)
 
 
 def _on_apply_cancellation(flow: Any, flow_run: Any, state: Any) -> None:

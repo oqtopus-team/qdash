@@ -550,8 +550,10 @@ def _log_subprocess_failures(logger: Any, kind: str, results: dict[str, Any]) ->
     for target, target_result in results.items():
         if target_result.get("status") == "failed" and "error_details" in target_result:
             logger.error(
-                f"[From subprocess] Failed to calibrate {kind} {target}:\n"
-                f"{target_result['error_details']}"
+                "[From subprocess] Failed to calibrate %s %s:\n%s",
+                kind,
+                target,
+                target_result["error_details"],
             )
 
 
@@ -583,7 +585,7 @@ def run_mux_calibrations_parallel(
         worker: WorkerSpec,
     ) -> dict[str, Any]:
         logger = get_run_logger()
-        logger.info(f"Running {len(mux_groups)} MUX groups in parallel processes")
+        logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
 
         futures = [
             calibrate_mux_qubits.submit(qids=group, plan=plan, worker=worker)
@@ -628,7 +630,7 @@ def run_qubit_calibrations_parallel(
         worker: WorkerSpec,
     ) -> dict[str, Any]:
         logger = get_run_logger()
-        logger.info(f"Running {len(qids)} qubits in parallel processes")
+        logger.info("Running %s qubits in parallel processes", len(qids))
 
         futures = [calibrate_single_qubit.submit(qid=qid, plan=plan, worker=worker) for qid in qids]
         results = dict(f.result() for f in futures)
@@ -666,7 +668,7 @@ def run_coupling_calibrations_parallel(
         worker: WorkerSpec,
     ) -> dict[str, Any]:
         logger = get_run_logger()
-        logger.info(f"Running {len(coupling_qids)} coupling pairs in parallel processes")
+        logger.info("Running %s coupling pairs in parallel processes", len(coupling_qids))
 
         futures = [
             execute_coupling_pair.submit(coupling_qid=cqid, plan=plan, worker=worker)

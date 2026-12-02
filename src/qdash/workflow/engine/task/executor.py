@@ -148,7 +148,7 @@ class TaskExecutor:
         try:
             return task.preprocess(backend, qid)
         except Exception as e:
-            logger.warning(f"Preprocess failed for {task.get_name()}: {e}")
+            logger.warning("Preprocess failed for %s: %s", task.get_name(), e)
             return None
 
     def _run_task(

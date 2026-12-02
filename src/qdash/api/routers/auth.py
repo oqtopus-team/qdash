@@ -54,7 +54,7 @@ def login(
         401 if authentication fails due to incorrect username or password
 
     """
-    logger.debug(f"Login attempt for user: {username}")
+    logger.debug("Login attempt for user: %s", username)
     user = authenticate_user(username, password)
     if not user:
         raise HTTPException(
@@ -62,7 +62,7 @@ def login(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    logger.debug(f"Login successful for user: {user.username}")
+    logger.debug("Login successful for user: %s", user.username)
     return TokenResponse(
         access_token=user.access_token,
         token_type="bearer",
@@ -147,7 +147,7 @@ def get_current_user(current_user: Annotated[User, Depends(get_current_active_us
         Current user's profile information
 
     """
-    logger.debug(f"Reading user info for: {current_user.username}")
+    logger.debug("Reading user info for: %s", current_user.username)
     return current_user
 
 

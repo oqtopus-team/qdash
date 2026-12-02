@@ -123,7 +123,7 @@ def run_qubit_rounds(
     worker = session.worker_spec()
     results: dict[str, Any] = {}
     for number, round_ in enumerate(rounds, start=1):
-        logger.info(f"[{step}] manual round {number}/{len(rounds)}: {', '.join(round_)}")
+        logger.info("[%s] manual round %s/%s: %s", step, number, len(rounds), ", ".join(round_))
         results[f"round_{number}"] = run_qubit_calibrations_parallel(
             qids=list(round_), plan=plan, worker=worker
         )
@@ -153,7 +153,9 @@ def run_pair_rounds(
     results: dict[str, Any] = {}
     for number, round_ in enumerate(rounds, start=1):
         coupling_ids = [f"{control}-{target}" for control, target in round_]
-        logger.info(f"[{step}] manual round {number}/{len(rounds)}: {', '.join(coupling_ids)}")
+        logger.info(
+            "[%s] manual round %s/%s: %s", step, number, len(rounds), ", ".join(coupling_ids)
+        )
         results.update(
             run_coupling_calibrations_parallel(coupling_qids=coupling_ids, plan=plan, worker=worker)
         )

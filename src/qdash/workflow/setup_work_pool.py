@@ -19,10 +19,10 @@ async def setup_work_pool() -> None:
         try:
             # Check if work pool already exists
             work_pool = await client.read_work_pool(WORK_POOL_NAME)
-            logger.info(f"Work pool '{WORK_POOL_NAME}' already exists: {work_pool.id}")
+            logger.info("Work pool '%s' already exists: %s", WORK_POOL_NAME, work_pool.id)
         except ObjectNotFound:
             # Work pool doesn't exist, create it
-            logger.info(f"Creating work pool '{WORK_POOL_NAME}'...")
+            logger.info("Creating work pool '%s'...", WORK_POOL_NAME)
             try:
                 work_pool = await client.create_work_pool(
                     WorkPoolCreate(
@@ -31,10 +31,10 @@ async def setup_work_pool() -> None:
                         description="Work pool for user-defined flows",
                     )
                 )
-                logger.info(f"Work pool '{WORK_POOL_NAME}' created successfully: {work_pool.id}")
+                logger.info("Work pool '%s' created successfully: %s", WORK_POOL_NAME, work_pool.id)
             except ObjectAlreadyExists:
                 # Race condition: another process created it
-                logger.info(f"Work pool '{WORK_POOL_NAME}' was created by another process")
+                logger.info("Work pool '%s' was created by another process", WORK_POOL_NAME)
         except Exception:
             logger.exception("Error checking/creating work pool")
             raise

@@ -138,15 +138,15 @@ def read_task_source(entry: TreeEntry, relative_path: str) -> str | None:
     if entry.fd is None:
         return None
     if entry.stat.st_size > MAX_TASK_SOURCE_BYTES:
-        logger.warning(f"Skipping large file: {relative_path}")
+        logger.warning("Skipping large file: %s", relative_path)
         return None
     try:
         with open(entry.fd, "rb", closefd=False) as source:
             data = source.read(MAX_TASK_SOURCE_BYTES + 1)
         if len(data) > MAX_TASK_SOURCE_BYTES:
-            logger.warning(f"Skipping large file: {relative_path}")
+            logger.warning("Skipping large file: %s", relative_path)
             return None
         return data.decode("utf-8")
     except (OSError, UnicodeDecodeError):
-        logger.warning(f"Failed to read file: {relative_path}")
+        logger.warning("Failed to read file: %s", relative_path)
         return None

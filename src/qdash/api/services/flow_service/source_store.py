@@ -55,7 +55,7 @@ class FlowSourceStore:
             path.write_text(code, encoding="utf-8")
         except Exception as exc:
             raise _save_failed() from exc
-        logger.info(f"Saved flow code to {path}")
+        logger.info("Saved flow code to %s", path)
 
     def create(self, path: Path, code: str) -> None:
         """Write a new flow file, failing when the file already exists.
@@ -74,7 +74,7 @@ class FlowSourceStore:
             raise
         except Exception as exc:
             raise _save_failed() from exc
-        logger.info(f"Created flow code at {path}")
+        logger.info("Created flow code at %s", path)
 
     @asynccontextmanager
     async def lock(self, path: Path) -> AsyncGenerator[None, None]:
@@ -119,7 +119,7 @@ class FlowSourceStore:
             raise OperationFailedError(
                 code=FLOW_SOURCE_DELETE_FAILED, message="Failed to delete the flow file"
             ) from exc
-        logger.info(f"Deleted flow file: {path}")
+        logger.info("Deleted flow file: %s", path)
 
     def exists(self, path: Path) -> bool:
         """Return whether the flow file is still on disk."""

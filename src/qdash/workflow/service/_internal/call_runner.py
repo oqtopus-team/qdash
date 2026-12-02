@@ -133,15 +133,17 @@ def run_target_calls(
             # The call cannot run on this target at all (for example a MUX task
             # on a standalone qubit): record it as failed, never on guessed hardware.
             entry = _failure_entry(call, exc, target)
-            logger.exception(f"Cannot run {call.name} ({call.resolved_call_id}) for {target}")
+            logger.exception("Cannot run %s (%s) for %s", call.name, call.resolved_call_id, target)
             calls.append(entry)
             if plan.stops_after_failure(call):
                 stopped_by = call.resolved_call_id
             continue
         if skipped:
             logger.info(
-                f"Skipping MUX task {call.name} ({call.resolved_call_id}) for {target} "
-                "(not MUX representative)"
+                "Skipping MUX task %s (%s) for %s (not MUX representative)",
+                call.name,
+                call.resolved_call_id,
+                target,
             )
             calls.append(_call_entry(call, SKIPPED, reason=NOT_MUX_REPRESENTATIVE))
             continue
@@ -156,8 +158,11 @@ def run_target_calls(
             entry = _failure_entry(call, exc, target)
             # error_details already holds the formatted traceback.
             logger.error(  # noqa: TRY400
-                f"Failed to execute {call.name} ({call.resolved_call_id}) for {target}:\n"
-                f"{entry.get('error_details', '')}"
+                "Failed to execute %s (%s) for %s:\n%s",
+                call.name,
+                call.resolved_call_id,
+                target,
+                entry.get("error_details", ""),
             )
             calls.append(entry)
             if plan.stops_after_failure(call):
@@ -219,7 +224,9 @@ def run_batch_calls(
                 )
         if not active:
             continue
-        logger.info(f"Running batch call {call.resolved_call_id} ({call.name}) for qids={active}")
+        logger.info(
+            "Running batch call %s (%s) for qids=%s", call.resolved_call_id, call.name, active
+        )
         try:
             results = session.execute_task_batch(
                 call.name,
@@ -232,7 +239,7 @@ def run_batch_calls(
                 calls_by_qid[qid].append(_failure_entry(call, exc, qid))
                 if plan.stops_after_failure(call):
                     stopped_by[qid] = call.resolved_call_id
-            logger.exception(f"Batch call {call.resolved_call_id} failed")
+            logger.exception("Batch call %s failed", call.resolved_call_id)
             continue
         for qid in active:
             result = results.get(qid)

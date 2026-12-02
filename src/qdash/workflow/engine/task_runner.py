@@ -81,7 +81,7 @@ def execute_dynamic_task_by_qid_service(
     This is the new implementation using the simplified architecture.
     """
     logger = get_run_logger()
-    logger.debug(f"Starting task execution: session_id={task_context.id}")
+    logger.debug("Starting task execution: session_id=%s", task_context.id)
 
     task_name = task_instance.get_name()
 
@@ -99,7 +99,7 @@ def execute_dynamic_task_by_qid_service(
         task_context.save()
 
     except Exception as e:
-        logger.exception(f"Failed to execute {task_name}, id: {task_context.id}")
+        logger.exception("Failed to execute %s, id: %s", task_name, task_context.id)
         raise RuntimeError(f"Task {task_name} failed: {e}") from e
 
     return execution_service, task_context
@@ -115,7 +115,7 @@ def execute_dynamic_task_batch_service(
 ) -> tuple[ExecutionService, TaskContext]:
     """Execute dynamic task for batch using ExecutionService and TaskContext."""
     logger = get_run_logger()
-    logger.debug(f"Starting batch task execution: session_id={task_context.id}")
+    logger.debug("Starting batch task execution: session_id=%s", task_context.id)
 
     task_name = task_instance.get_name()
 
@@ -134,7 +134,7 @@ def execute_dynamic_task_batch_service(
         task_context.save()
 
     except Exception as e:
-        logger.exception(f"Failed to execute {task_name}, id: {task_context.id}")
+        logger.exception("Failed to execute %s, id: %s", task_name, task_context.id)
         raise RuntimeError(f"Task {task_name} failed: {e}") from e
 
     return execution_service, task_context

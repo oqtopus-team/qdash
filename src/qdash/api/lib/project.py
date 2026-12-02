@@ -110,7 +110,7 @@ def _check_permission(
     membership = _get_membership(project_id, user.username, user.user_id)
     if membership is None:
         if user.user_id and project.owner_user_id == user.user_id:
-            logger.debug(f"User {user.username} is owner of project {project_id}")
+            logger.debug("User %s is owner of project %s", user.username, project_id)
             if not role_has_permission(ProjectRole.OWNER, required_permission):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,

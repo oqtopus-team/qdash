@@ -133,7 +133,7 @@ def _generate_groups(
             )
         pairs = _candidate_pairs(name, list(targets.pairs), candidates)
         if not pairs:
-            logger.warning(f"[{name}] No target pair has both qubits among the candidates")
+            logger.warning("[%s] No target pair has both qubits among the candidates", name)
             return []
         return (
             _cr_scheduler(session)
@@ -141,7 +141,7 @@ def _generate_groups(
             .parallel_groups
         )
     if len(candidates) < 2:
-        logger.warning(f"[{name}] Not enough candidates ({len(candidates)}) for 2Q")
+        logger.warning("[%s] Not enough candidates (%s) for 2Q", name, len(candidates))
         return []
     schedule = _cr_scheduler(session).generate(
         candidate_qubits=candidates, max_parallel_ops=max_parallel_ops, inverse=inverse
@@ -180,12 +180,15 @@ def _run_automatic(
     logger = get_run_logger()
     parallel_groups = _automatic_groups(step, session, targets, ctx)
     if not parallel_groups:
-        logger.warning(f"[{step.name}] No valid CR pairs found")
+        logger.warning("[%s] No valid CR pairs found", step.name)
         return None
     coupling_groups = [[f"{c}-{t}" for c, t in group] for group in parallel_groups]
     total_pairs = sum(len(g) for g in coupling_groups)
     logger.info(
-        f"[{step.name}] Executing {total_pairs} coupling pairs in {len(coupling_groups)} groups"
+        "[%s] Executing %s coupling pairs in %s groups",
+        step.name,
+        total_pairs,
+        len(coupling_groups),
     )
     return _run_coupling_groups(session, coupling_groups, plan)
 
@@ -348,13 +351,15 @@ class CustomTwoQubit(CalibrationStep):
         logger = get_run_logger()
 
         if not self.tasks:
-            logger.warning(f"[{self.name}] No tasks specified, skipping")
+            logger.warning("[%s] No tasks specified, skipping", self.name)
             return ctx
 
         plan = self.step_calls(session)
         logger.info(
-            f"[{self.name}] Starting with {len(self.tasks)} calls: "
-            f"{[call.resolved_call_id for call in self.tasks]}"
+            "[%s] Starting with %s calls: %s",
+            self.name,
+            len(self.tasks),
+            [call.resolved_call_id for call in self.tasks],
         )
 
         result = _run_two_qubit_step(self, session, targets, ctx, plan)
@@ -457,7 +462,7 @@ class GenerateCRSchedule(TransformStep):
         )
         ctx.metadata["cr_schedule"] = parallel_groups
         if not parallel_groups:
-            logger.warning(f"[{self.name}] No valid CR pairs found")
+            logger.warning("[%s] No valid CR pairs found", self.name)
             if isinstance(targets, CouplingTargets):
                 reason = "No target pair has both qubits among the candidates"
             elif len(ctx.candidate_qids) < 2:
@@ -472,8 +477,11 @@ class GenerateCRSchedule(TransformStep):
         all_couplings = [f"{c}-{t}" for group in parallel_groups for c, t in group]
         ctx.candidate_couplings = all_couplings
         logger.info(
-            f"[{self.name}] Generated {len(all_couplings)} couplings in "
-            f"{len(parallel_groups)} groups (direction: {direction})"
+            "[%s] Generated %s couplings in %s groups (direction: %s)",
+            self.name,
+            len(all_couplings),
+            len(parallel_groups),
+            direction,
         )
         return ctx
 

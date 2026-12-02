@@ -148,7 +148,7 @@ class TaskHistoryRecorder:
                 self.provenance_recorder.record_from_task(task, execution_model)
             except Exception as e:
                 # Log but don't fail the task - provenance is optional
-                logger.warning(f"Failed to record provenance for task {task.name}: {e}")
+                logger.warning("Failed to record provenance for task %s: %s", task.name, e)
 
     def update_progress(
         self, *, project_id: str | None, task_id: str, progress: TaskProgress
@@ -179,7 +179,7 @@ class TaskHistoryRecorder:
                 source_task_id=source_task_id,
             )
         except Exception as e:
-            logger.warning(f"Failed to set source_task_id on {task_id}: {e}")
+            logger.warning("Failed to set source_task_id on %s: %s", task_id, e)
 
     def update_chip_with_calib_data(
         self,

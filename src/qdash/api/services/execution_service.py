@@ -798,8 +798,9 @@ class ExecutionService:
                 )
 
                 logger.info(
-                    f"Cancellation requested for flow run {flow_run_id} "
-                    f"(was in state: {current_state})"
+                    "Cancellation requested for flow run %s (was in state: %s)",
+                    flow_run_id,
+                    current_state,
                 )
 
                 try:
@@ -823,7 +824,7 @@ class ExecutionService:
         except HTTPException:
             raise
         except Exception as e:
-            logger.exception(f"Failed to cancel flow run {flow_run_id}")
+            logger.exception("Failed to cancel flow run %s", flow_run_id)
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to cancel execution: {e}",

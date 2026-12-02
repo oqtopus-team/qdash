@@ -62,7 +62,10 @@ class FidelityFilter(CRPairFilter):
 
         self._filtered_count = len(filtered)
         logger.info(
-            f"FidelityFilter (≥{self.min_fidelity}): {self._total_count} → {self._filtered_count} pairs"
+            "FidelityFilter (≥%s): %s → %s pairs",
+            self.min_fidelity,
+            self._total_count,
+            self._filtered_count,
         )
         return filtered
 

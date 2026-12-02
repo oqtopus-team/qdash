@@ -527,7 +527,7 @@ class MetricsService:
                     target_units=target_units,
                 )
         except Exception as e:
-            logger.exception(f"Failed to aggregate {selection_mode} metrics")
+            logger.exception("Failed to aggregate %s metrics", selection_mode)
             raise HTTPException(status_code=500, detail=f"Database query failed: {e}") from e
 
         metrics_data: dict[str, dict[str, MetricValue]] = {key: {} for key in valid_metric_keys}

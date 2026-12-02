@@ -472,14 +472,14 @@ class OneQubitScheduler:
             "A" for Box A only, "B" for Box B only, "MIXED" for both
         """
         if qid not in qid_to_mux:
-            logger.warning(f"Qubit {qid} not found in MUX mapping")
+            logger.warning("Qubit %s not found in MUX mapping", qid)
             return BOX_MIXED  # Conservative: treat as conflicting with both
 
         mux_id = qid_to_mux[qid]
         box_types = mux_box_map.get(mux_id, set())
 
         if len(box_types) == 0:
-            logger.warning(f"MUX {mux_id} has no detected box types")
+            logger.warning("MUX %s has no detected box types", mux_id)
             return BOX_MIXED
         if len(box_types) == 1:
             return next(iter(box_types))
@@ -556,11 +556,11 @@ class OneQubitScheduler:
             qids = [qid for qid in qids if qid not in exclude_set]
             excluded_count = original_count - len(qids)
             if excluded_count > 0:
-                logger.info(f"Excluded {excluded_count} qubits from {len(mux_ids)} MUXes")
+                logger.info("Excluded %s qubits from %s MUXes", excluded_count, len(mux_ids))
             if len(qids) == 0:
                 msg = "All qubits were excluded"
                 raise ValueError(msg)
-        logger.info(f"Converting {len(mux_ids)} MUX IDs to {len(qids)} qubit IDs")
+        logger.info("Converting %s MUX IDs to %s qubit IDs", len(mux_ids), len(qids))
         return qids
 
     def generate(
@@ -611,8 +611,8 @@ class OneQubitScheduler:
             )
             ```
         """
-        logger.info(f"Generating 1-qubit schedule for chip_id={self.chip_id}")
-        logger.info(f"  Input qubits: {qids}")
+        logger.info("Generating 1-qubit schedule for chip_id=%s", self.chip_id)
+        logger.info("  Input qubits: %s", qids)
 
         if len(qids) == 0:
             msg = "No qubits provided"
@@ -627,9 +627,9 @@ class OneQubitScheduler:
             muxed_qids, qid_to_mux, mux_box_map
         )
 
-        logger.info(f"  Box A qubits: {box_a_qids}")
-        logger.info(f"  Box B qubits: {box_b_qids}")
-        logger.info(f"  Mixed qubits: {mixed_qids}")
+        logger.info("  Box A qubits: %s", box_a_qids)
+        logger.info("  Box B qubits: %s", box_b_qids)
+        logger.info("  Mixed qubits: %s", mixed_qids)
 
         # Build stages with parallel groups
         stages: list[OneQubitStageInfo] = []
@@ -670,7 +670,7 @@ class OneQubitScheduler:
             # Group MIXED MUXes by Box B module sharing
             mux_groups = self._group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_module_map)
 
-            logger.info(f"  MIXED MUX groups (Box B sharing): {mux_groups}")
+            logger.info("  MIXED MUX groups (Box B sharing): %s", mux_groups)
 
             # Create separate stages for each Box B sharing group
             for mux_group in mux_groups:
@@ -696,7 +696,7 @@ class OneQubitScheduler:
         # Standalone qubits have no known hardware mapping: run them last, one
         # at a time (a single sequential group).
         if standalone_qids:
-            logger.info(f"  Standalone qubits: {standalone_qids}")
+            logger.info("  Standalone qubits: %s", standalone_qids)
             stages.append(
                 OneQubitStageInfo(
                     box_type=BOX_STANDALONE,
@@ -706,10 +706,14 @@ class OneQubitScheduler:
                 )
             )
 
-        logger.info(f"Generated {len(stages)} stages")
+        logger.info("Generated %s stages", len(stages))
         for i, stage in enumerate(stages, 1):
             logger.info(
-                f"  Stage {i} ({stage.box_type}): {len(stage.qids)} qubits, {len(stage.parallel_groups)} parallel groups"
+                "  Stage %s (%s): %s qubits, %s parallel groups",
+                i,
+                stage.box_type,
+                len(stage.qids),
+                len(stage.parallel_groups),
             )
 
         # Build metadata
@@ -884,9 +888,9 @@ class OneQubitScheduler:
             OrderingContext,
         )
 
-        logger.info(f"Generating 1-qubit rounds for chip_id={self.chip_id}")
-        logger.info(f"  Input qubits: {len(qids)} qubits")
-        logger.info(f"  Checkerboard: {use_checkerboard}")
+        logger.info("Generating 1-qubit rounds for chip_id=%s", self.chip_id)
+        logger.info("  Input qubits: %s qubits", len(qids))
+        logger.info("  Checkerboard: %s", use_checkerboard)
 
         if len(qids) == 0:
             msg = "No qubits provided"
@@ -919,9 +923,9 @@ class OneQubitScheduler:
             muxed_qids, qid_to_mux, mux_box_map
         )
 
-        logger.info(f"  Box A qubits: {len(box_a_qids)}")
-        logger.info(f"  Box B qubits: {len(box_b_qids)}")
-        logger.info(f"  Mixed qubits: {len(mixed_qids)}")
+        logger.info("  Box A qubits: %s", len(box_a_qids))
+        logger.info("  Box B qubits: %s", len(box_b_qids))
+        logger.info("  Mixed qubits: %s", len(mixed_qids))
 
         # Build rounds
         all_rounds: list[OneQubitRound] = []
@@ -974,7 +978,7 @@ class OneQubitScheduler:
             # Group MIXED MUXes by Box B module sharing
             mux_groups = self._group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_module_map)
 
-            logger.info(f"  MIXED MUX groups (Box B sharing): {mux_groups}")
+            logger.info("  MIXED MUX groups (Box B sharing): %s", mux_groups)
 
             # Generate rounds for each MIXED group sequentially
             # Each group gets 4 rounds, so 2 groups = 8 rounds total
@@ -1009,11 +1013,10 @@ class OneQubitScheduler:
             )
             round_index += 1
 
-        logger.info(f"Generated {len(all_rounds)} rounds")
-        for round_ in all_rounds:
+        logger.info("Generated %s rounds", len(all_rounds))
+        for r in all_rounds:
             logger.info(
-                f"  Round {round_.round_index} ({round_.box_type}): "
-                f"{len(round_.parallel_qids)} qubits"
+                "  Round %s (%s): %s qubits", r.round_index, r.box_type, len(r.parallel_qids)
             )
 
         # Build metadata

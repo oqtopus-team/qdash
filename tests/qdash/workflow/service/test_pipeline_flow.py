@@ -223,7 +223,8 @@ def test_queued_version_1_spec_with_repeated_builtin_steps_builds() -> None:
     # Reference-free filters still read the latest built-in one-qubit result.
     assert all(step.step is None for step in built if isinstance(step, FilterByStatus))
     Pipeline(built)  # the worker's own step-chain validation accepts the plan
-    assert "one_qubit_check_2" in logger.warning.call_args.args[0]
+    fmt, *args = logger.warning.call_args.args
+    assert "one_qubit_check_2" in fmt % tuple(args)
 
 
 @pytest.mark.parametrize("step_class", [OneQubitCheck, OneQubitFineTune])

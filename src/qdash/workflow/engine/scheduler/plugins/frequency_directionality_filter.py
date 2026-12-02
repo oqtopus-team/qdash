@@ -66,8 +66,11 @@ class FrequencyDirectionalityFilter(CRPairFilter):
 
         self._filtered_count = len(filtered)
         logger.info(
-            f"FrequencyDirectionalityFilter ({self._method_used}, inverse={self.inverse}): "
-            f"{self._total_count} → {self._filtered_count} pairs"
+            "FrequencyDirectionalityFilter (%s, inverse=%s): %s → %s pairs",
+            self._method_used,
+            self.inverse,
+            self._total_count,
+            self._filtered_count,
         )
         return filtered
 

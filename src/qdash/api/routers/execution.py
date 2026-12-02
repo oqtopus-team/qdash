@@ -455,7 +455,7 @@ def get_execution(
         Detailed execution information
 
     """
-    logger.debug(f"Fetching execution {execution_id}, project: {ctx.project_id}")
+    logger.debug("Fetching execution %s, project: %s", execution_id, ctx.project_id)
     execution = execution_service.get_execution(ctx.project_id, execution_id)
     if execution is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")

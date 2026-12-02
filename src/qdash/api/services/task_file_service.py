@@ -98,7 +98,7 @@ class TaskFileService:
                 sort_order=task_files_settings.get("sort_order"),
             )
         except Exception as e:
-            logger.warning(f"Failed to load task file settings: {e}")
+            logger.warning("Failed to load task file settings: %s", e)
 
         return TaskFileSettings()
 
@@ -128,7 +128,7 @@ class TaskFileService:
                     continue
                 backends.append(TaskFileBackend(name=item.name, path=item.name))
         except PermissionError:
-            logger.warning(f"Permission denied accessing directory: {self._base_path}")
+            logger.warning("Permission denied accessing directory: %s", self._base_path)
 
         return ListTaskFileBackendsResponse(backends=backends)
 
@@ -153,7 +153,7 @@ class TaskFileService:
                 categories=get_task_groups(default_backend),
             )
         except Exception as e:
-            logger.warning(f"Failed to load backend config: {e}")
+            logger.warning("Failed to load backend config: %s", e)
             return BackendConfigResponse()
 
     def list_task_info(
@@ -191,7 +191,7 @@ class TaskFileService:
         if cached is not None:
             cached_mtime, cached_tasks = cached
             if cached_mtime == current_mtime:
-                logger.debug(f"Using cached task list for backend: {backend}")
+                logger.debug("Using cached task list for backend: %s", backend)
                 return ListTaskInfoResponse(tasks=cached_tasks)
 
         try:

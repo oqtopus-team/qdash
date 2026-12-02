@@ -162,5 +162,5 @@ def format_source_for_save(source: str) -> str:
     try:
         return format_python_source(source).source
     except (FormatterUnavailableError, SourceTooLargeError) as exc:
-        logger.warning(f"Saving source without formatting: {exc}")
+        logger.warning("Saving source without formatting: %s", exc)
         return source

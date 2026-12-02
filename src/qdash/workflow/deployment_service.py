@@ -31,7 +31,7 @@ WORK_POOL_NAME = "user-flows-pool"
 
 # Log Prefect API URL on startup
 PREFECT_API_URL = os.getenv("PREFECT_API_URL", "not set")
-logger.info(f"Deployment Service starting with PREFECT_API_URL: {PREFECT_API_URL}")
+logger.info("Deployment Service starting with PREFECT_API_URL: %s", PREFECT_API_URL)
 
 
 class RegisterDeploymentRequest(BaseModel):
@@ -79,10 +79,10 @@ async def _ensure_work_pool(client: Any) -> None:
                 description="Work pool for user-defined flows",
             )
         )
-        logger.info(f"Work pool '{WORK_POOL_NAME}' created successfully: {work_pool.id}")
+        logger.info("Work pool '%s' created successfully: %s", WORK_POOL_NAME, work_pool.id)
     except Exception as e:
         if _is_prefect_status_error(e, names={"ObjectAlreadyExists"}, status_codes={409}):
-            logger.info(f"Work pool '{WORK_POOL_NAME}' was created by another process")
+            logger.info("Work pool '%s' was created by another process", WORK_POOL_NAME)
         else:
             raise
 
@@ -120,7 +120,10 @@ def _parameter_openapi_schema(flow_obj: Any, deployment_name: str) -> dict[str, 
         schema = parameter_schema(getattr(flow_obj, "fn", flow_obj)).model_dump_for_openapi()
     except Exception as e:
         logger.warning(
-            f"Could not build the parameter schema of '{deployment_name}': {type(e).__name__}: {e}"
+            "Could not build the parameter schema of '%s': %s: %s",
+            deployment_name,
+            type(e).__name__,
+            e,
         )
         return None
     return schema
@@ -170,7 +173,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
         # Create deployment name
         deployment_name = request.deployment_name or request.flow_function_name
 
-        logger.info(f"Creating deployment '{deployment_name}' from {file_path}")
+        logger.info("Creating deployment '%s' from %s", deployment_name, file_path)
 
         # Create entrypoint string: relative_path:function_name
         # Working directory is configured via QDASH_WORKFLOW_DIR
@@ -183,7 +186,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
 
         entrypoint = f"{relative_path}:{request.flow_function_name}"
 
-        logger.info(f"Using entrypoint: {entrypoint}")
+        logger.info("Using entrypoint: %s", entrypoint)
 
         flow_obj = _load_flow_function(file_path, request.flow_function_name)
 
@@ -207,24 +210,30 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
                 )
                 if preserved_schedules:
                     logger.info(
-                        f"Preserving {len(preserved_schedules)} schedule(s) and parameters "
-                        f"from old deployment {request.old_deployment_id}"
+                        "Preserving %s schedule(s) and parameters from old deployment %s",
+                        len(preserved_schedules),
+                        request.old_deployment_id,
                     )
             except Exception as e:
                 logger.warning(
-                    f"Failed to read old deployment {request.old_deployment_id} for "
-                    f"schedule preservation: {type(e).__name__}: {e}"
+                    "Failed to read old deployment %s for schedule preservation: %s: %s",
+                    request.old_deployment_id,
+                    type(e).__name__,
+                    e,
                 )
 
             # Delete old deployment now that its schedules/parameters are captured.
             try:
-                logger.info(f"Attempting to delete old deployment: {request.old_deployment_id}")
+                logger.info("Attempting to delete old deployment: %s", request.old_deployment_id)
                 async with get_client() as client:
                     await client.delete_deployment(old_deployment_id)
-                    logger.info(f"Deleted old deployment: {request.old_deployment_id}")
+                    logger.info("Deleted old deployment: %s", request.old_deployment_id)
             except Exception as e:
                 logger.warning(
-                    f"Failed to delete old deployment {request.old_deployment_id}: {type(e).__name__}: {e}"
+                    "Failed to delete old deployment %s: %s: %s",
+                    request.old_deployment_id,
+                    type(e).__name__,
+                    e,
                 )
 
         # Record the flow's parameter schema on the deployment, so the API can see which
@@ -234,13 +243,13 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
         openapi_schema = _parameter_openapi_schema(flow_obj, deployment_name)
 
         # Register flow and create deployment using Prefect 3 client API
-        logger.info(f"Creating deployment with work pool: {WORK_POOL_NAME}")
+        logger.info("Creating deployment with work pool: %s", WORK_POOL_NAME)
         async with get_client() as client:
             await _ensure_work_pool(client)
 
             # Register the flow (returns existing if same name)
             flow_id = await client.create_flow(flow_obj)
-            logger.info(f"Flow registered with ID: {flow_id}")
+            logger.info("Flow registered with ID: %s", flow_id)
 
             # Create deployment via client API, carrying over any preserved
             # schedules and parameters from the previous deployment (issue #793).
@@ -256,7 +265,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
                 enforce_parameter_schema=False,
             )
 
-        logger.info(f"Deployment created successfully: {deployment_id}")
+        logger.info("Deployment created successfully: %s", deployment_id)
 
         return RegisterDeploymentResponse(
             deployment_id=str(deployment_id),
@@ -274,7 +283,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
     except HTTPException:
         raise
     except Exception as e:
-        logger.exception(f"Failed to register deployment: {type(e).__name__}")
+        logger.exception("Failed to register deployment: %s", type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -361,8 +370,10 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
     from prefect.client.schemas.schedules import CronSchedule
 
     try:
-        logger.info(f"Setting schedule for deployment {request.deployment_id}")
-        logger.info(f"Cron: {request.cron}, Timezone: {request.timezone}, Active: {request.active}")
+        logger.info("Setting schedule for deployment %s", request.deployment_id)
+        logger.info(
+            "Cron: %s, Timezone: %s, Active: %s", request.cron, request.timezone, request.active
+        )
 
         cron_schedule = CronSchedule(cron=request.cron, timezone=request.timezone)
         deployment_id = uuid_module.UUID(request.deployment_id)
@@ -371,9 +382,9 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
             # Read existing deployment to verify it exists
             try:
                 target_deployment = await client.read_deployment(deployment_id)
-                logger.info(f"Found deployment: {target_deployment.name}")
+                logger.info("Found deployment: %s", target_deployment.name)
             except Exception as e:
-                logger.exception(f"Failed to read deployment {request.deployment_id}")
+                logger.exception("Failed to read deployment %s", request.deployment_id)
                 raise HTTPException(
                     status_code=404, detail=f"Deployment not found: {request.deployment_id}"
                 ) from e
@@ -388,11 +399,11 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                     schedules,
                 )
                 schedule_id = str(created[0].id) if created else None
-                logger.info(f"Successfully created deployment schedule: {schedule_id}")
+                logger.info("Successfully created deployment schedule: %s", schedule_id)
 
                 # Update parameters via direct API call if provided
                 if request.parameters is not None and len(request.parameters) > 0:
-                    logger.info(f"Updating deployment parameters: {request.parameters}")
+                    logger.info("Updating deployment parameters: %s", request.parameters)
                     response = await client._client.patch(
                         f"/deployments/{request.deployment_id}",
                         json={"parameters": request.parameters},
@@ -408,7 +419,10 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 ) from e
 
             logger.info(
-                f"Set schedule on deployment {request.deployment_id}: cron={request.cron}, active={request.active}"
+                "Set schedule on deployment %s: cron=%s, active=%s",
+                request.deployment_id,
+                request.cron,
+                request.active,
             )
 
             return SetScheduleResponse(
@@ -422,7 +436,7 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to set schedule (unexpected error): {e}", exc_info=True)
+        logger.exception("Failed to set schedule (unexpected error)")
         raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}") from e
 
 
@@ -444,12 +458,12 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
     from prefect.states import Scheduled
 
     try:
-        logger.info(f"Creating scheduled run for deployment {request.deployment_id}")
-        logger.info(f"Scheduled time: {request.scheduled_time}")
+        logger.info("Creating scheduled run for deployment %s", request.deployment_id)
+        logger.info("Scheduled time: %s", request.scheduled_time)
 
         try:
             scheduled_time = datetime.fromisoformat(request.scheduled_time)
-            logger.info(f"Parsed scheduled time: {scheduled_time}")
+            logger.info("Parsed scheduled time: %s", scheduled_time)
         except (TypeError, ValueError) as e:
             logger.exception("Failed to parse scheduled time")
             raise HTTPException(
@@ -464,14 +478,14 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
                     state=Scheduled(scheduled_time=scheduled_time),
                     parameters=request.parameters or {},
                 )
-                logger.info(f"Successfully created scheduled run {flow_run.id}")
+                logger.info("Successfully created scheduled run %s", flow_run.id)
             except Exception as e:
                 logger.exception("Failed to create flow run")
                 raise HTTPException(
                     status_code=500, detail=f"Failed to create flow run: {e!s}"
                 ) from e
 
-            logger.info(f"Created scheduled run {flow_run.id} for {scheduled_time}")
+            logger.info("Created scheduled run %s for %s", flow_run.id, scheduled_time)
 
             return CreateScheduledRunResponse(
                 flow_run_id=str(flow_run.id),
@@ -482,5 +496,5 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to create scheduled run (unexpected error): {e}", exc_info=True)
+        logger.exception("Failed to create scheduled run (unexpected error)")
         raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}") from e

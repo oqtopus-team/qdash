@@ -213,8 +213,8 @@ def parse_dispatched_spec(spec: dict[str, Any], logger: Any) -> CalibrationPipel
     migration = migrate_pipeline_spec(spec)
     if migration.changed:
         logger.warning(
-            "Converted a queued version 1 calibration pipeline spec to version 2: "
-            + "; ".join(migration.notes or ["task names became TaskCall entries"])
+            "Converted a queued version 1 calibration pipeline spec to version 2: %s",
+            "; ".join(migration.notes or ["task names became TaskCall entries"]),
         )
     return CalibrationPipelineSpec.model_validate(migration.spec)
 
@@ -273,9 +273,11 @@ def calibration_pipeline(
     name = flow_name or parsed.name
 
     logger.info(
-        f"Pipeline '{name or 'unnamed'}': {len(steps)} steps, "
-        f"{len(parsed.all_tasks())} task calls per target, "
-        f"targets={parsed.targets.model_dump(exclude_none=True)}"
+        "Pipeline '%s': %s steps, %s task calls per target, targets=%s",
+        name or "unnamed",
+        len(steps),
+        len(parsed.all_tasks()),
+        parsed.targets.model_dump(exclude_none=True),
     )
 
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)

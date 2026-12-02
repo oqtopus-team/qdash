@@ -141,7 +141,7 @@ def create_initial_admin() -> None:
     # Check if user already exists
     existing_user = UserDocument.find_one({"username": admin_username}).run()
     if existing_user:
-        logger.debug(f"Initial admin user '{admin_username}' already exists")
+        logger.debug("Initial admin user '%s' already exists", admin_username)
         return
 
     # Create password hash
@@ -159,7 +159,7 @@ def create_initial_admin() -> None:
         system_info=SystemInfoModel(),
     )
     user.insert()
-    logger.info(f"Created initial admin user: {admin_username}")
+    logger.info("Created initial admin user: %s", admin_username)
 
     # Create default project for admin
     service = ProjectService()
@@ -169,7 +169,7 @@ def create_initial_admin() -> None:
     )
     user.default_project_id = project.project_id
     user.save()
-    logger.info(f"Created default project for admin: {admin_username}")
+    logger.info("Created default project for admin: %s", admin_username)
 
 
 @asynccontextmanager

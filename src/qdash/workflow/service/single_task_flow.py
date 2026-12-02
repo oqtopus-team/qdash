@@ -232,8 +232,11 @@ def single_task_executor(
     )
     logger = get_run_logger()
     logger.info(
-        f"Single-task executor: task={task_name}, qid={qid}, "
-        f"source={source_execution_id}, chip={chip_id}"
+        "Single-task executor: task=%s, qid=%s, source=%s, chip=%s",
+        task_name,
+        qid,
+        source_execution_id,
+        chip_id,
     )
 
     deployment_github = GitHubPolicy.from_deployment(backend_name or get_default_backend())
@@ -287,7 +290,7 @@ def single_task_executor(
             update_calibration_parameters=writeback,
         )
     except BaseException as e:
-        logger.exception(f"Single-task executor ended without completing: {type(e).__name__}")
+        logger.exception("Single-task executor ended without completing: %s", type(e).__name__)
         raise
-    logger.info(f"Single-task executor completed: {task_name} / {qid}")
+    logger.info("Single-task executor completed: %s / %s", task_name, qid)
     return result

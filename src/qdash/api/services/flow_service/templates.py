@@ -44,14 +44,14 @@ class TemplateCatalog:
         """
         try:
             if not self.metadata_file.exists():
-                logger.error(f"Templates metadata file not found: {self.metadata_file}")
+                logger.error("Templates metadata file not found: %s", self.metadata_file)
                 return []
 
             templates_data = json.loads(self.metadata_file.read_text(encoding="utf-8"))
             templates = [FlowTemplate(**template) for template in templates_data]
             if backend is not None:
                 templates = [template for template in templates if template.backend == backend]
-            logger.info(f"Listed {len(templates)} flow templates (backend={backend or 'all'})")
+            logger.info("Listed %s flow templates (backend=%s)", len(templates), backend or "all")
         except Exception as exc:
             logger.exception("Failed to list flow templates")
             raise HTTPException(
@@ -89,7 +89,7 @@ class TemplateCatalog:
 
         code_file = self._templates_dir / template_data["filename"]
         if not code_file.exists():
-            logger.error(f"Template file not found: {code_file}")
+            logger.error("Template file not found: %s", code_file)
             raise HTTPException(status_code=404, detail=f"Template file not found: {code_file}")
 
         code = code_file.read_text(encoding="utf-8")
@@ -99,7 +99,7 @@ class TemplateCatalog:
         """List the Python helper modules importable from a user flow."""
         try:
             if not self._helpers_dir.exists():
-                logger.warning(f"Flow helpers directory not found: {self._helpers_dir}")
+                logger.warning("Flow helpers directory not found: %s", self._helpers_dir)
                 return []
 
             files = [
@@ -111,7 +111,7 @@ class TemplateCatalog:
                 files.insert(0, "__init__.py")
 
             files = sorted(set(files), key=lambda name: (name != "__init__.py", name))
-            logger.info(f"Listed {len(files)} flow helper files")
+            logger.info("Listed %s flow helper files", len(files))
         except Exception as exc:
             logger.exception("Failed to list flow helper files")
             raise HTTPException(
@@ -135,11 +135,11 @@ class TemplateCatalog:
         try:
             content = file_path.read_text(encoding="utf-8")
         except Exception as exc:
-            logger.exception(f"Failed to read flow helper file {filename}")
+            logger.exception("Failed to read flow helper file %s", filename)
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to read file: {exc}",
             ) from exc
 
-        logger.info(f"Read flow helper file: {filename}")
+        logger.info("Read flow helper file: %s", filename)
         return content
