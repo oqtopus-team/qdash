@@ -57,6 +57,9 @@ class BaseTask(ABC):
     # Calibration output declarations
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = dict[str, OutputParameterSpec]()
     r2_threshold: float = 0.7
+    # Tasks that only restore temporary pulse inputs set this to False so their
+    # values are not published to the calibration note.
+    persist_calibration_note: ClassVar[bool] = True
     timeout = 60 * 120  # Default timeout of 2 hours
     backend = "qubex"
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
@@ -118,6 +121,9 @@ class BaseTask(ABC):
         Backends that expose persistable raw results can override this hook.
         """
         return []
+
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        """Reject a re-execution snapshot whose run parameters this task cannot replay."""
 
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
         """Apply resolved and validated inputs immediately before execution."""

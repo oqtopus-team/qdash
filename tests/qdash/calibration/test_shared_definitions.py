@@ -143,6 +143,7 @@ TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "fine_one": ("fine_one", {"mux_ids": [0]}),
     "full_calibration": ("full_calibration", {"mux_ids": [0]}),
     "one_qubit": ("one_qubit", {"mux_ids": [0]}),
+    "qubit_health_check": ("qubit_health_check", {"mux_ids": [0]}),
     "simple": ("simple_calibration", {"mux_ids": [0]}),
     "two_qubit": ("two_qubit", {"qids": ["0", "1"]}),
     "two_qubit_manual_rounds": ("two_qubit_manual_rounds", {}),

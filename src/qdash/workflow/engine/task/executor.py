@@ -403,7 +403,7 @@ class TaskExecutor:
             # Run parameters may derive from effective inputs (e.g. a sweep
             # narrowed by a stored frequency window), so resolve them only now
             # and refresh the RUNNING history record before hardware work.
-            self._resolve_and_record_run_parameters(task, backend, qid)
+            initial_run_parameters = self._resolve_and_record_run_parameters(task, backend, qid)
             if execution_service is not None:
                 self.history_recorder.record_task_result(
                     self.state_manager.get_task(task_name, task_type, qid),
@@ -424,7 +424,18 @@ class TaskExecutor:
                 execution_service,
                 task,
             ):
-                run_result = self._run_task(task, backend, qid)
+                try:
+                    run_result = self._run_task(task, backend, qid)
+                finally:
+                    # Some defaults depend on calibration inputs resolved after task start.
+                    effective_run_parameters = {
+                        name: parameter.model_dump()
+                        for name, parameter in task.run_parameters.items()
+                    }
+                    if effective_run_parameters != initial_run_parameters:
+                        self.state_manager.put_run_parameters(
+                            task_name, effective_run_parameters, task_type, qid
+                        )
             result.r2 = run_result.r2 if run_result else None
             if run_result is not None and run_result.r2 is not None:
                 self._record_r2_metric(task_name, task_type, qid, run_result.r2.get(qid))
@@ -663,14 +674,19 @@ class TaskExecutor:
         task: TaskProtocol,
         backend: "BaseBackend",
         qid: str,
-    ) -> None:
-        """Resolve backend- and input-dependent run parameters and record them."""
+    ) -> dict[str, Any]:
+        """Resolve backend- and input-dependent run parameters and record them.
+
+        Returns the recorded values so the executor can re-record them when the
+        task changes them while running.
+        """
         task.resolve_run_parameters(backend, qid)
         run_params = {k: v.model_dump() for k, v in task.run_parameters.items()}
         if run_params:
             self.state_manager.put_run_parameters(
                 task.get_name(), run_params, task.get_task_type(), qid
             )
+        return run_params
 
     def _record_task_start(
         self,
@@ -850,6 +866,8 @@ class TaskExecutor:
             return
 
         snap_input, snap_run = snapshot
+        task.validate_run_snapshot(snap_run)
+
         # Explicit overrides are part of the requested execution conditions, so
         # they replace the recorded values before the snapshot is applied.
         snap_input = snapshot_parameters.merge_overrides(snap_input, task.input_overrides)

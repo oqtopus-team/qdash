@@ -228,14 +228,20 @@ def run_single_task(
     The session reserves ``qid``, and on success, failure or cancellation closes
     the Execution and releases the reservation, exactly as a pipeline step does.
     """
+    chevron_layout = {"CheckEFChevron": "ge-ef-cr", "CheckFHChevron": "ge-ef-fh"}
+    mode = chevron_layout.get(task_name) if settings.backend_name == "qubex" else None
+    if mode is not None:
+        settings = settings.with_configuration_mode(mode)
+
     session = ExecutionRuntime(settings, repositories=repositories)
     with session.owned_execution([qid]):
         if reconfigure:
             # Pass the control on the call so a backend without Configure still
             # fails here, rather than while validating the per-task defaults.
-            session.execute_task(
-                "Configure",
-                qid,
-                parameters={UPDATE_CALIBRATION_PARAMETERS: update_calibration_parameters},
-            )
+            configure: dict[str, Any] = {
+                UPDATE_CALIBRATION_PARAMETERS: update_calibration_parameters
+            }
+            if mode is not None:
+                configure["run"] = {"configuration_mode": mode}
+            session.execute_task("Configure", qid, parameters=configure)
         return session.execute_task(task_name, qid)

@@ -8,6 +8,7 @@ Centralising these definitions avoids circular imports between modules
 that need to reference TaskProtocol or TaskExecutionResult.
 """
 
+from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
@@ -29,6 +30,11 @@ class TaskProtocol(Protocol):
     run_overrides: dict[str, Any]
     run_parameters: dict[str, Any]
 
+    @property
+    def persist_calibration_note(self) -> bool:
+        """Whether qubex calibration-note values are published after the task."""
+        ...
+
     def get_name(self) -> str:
         """Get task name."""
         ...
@@ -47,6 +53,10 @@ class TaskProtocol(Protocol):
 
     def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
         """Run preprocessing."""
+        ...
+
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        """Reject re-execution snapshot run parameters the task cannot replay."""
         ...
 
     def prepare_run(self, backend: Any, qid: str) -> None:

@@ -215,8 +215,9 @@ class BackendSaver:
         qubit_repo = MongoQubitCalibrationRepository()
         coupling_repo = MongoCouplingCalibrationRepository()
 
-        # Always update calibration note regardless of success/failure
-        if backend.name == "qubex":
+        # Some measurements restore pulse inputs into the session without producing
+        # new calibration-note entries. Do not publish their temporary pulse values.
+        if backend.name == "qubex" and task.persist_calibration_note:
             note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
             backend.update_note(
                 username=self._username,
