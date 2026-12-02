@@ -86,7 +86,7 @@ def normalize_task_parameters(
     if task_parameters is None:
         return {}
     if not isinstance(task_parameters, Mapping):
-        raise ValueError("task_parameters must be a mapping of task name to settings")
+        raise ValueError("task_parameters must be a mapping of task name to settings")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
     return {
         task_name: normalize_task_settings(task_name, settings)
         for task_name, settings in task_parameters.items()
@@ -105,7 +105,7 @@ def normalize_default_run_parameters(
     if default_run_parameters is None:
         return {}
     if not isinstance(default_run_parameters, Mapping):
-        raise ValueError("default_run_parameters must be a mapping of parameter names to values")
+        raise ValueError("default_run_parameters must be a mapping of parameter names to values")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
 
     normalized: dict[str, Any] = {}
     for name, data in copy.deepcopy(dict(default_run_parameters)).items():
@@ -127,7 +127,7 @@ def normalize_task_settings(task_name: str, settings: Any) -> dict[str, Any]:
     if settings is None:
         settings = {}
     if not isinstance(settings, Mapping):
-        raise ValueError(f"task_parameters[{task_name!r}] must be a mapping")
+        raise ValueError(f"task_parameters[{task_name!r}] must be a mapping")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
     settings = copy.deepcopy(dict(settings))
     unknown = sorted(set(settings) - SETTING_KEYS)
     if unknown:
@@ -159,7 +159,7 @@ def task_settings_from_task_details(
     """
     task_config = (task_details or {}).get(task_name, {})
     if not isinstance(task_config, Mapping):
-        raise ValueError(f"Task details for {task_name} must be a mapping")
+        raise ValueError(f"Task details for {task_name} must be a mapping")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
     unknown = sorted(set(task_config) - _TASK_DETAILS_KEYS)
     if unknown:
         raise ValueError(f"task_details[{task_name!r}] has unknown keys {unknown}")
@@ -187,11 +187,11 @@ def task_parameters_from_run_parameters(
     if task_run_parameters is None:
         return {}
     if not isinstance(task_run_parameters, Mapping):
-        raise ValueError("task_run_parameters must be a mapping of task name to parameters")
+        raise ValueError("task_run_parameters must be a mapping of task name to parameters")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
     converted: dict[str, dict[str, Any]] = {}
     for task_name, entries in task_run_parameters.items():
         if not isinstance(entries, Mapping):
-            raise ValueError(f"Task run parameters for {task_name} must be a mapping")
+            raise ValueError(f"Task run parameters for {task_name} must be a mapping")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
         run = {
             name: data for name, data in entries.items() if name != UPDATE_CALIBRATION_PARAMETERS
         }
@@ -225,19 +225,19 @@ def normalize_run_entries(owner: str, entries: Any) -> dict[str, dict[str, Any]]
     the settings in error messages, e.g. ``task_parameters['CheckRabi']``.
     """
     if not isinstance(entries, Mapping):
-        raise ValueError(f"{owner}[{RUN!r}] must be a mapping")
+        raise ValueError(f"{owner}[{RUN!r}] must be a mapping")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
     return {str(name): _normalize_run_value(data) for name, data in entries.items()}
 
 
 def normalize_input_entries(owner: str, entries: Any) -> dict[str, Any]:
     """Return calibration input overrides as bare values (see ``normalize_run_entries``)."""
     if not isinstance(entries, Mapping):
-        raise ValueError(f"{owner}[{INPUT!r}] must be a mapping")
+        raise ValueError(f"{owner}[{INPUT!r}] must be a mapping")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
     normalized: dict[str, Any] = {}
     # Calibration inputs are scalars, so a mapping is the {"value": ...} form.
     for name, data in entries.items():
         if isinstance(data, Sweep):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
                 f"{owner}[{INPUT!r}][{name!r}] uses a sweep; "
                 f"put generated experiment ranges under {RUN!r}"
             )

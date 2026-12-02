@@ -463,7 +463,7 @@ class MetricsService:
             )
             pdf_buffer = generator.generate_pdf()
         except Exception as e:
-            logger.error(f"Failed to generate PDF report: {e}")
+            logger.exception("Failed to generate PDF report")
             raise HTTPException(status_code=500, detail=f"PDF generation failed: {e!s}") from e
 
         timestamp = local_now().strftime("%Y%m%d_%H%M%S")
@@ -527,7 +527,7 @@ class MetricsService:
                     target_units=target_units,
                 )
         except Exception as e:
-            logger.error(f"Failed to aggregate {selection_mode} metrics: {e}")
+            logger.exception(f"Failed to aggregate {selection_mode} metrics")
             raise HTTPException(status_code=500, detail=f"Database query failed: {e}") from e
 
         metrics_data: dict[str, dict[str, MetricValue]] = {key: {} for key in valid_metric_keys}

@@ -74,7 +74,9 @@ class FrequencyDirectionalityFilter(CRPairFilter):
     def _filter_by_topology(self, pairs: list[str], context: FilterContext) -> list[str]:
         """Filter using pre-computed topology direction set."""
         directions = context.topology_directions
-        assert directions is not None  # caller guarantees this
+        # caller guarantees this
+        if directions is None:
+            raise RuntimeError("directions is not set")
         return [p for p in pairs if p in directions]
 
     def _filter_by_design(self, pairs: list[str], context: FilterContext) -> list[str]:

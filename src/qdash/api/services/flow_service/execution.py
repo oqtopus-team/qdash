@@ -339,7 +339,6 @@ class ExecutionCoordinator:
                 system_info=SystemInfoModel(),
             )
             (self._executions or MongoExecutionRepository()).save(model)
-            return execution_id
         except Exception:
             logger.warning(
                 "Failed to pre-create scheduled execution for flow_run_id=%s",
@@ -347,6 +346,7 @@ class ExecutionCoordinator:
                 exc_info=True,
             )
             return None
+        return execution_id
 
 
 def _resource_scope(

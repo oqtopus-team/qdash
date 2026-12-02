@@ -244,7 +244,8 @@ def _execute_manual_two_qubit(
         get_run_logger().info(
             f"[{step.name}] Manual rounds run as written; the earlier CR schedule is not used"
         )
-    assert step._rounds is not None
+    if step._rounds is None:
+        raise RuntimeError("step._rounds is not set")
     return run_pair_rounds(
         session, step._rounds, plan=plan, candidates=ctx.candidate_qids, step=step.name
     )

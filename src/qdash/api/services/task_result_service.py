@@ -531,6 +531,7 @@ class TaskResultService:
             if len(missing) > 5:
                 detail += "..."
             raise HTTPException(status_code=400, detail=detail)
+        files = [resolved for _, resolved in resolved_paths if resolved is not None]
 
         safe_filename = (
             "".join(c for c in filename if c.isalnum() or c in "._-").strip() or "figures.zip"
@@ -542,8 +543,7 @@ class TaskResultService:
             archive_path = Path(temporary_file.name)
         try:
             with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for _, path in resolved_paths:
-                    assert path is not None  # missing paths were rejected above
+                for path in files:
                     zf.write(path, path.name)
         except Exception:
             archive_path.unlink(missing_ok=True)

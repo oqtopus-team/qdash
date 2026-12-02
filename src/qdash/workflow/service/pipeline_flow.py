@@ -78,7 +78,9 @@ def build_target(targets: PipelineTargets) -> Target:
         return MuxTargets(mux_ids=list(targets.mux_ids), exclude_qids=list(targets.exclude_qids))
     if targets.pairs is not None and len(targets.pairs) > 0:
         return CouplingTargets(pairs=[(control, target) for control, target in targets.pairs])
-    assert targets.qids is not None  # the spec validator guarantees exactly one kind
+    # the spec validator guarantees exactly one kind
+    if targets.qids is None:
+        raise RuntimeError("targets.qids is not set")
     return QubitTargets(qids=list(targets.qids))
 
 

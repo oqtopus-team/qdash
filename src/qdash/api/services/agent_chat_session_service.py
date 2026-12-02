@@ -796,7 +796,8 @@ class AgentChatSessionService:
             operation_id=operation,
         )
         target = begun.doc
-        assert target.branch is not None
+        if target.branch is None:
+            raise RuntimeError(f"Branched session {target.session_id} has no branch record")
         if target.branch.status == "ready":
             return _to_response(target)
         # Read after the pending session was stored: a source deleted before that may
@@ -914,8 +915,7 @@ class AgentChatSessionService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Session {target_id} already exists",
             )
-        assert existing.branch is not None
-        if existing.branch.status == "ready":
+        if existing.branch is not None and existing.branch.status == "ready":
             return _BegunBranch(existing)
         return _BegunBranch(self._claim(existing, operation_id))
 

@@ -31,14 +31,12 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
     logger = get_run_logger()
     repo_url = os.getenv("CONFIG_REPO_URL", "")
 
+    github_user = os.getenv("GITHUB_USER", "")
+    github_token = os.getenv("GITHUB_TOKEN", "")
+    if not all([github_user, github_token]):
+        raise RuntimeError("Missing required environment variables: GITHUB_USER, GITHUB_TOKEN")
+
     try:
-        # Get authentication details from environment
-        github_user = os.getenv("GITHUB_USER", "")
-        github_token = os.getenv("GITHUB_TOKEN", "")
-
-        if not all([github_user, github_token]):
-            raise RuntimeError("Missing required environment variables: GITHUB_USER, GITHUB_TOKEN")
-
         # Parse and reconstruct URL with authentication
         parsed = urlparse(repo_url)
         auth_netloc = f"{github_user}:{github_token}@{parsed.netloc}"

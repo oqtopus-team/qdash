@@ -501,12 +501,14 @@ class _Resolver:
     def bind(self, statement: ast.stmt) -> None:
         """Record simple ``name = value`` statements; invalidate every other write."""
         simple = False
-        if isinstance(statement, ast.Assign) and all(
-            isinstance(target, ast.Name) for target in statement.targets
-        ):
+        names = (
+            [target for target in statement.targets if isinstance(target, ast.Name)]
+            if isinstance(statement, ast.Assign)
+            else []
+        )
+        if isinstance(statement, ast.Assign) and len(names) == len(statement.targets):
             self.invalidate_writes(statement.value)
-            for target in statement.targets:
-                assert isinstance(target, ast.Name)
+            for target in names:
                 self.assign(target.id, statement.value)
             simple = True
         elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
@@ -19,6 +20,9 @@ from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONTROL_AMPLITUDE = 0.0625
 DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO = 5.0
@@ -223,7 +227,7 @@ class CheckChevron(QubexTask):
             target_omega_rabi_error,
         )
         if validation_error is not None:
-            print(f"[ERROR] {validation_error}")
+            run_logger(logger).error(validation_error)
 
         return PostProcessResult(
             output_parameters=output_parameters,
@@ -241,7 +245,7 @@ class CheckChevron(QubexTask):
         readout_amplitude = self._required_input_value("readout_amplitude")
         control_amplitude = self._required_input_value("control_amplitude")
 
-        print(
+        run_logger(logger).info(
             f"[run] CheckChevron params for {label}: "
             f"control_amplitude={control_amplitude}, "
             f"control_frequency={control_frequency}, "

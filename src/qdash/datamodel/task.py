@@ -337,7 +337,7 @@ class InputParameterSpec(ParameterSpec):
         ):
             return
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"Input parameter '{name}' must be numeric, got {value!r}")
+            raise ValueError(f"Input parameter '{name}' must be numeric, got {value!r}")  # noqa: TRY004 - invalid input value; callers expect ValueError
         numeric = float(value)
         if not math.isfinite(numeric):
             raise ValueError(f"Input parameter '{name}' must be finite, got {value!r}")

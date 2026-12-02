@@ -97,14 +97,14 @@ def _day(value: object) -> str:
     if not isinstance(value, str):
         raise TypeError(f"date must be a datetime.date or a string, not {type(value).__name__}")
     digits = value.replace("-", "") if _DASHED_DAY.fullmatch(value) else value
+    invalid = f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"
+    if not _COMPACT_DAY.fullmatch(digits):
+        raise ValueError(invalid)
     try:
-        if not _COMPACT_DAY.fullmatch(digits):
-            raise ValueError
-        return dt.datetime.strptime(digits, "%Y%m%d").date().strftime("%Y%m%d")  # noqa: DTZ007 - date only
+        day = dt.datetime.strptime(digits, "%Y%m%d").date()  # noqa: DTZ007 - date only
     except ValueError:
-        raise ValueError(
-            f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"
-        ) from None
+        raise ValueError(invalid) from None
+    return day.strftime("%Y%m%d")
 
 
 def _zone(value: object) -> str:

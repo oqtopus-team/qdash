@@ -31,6 +31,7 @@ from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared
 from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
 from qdash.workflow.calibtasks.qubex.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash.workflow.engine.task.provenance_recorder import resolve_qid
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.qubex import QubexBackend
@@ -763,7 +764,7 @@ class QubexTask(BaseTask):
                         target_label=target_label,
                         frequency=float(frequency),
                     )
-                    print(f"[backend_settings] {backend_settings}")
+                    run_logger(logger).info(f"[backend_settings] {backend_settings}")
                     stack.enter_context(
                         exp.system_manager.modified_backend_settings(**backend_settings)
                     )

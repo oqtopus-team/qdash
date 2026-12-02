@@ -68,7 +68,7 @@ class _StrictModel(BaseModel):
 def _number(value: Any) -> Any:
     """Refuse a non-numeric value before a non-strict float field would coerce it."""
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError("must be a number")
+        raise ValueError("must be a number")  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
     return value
 
 

@@ -37,6 +37,7 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -190,7 +191,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                     list(trace.x), list(trace.y), list(trace.z)
                 )
                 config = config.with_boundary(boundary)
-                print(
+                run_logger(logger).info(
                     f"[BareShift] qid={qid} estimator={estimator_type} "
                     f"low={boundary.low_power} high=[{boundary.high_power_min}, "
                     f"{boundary.high_power_max}]"
@@ -250,8 +251,8 @@ class CheckResonatorSpectroscopy(QubexTask):
                 estimated_frequency = frequencies[resonance_index]
                 optimal_power = optimal_powers[resonance_index]
                 readout_amplitude = float(10 ** (optimal_power / 20))
-                # Use print for Prefect UI visibility (log_prints=True captures these)
-                print(
+                # The run logger forwards these to the Prefect UI
+                run_logger(logger).info(
                     f"Estimated resonator frequency for qid={qid}: "
                     f"{estimated_frequency:.6f} GHz (id_in_mux={id_in_mux}, "
                     f"assigned_slot={assigned_slot}, "
@@ -268,10 +269,10 @@ class CheckResonatorSpectroscopy(QubexTask):
                     f"mode={assignment_mode}, "
                     f"detected_frequencies={[float(frequency) for frequency in frequencies]}"
                 )
-                print(f"[WARNING] {assignment_error}")
+                run_logger(logger).warning(assignment_error)
         except Exception as exc:
             analysis_error = f"Resonator analysis failed for qid={qid}: {type(exc).__name__}: {exc}"
-            print(f"[ERROR] {analysis_error}")
+            run_logger(logger).error(analysis_error)
             logger.warning(
                 "Failed to estimate resonator frequency for qid=%s",
                 qid,
@@ -315,7 +316,7 @@ class CheckResonatorSpectroscopy(QubexTask):
             error_msg = f"Invalid readout_amplitude for qid={qid}: {readout_amplitude}"
 
         if error_msg is not None:
-            print(f"[ERROR] {error_msg}")
+            run_logger(logger).error(error_msg)
             return PostProcessResult(
                 output_parameters={},
                 figures=figures,

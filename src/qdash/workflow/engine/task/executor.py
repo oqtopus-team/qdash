@@ -489,7 +489,8 @@ class TaskExecutor:
                         )
 
                 if representative_error is not None:
-                    raise representative_error
+                    # Deferred until after the MUX fan-out; the handlers below record the failure.
+                    raise representative_error  # noqa: TRY301
 
             # 6. Complete task
             self._complete_task(task_name, task_type, qid, f"{task_name} is completed")
@@ -850,7 +851,8 @@ class TaskExecutor:
         """
         from qdash.datamodel.task import InputParameterModel, RunParameterModel
 
-        assert self._snapshot_loader is not None
+        if self._snapshot_loader is None:
+            raise RuntimeError("self._snapshot_loader is not set")
         invocation = self.state_manager.get_task(task_name, task_type, qid).invocation
         snapshot = self._snapshot_loader.get_snapshot(task_name, qid, invocation)
         if snapshot is None:

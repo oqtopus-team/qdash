@@ -22,6 +22,7 @@ from qdash.workflow.calibtasks.base import (
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -175,14 +176,14 @@ class CheckControlAmplitude(QubexTask):
         if estimated_amplitude is not None:
             calibrated_amplitude = float(estimated_amplitude)
             if coarse_floor is not None and calibrated_amplitude < coarse_floor:
-                print(
+                run_logger(logger).info(
                     f"Estimated control amplitude for qid={qid} was below "
                     f"coarse_control_amplitude; using floor {coarse_floor:.6f} a.u. "
                     f"instead of {calibrated_amplitude:.6f} a.u."
                 )
                 calibrated_amplitude = coarse_floor
             if calibrated_amplitude > MAX_COARSE_CONTROL_AMPLITUDE:
-                print(
+                run_logger(logger).info(
                     f"Estimated coarse control amplitude for qid={qid} exceeded "
                     f"{MAX_COARSE_CONTROL_AMPLITUDE:.1f} a.u.; using cap instead of "
                     f"{calibrated_amplitude:.6f} a.u."
@@ -192,13 +193,13 @@ class CheckControlAmplitude(QubexTask):
             rabi_rate_msg = (
                 f", rabi_rate={float(rabi_rate) * 1e3:.3f} MHz" if rabi_rate is not None else ""
             )
-            print(
+            run_logger(logger).info(
                 f"Estimated coarse control amplitude for qid={qid}: "
                 f"{calibrated_amplitude:.6f} a.u.{rabi_rate_msg}"
             )
         else:
-            print(
-                f"[WARNING] Failed to estimate control amplitude for qid={qid}: "
+            run_logger(logger).warning(
+                f"Failed to estimate control amplitude for qid={qid}: "
                 "sqrt-Lorentzian fit did not converge; propagating spectroscopy coarse values"
             )
             if coarse_floor is not None:
@@ -215,7 +216,9 @@ class CheckControlAmplitude(QubexTask):
         if f0 is not None:
             output_params_copy["coarse_qubit_frequency"].value = float(f0)
             r2_msg = f", R²={float(r2):.3f}" if r2 is not None else ""
-            print(f"Refined coarse_qubit_frequency for qid={qid}: {float(f0):.6f} GHz{r2_msg}")
+            run_logger(logger).info(
+                f"Refined coarse_qubit_frequency for qid={qid}: {float(f0):.6f} GHz{r2_msg}"
+            )
 
         for value in output_params_copy.values():
             value.execution_id = execution_id
@@ -248,7 +251,7 @@ class CheckControlAmplitude(QubexTask):
         coarse_control_amplitude = float(seed_amp_param.value)
         frequency_range = self._build_frequency_range(control_frequency)
 
-        print(
+        run_logger(logger).info(
             f"[run] CheckControlAmplitude params for {label}: "
             f"control_frequency={control_frequency:.6f} GHz, "
             f"sweep=[{frequency_range[0]:.6f}, {frequency_range[-1]:.6f}] GHz "

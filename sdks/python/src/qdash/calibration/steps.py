@@ -62,11 +62,11 @@ def _calls(value: Any) -> Any:
     if value is None:
         return None
     if isinstance(value, str) or not isinstance(value, Iterable):
-        raise ValueError("tasks must be a list of TaskCall entries")
+        raise ValueError("tasks must be a list of TaskCall entries")  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
     calls = []
     for index, entry in enumerate(value):
         if isinstance(entry, str):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
                 f"tasks[{index}] is the task name {entry!r}; wrap it as TaskCall(name={entry!r})"
             )
         if isinstance(entry, TaskCall) and type(entry) is not TaskCall:

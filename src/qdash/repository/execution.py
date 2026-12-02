@@ -221,13 +221,7 @@ class MongoExecutionRepository:
                 try:
                     # Get current state
                     doc = collection.find_one({"execution_id": execution_id})
-                    if doc is None:
-                        if initial_model:
-                            model = initial_model
-                        else:
-                            raise ValueError(f"Execution {execution_id} not found")
-                    else:
-                        model = self._doc_to_model(doc)
+                    model = self._model_for_update(doc, execution_id, initial_model)
 
                     # Execute update function
                     update_func(model)
@@ -263,12 +257,12 @@ class MongoExecutionRepository:
                     logger.info("Retrying update due to concurrent modification")
                     continue
 
-                except Exception as e:
-                    logger.error(f"Error during update retry: {e}")
+                except Exception:
+                    logger.exception("Error during update retry")
                     raise
 
-        except Exception as e:
-            logger.error(f"DB transaction failed: {e}")
+        except Exception:
+            logger.exception("DB transaction failed")
             raise
 
     def _ensure_document_exists(
@@ -350,6 +344,18 @@ class MongoExecutionRepository:
                 "system_info": update_data["system_info"],
             }
         }
+
+    def _model_for_update(
+        self,
+        doc: dict[str, Any] | None,
+        execution_id: str,
+        initial_model: ExecutionModel | None,
+    ) -> ExecutionModel:
+        if doc is not None:
+            return self._doc_to_model(doc)
+        if initial_model:
+            return initial_model
+        raise ValueError(f"Execution {execution_id} not found")
 
     def _doc_to_model(self, doc: dict[str, Any]) -> ExecutionModel:
         """Convert MongoDB document to ExecutionModel.

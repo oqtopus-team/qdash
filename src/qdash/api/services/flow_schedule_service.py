@@ -132,7 +132,7 @@ class FlowScheduleService:
                 await prefect_client.read_deployment(flow.deployment_id)
                 logger.info(f"Verified deployment {flow.deployment_id} exists in Prefect")
         except Exception as e:
-            logger.error(f"Deployment {flow.deployment_id} not found in Prefect: {e}")
+            logger.exception(f"Deployment {flow.deployment_id} not found in Prefect")
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -396,10 +396,9 @@ class FlowScheduleService:
         """
         async with get_client() as client:
             try:
-                resolved = await self._resolve_cron_schedule(client, schedule_id, project_id)
-                if not resolved:
-                    raise HTTPException(status_code=404, detail="Schedule not found")
-                _flow, deployment_uuid, schedule = resolved
+                _flow, deployment_uuid, schedule = await self._require_cron_schedule(
+                    client, schedule_id, project_id
+                )
 
                 if request.cron is not None and request.cron != "":
                     from prefect.client.schemas.schedules import CronSchedule
@@ -428,7 +427,7 @@ class FlowScheduleService:
             except HTTPException:
                 raise
             except Exception as e:
-                logger.error(f"Failed to update schedule: {e}")
+                logger.exception("Failed to update schedule")
                 raise HTTPException(
                     status_code=500, detail=f"Failed to update schedule: {e}"
                 ) from e
@@ -476,17 +475,7 @@ class FlowScheduleService:
                 flow_run = await client.read_flow_run(flow_run_id)
 
                 if flow_run.deployment_id:
-                    flow = self._flow_repo.find_one(
-                        {
-                            "project_id": project_id,
-                            "deployment_id": str(flow_run.deployment_id),
-                        }
-                    )
-                    if flow is None:
-                        raise HTTPException(
-                            status_code=404,
-                            detail="Schedule not found",
-                        )
+                    self._require_project_deployment(str(flow_run.deployment_id), project_id)
 
                 await client.delete_flow_run(flow_run_id)
                 logger.info(f"Deleted one-time schedule: {schedule_id}")
@@ -501,10 +490,28 @@ class FlowScheduleService:
             except ValueError:
                 raise HTTPException(status_code=400, detail="Invalid schedule_id format") from None
             except Exception as e:
-                logger.error(f"Failed to delete schedule: {e}")
+                logger.exception("Failed to delete schedule")
                 raise HTTPException(status_code=404, detail="Schedule not found") from e
 
     # --- Private helpers ---
+
+    async def _require_cron_schedule(
+        self,
+        client: Any,
+        schedule_id: str,
+        project_id: str,
+    ) -> tuple[FlowDocument, uuid.UUID, Any]:
+        """Resolve a cron schedule like ``_resolve_cron_schedule``, or raise a 404."""
+        resolved = await self._resolve_cron_schedule(client, schedule_id, project_id)
+        if not resolved:
+            raise HTTPException(status_code=404, detail="Schedule not found")
+        return resolved
+
+    def _require_project_deployment(self, deployment_id: str, project_id: str) -> None:
+        """Raise a 404 unless the deployment belongs to a flow of the project."""
+        flow = self._flow_repo.find_one({"project_id": project_id, "deployment_id": deployment_id})
+        if flow is None:
+            raise HTTPException(status_code=404, detail="Schedule not found")
 
     async def _resolve_cron_schedule(
         self,
@@ -582,7 +589,7 @@ class FlowScheduleService:
 
         except httpx.HTTPStatusError as e:
             error_detail = e.response.text if hasattr(e.response, "text") else str(e)
-            logger.error(f"Failed to set cron schedule: {error_detail}")
+            logger.exception(f"Failed to set cron schedule: {error_detail}")
             raise HTTPException(
                 status_code=e.response.status_code if hasattr(e, "response") else 500,
                 detail=f"Failed to set cron schedule: {error_detail}",
@@ -625,7 +632,7 @@ class FlowScheduleService:
 
         except httpx.HTTPStatusError as e:
             error_detail = e.response.text if hasattr(e.response, "text") else str(e)
-            logger.error(f"Failed to create one-time schedule: {error_detail}")
+            logger.exception(f"Failed to create one-time schedule: {error_detail}")
             raise HTTPException(
                 status_code=e.response.status_code if hasattr(e, "response") else 500,
                 detail=f"Failed to create one-time schedule: {error_detail}",
@@ -674,14 +681,12 @@ class FlowScheduleService:
                     detail=f"Scheduled time must be in the future. Provided: {scheduled_time_str} "
                     f"(interpreted as {scheduled_dt.isoformat()}), Current UTC: {now.isoformat()}",
                 )
-
-            return scheduled_dt
-
         except ValueError as e:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid scheduled_time format: {e!s}",
             ) from e
+        return scheduled_dt
 
     @staticmethod
     async def _http_post_with_retry(
@@ -698,8 +703,6 @@ class FlowScheduleService:
                 try:
                     response = await client.post(url, json=json_data)
                     response.raise_for_status()
-                    result: dict[str, Any] = response.json()
-                    return result
                 except (httpx.TimeoutException, httpx.ConnectError) as e:
                     last_error = e
                     if attempt < max_retries - 1:
@@ -709,7 +712,10 @@ class FlowScheduleService:
                         )
                         await asyncio.sleep(wait_time)
                     else:
-                        logger.error(f"All {max_retries} attempts failed: {e}")
+                        logger.exception(f"All {max_retries} attempts failed")
+                else:
+                    result: dict[str, Any] = response.json()
+                    return result
 
         raise HTTPException(
             status_code=500,

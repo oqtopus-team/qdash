@@ -472,7 +472,10 @@ class DashboardService:
                     script = self._script_service.ensure_template_script(
                         ctx, script_template, metrics
                     )
-                    assert script.active_revision is not None
+                    if script.active_revision is None:
+                        raise RuntimeError(
+                            f"Template script {script.script_id} has no active revision"
+                        )
                     scripts[script_template] = (script.script_id, script.active_revision)
                 panels = instantiate_panels(template, scripts)
         self.validate_panels(ctx, panels, body.visibility)

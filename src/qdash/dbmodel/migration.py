@@ -1979,11 +1979,6 @@ def _run_versioned_migration(
                 }
             },
         )
-        return {
-            "migration_id": migration_id,
-            "already_completed": False,
-            "stats": stats,
-        }
     except Exception as exc:
         ledger.update_one(
             {"migration_id": migration_id},
@@ -1996,6 +1991,8 @@ def _run_versioned_migration(
             },
         )
         raise
+    else:
+        return {"migration_id": migration_id, "already_completed": False, "stats": stats}
     finally:
         lock.delete_one({"_id": migration_id})
 

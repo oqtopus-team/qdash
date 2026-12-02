@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, cast, get_args
 
 from qubex.typing import ConfigurationMode
@@ -17,6 +18,9 @@ from qdash.workflow.calibtasks.base import (
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.logging_config import run_logger
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigureAll(QubexTask):
@@ -97,7 +101,7 @@ class ConfigureAll(QubexTask):
         config_dir = backend.config.get("config_dir", str(qubex_paths.config_dir(chip_id)))
         params_dir = backend.config.get("params_dir", str(qubex_paths.params_dir(chip_id)))
 
-        print(
+        run_logger(logger).info(
             f"[ConfigureAll] Loading system_manager for mux_ids={mux_ids} "
             f"(mode={configuration_mode})"
         )
@@ -117,7 +121,7 @@ class ConfigureAll(QubexTask):
         # Experiment.targets is scoped to the qubits in the selected MUXes,
         # whereas system_manager.load rebuilds the complete system model.
         target_labels = sorted(exp.targets)
-        print(
+        run_logger(logger).info(
             f"[ConfigureAll] Pushing system_manager "
             f"(box_ids={exp.box_ids}, target_labels={target_labels})"
         )
@@ -127,5 +131,5 @@ class ConfigureAll(QubexTask):
             parallel=False,
             target_labels=target_labels,
         )
-        print("[ConfigureAll] Done")
+        run_logger(logger).info("[ConfigureAll] Done")
         return RunResult(raw_result={"mux_ids": mux_ids, "box_ids": exp.box_ids})

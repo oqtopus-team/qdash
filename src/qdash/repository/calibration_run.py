@@ -103,7 +103,6 @@ def insert_or_load_automatic_session(
     )
     try:
         doc.insert()
-        return doc
     except DuplicateKeyError:
         existing = cast(
             "CalibrationSessionDocument | None",
@@ -111,6 +110,8 @@ def insert_or_load_automatic_session(
                 {"calibration_session_id": calibration_session_id}
             ).run(),
         )
+    else:
+        return doc
     if existing is None:
         raise CalibrationRunMismatch(
             f"Calibration session {calibration_session_id} could not be recorded or read"

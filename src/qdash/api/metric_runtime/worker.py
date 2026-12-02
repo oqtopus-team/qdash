@@ -230,7 +230,7 @@ def serialize_assessment(assessment: Any) -> tuple[str | None, dict[str, Any] | 
     if assessment is None:
         return None, None
     if not isinstance(assessment, dict):
-        raise ValueError("CellResult.assessment must be a dict")
+        raise ValueError("CellResult.assessment must be a dict")  # noqa: TRY004 - documented contract raises ValueError
     label = assessment.get("label")
     if label is not None and not isinstance(label, str):
         raise ValueError("assessment['label'] must be a string")
@@ -363,6 +363,25 @@ def serialize_series(points: Any, unit: str, ctx: sdk.AnalysisContext) -> list[d
     return serialized
 
 
+def _require_series_result(result: object) -> sdk.SeriesResult:
+    """Return a series metric's result, raising the script error a malformed one reports."""
+    if not isinstance(result, sdk.SeriesResult):
+        raise TypeError(
+            f"Series metrics must return a SeriesResult (or None), not {type(result).__name__}"
+        )
+    if result.label is not None and not isinstance(result.label, str):
+        raise ValueError("SeriesResult.label must be a string")
+    return result
+
+
+def _reject_series_result(result: object) -> None:
+    """Raise the script error for a SeriesResult returned by a cell metric."""
+    if isinstance(result, sdk.SeriesResult):
+        raise TypeError(
+            "This metric returned a SeriesResult; declare it with @metric(result='series')"
+        )
+
+
 def evaluate_series_cell(
     definition: sdk.Metric, target: str | sdk.QubitPair, ctx: sdk.AnalysisContext
 ) -> dict[str, Any]:
@@ -383,14 +402,9 @@ def evaluate_series_cell(
         result = definition.function(target, ctx)
         if result is None:
             cell.update(status="empty", message="Function returned None")
-        elif not isinstance(result, sdk.SeriesResult):
-            raise TypeError(
-                f"Series metrics must return a SeriesResult (or None), not {type(result).__name__}"
-            )
         else:
+            result = _require_series_result(result)
             label = result.label
-            if label is not None and not isinstance(label, str):
-                raise ValueError("SeriesResult.label must be a string")
             _ignored, assessment = serialize_assessment(result.assessment)
             series = serialize_series(result.points, definition.unit, ctx)
             cell["label"] = label[:MAX_TEXT] if label is not None else None
@@ -544,10 +558,7 @@ def evaluate_cell(
     try:
         result = definition.function(target, ctx)
         assessment: Any = None
-        if isinstance(result, sdk.SeriesResult):
-            raise TypeError(
-                "This metric returned a SeriesResult; declare it with @metric(result='series')"
-            )
+        _reject_series_result(result)
         if isinstance(result, sdk.CellResult):
             assessment = result.assessment
             cell["color"] = sdk.color(result.color) if result.color is not None else None

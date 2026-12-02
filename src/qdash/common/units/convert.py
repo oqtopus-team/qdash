@@ -74,7 +74,7 @@ def _scale(value: float, factor: float) -> float:
 def _require_finite_number(value: float) -> float:
     # bool is an int subclass; True must not convert as 1.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"Expected a finite number, got {value!r}")
+        raise ValueError(f"Expected a finite number, got {value!r}")  # noqa: TRY004 - invalid value; callers expect ValueError
     if not math.isfinite(value):
         raise ValueError(f"Expected a finite number, got {value!r}")
     return float(value)

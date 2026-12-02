@@ -96,14 +96,14 @@ def _plan_nodes(value: str) -> list[AgentPlanNode]:
         )
         if any(not isinstance(item.get(name, False), bool) for name in bool_fields):
             raise argparse.ArgumentTypeError(f"plan node {index} flags must be booleans")
+        if any(
+            not isinstance(key, str) or isinstance(raw, bool) or not isinstance(raw, (int, float))
+            for key, raw in overrides.items()
+        ):
+            raise argparse.ArgumentTypeError(
+                f"invalid plan node {index}: parameter overrides must contain numeric values"
+            )
         try:
-            if any(
-                not isinstance(key, str)
-                or isinstance(raw, bool)
-                or not isinstance(raw, (int, float))
-                for key, raw in overrides.items()
-            ):
-                raise ValueError("parameter overrides must contain numeric values")
             numeric_overrides = {str(key): float(raw) for key, raw in overrides.items()}
             nodes.append(
                 AgentPlanNode(
@@ -526,7 +526,10 @@ def run(argv: list[str] | None = None) -> int:
                 if refusal is not None:
                     print(json.dumps(refusal, sort_keys=True))
                     return 2
-                assert planner is not None
+                if planner is None:
+                    raise RuntimeError(
+                        "evaluation planner returned neither a planner nor a refusal"
+                    )
                 # The session's round budget bounds every node visit, whichever rule
                 # led back to the node, and the plan as a whole.
                 max_node_visits = planner.max_rounds_per_target

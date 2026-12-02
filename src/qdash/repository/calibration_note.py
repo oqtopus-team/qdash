@@ -357,7 +357,6 @@ class MongoCalibrationNoteRepository:
                     },
                     upsert=True,
                 )
-                return
             except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
@@ -367,6 +366,8 @@ class MongoCalibrationNoteRepository:
                     query_filter,
                 )
                 time.sleep(0.1 * (2**attempt))
+            else:
+                return
 
         logger.error(
             "Failed to merge_note_fields after %d attempts: %s",

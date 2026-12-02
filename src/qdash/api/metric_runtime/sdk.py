@@ -97,7 +97,7 @@ def timestamp(value: str | datetime) -> datetime:
     """
     parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
     if not isinstance(parsed, datetime):
-        raise ValueError(f"Invalid timestamp: {value!r}")
+        raise ValueError(f"Invalid timestamp: {value!r}")  # noqa: TRY004 - documented SDK contract raises ValueError
     if parsed.tzinfo is None:
         raise ValueError("Timestamps must include a timezone")
     return parsed.astimezone(UTC)
@@ -110,7 +110,7 @@ def qid(value: str | int) -> str:
         ValueError: If the value is not a qubit ID.
     """
     if isinstance(value, bool):
-        raise ValueError(f"Invalid qubit ID: {value}")
+        raise ValueError(f"Invalid qubit ID: {value}")  # noqa: TRY004 - documented SDK contract raises ValueError
     text = str(value).strip().removeprefix("Q")
     if not text.isdecimal():
         raise ValueError(f"Invalid qubit ID: {value}")
@@ -143,7 +143,7 @@ def coupling_id(value: str | QubitPair) -> str:
     if isinstance(value, QubitPair):
         return f"{qid(value.source)}-{qid(value.target)}"
     if not isinstance(value, str):
-        raise ValueError(f"Invalid coupling ID: {value!r}")
+        raise ValueError(f"Invalid coupling ID: {value!r}")  # noqa: TRY004 - documented SDK contract raises ValueError
     ends = value.split("-")
     if len(ends) != 2:
         raise ValueError(f"Invalid coupling ID: {value!r}; use 'source-target'")
@@ -204,7 +204,7 @@ class Parameter:
         if self.step is not None and self.step <= 0:
             raise ValueError("Parameter step must be positive")
         if not isinstance(self.label, str) or not isinstance(self.unit, str):
-            raise ValueError("Parameter label and unit must be strings")
+            raise ValueError("Parameter label and unit must be strings")  # noqa: TRY004 - documented SDK contract raises ValueError
         self.validate(self.default)
 
     @property

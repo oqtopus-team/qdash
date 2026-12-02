@@ -101,7 +101,7 @@ class GitHubPolicy(BaseModel):
 
         github_settings = ConfigLoader.load_workflow().get("github") or {}
         if not isinstance(github_settings, dict):
-            raise ValueError("workflow.github must be a mapping")
+            raise ValueError("workflow.github must be a mapping")  # noqa: TRY004  # invalid config value, like the branch check
         if github_settings.get("enabled", True) is not True or backend_name != "qubex":
             return cls.disabled()
         branch = github_settings.get("branch", "main")

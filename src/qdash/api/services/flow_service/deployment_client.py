@@ -57,7 +57,7 @@ class DeploymentServiceClient:
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as exc:
-            logger.error(
+            logger.exception(
                 f"HTTP error during deployment registration: "
                 f"{exc.response.status_code} - {exc.response.text}"
             )
@@ -65,7 +65,7 @@ class DeploymentServiceClient:
                 f"{exc.response.status_code}: {exc.response.text}"
             ) from exc
         except httpx.HTTPError as exc:
-            logger.error(f"Failed to register deployment: {type(exc).__name__}: {exc}")
+            logger.exception("Failed to register deployment")
             raise DeploymentRegistrationError(str(exc)) from exc
 
         deployment_id = str(data["deployment_id"])

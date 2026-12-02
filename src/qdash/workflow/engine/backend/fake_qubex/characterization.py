@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import random
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+
+from qdash.workflow.logging_config import run_logger
 
 from .plotting import _plot_fit_series, _plot_iq_series
 
 if TYPE_CHECKING:
     from collections.abc import Collection
+
+logger = logging.getLogger(__name__)
 
 
 def _coherence_value(
@@ -310,12 +315,12 @@ class _CharacterizationMixin:
         interval = 0.0 if interval is None else float(interval)
         subgroups = [labels]
         if experiment in {"t1", "t2"}:
-            print(f"Target qubits: {labels}")
-            print(f"Subgroups: {subgroups}")
+            run_logger(logger).info(f"Target qubits: {labels}")
+            run_logger(logger).info(f"Subgroups: {subgroups}")
             experiment_name = "T1" if experiment == "t1" else "T2"
             for idx, subgroup in enumerate(subgroups):
                 if subgroup:
-                    print(
+                    run_logger(logger).info(
                         f"({idx + 1}/{len(subgroups)}) Conducting {experiment_name} "
                         f"experiment for {subgroup}...\n"
                     )
@@ -378,8 +383,8 @@ class _CharacterizationMixin:
 
         if experiment == "ramsey":
             spectator_qubits = [label for label in self.qubit_labels if label not in labels]
-            print(f"Target qubits: {labels}")
-            print(f"Spectator qubits: {spectator_qubits}")
+            run_logger(logger).info(f"Target qubits: {labels}")
+            run_logger(logger).info(f"Spectator qubits: {spectator_qubits}")
 
         data: dict[str, Any] = {}
         for target in labels:
@@ -466,9 +471,8 @@ class _CharacterizationMixin:
                     bare_freq=bare_freq,
                     r2=self._r_squared(measured, clean),
                 )
-                print(f"Bare frequency with |{spectator_state}>:")
-                print(f"  {target}: {bare_freq:.6f}")
-                print()
+                run_logger(logger).info(f"Bare frequency with |{spectator_state}>:")
+                run_logger(logger).info(f"  {target}: {bare_freq:.6f}")
         return data
 
     def _simulated_coherence_data(
@@ -689,8 +693,8 @@ class _CharacterizationMixin:
 
         data: dict[str, Any] = {}
         spectator_qubits = [label for label in self.qubit_labels if label not in subgroup]
-        print(f"Target qubits: {subgroup}")
-        print(f"Spectator qubits: {spectator_qubits}")
+        run_logger(logger).info(f"Target qubits: {subgroup}")
+        run_logger(logger).info(f"Spectator qubits: {spectator_qubits}")
 
         def sequence(T: float) -> Any:
             target_list_local = list(subgroup)
@@ -753,9 +757,8 @@ class _CharacterizationMixin:
                 bare_freq=bare_freq,
                 r2=1.0,
             )
-            print(f"Bare frequency with |{spectator_state}>:")
-            print(f"  {target}: {bare_freq:.6f}")
-            print()
+            run_logger(logger).info(f"Bare frequency with |{spectator_state}>:")
+            run_logger(logger).info(f"  {target}: {bare_freq:.6f}")
         return data
 
     def _coherence_time_values(self, time_values: Any, index: int) -> Any:

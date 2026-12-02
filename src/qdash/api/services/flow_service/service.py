@@ -175,7 +175,7 @@ class FlowService:
             )
             logger.info(f"Registered deployment: {deployment_id}")
         except Exception as exc:
-            logger.error(f"Failed to register deployment: {exc}")
+            logger.exception("Failed to register deployment")
             if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
@@ -228,14 +228,14 @@ class FlowService:
                 message = f"Flow '{request.name}' created successfully"
         except DuplicateKeyError as exc:
             # Another writer created the flow after the lookup above.
-            logger.error(f"Flow '{request.name}' was created concurrently: {exc}")
+            logger.exception(f"Flow '{request.name}' was created concurrently")
             if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
             raise _flow_exists(request.name) from exc
         except Exception as exc:
-            logger.error(f"Failed to save flow to database: {exc}")
+            logger.exception("Failed to save flow to database")
             # On an update, restore the previous source rather than deleting
             # the new file. The deployment was already registered against the
             # new path, so removing it would leave a dangling registration.
@@ -283,7 +283,7 @@ class FlowService:
 
             return ListFlowsResponse(flows=flow_summaries)
         except Exception as exc:
-            logger.error(f"Failed to list flows: {exc}")
+            logger.exception("Failed to list flows")
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to list flows: {exc}",
@@ -357,7 +357,7 @@ class FlowService:
             self._flow_repo.delete_by_project_and_name(project_id, name)
             logger.info(f"Deleted flow '{name}' from project '{project_id}' by user '{username}'")
         except Exception as exc:
-            logger.error(f"Failed to delete flow from database: {exc}")
+            logger.exception("Failed to delete flow from database")
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to delete flow metadata: {exc}",
@@ -492,7 +492,7 @@ class FlowService:
                 context=context or None,
             )
         except FlowDispatchError as exc:
-            logger.error(f"Failed to execute flow: {exc}")
+            logger.exception("Failed to execute flow")
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to execute flow: {exc}",
@@ -643,7 +643,7 @@ class FlowService:
                 context=context or None,
             )
         except FlowDispatchError as exc:
-            logger.error(f"Failed to execute single task: {exc}")
+            logger.exception("Failed to execute single task")
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to execute single task: {exc}",
@@ -723,7 +723,7 @@ class FlowService:
                 context=with_calibration_run({}, calibration_run) or None,
             )
         except FlowDispatchError as exc:
-            logger.error(f"Failed to execute calibration pipeline: {exc}")
+            logger.exception("Failed to execute calibration pipeline")
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to execute calibration pipeline: {exc}",
@@ -797,7 +797,7 @@ class FlowService:
             )
         except FlowDispatchError as exc:
             detail = f"Failed to dispatch agent candidate apply: {exc}"
-            logger.error(detail)
+            logger.exception(detail)
             raise HTTPException(status_code=500, detail=detail) from exc
 
         settings = get_settings()

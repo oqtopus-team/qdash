@@ -138,8 +138,8 @@ class TaskHistoryRecorder:
         """
         try:
             self.task_result_history_repo.save(task, execution_model)
-        except Exception as e:
-            logger.error(f"Failed to record task result: {e}")
+        except Exception:
+            logger.exception("Failed to record task result")
             raise
 
         # Record provenance if enabled (non-blocking)
@@ -201,8 +201,8 @@ class TaskHistoryRecorder:
         """
         try:
             self.chip_repo.update_chip_data(chip_id, calib_data, username)
-        except Exception as e:
-            logger.error(f"Failed to update chip data: {e}")
+        except Exception:
+            logger.exception("Failed to update chip data")
             raise
 
     def create_chip_history_snapshot(
@@ -231,8 +231,8 @@ class TaskHistoryRecorder:
                 chip_id=chip_id,
                 project_id=project_id,
             )
-        except Exception as e:
-            logger.error(f"Failed to create chip history snapshot: {e}")
+        except Exception:
+            logger.exception("Failed to create chip history snapshot")
             # Don't raise - this shouldn't block the workflow
 
     def record_completed_task(

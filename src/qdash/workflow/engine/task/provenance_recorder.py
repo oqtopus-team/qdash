@@ -280,9 +280,9 @@ class ProvenanceRecorder:
                 f"(inputs: {len(input_entity_ids)}, outputs: {len(task.output_parameters)})"
             )
 
-        except Exception as e:
+        except Exception:
             # Log error but don't fail the task
-            logger.error(f"Failed to record provenance for task {task.name}: {e}")
+            logger.exception(f"Failed to record provenance for task {task.name}")
 
     def _record_input_usage(
         self,

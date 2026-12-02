@@ -266,9 +266,10 @@ def agent_candidate_apply(
     params_record = ParamsApplyRecord()
     lease_chip: str | None = None
     settled = False
+    # Every failure below, including the explicit raises, must reach the rollback handler.
     try:
         if commit.after_snapshot is None:
-            raise ValueError("Candidate commit has no authoritative after snapshot")
+            raise ValueError("Candidate commit has no authoritative after snapshot")  # noqa: TRY301
         # Hold the chip's apply lease for the whole write, then check, under it, that a
         # session-granted value is still the stored one before and after writing the files.
         lease_chip = _hold_lease(project_id, session_id, commit)
@@ -280,7 +281,7 @@ def agent_candidate_apply(
             from qdash.workflow.service.github import GitHubIntegration
 
             if not GitHubIntegration.check_credentials():
-                raise RuntimeError("GitHub credentials are required for versioned backend apply")
+                raise RuntimeError("GitHub credentials are required for versioned backend apply")  # noqa: TRY301
             github_integration = GitHubIntegration(
                 commit.committed_by,
                 commit.chip_id,
@@ -289,7 +290,7 @@ def agent_candidate_apply(
             )
             base_git_commit = github_integration.pull_config()
             if base_git_commit is None or base_git_commit == "":
-                raise RuntimeError("Could not pull the latest backend config before apply")
+                raise RuntimeError("Could not pull the latest backend config before apply")  # noqa: TRY301
 
         backend = create_backend(
             backend=backend_name,
@@ -304,18 +305,18 @@ def agent_candidate_apply(
         )
         updater = get_params_updater(backend, commit.chip_id)
         if updater is None:
-            raise RuntimeError(f"Backend '{backend_name}' has no parameter updater")
+            raise RuntimeError(f"Backend '{backend_name}' has no parameter updater")  # noqa: TRY301
 
         parameters = {commit.parameter_name: commit.after_snapshot}
         target_files = resolve_param_yaml_file_names(parameters)
         if not target_files:
-            raise ValueError(
+            raise ValueError(  # noqa: TRY301
                 f"Parameter '{commit.parameter_name}' has no configured params YAML mapping"
             )
         changed_files = updater.apply(commit.qid, parameters, params_record)
         verified_files = updater.verify(commit.qid, parameters)
         if verified_files != target_files:
-            raise RuntimeError(
+            raise RuntimeError(  # noqa: TRY301
                 "Backend verification did not cover all target files: "
                 f"target={sorted(target_files)}, verified={sorted(verified_files)}"
             )
@@ -339,7 +340,7 @@ def agent_candidate_apply(
             from qdash.workflow.service.github import ConfigFileType, GitHubPushConfig
 
             if github_integration is None:
-                raise RuntimeError("GitHub integration preflight was not initialized")
+                raise RuntimeError("GitHub integration preflight was not initialized")  # noqa: TRY301
             git_result = github_integration.push_files(
                 GitHubPushConfig(
                     enabled=True,
@@ -374,7 +375,7 @@ def agent_candidate_apply(
         if applied.modified_count != 1:
             # Reconciliation already failed this attempt, so undo the write rather than
             # leave files the record says were never applied.
-            raise RuntimeError(f"Agent candidate '{commit_id}' was settled by another process")
+            raise RuntimeError(f"Agent candidate '{commit_id}' was settled by another process")  # noqa: TRY301
         settled = True
         release_backend_apply_lock(lease_chip, commit_id, token)
         logger.info(
@@ -426,5 +427,5 @@ def agent_candidate_apply(
         )
         if lease_chip is not None:
             release_backend_apply_lock(lease_chip, commit_id, token)
-        logger.error("Agent candidate backend apply failed: %s", exc)
+        logger.exception("Agent candidate backend apply failed")
         raise

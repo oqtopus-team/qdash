@@ -240,13 +240,13 @@ class FakeExperiment(
 
     def print_environment(self, verbose: bool | None = None) -> None:
         """Print a compact fake environment summary."""
-        print(f"FakeExperiment(name={self.name!r}, qubits={list(self.qubit_labels)!r})")
+        print(f"FakeExperiment(name={self.name!r}, qubits={list(self.qubit_labels)!r})")  # noqa: T201  # mirrors the qubex print_* console API
         if verbose:
-            print(f"model={self.model()!r}")
+            print(f"model={self.model()!r}")  # noqa: T201  # mirrors the qubex print_* console API
 
     def print_boxes(self) -> None:
         """Print the fake box inventory."""
-        print("FakeExperiment has no hardware boxes.")
+        print("FakeExperiment has no hardware boxes.")  # noqa: T201  # mirrors the qubex print_* console API
 
     def get_control_box_for_qubit(self, qubit_label: str) -> Any:
         del qubit_label
