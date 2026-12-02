@@ -84,10 +84,11 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         masked_url = urlunparse(
             (parsed_err.scheme, str(parsed_err.netloc).split("@")[-1], parsed_err.path, "", "", "")
         )
-        raise RuntimeError(f"Git operation failed for {masked_url}: {error_msg}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git operation failed for {masked_url}: {error_msg}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Failed to update config: {e!s}")
+        raise RuntimeError(f"Failed to update config: {e!s}") from e
 
     finally:
         if temp_dir and Path(temp_dir).exists():

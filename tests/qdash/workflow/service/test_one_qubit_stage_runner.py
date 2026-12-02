@@ -192,7 +192,7 @@ def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch
         lambda backend: {"CheckQubitSpectroscopy": True, "CheckRabi": False},
     )
 
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(ValueError, match="cannot run this step") as error:
         runner.preflight_batch(
             _plan(
                 TaskCall(name="CheckQubitSpectroscopy", input={"qubit_frequency": 5.0}),

@@ -1216,13 +1216,17 @@ def test_ambiguous_dashboard_write_preserves_pins(
         raise error("write outcome unknown")
 
     monkeypatch.setattr(MongoDashboardRepository, operation, uncertain)
-    with pytest.raises(error):
+
+    def write() -> None:
         if operation == "insert":
             _post_dashboard(test_client, owner, [panel])
         elif operation == "delete":
             test_client.delete(f"/dashboards/{dashboard_id}", headers=owner)
         else:
             test_client.patch(f"/dashboards/{dashboard_id}", json={"panels": []}, headers=owner)
+
+    with pytest.raises(error):
+        write()
     # Even a noncommitted write cannot be distinguished from a lost acknowledgement.
     assert _stored_doc(script_id).pins
     delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
@@ -1270,11 +1274,15 @@ def test_pin_release_failures_preserve_live_references(
         raise NetworkTimeout("pin release acknowledgement lost")
 
     monkeypatch.setattr(MongoMetricScriptRepository, operation, interrupted)
-    with pytest.raises(NetworkTimeout):
+
+    def release() -> None:
         if operation == "narrow_pin":
             test_client.patch(f"/dashboards/{first}", json={"panels": []}, headers=owner)
         else:
             test_client.delete(f"/dashboards/{first}", headers=owner)
+
+    with pytest.raises(NetworkTimeout):
+        release()
     assert _stored_doc(script_id).pins[second].revisions == [1]
     delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
     assert delete_response.status_code == 409
@@ -1312,7 +1320,8 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
         raise NetworkTimeout("insert acknowledgement lost")
 
     monkeypatch.setattr(MongoDashboardRepository, "insert", committed)
-    with pytest.raises(NetworkTimeout):
+
+    def create() -> None:
         if mode == "duplicate":
             test_client.post(f"/dashboards/{dashboard_id}/duplicate", headers=owner)
         else:
@@ -1321,6 +1330,9 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
                 json={"name": "Template", "template_id": "frequency-collision-map"},
                 headers=owner,
             )
+
+    with pytest.raises(NetworkTimeout):
+        create()
     assert len(persisted) == 1
     for panel in persisted[0].panels:
         if panel.type == "metric_script":
@@ -1429,7 +1441,7 @@ def test_non_integer_evaluate_revision_is_rejected(test_client, users, runtime, 
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [
         ("script_revision", False),
         ("script_revision", 1.5),

@@ -181,7 +181,7 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
 
 
 @pytest.mark.parametrize(
-    "frequency,ratio",
+    ("frequency", "ratio"),
     [(None, 8.5), (np.nan, 8.5), (np.inf, 8.5), (5.01, 8.5), (4.72, None), (4.72, 4.99)],
 )
 def test_postprocess_rejects_invalid_measurements(frequency, ratio) -> None:

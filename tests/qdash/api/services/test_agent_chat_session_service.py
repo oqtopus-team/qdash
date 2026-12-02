@@ -58,7 +58,7 @@ def test_a_steer_message_round_trips_with_its_placement() -> None:
 def test_an_answer_keeps_its_runtime_entry_id() -> None:
     sent = AgentChatMessageSchema(role="assistant", content="{}", entry_id="42")
     assert _to_schema_message(_to_doc_message(sent)).entry_id == "42"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="entry_id"):
         AgentChatMessageSchema(role="assistant", content="{}", entry_id="not-an-id")
 
 

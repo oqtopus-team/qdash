@@ -66,10 +66,11 @@ lint.select = [
     "NPY", # NumPy-specific rules
     "PTH", # flake8-use-pathlib
     "PLR0124", # comparison-with-itself (also GitHub Code Quality py/comparison-of-identical-expressions)
+    "FAST", # FastAPI
+    "PT",  # flake8-pytest-style
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
-    "B904",  # raise-without-from-inside-except (TODO: fix in exception handling task)
     "B027",  # empty-method-without-abstract-decorator (intentional default impl)
     "RET505", # superfluous-else-return (style preference)
     "RET506", # superfluous-else-raise (style preference)
@@ -81,6 +82,7 @@ lint.ignore = [
     "PLC0415", # import-outside-top-level (intentional lazy imports for optional deps/circular refs)
     "RUF003",  # ambiguous-unicode-character-comment (Japanese comments)
     "S101",    # assert (used for runtime checks)
+    "PT018",   # pytest-composite-assertion (readability preference)
 ]
 
 [tool.ruff.lint.flake8-bugbear]

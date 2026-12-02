@@ -31,7 +31,6 @@ logger = getLogger("uvicorn.app")
 
 @router.post(
     "/calibrations/manual-edits/{task_id}/github-sync",
-    response_model=CalibrationGitHubSync,
     operation_id="retryCalibrationGitHubSync",
 )
 def retry_calibration_github_sync(
@@ -45,7 +44,6 @@ def retry_calibration_github_sync(
 
 @router.get(
     "/calibrations/note",
-    response_model=CalibrationNoteResponse,
     summary="Get the calibration note",
     operation_id="getCalibrationNote",
 )
@@ -87,7 +85,6 @@ def get_calibration_note(
 
 @router.post(
     "/calibrations/seed-import",
-    response_model=SeedImportResponse,
     summary="Import seed parameters from qubex or manual input",
     operation_id="importSeedParameters",
 )
@@ -155,7 +152,6 @@ def import_seed_parameters(
 
 @router.get(
     "/calibrations/seed-parameters/{chip_id}",
-    response_model=list[str],
     summary="Get available seed parameters for a chip",
     operation_id="getAvailableSeedParameters",
 )
@@ -243,7 +239,6 @@ def compare_seed_values(
 
 @router.patch(
     "/calibrations/parameters",
-    response_model=ManualParameterUpdateResponse,
     summary="Manually update calibration parameters",
     operation_id="updateCalibrationParameters",
 )
@@ -271,7 +266,6 @@ def update_calibration_parameters(
 
 @router.delete(
     "/calibrations/parameters/{chip_id}/{qid}/{parameter_name}",
-    response_model=CalibrationParameterDeleteResponse,
     summary="Delete a current calibration parameter",
     operation_id="deleteCalibrationParameter",
 )
@@ -294,7 +288,6 @@ def delete_calibration_parameter(
 
 @router.get(
     "/calibrations/manual-edits/{qid}",
-    response_model=ManualEditsResponse,
     summary="Get manual edits for a qubit or coupling",
     operation_id="getManualEdits",
 )

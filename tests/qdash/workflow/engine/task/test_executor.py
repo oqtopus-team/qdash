@@ -1505,7 +1505,9 @@ class TestSnapshotOverrides:
         )
         task = ExpandedTask()
 
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(
+            ValueError, match="incompatible with the current task definition"
+        ) as exc_info:
             executor_with_snapshot._apply_snapshot_overrides(task, "ExpandedTask", "qubit", "0")
 
         assert str(exc_info.value) == (

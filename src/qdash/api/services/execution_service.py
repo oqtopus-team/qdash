@@ -759,7 +759,7 @@ class ExecutionService:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid flow run ID format: {flow_run_id}. Must be a valid UUID.",
-            )
+            ) from None
 
         try:
             async with get_client() as client:
@@ -821,7 +821,7 @@ class ExecutionService:
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to cancel execution: {e}",
-            )
+            ) from e
 
     def _reconcile_with_prefect(self, executions: list[ExecutionHistoryDocument]) -> None:
         """Close executions whose Prefect flow run has already finished.

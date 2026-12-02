@@ -40,7 +40,6 @@ router = APIRouter(
 
 @router.post(
     "",
-    response_model=ProjectResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new project",
     operation_id="createProject",
@@ -71,7 +70,6 @@ def create_project(
 
 @router.get(
     "",
-    response_model=ProjectListResponse,
     summary="List user's projects",
     operation_id="listProjects",
 )
@@ -92,7 +90,6 @@ def list_projects(
 
 @router.get(
     "/{project_id}",
-    response_model=ProjectResponse,
     summary="Get project details",
     operation_id="getProject",
 )
@@ -105,7 +102,6 @@ def get_project(
 
 @router.patch(
     "/{project_id}",
-    response_model=ProjectResponse,
     summary="Update project",
     operation_id="updateProject",
 )
@@ -147,7 +143,6 @@ def delete_project(
 
 @router.get(
     "/{project_id}/members",
-    response_model=MemberListResponse,
     summary="List project members",
     operation_id="listProjectMembers",
 )
@@ -166,7 +161,6 @@ def list_members(
 
 @router.post(
     "/{project_id}/members",
-    response_model=MemberResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Invite a member",
     operation_id="inviteProjectMember",
@@ -188,7 +182,6 @@ def invite_member(
 
 @router.patch(
     "/{project_id}/members/{username}",
-    response_model=MemberResponse,
     summary="Update member role",
     operation_id="updateProjectMember",
 )
@@ -231,7 +224,6 @@ def remove_member(
 
 @router.post(
     "/{project_id}/transfer",
-    response_model=ProjectResponse,
     summary="Transfer project ownership",
     operation_id="transferProjectOwnership",
 )

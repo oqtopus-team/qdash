@@ -48,7 +48,6 @@ logger = getLogger("uvicorn.app")
 
 @router.post(
     "/flows",
-    response_model=SaveFlowResponse,
     summary="Save a flow",
     operation_id="saveFlow",
     responses={
@@ -78,7 +77,6 @@ async def save_flow(
 
 @router.post(
     "/flows/format",
-    response_model=FormatSourceResponse,
     summary="Format flow source without saving it",
     operation_id="formatFlowSource",
     responses={
@@ -100,7 +98,6 @@ def format_flow_source(
 
 @router.get(
     "/flows",
-    response_model=ListFlowsResponse,
     summary="List all flows",
     operation_id="listFlows",
 )
@@ -117,7 +114,6 @@ async def list_flows(
 
 @router.get(
     "/flows/templates",
-    response_model=list[FlowTemplate],
     summary="List all flow templates",
     operation_id="listFlowTemplates",
 )
@@ -134,7 +130,6 @@ async def list_flow_templates(
 
 @router.get(
     "/flows/templates/{template_id}",
-    response_model=FlowTemplateWithCode,
     summary="Get a flow template",
     operation_id="getFlowTemplate",
 )
@@ -151,7 +146,6 @@ async def get_flow_template(
 
 @router.get(
     "/flows/helpers",
-    response_model=list[str],
     summary="List flow helper files",
     operation_id="listFlowHelperFiles",
 )
@@ -164,7 +158,6 @@ async def list_flow_helper_files(
 
 @router.get(
     "/flows/helpers/{filename}",
-    response_model=str,
     summary="Get flow helper file content",
     operation_id="getFlowHelperFile",
 )
@@ -181,7 +174,6 @@ async def get_flow_helper_file(
 
 @router.get(
     "/flows/schedules",
-    response_model=ListFlowSchedulesResponse,
     summary="List all flow schedules for current project",
     operation_id="listAllFlowSchedules",
 )
@@ -199,7 +191,6 @@ async def list_all_flow_schedules(
 
 @router.delete(
     "/flows/schedules/{schedule_id}",
-    response_model=DeleteScheduleResponse,
     summary="Delete a flow schedule",
     operation_id="deleteFlowSchedule",
 )
@@ -214,7 +205,6 @@ async def delete_flow_schedule(
 
 @router.patch(
     "/flows/schedules/{schedule_id}",
-    response_model=UpdateScheduleResponse,
     summary="Update a flow schedule",
     operation_id="updateFlowSchedule",
 )
@@ -235,7 +225,6 @@ async def update_flow_schedule(
 
 @router.get(
     "/flows/{name}",
-    response_model=GetFlowResponse,
     summary="Get flow details",
     operation_id="getFlow",
     responses={
@@ -254,7 +243,6 @@ async def get_flow(
 
 @router.get(
     "/flows/{name}/execution-plan",
-    response_model=FlowExecutionPlanResponse,
     summary="Preview a flow's execution plan",
     operation_id="getFlowExecutionPlan",
     responses={
@@ -282,7 +270,6 @@ async def get_flow_execution_plan(
 
 @router.post(
     "/flows/{name}/execute",
-    response_model=ExecuteFlowResponse,
     summary="Execute a flow",
     operation_id="executeFlow",
     responses={
@@ -341,7 +328,6 @@ async def execute_flow(
 
 @router.patch(
     "/flows/{name}/folder",
-    response_model=MoveFlowResponse,
     summary="Move a flow to another folder",
     operation_id="moveFlow",
 )
@@ -378,7 +364,6 @@ async def delete_flow(
 
 @router.post(
     "/flows/{name}/schedule",
-    response_model=ScheduleFlowResponse,
     summary="Schedule a flow execution (cron or one-time)",
     operation_id="scheduleFlow",
 )
@@ -394,7 +379,6 @@ async def schedule_flow(
 
 @router.get(
     "/flows/{name}/schedules",
-    response_model=ListFlowSchedulesResponse,
     summary="List schedules for a specific flow",
     operation_id="listFlowSchedules",
 )

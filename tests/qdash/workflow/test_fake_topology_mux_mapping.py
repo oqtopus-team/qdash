@@ -212,11 +212,15 @@ def test_unknown_targets_are_rejected_before_the_fake_backend_runs(
                 return _original(*args, **kwargs)
 
             monkeypatch.setattr(orchestrator, method, recording)
-        with pytest.raises(MuxMappingError, match="not defined in the chip topology"):
+
+        def execute() -> None:
             if batch:
                 session.execute_task_batch(task_name, ["36", target])
             else:
                 session.execute_task(task_name, target)
+
+        with pytest.raises(MuxMappingError, match="not defined in the chip topology"):
+            execute()
         assert executed == []
         assert connected == []
     assert (task_name, target) not in _results()

@@ -110,7 +110,7 @@ def test_get_selects_exactly_one_definition() -> None:
             qdash.tasks.get("Missing", backend_name="qubex")
         with pytest.raises(ValueError, match=r"more than once: a\.py, b\.py"):
             qdash.tasks.get("Twin", backend_name="qubex")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="name must be a non-empty string"):
             qdash.tasks.get("", backend_name="qubex")
 
 
@@ -245,7 +245,7 @@ def test_pipeline_only_call_fields_are_rejected_locally(fields: dict[str, Any], 
 )
 def test_empty_identifiers_are_rejected_locally(kwargs: dict[str, Any]) -> None:
     server = run_server()
-    with server.session() as qdash, pytest.raises(ValueError):
+    with server.session() as qdash, pytest.raises(ValueError, match="must be a non-empty string"):
         qdash.tasks.run(TaskCall(name="CheckT1"), **kwargs)
     assert server.requests == []
 
@@ -253,7 +253,7 @@ def test_empty_identifiers_are_rejected_locally(kwargs: dict[str, Any]) -> None:
 def test_invalid_task_and_flags_are_rejected_locally() -> None:
     server = run_server()
     with server.session() as qdash:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="String should match pattern"):
             qdash.tasks.run("not a task", chip_id=CHIP, qid="0")
         with pytest.raises(TypeError):
             qdash.tasks.run({"name": "CheckT1"}, chip_id=CHIP, qid="0")  # ty: ignore[invalid-argument-type]

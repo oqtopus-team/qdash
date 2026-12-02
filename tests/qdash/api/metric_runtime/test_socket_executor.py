@@ -749,7 +749,7 @@ def test_old_acceptance_without_limits_fails_closed(serve):
     runner.join()
 
 
-@pytest.mark.parametrize("queue,delay,expected", [(0, 0.4, 0.6), (2, 2.4, 0.6)])
+@pytest.mark.parametrize(("queue", "delay", "expected"), [(0, 0.4, 0.6), (2, 2.4, 0.6)])
 def test_adopted_budget_deducts_transport_but_not_queue(serve, clock, queue, delay, expected):
     def play(runner):
         clock.now += delay

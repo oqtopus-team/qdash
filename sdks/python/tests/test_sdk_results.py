@@ -93,7 +93,7 @@ def test_execution_handle_and_result_metadata_send_no_request() -> None:
         assert isinstance(handle, Execution)
         assert repr(handle) == "Execution(execution_id='exec-1')"
         assert server.requests == []
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="execution_id must be a non-empty string"):
             qdash.execution("")
 
         result = handle.get()
@@ -205,7 +205,7 @@ def test_task_result_reads_the_full_saved_result() -> None:
     server = Server({("GET", "/tasks/t-1/result"): [httpx.Response(200, json=saved_result())]})
     with server.session() as qdash:
         task = qdash.task_result("t-1")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="task_id must be a non-empty string"):
             qdash.task_result("")
     assert isinstance(task, TaskResult)
     assert (task.name, task.execution_id, task.chip_id) == ("CheckT1", "exec-9", CHIP)

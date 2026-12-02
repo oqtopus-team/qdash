@@ -585,7 +585,7 @@ def test_check_cr_validates_controls_before_acquisition(
 ) -> None:
     note = _note(tmp_path)
     exp = _cr_exp(note)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"^{next(iter(run))} must be"):
         _run_task(_cr_task(run), exp, monkeypatch)
     exp.obtain_cr_params.assert_not_called()
 

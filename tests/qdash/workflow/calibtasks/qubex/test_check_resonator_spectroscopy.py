@@ -438,11 +438,14 @@ def test_invalid_assignment_order_is_rejected_before_hardware(
     get_experiment = MagicMock()
     task.get_experiment = get_experiment
 
-    with pytest.raises(ValueError, match="must contain each qubit offset"):
+    def run() -> None:
         if batch:
             task.batch_run(MagicMock(), ["0", "1"])
         else:
             task.run(MagicMock(), "0")
+
+    with pytest.raises(ValueError, match="must contain each qubit offset"):
+        run()
 
     get_experiment.assert_not_called()
 

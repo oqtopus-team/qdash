@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 @router.get(
     "/backends",
-    response_model=ListBackendsResponse,
     summary="List all backends",
     description="Retrieve a list of all registered backends",
     operation_id="listBackends",
