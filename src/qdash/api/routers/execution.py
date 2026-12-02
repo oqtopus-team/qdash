@@ -148,9 +148,7 @@ def download_artifacts_as_archive(
     paths: Annotated[list[str], Query(min_length=1, max_length=100)],
 ) -> FileResponse:
     """Download multiple figure JSON and raw NetCDF artifacts as one ZIP file."""
-    resolved_paths: list[Path] = []
-    for path in paths:
-        resolved_paths.append(_served_file(path))
+    resolved_paths = [_served_file(path) for path in paths]
 
     with NamedTemporaryFile(delete=False, suffix=".zip") as temporary_file:
         archive_path = Path(temporary_file.name)

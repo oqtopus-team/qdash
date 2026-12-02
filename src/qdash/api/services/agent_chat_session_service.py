@@ -852,10 +852,9 @@ class AgentChatSessionService:
         same_request = existing is not None and _requested_as(
             existing, source_session_id, request.entry_id
         )
-        if same_request and existing.branch is not None:
-            if existing.branch.status == "ready":
-                # A replay: the branch is the user's own, whatever the source's history is now.
-                return _BegunBranch(existing)
+        if same_request and existing.branch is not None and existing.branch.status == "ready":
+            # A replay: the branch is the user's own, whatever the source's history is now.
+            return _BegunBranch(existing)
         source = self._find(username, source_session_id)
         if source is None:
             if same_request and existing is not None:

@@ -1080,10 +1080,7 @@ def migrate_fix_invalid_fidelity(dry_run: bool = True) -> dict[str, Any]:
                 continue
 
             # Handle both dict format and direct value
-            if isinstance(param_data, dict):
-                value = param_data.get("value")
-            else:
-                value = param_data
+            value = param_data.get("value") if isinstance(param_data, dict) else param_data
 
             if value is not None and isinstance(value, (int, float)) and value > 1.0:
                 invalid_params.append((param_name, float(value)))

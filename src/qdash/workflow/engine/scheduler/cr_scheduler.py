@@ -278,8 +278,7 @@ class CRScheduler:
             return None
         if inverse:
             return {f"{c[1]}-{c[0]}" for c in topology.couplings}
-        else:
-            return {f"{c[0]}-{c[1]}" for c in topology.couplings}
+        return {f"{c[0]}-{c[1]}" for c in topology.couplings}
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
         """Load wiring configuration from YAML file (cached per instance)."""
@@ -670,7 +669,7 @@ class CRScheduler:
             )
 
         # Filter by frequency directionality
-        # Priority: topology-based > design-based > measured
+        # Prefer topology-based directions, then design-based, then measured frequencies.
         topology_directions = self._get_topology_direction_set(inverse=inverse)
         use_design_based = len(qubit_frequency) == 0
 

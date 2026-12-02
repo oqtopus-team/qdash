@@ -170,9 +170,7 @@ class CheckT1Average(QubexTask):
         output_parameters = self.attach_execution_id(execution_id)
 
         fluctuation_fig = self._make_fluctuation_figure(t1_values, t1_err_values, r2_values, qid)
-        figures = [fluctuation_fig]
-        for r in results:
-            figures.append(r.data[label].fit()["fig"])
+        figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
 
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

@@ -53,7 +53,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
         """Filter pairs by frequency directionality."""
         self._total_count = len(pairs)
 
-        # Priority: topology > design-based > measured
+        # Prefer topology directions, then design-based, then measured frequencies.
         if context.topology_directions is not None:
             filtered = self._filter_by_topology(pairs, context)
             self._method_used = "topology"

@@ -70,21 +70,19 @@ lint.select = [
     "PT",  # flake8-pytest-style
     "T20", # flake8-print
     "TRY", # tryceratops
+    "N",   # pep8-naming
+    "ERA", # eradicate (commented-out code)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
     "B027",  # empty-method-without-abstract-decorator (intentional default impl)
-    "RET505", # superfluous-else-return (style preference)
-    "RET506", # superfluous-else-raise (style preference)
-    "SIM102", # collapsible-if (readability preference)
-    "SIM108", # if-else-block-instead-of-if-exp (readability preference)
-    "PERF401", # manual-list-comprehension (readability over micro-optimization)
-    "PERF402", # manual-list-copy (readability over micro-optimization)
     "PLW0603", # global-statement (used for singletons/caching)
     "PLC0415", # import-outside-top-level (intentional lazy imports for optional deps/circular refs)
     "RUF003",  # ambiguous-unicode-character-comment (Japanese comments)
     "TRY003",  # raise-vanilla-args (descriptive messages at raise sites are preferred)
     "PT018",   # pytest-composite-assertion (readability preference)
+    "N806",    # non-lowercase-variable-in-function (physics names such as T1, T2, X, Y, Z)
+    "N818",    # error-suffix-on-exception-name (renaming existing exceptions would break callers)
 ]
 
 [tool.ruff.lint.flake8-bugbear]
@@ -108,11 +106,12 @@ extend-immutable-calls = [
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports
 "src/qdash/api/routers/auth.py" = ["S106"]  # "bearer" is standard token type
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type
-"clients/python/src/qdash/client/services/models.py" = ["TC003", "S105"]  # Generated file; keep source untouched
+"clients/python/src/qdash/client/services/models.py" = ["TC003", "S105", "ERA001"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
+"src/qdash/workflow/templates/**" = ["ERA001"]  # User-facing templates ship commented-out overrides to uncomment
 "clients/python/src/qdash/client/services/agent_cli.py" = ["T201"]  # CLI output
 "sdks/python/src/qdash/sdk/_cli.py" = ["T201"]  # CLI output
-"sdks/python/examples/**" = ["T201"]  # Example scripts
+"sdks/python/examples/**" = ["T201", "ERA001"]  # Example scripts; opt-in cells ship commented out
 "docs/demos/**" = ["T201", "S101"]  # Demo scripts print results and assert sanity checks
 "tests/**" = [
     "S101",

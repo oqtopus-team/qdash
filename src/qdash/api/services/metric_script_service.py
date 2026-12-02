@@ -569,13 +569,16 @@ class MetricScriptService:
                     f"{body.expected_revision}; reload it before saving"
                 ),
             )
-        if body.visibility == "private" and doc.visibility == "project":
-            if any(pin.shared and pin.revisions for pin in doc.pins.values()):
-                names = ", ".join(self._pinning_dashboards(ctx, doc, shared_only=True))
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Project dashboards use this script: {names}; it must stay shared",
-                )
+        if (
+            body.visibility == "private"
+            and doc.visibility == "project"
+            and any(pin.shared and pin.revisions for pin in doc.pins.values())
+        ):
+            names = ", ".join(self._pinning_dashboards(ctx, doc, shared_only=True))
+            raise HTTPException(
+                status_code=409,
+                detail=f"Project dashboards use this script: {names}; it must stay shared",
+            )
         if body.source is not None and body.source != doc.source:
             source = _source_to_store(body.source)
             # Text that formats to the stored source is not a new revision.

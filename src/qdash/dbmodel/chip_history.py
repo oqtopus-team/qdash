@@ -160,9 +160,8 @@ class ChipHistoryDocument(Document):
                 existing_doc.installed_at = chip_doc.installed_at
                 existing_doc.system_info = chip_doc.system_info
                 return cast("ChipHistoryDocument", existing_doc.save())
-            else:
-                # This shouldn't happen, but handle it gracefully
-                raise RuntimeError("Document not found after DuplicateKeyError") from exc
+            # This shouldn't happen, but handle it gracefully
+            raise RuntimeError("Document not found after DuplicateKeyError") from exc
 
         except Exception:
             logger.exception("Failed to create/update chip history")

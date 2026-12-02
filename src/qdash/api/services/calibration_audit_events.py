@@ -187,15 +187,15 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
         if admission != CalibrationAdmission.ADMITTED:
             continue
         loaded = load_agent_session(session.project_id, agent.session_id)
-        for event in AgentSessionAuditService().timeline(loaded):
-            events.append(
-                event.model_copy(
-                    update={
-                        "event_id": f"agent_session:{agent.session_id}:{event.event_id}",
-                        "agent_session_id": agent.session_id,
-                    }
-                )
+        events.extend(
+            event.model_copy(
+                update={
+                    "event_id": f"agent_session:{agent.session_id}:{event.event_id}",
+                    "agent_session_id": agent.session_id,
+                }
             )
+            for event in AgentSessionAuditService().timeline(loaded)
+        )
 
     if session.status == CalibrationSessionStatus.CLOSED and session.closed_at is not None:
         add(

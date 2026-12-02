@@ -481,10 +481,9 @@ class OneQubitScheduler:
         if len(box_types) == 0:
             logger.warning(f"MUX {mux_id} has no detected box types")
             return BOX_MIXED
-        elif len(box_types) == 1:
+        if len(box_types) == 1:
             return next(iter(box_types))
-        else:
-            return BOX_MIXED
+        return BOX_MIXED
 
     def _classify_qubits(
         self,
@@ -911,11 +910,9 @@ class OneQubitScheduler:
         )
 
         # Select strategy
-        strategy: MuxOrderingStrategy
-        if use_checkerboard:
-            strategy = CheckerboardOrderingStrategy()
-        else:
-            strategy = DefaultOrderingStrategy()
+        strategy: MuxOrderingStrategy = (
+            CheckerboardOrderingStrategy() if use_checkerboard else DefaultOrderingStrategy()
+        )
 
         # Classify qubits by box type
         box_a_qids, box_b_qids, mixed_qids = self._classify_qubits(

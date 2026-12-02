@@ -251,11 +251,9 @@ class CheckRamsey(QubexTask):
             use_x = False
         else:
             # Both failed - use the one with higher R2 for figure saving
-            # The error will be raised by TaskManager's R2 check after figures are saved
-            if x_r2 is not None and y_r2 is not None:
-                use_x = x_r2 >= y_r2
-            else:
-                use_x = True  # Default to X
+            # The error will be raised by TaskManager's R2 check after figures are saved.
+            # Default to X when either R2 is unavailable.
+            use_x = x_r2 >= y_r2 if x_r2 is not None and y_r2 is not None else True
 
         # Use the selected result
         if use_x:

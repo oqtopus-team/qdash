@@ -9,7 +9,7 @@ from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from tqdm.auto import tqdm as Tqdm
+from tqdm.auto import tqdm as tqdm_base
 
 from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter, TaskProgress
 
@@ -51,7 +51,7 @@ _MULTI_PHASE_TASKS = {
 
 
 # tqdm.auto picks the console or notebook class at import time; both share the tqdm API.
-class ReportingTqdm(Tqdm):  # ty: ignore[unsupported-base]
+class ReportingTqdm(tqdm_base):  # ty: ignore[unsupported-base]
     """tqdm variant that forwards its rendered progress to QDash."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

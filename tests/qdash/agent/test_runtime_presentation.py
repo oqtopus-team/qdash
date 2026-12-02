@@ -291,8 +291,9 @@ async def test_a_line_over_the_bound_is_refused_before_it_ends() -> None:
     lines = []
 
     async def collect() -> None:
+        # Append incrementally so lines read before the overflow stay observable.
         async for line in bounded_lines(chunks(), limit=256):
-            lines.append(line)
+            lines.append(line)  # noqa: PERF401
 
     with pytest.raises(EnvelopeTooLargeError):
         await collect()
