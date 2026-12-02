@@ -290,12 +290,12 @@ def _drop_rows_from_top_power(fig: go.Figure, top_power: float) -> go.Figure:
 INVALID_PARAMETERS_ERROR = "Invalid analysis configuration parameters."
 
 
-def _invalid_parameters(task_name: str) -> HTTPException:
+def _invalid_parameters(task_name: str, cause: Exception) -> HTTPException:
     """HTTP 422 for an analysis configuration that cannot be built.
 
     The cause can quote stored run-parameter values, so it is logged, not returned.
     """
-    logger.warning("Invalid %s analysis configuration", task_name, exc_info=True)
+    logger.warning("Invalid %s analysis configuration", task_name, exc_info=cause)
     return HTTPException(status_code=422, detail=INVALID_PARAMETERS_ERROR)
 
 
@@ -377,7 +377,7 @@ class ReanalysisService:
         try:
             config = self._build_resonator_config(params, run_parameters)
         except ValueError as exc:
-            raise _invalid_parameters(source.task_name) from exc
+            raise _invalid_parameters(source.task_name, exc) from exc
 
         denoised_fig = remove_known_false_spikes_from_figure(source.raw_figure)
         # Partial-MUX slot guessing compares the resonances with the measured sweep's
@@ -514,7 +514,7 @@ class ReanalysisService:
         try:
             config = self._build_qubit_config(params, source.run_parameters)
         except ValueError as exc:
-            raise _invalid_parameters(source.task_name) from exc
+            raise _invalid_parameters(source.task_name, exc) from exc
         retry_with_trim = bool(params.retry_with_trim)
 
         analysis_fig = _apply_frequency_window(

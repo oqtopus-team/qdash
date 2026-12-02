@@ -83,8 +83,9 @@ def script_builtins() -> dict[str, Any]:
 
     def safe_import(
         name: str,
-        globals: Any = None,
-        locals: Any = None,
+        # Same signature as builtins.__import__, which callers may pass by keyword.
+        globals: Any = None,  # noqa: A002
+        locals: Any = None,  # noqa: A002
         fromlist: Any = (),
         level: int = 0,
     ) -> Any:

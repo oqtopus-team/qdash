@@ -3,7 +3,7 @@
 import asyncio
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from qdash.repository import MongoFlowRepository
 
 FLOW_CODE = "from prefect import flow\n\n\n@flow\ndef my_flow():\n    pass\n"
-TIMESTAMP = datetime(2024, 1, 1, tzinfo=timezone.utc)
+TIMESTAMP = datetime(2024, 1, 1, tzinfo=UTC)
 
 
 class _FakeFlowRepository:
@@ -1236,7 +1236,8 @@ async def test_create_only_save_waits_for_a_save_in_another_process(
     project_dir.mkdir(parents=True)
     file_path = project_dir / "my_flow.py"
     ready = tmp_path / "ready"
-    holder = subprocess.Popen(  # noqa: S603
+    # Popen only spawns; the test needs a real second process holding the lock.
+    holder = subprocess.Popen(  # noqa: S603, ASYNC220
         [
             sys.executable,
             "-c",

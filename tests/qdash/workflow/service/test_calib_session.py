@@ -1761,9 +1761,7 @@ class TestAbortClassification:
 
     def test_cancelled_run_nested_in_exception_group_is_recognised(self):
         """A CancelledRun nested in an ExceptionGroup alongside a ValueError is still recognised."""
-        group = ExceptionGroup(  # noqa: F821 (3.11 builtin; ruff targets py310)
-            "multiple errors", [CancelledRun("cancelled"), ValueError("other")]
-        )
+        group = ExceptionGroup("multiple errors", [CancelledRun("cancelled"), ValueError("other")])
         assert _is_cancellation(group) is True
 
     def test_termination_signal_as_cause_is_recognised(self):

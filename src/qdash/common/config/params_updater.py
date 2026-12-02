@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -374,7 +373,7 @@ class YamlParamsUpdater:
                     tmp_path = Path(tmp_fp.name)
                     tmp_fp.write(content)
                 try:
-                    os.replace(tmp_path, file_path)
+                    tmp_path.replace(file_path)
                 finally:
                     with contextlib.suppress(FileNotFoundError):
                         tmp_path.unlink()
@@ -465,7 +464,7 @@ class YamlParamsUpdater:
                 tmp_path = Path(tmp_fp.name)
                 cleanup.callback(tmp_path.unlink, missing_ok=True)
                 self._yaml.dump(data, tmp_fp)
-            os.replace(tmp_path, file_path)
+            tmp_path.replace(file_path)
 
     def _resolve_file_names(self, output_parameters: dict[str, Any]) -> set[str]:
         file_names: set[str] = set()

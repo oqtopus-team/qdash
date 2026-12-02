@@ -145,7 +145,7 @@ class CalibrationNoteDocument(Document):
                     return_document=ReturnDocument.AFTER,
                 )
                 return cast("CalibrationNoteDocument", cls.model_validate(result))
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on upsert attempt %d/%d for %s, retrying...",

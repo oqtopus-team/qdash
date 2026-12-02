@@ -36,7 +36,7 @@ line-length = 100
 # The SDK's generated package is checked by scripts/generate_python_sdk.py --check, not linted.
 exclude = ["tools", "scripts", "postgres_data", "sdks/python/src/qdash/sdk/_generated"]
 src = ["src", "clients/python/src", "sdks/python/src"]
-target-version = "py310"
+target-version = "py311"
 lint.unfixable = ["F401"]
 lint.select = [
     "E",   # pycodestyle errors
@@ -56,15 +56,20 @@ lint.select = [
     "PLW", # pylint warning
     "RUF", # ruff-specific rules
     "S",   # flake8-bandit (security)
-    "PGH003",  # blanket-type-ignore
+    "PGH",  # pygrep-hooks (blanket type-ignore / noqa)
+    "A",   # flake8-builtins
+    "ASYNC", # flake8-async
+    "DTZ", # flake8-datetimez
+    "FURB", # refurb
+    "ISC", # flake8-implicit-str-concat
+    "LOG", # flake8-logging
+    "NPY", # NumPy-specific rules
+    "PTH", # flake8-use-pathlib
     "PLR0124", # comparison-with-itself (also GitHub Code Quality py/comparison-of-identical-expressions)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
     "B904",  # raise-without-from-inside-except (TODO: fix in exception handling task)
-    "B008",  # function-call-in-default-argument (FastAPI Depends pattern)
-    "B007",  # unused-loop-control-variable (minor style issue)
-    "B012",  # return-in-finally (intentional in specific cases)
     "B027",  # empty-method-without-abstract-decorator (intentional default impl)
     "RET505", # superfluous-else-return (style preference)
     "RET506", # superfluous-else-raise (style preference)
@@ -75,8 +80,22 @@ lint.ignore = [
     "PLW0603", # global-statement (used for singletons/caching)
     "PLC0415", # import-outside-top-level (intentional lazy imports for optional deps/circular refs)
     "RUF003",  # ambiguous-unicode-character-comment (Japanese comments)
-    "RUF012",  # mutable-class-default (Pydantic models)
     "S101",    # assert (used for runtime checks)
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency and parameter markers are evaluated once by design.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.params.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Security",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -88,28 +107,12 @@ lint.ignore = [
 "clients/python/src/qdash/client/services/models.py" = ["TC003", "S105"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
 "tests/**" = [
-    "ANN201",
-    "ANN205",
-    "ANN401",
-    "CPY001",
-    "D",
-    "PLC1901",
-    "PLR2004",
-    "PLR6301",
     "S101",
     "S106",  # Test data passwords
     "S108",  # /tmp usage in tests is acceptable
     "RUF002", # Japanese in docstrings
 ]
 "{clients,sdks}/python/tests/**" = [
-    "ANN201",
-    "ANN205",
-    "ANN401",
-    "CPY001",
-    "D",
-    "PLC1901",
-    "PLR2004",
-    "PLR6301",
     "S101",
     "S106",  # Test data passwords
     "S108",

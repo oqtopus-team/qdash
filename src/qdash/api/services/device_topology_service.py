@@ -90,8 +90,8 @@ def _split_q_string(cr_label: str) -> tuple[str, str]:
     parts = cr_label.split("-")
     if len(parts) != 2:
         raise ValueError("Invalid format. Expected 'Q31-Q29'.")
-    left = parts[0][1:] if parts[0].startswith("Q") else parts[0]
-    right = parts[1][1:] if parts[1].startswith("Q") else parts[1]
+    left = parts[0].removeprefix("Q")
+    right = parts[1].removeprefix("Q")
     return str(int(left)), str(int(right))
 
 

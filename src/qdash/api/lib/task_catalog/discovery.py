@@ -115,10 +115,11 @@ def open_task_tree(base_path: Path, directory: Path) -> ConfinedTree:
 
     """
     trusted_base = Path(os.path.realpath(base_path))
-    target = Path(os.path.abspath(directory))
+    # abspath() is lexical on purpose; Path.resolve() would follow links.
+    target = Path(os.path.abspath(directory))  # noqa: PTH100
     # Preserve the checked directory name: resolving it again could turn a
     # replaced backend into a new, outside trusted root.
-    lexical_base = Path(os.path.abspath(base_path))
+    lexical_base = Path(os.path.abspath(base_path))  # noqa: PTH100
     for base in (lexical_base, trusted_base):
         if target.is_relative_to(base):
             return ConfinedTree(trusted_base, target.relative_to(base).parts)

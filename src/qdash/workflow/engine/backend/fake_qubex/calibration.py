@@ -1,10 +1,7 @@
 """Single-qubit pulse calibration, Rabi, and gate helpers for ``FakeExperiment``."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +10,8 @@ from .qxsim import _simulation_dependencies
 from .results import _FakePulseCalibrationData, _FallbackExperimentResult, _NormalizedRabiData
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
+
     from .simulation import FakeExperiment
 
 
@@ -63,7 +62,7 @@ class _PulseCalibrationMixin:
     ) -> Any:
         """Calibrate DRAG half-pi pulses with an experiment-like API."""
         try:
-            np, _pd, qx, _qt, Result, _StateClassifierGMM, Control, QuantumSimulator = (
+            np, _pd, _qx, _qt, Result, _StateClassifierGMM, _Control, QuantumSimulator = (
                 _simulation_dependencies()
             )
         except ImportError:
@@ -266,7 +265,7 @@ class _PulseCalibrationMixin:
         return self.calibrate_drag_hpi_pulse(targets, **kwargs)
 
     @property
-    def pulse(self) -> "FakeExperiment":
+    def pulse(self) -> FakeExperiment:
         """Expose an experiment-like pulse service."""
         return self
 
@@ -393,7 +392,7 @@ class _PulseCalibrationMixin:
         **kwargs: Any,
     ) -> Any:
         labels = self._target_labels(targets)
-        amplitudes = kwargs.pop("amplitudes", None) or {target: 1.0 for target in labels}
+        amplitudes = kwargs.pop("amplitudes", None) or dict.fromkeys(labels, 1.0)
         return self.ef_rabi_experiment(amplitudes=amplitudes, **kwargs)
 
     def rabi_experiment(
@@ -647,6 +646,7 @@ class _PulseCalibrationMixin:
                     target: str = target,
                     time_range: Any = effective_time_range,
                     normalized: Any = value.normalized,
+                    data: Any = data,
                     normalize: bool = True,
                     return_figure: bool = False,
                     **plot_kwargs: Any,

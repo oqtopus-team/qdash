@@ -48,7 +48,7 @@ Run migrations with:
 import logging
 import os
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pymongo import ASCENDING, MongoClient, ReturnDocument
@@ -1581,7 +1581,7 @@ def _utc(value: Any) -> datetime | None:
     """An aware UTC datetime; pymongo reads stored datetimes back naive."""
     if not isinstance(value, datetime):
         return None
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 def _index_spec_problems(
@@ -1823,7 +1823,7 @@ def migrate_prepare_run_scope(
         "dry_run": dry_run,
         "writers_quiesced_acknowledged": writers_quiesced,
         **_run_scope_index_state(database),
-        "readiness": _run_scope_readiness(database, at=at or datetime.now(timezone.utc)),
+        "readiness": _run_scope_readiness(database, at=at or datetime.now(UTC)),
         "dropped": False,
         "already_dropped": False,
     }
@@ -1852,7 +1852,7 @@ def migrate_prepare_run_scope(
     # the first read makes the migration stop instead of acting on what it saw then.
     recheck = {
         **_run_scope_index_state(database),
-        "readiness": _run_scope_readiness(database, at=datetime.now(timezone.utc)),
+        "readiness": _run_scope_readiness(database, at=datetime.now(UTC)),
     }
     late = _run_scope_refusals(recheck)
     if late:
@@ -1938,7 +1938,7 @@ def _run_versioned_migration(
         }
 
     lock = database["migration_lock"]
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     try:
         lock.find_one_and_update(
             {
@@ -1968,7 +1968,7 @@ def _run_versioned_migration(
     )
     try:
         stats = migration(database, False)
-        completed_at = datetime.now(timezone.utc)
+        completed_at = datetime.now(UTC)
         ledger.update_one(
             {"migration_id": migration_id},
             {
@@ -1990,7 +1990,7 @@ def _run_versioned_migration(
             {
                 "$set": {
                     "status": "failed",
-                    "failed_at": datetime.now(timezone.utc),
+                    "failed_at": datetime.now(UTC),
                     "error": f"{type(exc).__name__}: {exc}",
                 }
             },

@@ -1,6 +1,6 @@
 """Tests for provenance repository."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
@@ -143,8 +143,8 @@ class TestMongoActivityRepository:
                 task_type="qubit",
                 qid="Q0",
                 chip_id="chip-001",
-                started_at=datetime(2025, 1, 1, 10, 0, 0),
-                ended_at=datetime(2025, 1, 1, 10, 5, 0),
+                started_at=datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC),
+                ended_at=datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC),
                 status="completed",
             )
 
@@ -167,8 +167,8 @@ class TestMongoActivityRepository:
                 task_type="qubit",
                 qid="Q0",
                 chip_id="chip-001",
-                started_at=datetime(2025, 1, 1, 10, 0, 0),
-                ended_at=datetime(2025, 1, 1, 10, 5, 0),
+                started_at=datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC),
+                ended_at=datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC),
                 status="completed",
             )
 

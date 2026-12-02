@@ -135,7 +135,7 @@ def _resolve_zone(timezone: str) -> ZoneInfo:
 def _day_window(date: str, zone: ZoneInfo) -> tuple[datetime, datetime]:
     """UTC bounds ``[start, end)`` of the calendar day ``date`` (YYYYMMDD) in ``zone``."""
     try:
-        day = datetime.strptime(date, "%Y%m%d").date()
+        day = datetime.strptime(date, "%Y%m%d").date()  # noqa: DTZ007 - date only
     except ValueError as exc:
         raise HTTPException(
             status_code=400, detail=f"Invalid date: {date}; expected YYYYMMDD"

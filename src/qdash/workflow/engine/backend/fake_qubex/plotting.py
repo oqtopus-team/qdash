@@ -1,11 +1,11 @@
 """Plotly figure helpers for fake Qubex experiment results."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def _display_if_interactive(figure: Any) -> None:
@@ -48,7 +48,7 @@ def _show_figure(
         else:
             figure.show()
         return
-    except Exception:
+    except Exception:  # noqa: S110 - no renderer available; fall back to inline display
         pass
     _display_if_interactive(figure)
 
@@ -81,7 +81,7 @@ def _make_iq_scatter_figure(data: Mapping[str, Any], *, title: str | None = None
     ]
     figure = go.Figure()
     max_abs = 0.0
-    for target, values in data.items():
+    for values in data.values():
         points = np.asarray(values, dtype=complex).reshape(-1)
         if points.size:
             max_abs = max(max_abs, float(np.max(np.abs(points))))

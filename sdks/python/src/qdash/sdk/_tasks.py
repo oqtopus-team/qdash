@@ -151,7 +151,7 @@ class TaskParameters:
         chip_id: str,
         qid: str,
         backend_name: str,
-        input: dict[str, Any],
+        input: dict[str, Any],  # noqa: A002 - mirrors the task-call ``input`` key
         run: dict[str, Any],
         unresolved: Sequence[str] = (),
     ) -> None:

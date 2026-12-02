@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -792,10 +791,10 @@ def test_task_discovery_closes_descriptors_when_stopped_early(
     swap_backend: tuple[Path, Path],
 ) -> None:
     backend, _ = swap_backend
-    baseline = len(os.listdir("/dev/fd"))
+    baseline = len(list(Path("/dev/fd").iterdir()))
 
     files = iter_python_files(backend.parent, backend)
     assert next(files).parts == ("a", "task.py")
     files.close()
 
-    assert len(os.listdir("/dev/fd")) == baseline
+    assert len(list(Path("/dev/fd").iterdir())) == baseline

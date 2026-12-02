@@ -475,7 +475,7 @@ class SeedImportService:
             Parsed YAML content with 'meta' and 'data' keys
 
         """
-        with open(path) as f:
+        with path.open() as f:
             result: dict[str, Any] = yaml.safe_load(f)
             return result
 
@@ -812,5 +812,5 @@ class SeedImportService:
     def _normalize_qid(qid: str | int) -> str:
         """Convert a Qubex numeric key or concrete label to QDash's numeric qid."""
         text = str(qid)
-        stripped = text[1:] if text.startswith("Q") else text
+        stripped = text.removeprefix("Q")
         return str(int(stripped)) if stripped.isdigit() else stripped

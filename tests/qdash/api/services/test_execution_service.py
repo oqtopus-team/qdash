@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -899,16 +900,16 @@ def test_lock_poll_recovers_older_cancelling_claim(
     monkeypatch: Any, init_db: Any, newer_status: str
 ) -> None:
     """A newer execution cannot hide a stopped owner's outstanding hardware claim."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from qdash.dbmodel.execution_lock import ExecutionLockDocument
 
     old_run, new_run = str(uuid4()), str(uuid4())
     old = _make_execution(execution_id="older", status="cancelling", note={"flow_run_id": old_run})
     new = _make_execution(execution_id="newer", status=newer_status, note={"flow_run_id": new_run})
-    old.start_at = datetime(2026, 10, 22, 1, tzinfo=timezone.utc)
+    old.start_at = datetime(2026, 10, 22, 1, tzinfo=UTC)
     old.save()
-    new.start_at = datetime(2026, 10, 22, 2, tzinfo=timezone.utc)
+    new.start_at = datetime(2026, 10, 22, 2, tzinfo=UTC)
     new.save()
     repo = MongoExecutionLockRepository()
     assert repo.try_lock(PROJECT_ID, "older", CHIP_ID, ("module:ctrl:S137R",), False)

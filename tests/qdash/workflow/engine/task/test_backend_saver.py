@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 from unittest.mock import MagicMock, patch
 
 from qdash.datamodel.task import (
@@ -237,7 +237,7 @@ def test_save_calibration_records_previous_database_value_for_coupling() -> None
 
 def test_resolve_publish_targets_defaults_to_output_name() -> None:
     class FrequencyTask:
-        output_spec = {
+        output_spec: ClassVar = {
             "fh_frequency": OutputParameterSpec(
                 unit="GHz", publish_targets=("fh_frequency", "control_frequency_fh")
             ),
@@ -259,7 +259,7 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
     class FrequencyTask:
         backend = "qubex"
         persist_calibration_note = True
-        output_spec = {
+        output_spec: ClassVar = {
             "qubit_frequency": OutputParameterSpec(
                 unit="GHz",
                 publish_targets=(

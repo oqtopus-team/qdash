@@ -38,7 +38,7 @@ def effective_settings(
 
 def settings(
     run: Mapping[str, Any] | None = None,
-    input: Mapping[str, Any] | None = None,
+    input: Mapping[str, Any] | None = None,  # noqa: A002 - mirrors the task-call key
     update_calibration_parameters: bool | None = None,
 ) -> dict[str, Any]:
     """Canonical settings for plain values, as a call reports them."""

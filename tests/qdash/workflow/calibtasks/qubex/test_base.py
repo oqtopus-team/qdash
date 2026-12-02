@@ -36,7 +36,7 @@ class ConcreteQubexTask(QubexTask):
 
 class ReadoutDurationTask(ConcreteQubexTask):
     name: str = "ReadoutDurationTask"
-    run_spec = {"readout_duration": readout_duration_run_parameter()}
+    run_spec: ClassVar = {"readout_duration": readout_duration_run_parameter()}
 
 
 def test_all_qubex_tasks_use_two_hour_timeout() -> None:

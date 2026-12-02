@@ -914,7 +914,7 @@ class ForumService:
                 {"category": regex},
                 {"labels": regex},
             ]
-            number_text = term[1:] if term.startswith("#") else term
+            number_text = term.removeprefix("#")
             if number_text.isdigit():
                 search_clauses.append({"number": int(number_text)})
             query["$or"] = search_clauses

@@ -1,7 +1,5 @@
 """Randomized benchmarking emulation for ``FakeExperiment``."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping

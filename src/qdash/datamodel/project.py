@@ -1,11 +1,11 @@
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 from qdash.datamodel.system_info import SystemInfoModel
 
 
-class ProjectRole(str, Enum):
+class ProjectRole(StrEnum):
     """Role of a member inside a project.
 
     Roles intentionally stay coarse-grained:
@@ -19,7 +19,7 @@ class ProjectRole(str, Enum):
     VIEWER = "viewer"
 
 
-class ProjectPermission(str, Enum):
+class ProjectPermission(StrEnum):
     """Coarse project permissions shared by API dependencies and UI."""
 
     READ = "read"

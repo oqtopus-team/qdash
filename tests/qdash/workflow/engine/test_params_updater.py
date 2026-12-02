@@ -94,14 +94,14 @@ class TestParamsUpdaterNoneHandling:
 
         try:
             # Read back and verify
-            with open(temp_path) as f:
+            with Path(temp_path).open() as f:
                 loaded = yaml_obj.load(f)
 
             assert loaded["data"]["Q00"] is None, "Q00 should be None after roundtrip"
             assert loaded["data"]["Q01"] == 5.5, "Q01 should preserve value"
 
             # Check file content has explicit 'null'
-            with open(temp_path) as f:
+            with Path(temp_path).open() as f:
                 content = f.read()
             assert "Q00: null" in content, "File should contain explicit 'null'"
         finally:

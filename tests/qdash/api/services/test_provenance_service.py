@@ -1,6 +1,7 @@
 """Tests for ProvenanceService."""
 
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -51,7 +52,7 @@ class TestProvenanceService:
         mock_entity.unit = "GHz"
         mock_entity.error = 0.01
         mock_entity.version = 1
-        mock_entity.valid_from = datetime(2025, 1, 1, 10, 0, 0)
+        mock_entity.valid_from = datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)
         mock_entity.valid_until = None
         mock_entity.execution_id = "exec-001"
         mock_entity.task_id = "task-001"
@@ -341,7 +342,7 @@ class TestProvenanceService:
         current.unit = "us"
         current.error = 0.2
         current.version = 2
-        current.valid_from = datetime(2025, 1, 2, 10, 0, 0)
+        current.valid_from = datetime(2025, 1, 2, 10, 0, 0, tzinfo=UTC)
         current.task_name = "CheckT1"
         current.execution_id = "exec-002"
 
@@ -381,7 +382,7 @@ class TestProvenanceService:
         kept.unit = "us"
         kept.error = 0.0
         kept.version = 3
-        kept.valid_from = datetime(2025, 1, 3, 10, 0, 0)
+        kept.valid_from = datetime(2025, 1, 3, 10, 0, 0, tzinfo=UTC)
         kept.task_name = "CheckT1"
         kept.execution_id = "exec-003"
 
@@ -457,7 +458,7 @@ class TestProvenanceService:
                 unit="GHz",
                 error=0.01,
                 version=3,
-                valid_from=datetime(2025, 1, 1, 12, 0, 0),
+                valid_from=datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC),
                 valid_until=None,
                 execution_id="exec-002",
                 task_id="task-001",
@@ -474,8 +475,8 @@ class TestProvenanceService:
                 unit="GHz",
                 error=0.01,
                 version=2,
-                valid_from=datetime(2025, 1, 1, 11, 0, 0),
-                valid_until=datetime(2025, 1, 1, 12, 0, 0),
+                valid_from=datetime(2025, 1, 1, 11, 0, 0, tzinfo=UTC),
+                valid_until=datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC),
                 execution_id="exec-001",
                 task_id="task-001",
                 task_name="CheckQubit",
@@ -549,7 +550,7 @@ class TestProvenanceService:
             "unit": "GHz",
             "error": 0.01,
             "version": 1,
-            "valid_from": datetime(2025, 1, 1, 10, 0, 0),
+            "valid_from": datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC),
             "valid_until": None,
             "execution_id": "exec-001",
             "task_id": "task-001",
@@ -654,11 +655,11 @@ class TestGetDegradationTrends:
                 self.unit = unit
 
         class _Config:
-            qubit_metrics = {
+            qubit_metrics: ClassVar = {
                 "t1": _Meta("maximize", "us"),
                 "qubit_frequency": _Meta("minimize", "GHz"),
             }
-            coupling_metrics = {}
+            coupling_metrics: ClassVar = {}
 
         monkeypatch.setattr(
             "qdash.api.services.provenance_service.load_metrics_config",
@@ -676,7 +677,7 @@ class TestGetDegradationTrends:
                     "unit": "us",
                     "error": 0.0,
                     "entity_id": f"{base_entity_id}-{len(values) - 1 - i}:task",
-                    "valid_from": datetime(2025, 1, 1, 10 + i, 0, 0),
+                    "valid_from": datetime(2025, 1, 1, 10 + i, 0, 0, tzinfo=UTC),
                     "valid_until": None,
                 }
             )

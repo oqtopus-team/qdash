@@ -1,15 +1,15 @@
 """Spectroscopy and coherence (T1, T2, Ramsey) emulation for ``FakeExperiment``."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 import random
-from collections.abc import Collection
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .plotting import _plot_fit_series, _plot_iq_series
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 
 def _coherence_value(
@@ -468,7 +468,7 @@ class _CharacterizationMixin:
                 )
                 print(f"Bare frequency with |{spectator_state}>:")
                 print(f"  {target}: {bare_freq:.6f}")
-                print("")
+                print()
         return data
 
     def _simulated_coherence_data(
@@ -755,12 +755,12 @@ class _CharacterizationMixin:
             )
             print(f"Bare frequency with |{spectator_state}>:")
             print(f"  {target}: {bare_freq:.6f}")
-            print("")
+            print()
         return data
 
     def _coherence_time_values(self, time_values: Any, index: int) -> Any:
         import numpy as np
 
         qid_jitter = ((index % 7) - 3) * 0.01
-        scale = 1.0 + qid_jitter + random.uniform(-0.025, 0.025)
+        scale = 1.0 + qid_jitter + random.uniform(-0.025, 0.025)  # noqa: S311 - simulated noise
         return np.asarray(time_values, dtype=float) * max(scale, 0.1)

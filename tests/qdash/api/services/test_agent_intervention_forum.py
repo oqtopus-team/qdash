@@ -644,7 +644,7 @@ def test_stored_naive_thread_timestamps_parse_in_the_python_client(
 ) -> None:
     session, opened = _open(sessions, interventions)
     forum_threads.ensure_thread(opened.intervention_id)
-    naive = datetime(2026, 11, 26, 9, 30)
+    naive = datetime(2026, 11, 26, 9, 30)  # noqa: DTZ001 - naive on purpose
     AgentInterventionDocument.get_motor_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
@@ -801,14 +801,14 @@ def test_the_whole_body_fits_the_forum_limit_in_the_worst_case(
     assert content.count("(Shortened. The full text is on the [intervention page]") == 2
     # Evidence entries are kept whole, and the rest are counted with a pointer.
     evidence = content.split("### Evidence", 1)[1]
-    shown = re.findall(r"^(\d+)\. ", evidence, flags=re.M)
+    shown = re.findall(r"^(\d+)\. ", evidence, flags=re.MULTILINE)
     assert 0 < len(shown) < 30
     assert evidence.count("Agent's note:") == len(shown)
     assert evidence.count("[task result](") == len(shown)
     assert f"{30 - len(shown)} more attempts are on the [intervention page]" in evidence
     # Nothing was cut inside an escape: no line ends in a lone backslash, and every
     # unescaped "[" opens one of QDash's own links.
-    assert re.search(r"(?<!\\)(?:\\\\)*\\$", content, flags=re.M) is None
+    assert re.search(r"(?<!\\)(?:\\\\)*\\$", content, flags=re.MULTILINE) is None
     opened_brackets = re.findall(r"(?<!\\)\[([^\]]*)\]\(", content)
     assert len(opened_brackets) == len(re.findall(r"(?<!\\)\[", content))
     assert set(opened_brackets) <= {
@@ -851,6 +851,6 @@ def test_a_body_at_the_limit_keeps_its_sections_instead_of_the_links_only_fallba
     assert "did not fit in a Forum post" not in content
     assert content.count("(Shortened. The full text is on the [intervention page]") == 2
     evidence = content.split("### Evidence", 1)[1]
-    shown = len(re.findall(r"^(\d+)\. ", evidence, flags=re.M))
+    shown = len(re.findall(r"^(\d+)\. ", evidence, flags=re.MULTILINE))
     assert shown > 0
     assert f"{30 - shown} more attempts are on the [intervention page]" in evidence

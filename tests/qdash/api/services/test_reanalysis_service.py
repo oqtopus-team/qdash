@@ -816,7 +816,7 @@ def _resonator_sweep(*, descending: bool) -> dict[str, Any]:
     peak_rows = [2, 3, 4, 6]
     zs = [[1.0 if peak_rows[column] == row else 0.0 for column in range(4)] for row in range(8)]
     if descending:
-        xs = xs[::-1]
+        xs.reverse()
         zs = [row[::-1] for row in zs]
     return {"data": [{"type": "heatmap", "x": xs, "y": ys, "z": zs}], "layout": {}}
 
@@ -886,7 +886,7 @@ def _qubit_sweep(
         zs[:, xs.index(_SPUR_X)] = 1.5
     rows = zs.tolist()
     if descending:
-        xs = xs[::-1]
+        xs.reverse()
         rows = [row[::-1] for row in rows]
     return {"data": [{"type": "heatmap", "x": xs, "y": ys, "z": rows}], "layout": {}}
 

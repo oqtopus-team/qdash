@@ -236,7 +236,7 @@ class GitHubIntegration:
                     pushed_any = True
                 if isinstance(result, dict) and "error" in result:
                     had_error = True
-            except Exception as e:  # noqa: PERF203
+            except Exception as e:
                 self.logger.error(f"Failed to push {file_type.value}: {e}")
                 results[file_type.value] = f"Error: {e}"
                 had_error = True

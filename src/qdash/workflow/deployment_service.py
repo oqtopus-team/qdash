@@ -6,6 +6,7 @@ to register user flows as Prefect deployments.
 Compatible with Prefect 3.x.
 """
 
+import asyncio
 import os
 import uuid as uuid_module
 from logging import getLogger
@@ -139,7 +140,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
     """
     try:
         file_path = Path(request.file_path)
-        if not file_path.exists():
+        if not await asyncio.to_thread(file_path.exists):
             raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
 
         # Create deployment name

@@ -2,7 +2,7 @@ import math
 import uuid
 from copy import deepcopy
 from datetime import datetime, timedelta
-from enum import Enum
+from enum import StrEnum
 from typing import Annotated, Any, Final, Literal, Self
 
 import numpy as np
@@ -577,7 +577,7 @@ class OutputParameterSpec(ParameterSpec):
         )
 
 
-class TaskStatusModel(str, Enum):
+class TaskStatusModel(StrEnum):
     """Task status enum.
 
     Attributes

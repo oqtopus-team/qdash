@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -218,7 +218,7 @@ class FileService:
 
             temp_dir = tempfile.mkdtemp()
             temp_dir_path = Path(temp_dir)
-            timestamp = datetime.now(tz=timezone.utc).strftime("%Y%m%d_%H%M%S")
+            timestamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
             zip_filename = f"{source_path.name}_{timestamp}.zip"
 
             try:
@@ -389,9 +389,7 @@ class FileService:
                 "path": path,
                 "name": file_path.name,
                 "size": file_path.stat().st_size,
-                "modified": datetime.fromtimestamp(
-                    file_path.stat().st_mtime, tz=timezone.utc
-                ).isoformat(),
+                "modified": datetime.fromtimestamp(file_path.stat().st_mtime, tz=UTC).isoformat(),
             }
         except UnicodeDecodeError:
             raise HTTPException(status_code=400, detail="File is not a text file") from None
@@ -712,7 +710,7 @@ class FileService:
                     repo_url, temp_dir, branch="main", depth=1, env=self._git_env()
                 )
 
-                stamp = datetime.now(tz=timezone.utc).strftime("%Y%m%d-%H%M%S")
+                stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
                 branch_name = f"{self._label}-update/{stamp}"
                 repo.git.checkout("-b", branch_name)
 
@@ -840,7 +838,7 @@ class FileService:
                             name=item.name,
                             path=relative_path,
                             type="directory",
-                            children=children if children else None,
+                            children=children or None,
                         )
                     )
                 else:

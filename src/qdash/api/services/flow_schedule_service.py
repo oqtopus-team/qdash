@@ -6,7 +6,7 @@ import asyncio
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -211,9 +211,7 @@ class FlowScheduleService:
                                 cron=sched.schedule.cron,
                                 next_run=None,
                                 active=sched.active,
-                                created_at=sched.created
-                                or deployment.created
-                                or datetime.now(timezone.utc),
+                                created_at=sched.created or deployment.created or datetime.now(UTC),
                                 chip_id=_target_chip_id(getattr(sched, "parameters", None), flow),
                             )
                         )
@@ -223,7 +221,7 @@ class FlowScheduleService:
                 # Get one-time scheduled runs
                 try:
                     state_filter = FlowRunFilterStateType(any_=[StateType.SCHEDULED])
-                    now = datetime.now(timezone.utc)
+                    now = datetime.now(UTC)
                     flow_runs = await client.read_flow_runs(
                         deployment_filter=DeploymentFilter(
                             id=DeploymentFilterId(any_=[uuid.UUID(flow.deployment_id)])
@@ -251,7 +249,7 @@ class FlowScheduleService:
                                     cron=None,
                                     next_run=flow_run.next_scheduled_start_time,
                                     active=True,
-                                    created_at=flow_run.created or datetime.now(timezone.utc),
+                                    created_at=flow_run.created or datetime.now(UTC),
                                     chip_id=_target_chip_id(flow_run.parameters, flow),
                                 )
                             )
@@ -261,7 +259,7 @@ class FlowScheduleService:
         all_schedules.sort(
             key=lambda x: (
                 x.next_run is None,
-                x.next_run or datetime.min.replace(tzinfo=timezone.utc),
+                x.next_run or datetime.min.replace(tzinfo=UTC),
             )
         )
 
@@ -321,9 +319,7 @@ class FlowScheduleService:
                             cron=sched.schedule.cron,
                             next_run=None,
                             active=sched.active,
-                            created_at=sched.created
-                            or deployment.created
-                            or datetime.now(timezone.utc),
+                            created_at=sched.created or deployment.created or datetime.now(UTC),
                             chip_id=_target_chip_id(getattr(sched, "parameters", None), flow),
                         )
                     )
@@ -332,7 +328,7 @@ class FlowScheduleService:
 
             try:
                 state_filter = FlowRunFilterStateType(any_=[StateType.SCHEDULED])
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 flow_runs = await client.read_flow_runs(
                     deployment_filter=DeploymentFilter(
                         id=DeploymentFilterId(any_=[uuid.UUID(flow.deployment_id)])
@@ -361,7 +357,7 @@ class FlowScheduleService:
                                 cron=None,
                                 next_run=flow_run.next_scheduled_start_time,
                                 active=True,
-                                created_at=flow_run.created or datetime.now(timezone.utc),
+                                created_at=flow_run.created or datetime.now(UTC),
                                 chip_id=_target_chip_id(flow_run.parameters, flow),
                             )
                         )
@@ -566,7 +562,7 @@ class FlowScheduleService:
 
             next_run: datetime | None = None
             try:
-                current_time = datetime.now(timezone.utc)
+                current_time = datetime.now(UTC)
                 cron_iter = croniter(request.cron or "", current_time)
                 next_run = cron_iter.get_next(datetime)
             except Exception as e:
@@ -667,9 +663,9 @@ class FlowScheduleService:
                 naive_dt = datetime.fromisoformat(scheduled_time_str)
                 scheduled_dt = naive_dt.replace(tzinfo=jst)
             else:
-                scheduled_dt = datetime.fromisoformat(scheduled_time_str.replace("Z", "+00:00"))
+                scheduled_dt = datetime.fromisoformat(scheduled_time_str)
 
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if scheduled_dt <= now:
                 raise HTTPException(
                     status_code=400,
@@ -691,18 +687,18 @@ class FlowScheduleService:
         json_data: dict[str, Any],
         *,
         max_retries: int = 3,
-        timeout: httpx.Timeout | float = DEFAULT_TIMEOUT,
+        request_timeout: httpx.Timeout | float = DEFAULT_TIMEOUT,
     ) -> dict[str, Any]:
         """Make HTTP POST request with retry logic."""
         last_error: Exception | None = None
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=request_timeout) as client:
             for attempt in range(max_retries):
                 try:
                     response = await client.post(url, json=json_data)
                     response.raise_for_status()
                     result: dict[str, Any] = response.json()
                     return result
-                except (httpx.TimeoutException, httpx.ConnectError) as e:  # noqa: PERF203
+                except (httpx.TimeoutException, httpx.ConnectError) as e:
                     last_error = e
                     if attempt < max_retries - 1:
                         wait_time = 2**attempt

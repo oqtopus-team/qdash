@@ -264,7 +264,8 @@ _CORE_FLOAT = re.compile(
 class _ProfileYamlLoader(yaml.SafeLoader):
     """SafeLoader restricted to the YAML 1.2 core schema the runtime uses."""
 
-    yaml_implicit_resolvers: dict[Any, Any] = {}
+    # PyYAML reads this class-level registry; typeshed types it as an instance attribute.
+    yaml_implicit_resolvers: dict[Any, Any] = {}  # noqa: RUF012
 
     @override
     def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
@@ -288,10 +289,8 @@ class _ProfileYamlLoader(yaml.SafeLoader):
 
     def construct_core_int(self, node: yaml.ScalarNode) -> int:
         value = str(self.construct_scalar(node))
-        if value.startswith("0o"):
-            return int(value[2:], 8)
-        if value.startswith("0x"):
-            return int(value[2:], 16)
+        if value.startswith(("0o", "0x")):
+            return int(value, 0)
         return int(value, 10)
 
 
