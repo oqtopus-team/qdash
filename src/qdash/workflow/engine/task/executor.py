@@ -374,12 +374,11 @@ class TaskExecutor:
             if execution_service is not None and getattr(task, "is_mux_level", False):
                 self._mux_distributor.require_mapping(task_name)
 
-            # 1.5 Apply snapshot overrides, resolve and record run parameters,
-            #     and record the task start (production only).
-            initial_run_parameters = self._prepare_run_parameters(
-                task, backend, qid, execution_service
-            )
+            # 1.5 Apply snapshot overrides before preprocess so a complete snapshot
+            #     suppresses the database reload, then record the task start.
+            self._apply_snapshot_if_configured(task, qid)
             if execution_service is not None:
+                self._record_task_start(task, qid, execution_service)
                 execution_service = self._update_execution(execution_service)
 
             # 2. Preprocess
@@ -400,6 +399,17 @@ class TaskExecutor:
             # Validate once after database/snapshot resolution and user overrides.
             # Task-specific preprocess/run code must not repair effective inputs.
             self._validate_effective_inputs(task)
+
+            # Run parameters may derive from effective inputs (e.g. a sweep
+            # narrowed by a stored frequency window), so resolve them only now
+            # and refresh the RUNNING history record before hardware work.
+            initial_run_parameters = self._resolve_and_record_run_parameters(task, backend, qid)
+            if execution_service is not None:
+                self.history_recorder.record_task_result(
+                    self.state_manager.get_task(task_name, task_type, qid),
+                    execution_service.to_datamodel(),
+                )
+                execution_service = self._update_execution(execution_service)
 
             # Synchronize the final effective inputs only after user overrides
             # have been applied and validated.
@@ -561,8 +571,14 @@ class TaskExecutor:
             if execution_service is not None and getattr(task, "is_mux_level", False):
                 self._mux_distributor.require_mapping(task_name)
 
+            # Batch execution has no preprocess or input overrides, so run
+            # parameters resolve against the snapshot or initial inputs and the
+            # start record already carries them.
             for qid in qids:
-                self._prepare_run_parameters(task, backend, qid, execution_service)
+                self._apply_snapshot_if_configured(task, qid)
+                self._resolve_and_record_run_parameters(task, backend, qid)
+                if execution_service is not None:
+                    self._record_task_start(task, qid, execution_service)
 
             if execution_service is not None:
                 execution_service = self._update_execution(execution_service)
@@ -648,35 +664,42 @@ class TaskExecutor:
 
         return execution_service, results
 
-    def _prepare_run_parameters(
+    def _apply_snapshot_if_configured(self, task: TaskProtocol, qid: str) -> None:
+        """Apply re-execution snapshot overrides when a snapshot loader is set."""
+        if self._snapshot_loader is not None:
+            self._apply_snapshot_overrides(task, task.get_name(), task.get_task_type(), qid)
+
+    def _resolve_and_record_run_parameters(
         self,
         task: TaskProtocol,
         backend: "BaseBackend",
         qid: str,
-        execution_service: "ExecutionService | None",
     ) -> dict[str, Any]:
-        """Resolve and record the run parameters of a started task.
+        """Resolve backend- and input-dependent run parameters and record them.
 
-        Snapshot overrides are applied first so the initial history record
-        carries the overridden values. In production the task start is recorded
-        to history, with ``source_task_id`` set immediately so the parent's
-        ``re_executions`` list includes this task while it is still running.
+        Returns the recorded values so the executor can re-record them when the
+        task changes them while running.
         """
-        task_name = task.get_name()
-        task_type = task.get_task_type()
-        if self._snapshot_loader is not None:
-            self._apply_snapshot_overrides(task, task_name, task_type, qid)
-
         task.resolve_run_parameters(backend, qid)
-
-        # Record run_parameters (experiment configuration used)
         run_params = {k: v.model_dump() for k, v in task.run_parameters.items()}
         if run_params:
-            self.state_manager.put_run_parameters(task_name, run_params, task_type, qid)
+            self.state_manager.put_run_parameters(
+                task.get_name(), run_params, task.get_task_type(), qid
+            )
+        return run_params
 
-        if execution_service is None:
-            return run_params
-        executed_task = self.state_manager.get_task(task_name, task_type, qid)
+    def _record_task_start(
+        self,
+        task: TaskProtocol,
+        qid: str,
+        execution_service: "ExecutionService",
+    ) -> None:
+        """Record the RUNNING task in history.
+
+        ``source_task_id`` is set immediately so the parent's ``re_executions``
+        list includes this task while it is still running.
+        """
+        executed_task = self.state_manager.get_task(task.get_name(), task.get_task_type(), qid)
         self.history_recorder.record_task_result(executed_task, execution_service.to_datamodel())
         if self._source_task_id is not None and self._source_task_id != "":
             self.history_recorder.set_source_task_id(
@@ -684,7 +707,6 @@ class TaskExecutor:
                 task_id=executed_task.task_id,
                 source_task_id=self._source_task_id,
             )
-        return run_params
 
     def _record_r2_metric(
         self, task_name: str, task_type: str, qid: str, r2_value: float | None

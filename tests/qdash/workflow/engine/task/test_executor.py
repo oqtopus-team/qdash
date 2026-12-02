@@ -372,8 +372,9 @@ class TestTaskExecutorExecuteTask:
             )
             executor.execute(task, backend, "0", execution_service)
 
-        # Start and end records, the chip snapshot and the artifacts are saved either way.
-        assert executor.history_recorder.record_task_result.call_count == 2
+        # The start record, its refresh after run-parameter resolution, the end
+        # record, the chip snapshot and the artifacts are saved either way.
+        assert executor.history_recorder.record_task_result.call_count == 3
         executor.history_recorder.create_chip_history_snapshot.assert_called_once()
         mock_data_saver.save_figures.assert_called_once()
         assert qubit_repo.return_value.update_calib_data.called is update_calibration_parameters
@@ -749,6 +750,212 @@ class TestTaskExecutorExecuteTask:
         executor.execute_task(task, session, "0")
 
         mock_state_manager.put_run_parameters.assert_not_called()
+
+
+class _WindowedTask(MockTask):
+    """Task whose run parameter derives from a database-resolved input."""
+
+    input_spec = {
+        "window": InputParameterSpec(
+            resolution="database_or_default",
+            user_override="allowed",
+            default=0.0,
+            greater_than=0.0,
+        ),
+        "width": InputParameterSpec(
+            resolution="database_or_default",
+            user_override="allowed",
+            default=0.0,
+        ),
+    }
+
+    def __init__(self, events: list[str]) -> None:
+        super().__init__()
+        self.events = events
+        self.input_parameters = {
+            "window": InputParameterModel(value=None),
+            "width": InputParameterModel(value=None),
+        }
+        self.run_parameters = {
+            "frequency_range": RunParameterModel(value=None, value_type="np.arange")
+        }
+        self.resolved_inputs: dict[str, Any] = {}
+
+    @override
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
+        self.events.append("preprocess")
+        self.input_parameters["window"].value = 4.0
+        self.input_parameters["width"].value = 0.2
+        return PreProcessResult(input_parameters=self.input_parameters)
+
+    @override
+    def resolve_run_parameters(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_run_parameters")
+        self.resolved_inputs = {k: v.value for k, v in self.input_parameters.items()}
+        window = self.input_parameters["window"].value
+        width = self.input_parameters["width"].value
+        self.run_parameters["frequency_range"].value = (window, window + width, 0.005)
+
+    @override
+    def prepare_run(self, backend: Any, qid: str) -> None:
+        self.events.append("prepare_run")
+
+    @override
+    def run(self, backend: Any, qid: str) -> RunResult:
+        self.events.append("run")
+        return RunResult(raw_result={})
+
+
+def _session() -> Any:
+    return MockSession()
+
+
+class TestExecuteLifecycleOrder:
+    """Run parameters resolve from final effective inputs, before hardware work."""
+
+    @pytest.fixture
+    def events(self) -> list[str]:
+        return []
+
+    @pytest.fixture
+    def state_manager(self, events: list[str]) -> MagicMock:
+        state_manager = MagicMock()
+        state_manager.get_task.return_value = QubitTaskModel(
+            name="CheckRabi", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
+        )
+        state_manager.put_input_parameters.side_effect = lambda *_a: events.append(
+            "put_input_parameters"
+        )
+        state_manager.put_run_parameters.side_effect = lambda *_a: events.append(
+            "put_run_parameters"
+        )
+        return state_manager
+
+    @pytest.fixture
+    def history_recorder(self, events: list[str]) -> MagicMock:
+        recorder = MagicMock()
+        recorder.record_task_result.side_effect = lambda *_a: events.append("record_history")
+        recorder.set_source_task_id.side_effect = lambda **_k: events.append("set_source_task_id")
+        return recorder
+
+    @pytest.fixture
+    def executor(self, state_manager: MagicMock, history_recorder: MagicMock) -> TaskExecutor:
+        result_processor = MagicMock()
+        result_processor.process_output_parameters.return_value = {}
+        executor = TaskExecutor(
+            state_manager=state_manager,
+            calib_dir="/tmp/calib",
+            execution_id="exec-001",
+            task_manager_id="tm-001",
+            result_processor=result_processor,
+            data_saver=MagicMock(),
+        )
+        executor.history_recorder = history_recorder
+        executor._backend_saver = MagicMock()
+        return executor
+
+    @staticmethod
+    def _execution_service() -> MagicMock:
+        service = MagicMock(project_id="proj-1", chip_id="chip-1")
+        service.merge_calib_data.return_value = service
+        return service
+
+    def test_resolves_run_parameters_from_loaded_and_overridden_inputs(
+        self, executor: TaskExecutor, state_manager: MagicMock, events: list[str]
+    ) -> None:
+        task = _WindowedTask(events)
+        task.input_overrides = {"width": 0.3}
+
+        executor.execute(task, _session(), "0")
+
+        assert events == [
+            "preprocess",
+            "put_input_parameters",
+            "put_input_parameters",
+            "resolve_run_parameters",
+            "put_run_parameters",
+            "prepare_run",
+            "run",
+        ]
+        assert task.resolved_inputs == {"window": 4.0, "width": 0.3}
+        recorded = state_manager.put_run_parameters.call_args.args[1]
+        assert recorded["frequency_range"]["value"] == (4.0, 4.3, 0.005)
+
+    def test_invalid_effective_input_fails_before_run_parameters_resolve(
+        self, executor: TaskExecutor, events: list[str]
+    ) -> None:
+        task = _WindowedTask(events)
+        task.input_overrides = {"window": -1.0}
+
+        with pytest.raises(ValueError, match="window"):
+            executor.execute(task, _session(), "0")
+
+        assert "resolve_run_parameters" not in events
+        assert "run" not in events
+
+    def test_start_is_recorded_before_preprocess_and_refreshed_before_run(
+        self, executor: TaskExecutor, history_recorder: MagicMock, events: list[str]
+    ) -> None:
+        executor._source_task_id = "parent-task"
+        task = _WindowedTask(events)
+
+        executor.execute(
+            task,
+            _session(),
+            "0",
+            self._execution_service(),
+        )
+
+        assert events[: events.index("run")] == [
+            "record_history",
+            "set_source_task_id",
+            "preprocess",
+            "put_input_parameters",
+            "resolve_run_parameters",
+            "put_run_parameters",
+            "record_history",
+            "prepare_run",
+        ]
+        history_recorder.set_source_task_id.assert_called_once_with(
+            project_id="proj-1", task_id="task-001", source_task_id="parent-task"
+        )
+
+    def test_snapshot_is_applied_before_preprocess_and_resolution(
+        self, state_manager: MagicMock, history_recorder: MagicMock, events: list[str]
+    ) -> None:
+        snapshot_loader = MagicMock()
+        snapshot_loader.requires_snapshot.return_value = True
+        snapshot_loader.get_snapshot.side_effect = lambda *_a: (
+            events.append("get_snapshot")
+            or ({"window": {"value": 6.0}, "width": {"value": 0.1}}, {})
+        )
+        executor = TaskExecutor(
+            state_manager=state_manager,
+            calib_dir="/tmp/calib",
+            execution_id="exec-001",
+            task_manager_id="tm-001",
+            result_processor=MagicMock(),
+            data_saver=MagicMock(),
+            snapshot_loader=snapshot_loader,
+        )
+        executor.history_recorder = history_recorder
+
+        class SnapshotTask(_WindowedTask):
+            @override
+            def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
+                # Mirrors QubexTask: a complete snapshot suppresses the DB reload.
+                self.events.append("preprocess")
+                assert self.input_parameters_from_snapshot is True
+                return PreProcessResult(input_parameters=self.input_parameters)
+
+        task = SnapshotTask(events)
+
+        executor.execute(task, _session(), "0")
+
+        assert events.index("get_snapshot") < events.index("preprocess")
+        assert task.resolved_inputs == {"window": 6.0, "width": 0.1}
+        recorded = state_manager.put_run_parameters.call_args.args[1]
+        assert recorded["frequency_range"]["value"] == (6.0, 6.1, 0.005)
 
 
 class TestTaskExecutorHelperMethods:

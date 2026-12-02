@@ -64,7 +64,13 @@ class TaskProtocol(Protocol):
         ...
 
     def resolve_run_parameters(self, backend: Any, qid: str) -> None:
-        """Resolve backend-dependent defaults before recording run parameters."""
+        """Resolve backend- or input-dependent run parameters before they are recorded.
+
+        In single-qid ``TaskExecutor.execute()`` this runs after preprocess,
+        explicit input overrides, and effective-input validation, and before
+        ``prepare_run()`` and ``run()``. ``execute_batch()`` does not run
+        preprocess, so inputs there come from a snapshot or the task defaults.
+        """
         ...
 
     def run(self, backend: Any, qid: str) -> RunResult | None:
