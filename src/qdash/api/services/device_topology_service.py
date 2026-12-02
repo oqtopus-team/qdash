@@ -31,7 +31,10 @@ from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import ensure_timezone, now, to_datetime
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.repository.protocols import CalibrationNoteRepository, ChipRepository
+    from qdash.repository.types import CalibrationEntity
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +186,7 @@ class DeviceTopologyService:
     def _build_qubits(
         self,
         request: DeviceTopologyRequest,
-        qubit_models: dict[str, Any],
+        qubit_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
         drag_hpi_params: dict[str, Any],
@@ -255,7 +258,7 @@ class DeviceTopologyService:
         self,
         request: DeviceTopologyRequest,
         cr_params: dict[str, Any],
-        coupling_models: dict[str, Any],
+        coupling_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
     ) -> list[Coupling]:

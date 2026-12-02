@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any, NotRequired, TypedDict
 
 from qdash.datamodel.sweep import Sweep
 
@@ -33,6 +33,18 @@ INPUT = "input"
 UPDATE_CALIBRATION_PARAMETERS = "update_calibration_parameters"
 SETTING_KEYS = frozenset({RUN, INPUT, UPDATE_CALIBRATION_PARAMETERS})
 _TASK_DETAILS_KEYS = SETTING_KEYS | {"run_parameters", "input_parameters", "calibration_inputs"}
+
+
+class TaskSettingsDict(TypedDict):
+    """One task's settings in canonical form (see the module docstring)."""
+
+    run: dict[str, dict[str, Any]]
+    input: dict[str, Any]
+    update_calibration_parameters: NotRequired[bool]
+
+
+TaskParametersDict = dict[str, TaskSettingsDict]
+"""Canonical ``task_parameters``: task name to that task's settings."""
 
 # Former name of the single-task request control, accepted only at the HTTP and
 # Prefect boundaries while old clients and queued runs migrate. It will be removed.
@@ -53,29 +65,32 @@ def resolve_update_calibration_parameters_alias(
     caller applies its own default. Both names with the same value are accepted;
     different values raise ``ValueError``. The caller warns about the alias.
     """
+    flags: dict[str, bool] = {}
     for name, value in (
         (UPDATE_CALIBRATION_PARAMETERS, update_calibration_parameters),
         (LEGACY_UPDATE_CALIBRATION_PARAMETERS, persist_output_parameters),
     ):
-        if value is not None and not isinstance(value, bool):
-            raise ValueError(f"{name} must be a boolean")
-    if persist_output_parameters is None:
-        return cast("bool | None", update_calibration_parameters)
-    if (
-        update_calibration_parameters is not None
-        and update_calibration_parameters != persist_output_parameters
-    ):
+        if value is None:
+            continue
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be a boolean")  # noqa: TRY004 - invalid settings data; Pydantic validators and callers expect ValueError
+        flags[name] = value
+    canonical = flags.get(UPDATE_CALIBRATION_PARAMETERS)
+    legacy = flags.get(LEGACY_UPDATE_CALIBRATION_PARAMETERS)
+    if legacy is None:
+        return canonical
+    if canonical is not None and canonical != legacy:
         raise ValueError(
-            f"update_calibration_parameters={update_calibration_parameters} conflicts with "
-            f"the deprecated persist_output_parameters={persist_output_parameters}; "
+            f"update_calibration_parameters={canonical} conflicts with "
+            f"the deprecated persist_output_parameters={legacy}; "
             "send only update_calibration_parameters"
         )
-    return cast("bool", persist_output_parameters)
+    return legacy
 
 
 def normalize_task_parameters(
     task_parameters: Mapping[str, Any] | None,
-) -> dict[str, dict[str, Any]]:
+) -> TaskParametersDict:
     """Return a validated deep copy of ``task_parameters`` in canonical form.
 
     Every task entry gets ``run`` and ``input`` mappings. Run values written as
@@ -122,7 +137,7 @@ def normalize_default_run_parameters(
     return normalized
 
 
-def normalize_task_settings(task_name: str, settings: Any) -> dict[str, Any]:
+def normalize_task_settings(task_name: str, settings: Any) -> TaskSettingsDict:
     """Return one task's settings in canonical form (see ``normalize_task_parameters``)."""
     if settings is None:
         settings = {}
@@ -135,22 +150,22 @@ def normalize_task_settings(task_name: str, settings: Any) -> dict[str, Any]:
             f"task_parameters[{task_name!r}] has unknown keys {unknown}; put run "
             f"parameters under {RUN!r} and calibration input overrides under {INPUT!r}"
         )
-    entry: dict[str, Any] = {
-        RUN: _normalize_run_entries(task_name, settings.get(RUN, {})),
-        INPUT: _normalize_input_entries(task_name, settings.get(INPUT, {})),
+    entry: TaskSettingsDict = {
+        "run": _normalize_run_entries(task_name, settings.get(RUN, {})),
+        "input": _normalize_input_entries(task_name, settings.get(INPUT, {})),
     }
     if UPDATE_CALIBRATION_PARAMETERS in settings:
         value = settings[UPDATE_CALIBRATION_PARAMETERS]
         if not isinstance(value, bool):
             raise ValueError(f"update_calibration_parameters for {task_name} must be a boolean")
-        entry[UPDATE_CALIBRATION_PARAMETERS] = value
+        entry["update_calibration_parameters"] = value
     return entry
 
 
 def task_settings_from_task_details(
     task_name: str,
     task_details: Mapping[str, Any] | None,
-) -> dict[str, Any]:
+) -> TaskSettingsDict:
     """Convert the deprecated ``task_details`` mapping into one task's settings.
 
     ``task_details[task_name]`` may hold ``run``, ``run_parameters`` or the older
@@ -178,7 +193,7 @@ def task_settings_from_task_details(
 
 def task_parameters_from_run_parameters(
     task_run_parameters: Mapping[str, Any] | None,
-) -> dict[str, dict[str, Any]]:
+) -> TaskParametersDict:
     """Convert the flat ``task_run_parameters`` form into ``task_parameters``.
 
     The flat form keeps run parameters and ``update_calibration_parameters``
@@ -203,17 +218,17 @@ def task_parameters_from_run_parameters(
 
 
 def merge_task_parameters(
-    *layers: Mapping[str, dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
+    *layers: Mapping[str, Mapping[str, Any]],
+) -> TaskParametersDict:
     """Merge canonical ``task_parameters`` layers; later layers win per parameter."""
-    merged: dict[str, dict[str, Any]] = {}
+    merged: TaskParametersDict = {}
     for layer in layers:
         for task_name, settings in layer.items():
-            entry = merged.setdefault(task_name, {RUN: {}, INPUT: {}})
-            entry[RUN].update(copy.deepcopy(settings.get(RUN, {})))
-            entry[INPUT].update(copy.deepcopy(settings.get(INPUT, {})))
+            entry = merged.setdefault(task_name, {"run": {}, "input": {}})
+            entry["run"].update(copy.deepcopy(settings.get(RUN, {})))
+            entry["input"].update(copy.deepcopy(settings.get(INPUT, {})))
             if UPDATE_CALIBRATION_PARAMETERS in settings:
-                entry[UPDATE_CALIBRATION_PARAMETERS] = settings[UPDATE_CALIBRATION_PARAMETERS]
+                entry["update_calibration_parameters"] = settings[UPDATE_CALIBRATION_PARAMETERS]
     return merged
 
 

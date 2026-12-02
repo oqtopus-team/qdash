@@ -113,6 +113,7 @@ def test_materialized_defaults_name_every_call() -> None:
     )
     # The implicit Configure call stays implicit, so the call ids do not change.
     check = review_steps(spec)[2]
+    assert check["kind"] == "calibration"
     assert check["calls"][0]["call_id"] == "Configure"
     assert [call["name"] for call in check["calls"]].count("Configure") == 1
 

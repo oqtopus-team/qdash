@@ -316,22 +316,7 @@ class ChipService:
 
         """
         summaries = self._chip_repo.list_summary_by_project(project_id)
-        return [
-            ChipResponse.model_validate(
-                {
-                    "chip_id": s["chip_id"],
-                    "size": s.get("size", 64),
-                    "topology_id": s.get("topology_id"),
-                    "qubit_count": s.get("qubit_count", 0),
-                    "coupling_count": s.get("coupling_count", 0),
-                    "installed_at": s.get("installed_at"),
-                    "activity_status": s.get("activity_status", "active"),
-                    "current_cooldown_id": s.get("current_cooldown_id"),
-                    "note": s.get("note") or {},
-                }
-            )
-            for s in summaries
-        ]
+        return [ChipResponse.model_validate(summary) for summary in summaries]
 
     def get_chip_summary(self, project_id: str, chip_id: str) -> ChipResponse | None:
         """Get chip details.
@@ -352,19 +337,7 @@ class ChipService:
         summary = self._chip_repo.find_summary_by_id(project_id, chip_id)
         if summary is None:
             return None
-        return ChipResponse.model_validate(
-            {
-                "chip_id": summary["chip_id"],
-                "size": summary.get("size", 64),
-                "topology_id": summary.get("topology_id"),
-                "qubit_count": summary.get("qubit_count", 0),
-                "coupling_count": summary.get("coupling_count", 0),
-                "installed_at": summary.get("installed_at"),
-                "activity_status": summary.get("activity_status", "active"),
-                "current_cooldown_id": summary.get("current_cooldown_id"),
-                "note": summary.get("note") or {},
-            }
-        )
+        return ChipResponse.model_validate(summary)
 
     # ---------- chip metadata edit ----------
 
@@ -617,22 +590,7 @@ class ChipService:
             offset=offset,
             qids=qids,
         )
-        return (
-            [
-                QubitResponse.model_validate(
-                    {
-                        "qid": q["qid"],
-                        "chip_id": q["chip_id"],
-                        "status": q.get("status", "pending"),
-                        "data": q.get("data", {}),
-                        "note": q.get("note") or {},
-                        "metric_notes": q.get("metric_notes") or {},
-                    }
-                )
-                for q in qubits
-            ],
-            total,
-        )
+        return [QubitResponse.model_validate(record) for record in qubits], total
 
     def get_qubit(self, project_id: str, chip_id: str, qid: str) -> QubitResponse | None:
         """Get a single qubit by ID.
@@ -655,16 +613,7 @@ class ChipService:
         qubit = self._chip_repo.find_qubit(project_id, chip_id, qid)
         if qubit is None:
             return None
-        return QubitResponse.model_validate(
-            {
-                "qid": qubit["qid"],
-                "chip_id": qubit["chip_id"],
-                "status": qubit.get("status", "pending"),
-                "data": qubit.get("data", {}),
-                "note": qubit.get("note") or {},
-                "metric_notes": qubit.get("metric_notes") or {},
-            }
-        )
+        return QubitResponse.model_validate(qubit)
 
     def list_couplings(
         self,
@@ -698,22 +647,7 @@ class ChipService:
             limit=limit,
             offset=offset,
         )
-        return (
-            [
-                CouplingResponse.model_validate(
-                    {
-                        "qid": c["qid"],
-                        "chip_id": c["chip_id"],
-                        "status": c.get("status", "pending"),
-                        "data": c.get("data", {}),
-                        "note": c.get("note") or {},
-                        "metric_notes": c.get("metric_notes") or {},
-                    }
-                )
-                for c in couplings
-            ],
-            total,
-        )
+        return [CouplingResponse.model_validate(record) for record in couplings], total
 
     def get_coupling(
         self, project_id: str, chip_id: str, coupling_id: str
@@ -738,16 +672,7 @@ class ChipService:
         coupling = self._chip_repo.find_coupling(project_id, chip_id, coupling_id)
         if coupling is None:
             return None
-        return CouplingResponse.model_validate(
-            {
-                "qid": coupling["qid"],
-                "chip_id": coupling["chip_id"],
-                "status": coupling.get("status", "pending"),
-                "data": coupling.get("data", {}),
-                "note": coupling.get("note") or {},
-                "metric_notes": coupling.get("metric_notes") or {},
-            }
-        )
+        return CouplingResponse.model_validate(coupling)
 
     def get_metrics_summary(self, project_id: str, chip_id: str) -> MetricsSummaryResponse | None:
         """Get aggregated metrics summary.
@@ -782,8 +707,8 @@ class ChipService:
             return None
         return MetricsSummaryResponse(
             chip_id=chip_id,
-            qubit_count=summary.get("qubit_count", 0),
-            averages=summary.get("averages", {}),
+            qubit_count=summary["qubit_count"],
+            averages=summary["averages"],
         )
 
     def get_metric_heatmap(
@@ -827,6 +752,6 @@ class ChipService:
         return MetricHeatmapResponse(
             chip_id=chip_id,
             metric=metric,
-            values=result.get("values", {}),
-            unit=result.get("unit"),
+            values=result["values"],
+            unit=result["unit"],
         )
