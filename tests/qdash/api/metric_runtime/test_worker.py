@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from typing_extensions import override
@@ -21,6 +21,9 @@ from qdash.api.metric_runtime.executor import (
 )
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import TopologyPayloadDict
 
 END = datetime(2026, 11, 20, tzinfo=UTC)
 START = END - timedelta(days=14)
@@ -46,7 +49,7 @@ def cells(outcome: executor.WorkerOutcome) -> dict[str, dict[str, Any]]:
     return {cell["key"]: cell for cell in outcome.result["cells"]}
 
 
-def line_topology() -> dict[str, Any]:
+def line_topology() -> TopologyPayloadDict:
     return grid_topology([0, 1, 2, 3], [[0, 1], [1, 2], [2, 3]])
 
 

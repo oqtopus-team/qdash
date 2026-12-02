@@ -259,4 +259,10 @@ def test_topology_queries():
     assert topology.offset("24", col=1) == "25"
     assert topology.offset("24", row=-1) is None
     with pytest.raises(ValueError, match="duplicate"):
-        sdk.Topology({"qubits": {"0": {"row": 0, "col": 0}, "1": {"row": 0, "col": 0}}})
+        sdk.Topology(
+            {
+                "qubits": {"0": {"row": 0, "col": 0}, "1": {"row": 0, "col": 0}},
+                "couplings": [],
+                "muxes": {},
+            }
+        )

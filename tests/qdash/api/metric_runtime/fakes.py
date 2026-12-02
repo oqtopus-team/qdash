@@ -5,10 +5,13 @@ from __future__ import annotations
 import copy
 import json
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qdash.api.metric_runtime.broker import metrics_catalog
 from qdash.api.metric_runtime.sdk import BrokerError
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import TopologyPayloadDict
 
 
 def grid_topology(
@@ -16,7 +19,7 @@ def grid_topology(
     couplings: list[list[int]],
     muxes: dict[str, list[int]] | None = None,
     columns: int = 4,
-) -> dict[str, Any]:
+) -> TopologyPayloadDict:
     """Topology payload with qubits laid out row by row."""
     return {
         "qubits": {
@@ -38,7 +41,7 @@ class FakeBroker:
     def __init__(
         self,
         *,
-        topology: dict[str, Any],
+        topology: TopologyPayloadDict,
         latest: dict[str, dict[str, dict[str, float]]] | None = None,
         history: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
         errors: dict[str, str] | None = None,
