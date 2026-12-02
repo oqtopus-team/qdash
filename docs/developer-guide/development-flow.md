@@ -142,6 +142,12 @@ findings grouped by rule. A full run takes about two minutes.
 The task is an inspection command and exits 0 when findings exist. It is not part of
 `task check`.
 
+`.github/workflows/code-quality-weekly.yml` runs the same suites every Monday at 00:00 UTC
+and keeps one open issue, `chore(quality): weekly Code Quality report`, that lists the
+actionable findings. The issue counts `py/ineffectual-statement`, `py/unused-import`, and
+`py/unused-global-variable` separately as noisy rules, and the workflow closes it once no
+actionable finding remains.
+
 ## Publish a Release
 
 Each push to `develop` updates the release PR targeting `main`. Merge it with **Create a
