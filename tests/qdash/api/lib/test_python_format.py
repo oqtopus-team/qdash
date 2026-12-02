@@ -56,7 +56,7 @@ def test_syntax_error_returns_the_input_and_its_location() -> None:
     assert result.source == source
     assert result.line == 3
     assert result.column == 12
-    assert result.message
+    assert result.message is not None and result.message != ""
 
 
 def test_the_source_is_parsed_and_never_executed(tmp_path: Path) -> None:

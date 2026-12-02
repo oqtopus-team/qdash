@@ -118,11 +118,13 @@ def agent_session_parents(
     """Each admitted agent session's calibration session, on the same chip, in one query."""
     listed = list(sessions)
     parents = {s.session_id: admitted_parent(s) for s in listed}
-    refs = calibration_session_refs(project_id, (p for p in parents.values() if p))
+    refs = calibration_session_refs(
+        project_id, (p for p in parents.values() if p is not None and p != "")
+    )
     found: dict[str, CalibrationSessionRef] = {}
     for session in listed:
         parent = parents.get(session.session_id)
-        ref = refs.get(parent) if parent else None
+        ref = refs.get(parent) if parent is not None and parent != "" else None
         if ref is not None and ref.chip_id == session.chip_id:
             found[session.session_id] = ref
     return found
@@ -257,7 +259,9 @@ def resolve_execution_relations(
                     agent_session_id=agent_id,
                 )
         flow_run_id = _flow_run_id(execution)
-        reported = origins.get((execution.chip_id, flow_run_id), []) if flow_run_id else []
+        reported = (
+            origins.get((execution.chip_id, flow_run_id), []) if flow_run_id is not None else []
+        )
         single = reported[0] if len(reported) == 1 else None
         if membership is not None or single is not None:
             relations[execution.execution_id] = ExecutionRelations(

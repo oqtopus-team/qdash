@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FileWorkspace } from "@/lib/fileWorkspace";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 import { FilesPageContent } from "../FilesPageContent";
 
@@ -93,6 +94,7 @@ describe("FilesPageContent file loading", () => {
       "Failed to load settings.yaml: File is not a text file",
     );
     expect(screen.queryByText(/Error ID/)).toBeNull();
+    await expectNoA11yViolations();
   });
 
   it("opens a file that loads in the editor", async () => {
@@ -108,5 +110,6 @@ describe("FilesPageContent file loading", () => {
 
     expect(await screen.findByLabelText("Editor")).toHaveValue("a: 1\n");
     expect(screen.queryByRole("alert")).toBeNull();
+    await expectNoA11yViolations();
   });
 });

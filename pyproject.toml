@@ -12,12 +12,14 @@ dependencies = [
     "httpx>=0.27.0",
     "numpy>=1.26.0",
     "pendulum>=3.1.0",
+    "pint>=0.24",
     "pydantic>=2.8.0",
     "pymongo>=4.18.3",
     "qdash-api",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
+    "typing-extensions>=4.12.0",
 ]
 
 [build-system]
@@ -54,6 +56,8 @@ lint.select = [
     "PLW", # pylint warning
     "RUF", # ruff-specific rules
     "S",   # flake8-bandit (security)
+    "PGH003",  # blanket-type-ignore
+    "PLR0124", # comparison-with-itself (also GitHub Code Quality py/comparison-of-identical-expressions)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
@@ -112,43 +116,83 @@ lint.ignore = [
     "RUF002",
 ]
 
-[tool.mypy]
-strict = true
-ignore_missing_imports = true
-exclude = ["tools", "scripts", "user_flows", "src/qdash/api/metric_runtime/templates/"]
-# Disable error codes for known issues:
-# - misc: FastAPI untyped decorator warnings
-# - override: Liskov substitution violations in calibtasks (design issue)
-# - no-untyped-call: Calls to untyped external library functions
-disable_error_code = ["misc", "override", "no-untyped-call", "redundant-cast"]
-# Use explicit package bases to avoid src.qdash vs qdash conflicts
-explicit_package_bases = true
-mypy_path = ["src", "clients/python/src", "sdks/python/src"]
-plugins = ["pydantic.mypy"]
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["src", "clients/python/src", "sdks/python/src"]
 
-# Fern's generated client is type checked, without the strict rules its output does not follow:
-# it leaves some helpers unannotated and carries ignores for other Pydantic versions.
-[[tool.mypy.overrides]]
-module = ["qdash.sdk._generated", "qdash.sdk._generated.*"]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-warn_unused_ignores = false
-warn_return_any = false
+[tool.ty.rules]
+all = "error"
 
-[[tool.mypy.overrides]]
-module = ["tests.*", "clients.python.tests.*", "sdks.python.tests.*"]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-disallow_untyped_decorators = false
+[tool.ty.terminal]
+error-on-warning = true
 
-[tool.pydantic-mypy]
-init_forbid_extra = true
-init_typed = true
-warn_required_dynamic_aliases = true
+[tool.ty.src]
+exclude = [
+    "src/tools",
+    "scripts",
+    "docs",
+    "src/qdash/workflow/user_flows",
+    "src/qdash/api/metric_runtime/templates",
+    "src/qdash/workflow/engine/backend/fake_qubex",
+]
 
+# Fern's generated client is type checked, without the compatibility diagnostics its
+# Pydantic v1/v2 shims and optional httpx_aiohttp imports produce. The opt-in strictness
+# rules below are style and soundness checks the generator does not follow; the default
+# rule set still checks the generated endpoints and models.
+[[tool.ty.overrides]]
+include = ["sdks/python/src/qdash/sdk/_generated/**"]
 
-[tool.pytest.ini_options]
-asyncio_default_fixture_loop_scope = "function"
+[tool.ty.overrides.rules]
+redundant-cast = "ignore"
+unused-type-ignore-comment = "ignore"
+deprecated = "ignore"
+missing-override-decorator = "ignore"
+missing-type-argument = "ignore"
+possibly-unresolved-reference = "ignore"
+redundant-condition-strict = "ignore"
+truthiness-test-of-none-union = "ignore"
+unsound-assignment = "ignore"
+unsound-return = "ignore"
+
+[[tool.ty.overrides]]
+include = [
+    "sdks/python/src/qdash/sdk/_generated/_default_clients.py",
+    "sdks/python/src/qdash/sdk/_generated/client.py",
+    # Optional notebook/DataFrame helpers import IPython/pandas inside try/except or TYPE_CHECKING;
+    # standalone qdash-sdk installs (such as the publish workflow) omit those optional dependencies.
+    "sdks/python/src/qdash/sdk/_device_topology.py",
+    "sdks/python/src/qdash/sdk/_history.py",
+    "sdks/python/src/qdash/sdk/_parameters.py",
+    "sdks/python/src/qdash/sdk/_progress.py",
+    "sdks/python/src/qdash/sdk/_results.py",
+]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
+
+[[tool.ty.overrides]]
+include = ["sdks/python/src/qdash/sdk/_generated/core/pydantic_utilities.py"]
+
+[tool.ty.overrides.rules]
+invalid-super-argument = "ignore"
+invalid-argument-type = "ignore"
+incompatible-method-override = "ignore"
+no-matching-overload = "ignore"
+
+# Calibration tasks narrow the BaseTask class-level specs and backend parameter types in
+# subclasses by design (an intentional Liskov violation), so override checks are scoped
+# off here instead of globally.
+[[tool.ty.overrides]]
+include = [
+    "src/qdash/workflow/calibtasks/**",
+    "src/qdash/datamodel/task.py",
+    "tests/qdash/workflow/calibtasks/**",
+]
+
+[tool.ty.overrides.rules]
+incompatible-mutable-override = "ignore"
+incompatible-method-override = "ignore"
 
 [tool.coverage.run]
 source = ["src/qdash", "clients/python/src/qdash/client", "sdks/python/src/qdash/sdk"]
@@ -188,9 +232,10 @@ dev = [
     "pytest==9.0.3",
     "pytest-cov==7.1.0",
     "pytest-env==1.6.0",
-    "pytest-mypy==1.0.1",
     "pytest-asyncio==1.3.0",
     "pytest-mock==3.15.1",
+    "pytest-xdist==3.8.0",
+    "ty==1.0.0",
     "mongomock==4.3.0",
     "go-task-bin>=3.41.0",
     "pyyaml==6.0.3",

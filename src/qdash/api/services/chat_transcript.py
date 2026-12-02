@@ -11,6 +11,7 @@ a saved answer exactly like one it folded itself. Kept free of I/O.
 from __future__ import annotations
 
 import json
+import math
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -79,7 +80,9 @@ def transcript_digest(messages: list[AgentChatMessage]) -> str:
                 [
                     m.role,
                     f"@turn:{m.turn_request_id}"
-                    if m.role == "assistant" and m.turn_request_id
+                    if m.role == "assistant"
+                    and m.turn_request_id is not None
+                    and m.turn_request_id != ""
                     else m.content,
                     1 if m.steer else 0,
                 ]
@@ -169,7 +172,8 @@ def _is_probability(value: Any) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and value == value  # not NaN
+        # Only a float can be NaN; math.isnan() overflows on a huge int.
+        and not (isinstance(value, float) and math.isnan(value))
         and 0 <= value <= 1
     )
 
@@ -189,7 +193,11 @@ def _tool_classification(value: Any) -> dict[str, Any] | None:
     if _is_probability(value.get("probability")):
         result["probability"] = value["probability"]
     margin = value.get("margin")
-    if isinstance(margin, (int, float)) and not isinstance(margin, bool) and margin == margin:
+    if (
+        isinstance(margin, (int, float))
+        and not isinstance(margin, bool)
+        and not (isinstance(margin, float) and math.isnan(margin))
+    ):
         result["margin"] = margin
     ranked = [
         {"category": e["category"], "probability": e["probability"]}
@@ -366,9 +374,9 @@ class LiveTurn:
         }
         if figures:
             ended["figures"] = figures
-        if evaluation:
+        if evaluation is not None:
             ended["evaluation"] = evaluation
-        if classification:
+        if classification is not None:
             ended["classification"] = classification
         if isinstance(payload.get("output"), str) and payload["output"]:
             ended["output"] = payload["output"]
@@ -515,10 +523,10 @@ class TurnTranscript:
             }
         )
         trace = self.turn.trace(now)
-        if not segment.get("blocks") and not trace:
+        if not segment.get("blocks") and trace is None:
             return None
         return self._message(
-            "assistant", to_json({**segment, "trace": trace} if trace else segment)
+            "assistant", to_json({**segment, "trace": trace} if trace is not None else segment)
         )
 
     def apply(self, event: str, data: dict[str, Any]) -> None:
@@ -556,7 +564,7 @@ class TurnTranscript:
             entry_id = data.get("entry_id")
             self._final = self._message(
                 "assistant",
-                to_json({**blocks, "trace": trace} if trace else blocks),
+                to_json({**blocks, "trace": trace} if trace is not None else blocks),
                 entry_id=entry_id if isinstance(entry_id, str) and entry_id else None,
             )
             self.end = "completed"
@@ -573,7 +581,8 @@ class TurnTranscript:
         self._placed.add(request_id)
         now = self._clock()
         segment = self._segment(data.get("result"), now)
-        text = data.get("text") if isinstance(data.get("text"), str) else ""
+        raw_text = data.get("text")
+        text = raw_text if isinstance(raw_text, str) else ""
         entry_id = data.get("entry_id") if isinstance(data.get("entry_id"), str) else None
         before_turn = data.get("before_turn") is True and self.user_message is not None
         target = self._before if before_turn else self._after
@@ -597,11 +606,11 @@ class TurnTranscript:
         """The answer so far of a failed turn, marked ``interrupted``; None if nothing streamed."""
         blocks = self.turn.stopped_blocks()
         trace = self.turn.trace(now)
-        if not blocks and not trace:
+        if not blocks and trace is None:
             return None
         payload: dict[str, Any] = {"blocks": blocks, "assessment": None, "interrupted": True}
         return self._message(
-            "assistant", to_json({**payload, "trace": trace} if trace else payload)
+            "assistant", to_json({**payload, "trace": trace} if trace is not None else payload)
         )
 
     def _streamed(self) -> bool:
@@ -633,12 +642,14 @@ class TurnTranscript:
         trace = self.turn.trace(now, settle=self.end == "stopped")
         if self.end == "stopped":
             payload: dict[str, Any] = {"blocks": blocks, "assessment": None, "stopped": True}
-        elif blocks or trace:
+        elif blocks or trace is not None:
             # Still running: the answer so far, marked as such for a page that shows it.
             payload = {"blocks": blocks, "assessment": None, "in_progress": True}
         else:
             return head
         return [
             *head,
-            self._message("assistant", to_json({**payload, "trace": trace} if trace else payload)),
+            self._message(
+                "assistant", to_json({**payload, "trace": trace} if trace is not None else payload)
+            ),
         ]

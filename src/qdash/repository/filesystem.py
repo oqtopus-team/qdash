@@ -146,7 +146,11 @@ class FilesystemCalibDataSaver:
         if not figures:
             return [], []
 
-        fig_dir = Path(output_dir) if output_dir else Path(self.calib_dir) / "fig"
+        fig_dir = (
+            Path(output_dir)
+            if output_dir is not None and output_dir != ""
+            else Path(self.calib_dir) / "fig"
+        )
         fig_dir.mkdir(parents=True, exist_ok=True)
 
         png_paths: list[str] = []
@@ -202,7 +206,11 @@ class FilesystemCalibDataSaver:
         if not raw_data:
             return []
 
-        raw_data_dir = Path(output_dir) if output_dir else Path(self.calib_dir) / "raw_data"
+        raw_data_dir = (
+            Path(output_dir)
+            if output_dir is not None and output_dir != ""
+            else Path(self.calib_dir) / "raw_data"
+        )
         raw_data_dir.mkdir(parents=True, exist_ok=True)
 
         paths: list[str] = []

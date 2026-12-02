@@ -12,7 +12,7 @@ Key features:
 
 import logging
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 from bunnet import SortDirection
 
@@ -144,14 +144,12 @@ class MongoParameterVersionRepository:
             invalidated_at=current_time,
         )
 
-        # Get next version number
         next_version = ParameterVersionDocument.get_next_version(
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
         )
 
-        # Generate entity ID
         entity_id = ParameterVersionDocument.generate_entity_id(
             parameter_name=parameter_name,
             qid=qid,
@@ -159,7 +157,6 @@ class MongoParameterVersionRepository:
             task_id=task_id,
         )
 
-        # Create new version
         doc = ParameterVersionDocument(
             entity_id=entity_id,
             parameter_name=parameter_name,
@@ -224,7 +221,10 @@ class MongoParameterVersionRepository:
             Parameter version or None
 
         """
-        return ParameterVersionDocument.find_one({"entity_id": entity_id}).run()
+        return cast(
+            "ParameterVersionDocument | None",
+            ParameterVersionDocument.find_one({"entity_id": entity_id}).run(),
+        )
 
     def get_version_history(
         self,
@@ -291,7 +291,7 @@ class MongoParameterVersionRepository:
             The specific version, or None if not found
 
         """
-        return ParameterVersionDocument.find_one(
+        doc = ParameterVersionDocument.find_one(
             {
                 "project_id": project_id,
                 "parameter_name": parameter_name,
@@ -299,6 +299,7 @@ class MongoParameterVersionRepository:
                 "version": version,
             }
         ).run()
+        return cast("ParameterVersionDocument | None", doc)
 
     def get_by_execution(
         self,
@@ -372,7 +373,7 @@ class MongoParameterVersionRepository:
             Number of parameter versions
 
         """
-        return ParameterVersionDocument.find({"project_id": project_id}).count()
+        return cast("int", ParameterVersionDocument.find({"project_id": project_id}).count())
 
     def get_recent(
         self,
@@ -469,7 +470,7 @@ class MongoParameterVersionRepository:
 
         """
         query: dict[str, Any] = {"project_id": project_id, "valid_until": None}
-        if parameter_names:
+        if parameter_names is not None and len(parameter_names) > 0:
             query["parameter_name"] = {"$in": parameter_names}
 
         find = ParameterVersionDocument.find(query).sort([("valid_from", SortDirection.DESCENDING)])
@@ -502,7 +503,7 @@ class MongoParameterVersionRepository:
 
         """
         match_stage: dict[str, Any] = {"project_id": project_id}
-        if parameter_names:
+        if parameter_names is not None and len(parameter_names) > 0:
             match_stage["parameter_name"] = {"$in": parameter_names}
 
         pipeline: list[dict[str, Any]] = [
@@ -647,7 +648,7 @@ class MongoProvenanceRelationRepository:
             "source_type": source_type,
             "source_id": source_id,
         }
-        if relation_types:
+        if relation_types is not None and len(relation_types) > 0:
             query["relation_type"] = {"$in": [rt.value for rt in relation_types]}
 
         return list(ProvenanceRelationDocument.find(query).run())
@@ -683,7 +684,7 @@ class MongoProvenanceRelationRepository:
             "target_type": target_type,
             "target_id": target_id,
         }
-        if relation_types:
+        if relation_types is not None and len(relation_types) > 0:
             query["relation_type"] = {"$in": [rt.value for rt in relation_types]}
 
         return list(ProvenanceRelationDocument.find(query).run())
@@ -723,7 +724,6 @@ class MongoProvenanceRelationRepository:
                 return
             visited.add(node_id)
 
-            # Add node
             if node_id not in nodes:
                 nodes[node_id] = self._create_node(project_id, node_id, node_type)
 
@@ -805,7 +805,6 @@ class MongoProvenanceRelationRepository:
                 return
             visited.add(node_id)
 
-            # Add node
             if node_id not in nodes:
                 nodes[node_id] = self._create_node(project_id, node_id, node_type)
 
@@ -974,7 +973,7 @@ class MongoProvenanceRelationRepository:
                         parameter_name=param_name,
                         qid=qid,
                         before=None,
-                        after={"value": p2.value, "version": p2.version} if p2 else None,
+                        after=None if p2 is None else {"value": p2.value, "version": p2.version},
                         change_type="added",
                     )
                 )
@@ -1015,7 +1014,7 @@ class MongoProvenanceRelationRepository:
             Number of relations
 
         """
-        return ProvenanceRelationDocument.find({"project_id": project_id}).count()
+        return cast("int", ProvenanceRelationDocument.find({"project_id": project_id}).count())
 
     def count_by_type(self, project_id: str) -> dict[str, int]:
         """Count relations by type for a project.
@@ -1095,10 +1094,10 @@ class MongoActivityRepository:
         """
         activity_id = ActivityDocument.generate_activity_id(execution_id, task_id)
 
-        # Check for existing
-        existing = ActivityDocument.find_one({"activity_id": activity_id}).run()
-        if existing:
-            # Update existing
+        existing = cast(
+            "ActivityDocument | None", ActivityDocument.find_one({"activity_id": activity_id}).run()
+        )
+        if existing is not None:
             existing.task_name = task_name
             existing.task_type = task_type
             existing.qid = qid
@@ -1109,7 +1108,6 @@ class MongoActivityRepository:
             existing.save()
             return existing
 
-        # Create new
         activity = ActivityDocument(
             activity_id=activity_id,
             execution_id=execution_id,
@@ -1140,7 +1138,9 @@ class MongoActivityRepository:
             Activity or None
 
         """
-        return ActivityDocument.find_one({"activity_id": activity_id}).run()
+        return cast(
+            "ActivityDocument | None", ActivityDocument.find_one({"activity_id": activity_id}).run()
+        )
 
     def get_by_execution(
         self,
@@ -1187,4 +1187,4 @@ class MongoActivityRepository:
             Number of activities
 
         """
-        return ActivityDocument.find({"project_id": project_id}).count()
+        return cast("int", ActivityDocument.find({"project_id": project_id}).count())

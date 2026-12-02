@@ -64,9 +64,6 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.service._internal.session import ExecutionRuntime
 
-# Module-level logger for subprocess execution (Prefect logger not available in subprocesses)
-_logger = logging.getLogger(__name__)
-
 
 def _get_session() -> ExecutionRuntime:
     """Get the current session from global context (internal use)."""

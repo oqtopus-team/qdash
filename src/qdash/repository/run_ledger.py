@@ -191,7 +191,7 @@ def bind_flow_run(
             f"flow run {flow_run_id}"
         )
     token = identity.dispatch_token
-    if not token:
+    if token is None or token == "":
         # Fail closed: without the token the flow run cannot prove it is the one QDash
         # launched, and the API has not recorded which flow run that is yet.
         raise RunMismatch(

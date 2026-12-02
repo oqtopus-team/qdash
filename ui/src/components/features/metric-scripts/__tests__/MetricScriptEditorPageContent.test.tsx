@@ -313,6 +313,14 @@ describe("MetricScriptEditorPageContent", () => {
       mocks.monacoLanguages = fake.monaco.languages;
     });
 
+    /** Runs a user action and lets the format and save it starts settle inside act. */
+    async function actAndSettle(action: () => void) {
+      await act(async () => {
+        action();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
     async function renderLoaded() {
       renderPage();
       await waitFor(() => expect(screen.getByLabelText("Code")).toHaveValue(SOURCE));
@@ -322,9 +330,7 @@ describe("MetricScriptEditorPageContent", () => {
       mocks.formatSource.mockResolvedValue({ status: "formatted", source: FORMATTED });
       await renderLoaded();
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Format" }));
-      });
+      await actAndSettle(() => fireEvent.click(screen.getByRole("button", { name: "Format" })));
 
       expect(mocks.formatSource).toHaveBeenCalledWith({ source: SOURCE });
       expect(screen.getByLabelText("Code")).toHaveValue(FORMATTED);
@@ -345,9 +351,7 @@ describe("MetricScriptEditorPageContent", () => {
       } satisfies FormatSourceResponse);
       await renderLoaded();
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Format" }));
-      });
+      await actAndSettle(() => fireEvent.click(screen.getByRole("button", { name: "Format" })));
 
       expect(screen.getByLabelText("Code")).toHaveValue(SOURCE);
       expect(mocks.toast.error).toHaveBeenCalledWith("Could not format the script", {
@@ -362,9 +366,7 @@ describe("MetricScriptEditorPageContent", () => {
       });
       await renderLoaded();
 
-      await act(async () => {
-        fireEvent.keyDown(window, { key: "s", metaKey: true });
-      });
+      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
 
       await waitFor(() =>
         expect(mocks.mutateAsync).toHaveBeenCalledWith(
@@ -386,9 +388,7 @@ describe("MetricScriptEditorPageContent", () => {
       await renderLoaded();
       act(() => fakeEditor.type(broken));
 
-      await act(async () => {
-        fireEvent.keyDown(window, { key: "s", metaKey: true });
-      });
+      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
 
       await waitFor(() =>
         expect(mocks.mutateAsync).toHaveBeenCalledWith(
@@ -403,9 +403,7 @@ describe("MetricScriptEditorPageContent", () => {
       mocks.formatSource.mockReturnValue(answer.promise);
       await renderLoaded();
 
-      await act(async () => {
-        fireEvent.keyDown(window, { key: "s", metaKey: true });
-      });
+      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
       act(() => fakeEditor.type(`${SOURCE}# newer\n`));
       await act(async () => {
@@ -432,9 +430,7 @@ describe("MetricScriptEditorPageContent", () => {
       await renderLoaded();
       act(() => fakeEditor.type(draft));
 
-      await act(async () => {
-        fireEvent.keyDown(window, { key: "s", metaKey: true });
-      });
+      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
 
       await waitFor(() =>
         expect(mocks.mutateAsync).toHaveBeenCalledWith(

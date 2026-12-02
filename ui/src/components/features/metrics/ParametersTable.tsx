@@ -101,7 +101,12 @@ export function CalibrationUpdateStatusBadge({
 }
 
 function formatValue(v: unknown): string {
-  if (typeof v === "number") return v.toFixed(6);
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) return String(v);
+    // toFixed(6) would round sub-milli values (e.g. a ZZ shift of -4e-7 GHz) to zero.
+    if (v !== 0 && Math.abs(v) < 1e-3) return v.toExponential(4);
+    return v.toFixed(6);
+  }
   if (typeof v === "object") return JSON.stringify(v);
   return String(v ?? "N/A");
 }

@@ -198,8 +198,6 @@ def test_capture_qubex_progress_patches_filtered_ckp() -> None:
 
 def test_capture_qubex_progress_patches_quantum_efficiency() -> None:
     """Quantum efficiency's combined sweep should be visible in QDash."""
-    import importlib
-
     module = importlib.import_module("qubex.contrib.experiment.quantum_efficiency_measurement")
     events: list[TaskProgress] = []
     with capture_qubex_progress(events.append, task_name="CheckQuantumEfficiency"):

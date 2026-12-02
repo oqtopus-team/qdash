@@ -1,7 +1,7 @@
 """Document model for what an agent chat turn was admitted with."""
 
 from datetime import datetime
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -19,15 +19,15 @@ class AgentChatTurnDocument(Document):
     turn's own project, planner model and task, whichever stream reports them.
     """
 
-    username: str = Field(..., description="The user whose chat the turn belongs to")
-    session_id: str = Field(..., description="The chat session")
-    request_id: str = Field(..., description="The turn's request ID, unique in the session")
-    project_id: str = Field(..., description="The project the turn was sent in")
-    planner_model: str = Field(..., description="provider/name of the turn's planner model")
-    task_id: str | None = Field(
-        default=None, description="The task result a task chat's turn is about"
-    )
-    created_at: datetime = Field(default_factory=now)
+    username: Annotated[str, Field(description="The user whose chat the turn belongs to")]
+    session_id: Annotated[str, Field(description="The chat session")]
+    request_id: Annotated[str, Field(description="The turn's request ID, unique in the session")]
+    project_id: Annotated[str, Field(description="The project the turn was sent in")]
+    planner_model: Annotated[str, Field(description="provider/name of the turn's planner model")]
+    task_id: Annotated[
+        str | None, Field(default=None, description="The task result a task chat's turn is about")
+    ]
+    created_at: Annotated[datetime, Field(default_factory=now)]
 
     model_config = ConfigDict(from_attributes=True)
 

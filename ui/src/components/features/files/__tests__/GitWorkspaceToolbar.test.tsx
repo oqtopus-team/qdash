@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { GitWorkspaceToolbar, PullRequestBanner } from "../GitWorkspaceToolbar";
 
 afterEach(cleanup);
@@ -24,9 +26,12 @@ describe("GitWorkspaceToolbar", () => {
     expect(trigger.textContent).toContain("main");
     expect(trigger.textContent).toContain("b4023c48");
     expect(screen.getByLabelText("Saved changes not yet in a pull request")).toBeTruthy();
+    await expectNoA11yViolations();
 
     fireEvent.pointerDown(trigger);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /pull latest/i }));
+    const pullItem = await screen.findByRole("menuitem", { name: /pull latest/i });
+    await expectNoA11yViolations();
+    fireEvent.click(pullItem);
     expect(onPull).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Download as ZIP")).toBeNull(); // menu closed after the pull
 
@@ -68,7 +73,7 @@ describe("GitWorkspaceToolbar", () => {
 });
 
 describe("PullRequestBanner", () => {
-  it("links to the created pull request and can be dismissed", () => {
+  it("links to the created pull request and can be dismissed", async () => {
     const onDismiss = vi.fn();
     render(
       <PullRequestBanner
@@ -83,6 +88,7 @@ describe("PullRequestBanner", () => {
     expect(screen.getByRole("link", { name: /open pr/i }).getAttribute("href")).toBe(
       "https://github.com/org/repo/pull/7",
     );
+    await expectNoA11yViolations();
     fireEvent.click(screen.getByRole("button", { name: "✕" }));
     expect(onDismiss).toHaveBeenCalled();
   });

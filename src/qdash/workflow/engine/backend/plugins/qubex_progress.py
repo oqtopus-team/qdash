@@ -14,7 +14,7 @@ from tqdm.auto import tqdm as Tqdm
 from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter, TaskProgress
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,8 @@ _MULTI_PHASE_TASKS = {
 }
 
 
-class ReportingTqdm(Tqdm):
+# tqdm.auto picks the console or notebook class at import time; both share the tqdm API.
+class ReportingTqdm(Tqdm):  # ty: ignore[unsupported-base]
     """tqdm variant that forwards its rendered progress to QDash."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -246,7 +247,7 @@ def capture_qubex_progress(
     *,
     task_name: str = "",
     plan: ProgressPlan | None = None,
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Forward qubex tqdm updates to ``reporter`` for the current context."""
     _install_adapter()
     reporter_token = _reporter.set(reporter)

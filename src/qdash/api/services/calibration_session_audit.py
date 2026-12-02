@@ -124,27 +124,41 @@ __all__ = [
 ]
 
 CALIBRATION_AUDIT_NOTES = [
-    "Every event comes from a QDash record; nothing is inferred to fill a gap, and no causal "
-    "link is drawn from timestamps. A fact the records do not hold is listed in the event's "
-    "`missing`.",
-    "A pipeline run carries out a decision only when the request that started it named the "
-    "decision (`decision_id`). Execution outcomes are the server's records; decision text is "
-    "the recorder's statement (`agent_reported` when the client reported a model, otherwise "
-    "`client_reported`).",
-    "QDash records the request the signed-in user's client sent. A host's approval card or "
-    "dialog, and an approval that was declined, never reach QDash: an approved run shows as "
-    "its request, a declined one only as a decision no run carries out. `host_approval` in "
-    "`missing` says so for a run an agent tool reported.",
-    "`model` and the launch origin are what the client reported; QDash does not verify them. "
-    "The signed-in user stays responsible for every request.",
-    "An admitted agent session's events appear with `agent_session_id`, exactly as its own "
-    "audit shows them; that audit keeps its own snapshot and export.",
-    "Closing the session records no verdict, and no status says the objective was met. A "
-    "recommendation is a decision's conclusion, never inferred.",
-    "A response is one snapshot: two consecutive reads of every record agreed. Pages of one "
-    "snapshot share its `snapshot_id`; a page is refused when the records changed since the "
-    "first page. Records are append-only through the QDash API; this is an application audit, "
-    "not a tamper-proof ledger.",
+    (
+        "Every event comes from a QDash record; nothing is inferred to fill a gap, and no causal "
+        "link is drawn from timestamps. A fact the records do not hold is listed in the event's "
+        "`missing`."
+    ),
+    (
+        "A pipeline run carries out a decision only when the request that started it named the "
+        "decision (`decision_id`). Execution outcomes are the server's records; decision text is "
+        "the recorder's statement (`agent_reported` when the client reported a model, otherwise "
+        "`client_reported`)."
+    ),
+    (
+        "QDash records the request the signed-in user's client sent. A host's approval card or "
+        "dialog, and an approval that was declined, never reach QDash: an approved run shows as "
+        "its request, a declined one only as a decision no run carries out. `host_approval` in "
+        "`missing` says so for a run an agent tool reported."
+    ),
+    (
+        "`model` and the launch origin are what the client reported; QDash does not verify them. "
+        "The signed-in user stays responsible for every request."
+    ),
+    (
+        "An admitted agent session's events appear with `agent_session_id`, exactly as its own "
+        "audit shows them; that audit keeps its own snapshot and export."
+    ),
+    (
+        "Closing the session records no verdict, and no status says the objective was met. A "
+        "recommendation is a decision's conclusion, never inferred."
+    ),
+    (
+        "A response is one snapshot: two consecutive reads of every record agreed. Pages of one "
+        "snapshot share its `snapshot_id`; a page is refused when the records changed since the "
+        "first page. Records are append-only through the QDash API; this is an application audit, "
+        "not a tamper-proof ledger."
+    ),
 ]
 
 

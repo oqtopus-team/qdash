@@ -28,8 +28,7 @@ npx qdash config init --base-url http://localhost:5714/api --project-id your-pro
 This creates a `local` profile and refuses to overwrite an existing file. Both SDKs expose
 `qdash config init` with the same [options](./python.md#initialize-a-configuration).
 Follow the [profile setup](./python.md#connect-to-a-deployment) to fill in `api_token`, or
-use `--api-token-env NAME` and set that variable in your Node.js or Bun process. For an existing `[profiles.local]` file, follow
-[the TOML migration](./python.md#migrate-nested-toml-profiles).
+use `--api-token-env NAME` and set that variable in your Node.js or Bun process.
 
 ```ts
 import { QDash } from "@oqtopus-team/qdash-sdk";
@@ -54,13 +53,6 @@ const qdash = new QDash({
 
 Alternatively, `QDash.fromEnv()` reads `QDASH_BASE_URL`, `QDASH_API_TOKEN`, and
 `QDASH_PROJECT_ID`, plus the [shared environment settings](./python.md#environment-variables).
-Legacy worker and retry-backoff settings do not apply to the SDK.
-
-INI profiles are deprecated in the SDK and emit `DeprecationWarning` with code
-`QDASH_SDK_INI_CONFIG`. The SDK reads INI only when the default TOML file is absent or an
-explicit `.ini` path is given. It never merges files or falls back after a TOML error.
-Use the [INI migration procedure](./python.md#migrate-an-ini-profile); both SDKs use the same
-TOML keys and profile selection rules.
 
 `qdash.withProject(projectId)` returns a new scoped session without changing the original.
 Configuration is a frozen snapshot. `proxy` or `verifyTls: false` requires a custom `fetch`

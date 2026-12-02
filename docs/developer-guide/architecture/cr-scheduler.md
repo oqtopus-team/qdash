@@ -22,6 +22,8 @@ Pairs conflict when they share a qubit, a MUX, or MUX readout/control modules. A
 standalone qubit runs alone. Graph coloring forms groups, then `max_parallel_ops` caps their
 size. Intra-MUX groups precede inter-MUX groups.
 
+<Diagram name="cr-schedule-conflict-graph" caption="Example fixture with max_parallel_ops = 4: selected pairs on schematic wiring, their conflict graph with coloring, and the resulting execution groups." />
+
 These are modeled resource checks, not a hardware guarantee or a graph-distance constraint.
 Control modules are compared with control modules and readout with readout; read-in and pump
 ports are not part of these checks. With QuEL-3 `<box ID>:<port>` wiring, module identity is the

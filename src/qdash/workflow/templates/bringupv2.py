@@ -1,4 +1,7 @@
-"""Bring-up v2: MUX-level bring-up with resonator-to-qubit mapping.
+"""Bring-up v2 (Beta): MUX-level bring-up with resonator-to-qubit mapping.
+
+Beta: do not use in production. Use the standard Bring-up template for
+production calibrations.
 
 This template runs the Bring-up tasks with CheckResonatorQubitMapping after
 resonator spectroscopy. Resonator spectroscopy assigns resonators to qubits from
@@ -22,7 +25,7 @@ from qdash.calibration import (
     MuxTargets,
     OneQubitExecutionMode,
     TaskCall,
-    sweep,  # noqa: F401  # used by commented range overrides below
+    sweep,  # used by commented range overrides below
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -69,6 +72,18 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # "min_margin_ratio": 2.0,
         },
     ),
+    # Fast coarse few-power sweep on each mapped (qubit, resonator) pair to
+    # narrow the downstream 2D CheckQubitSpectroscopy frequency window.
+    TaskCall(
+        name="CheckQubitFrequencyWindow",
+        run={
+            "frequency_step": 0.010,
+            # "frequency_range": sweep.arange(3.0, 5.75, 0.010),
+            "power_range": sweep.arange(-25, 0, 10),
+            "shots": 512,
+            "interval": 1024,
+        },
+    ),
     TaskCall(
         name="CheckQubitSpectroscopy",
         run={
@@ -111,7 +126,10 @@ def bringupv2(
     flow_name: str | None = None,
     project_id: str | None = None,
 ) -> Any:
-    """Bring-up calibration with resonator-to-qubit mapping.
+    """Bring-up calibration with resonator-to-qubit mapping (Beta).
+
+    Beta: do not use in production. Use the standard Bring-up template for
+    production calibrations.
 
     This flow runs MUX-level tasks (CheckResonatorSpectroscopy and
     CheckResonatorQubitMapping) that characterize the entire MUX unit, then the
@@ -132,8 +150,9 @@ def bringupv2(
               all of its tasks
             - "sequential": one MUX and one qubit at a time
             "simultaneous_spectroscopy" is accepted by the type but cannot run this
-            task list: CheckResonatorQubitMapping and CheckControlAmplitude do not
-            support batch execution, so the step is rejected before any hardware work.
+            task list: CheckResonatorQubitMapping, CheckQubitFrequencyWindow and
+            CheckControlAmplitude do not support batch execution, so the step is
+            rejected before any hardware work.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)

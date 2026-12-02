@@ -71,7 +71,7 @@ def observe_run_flow(run: RunDocument) -> FlowObservation:
             observed_at,
             "The launch outcome is unknown; the run may have started",
         )
-    if not run.flow_run_id:
+    if run.flow_run_id is None or run.flow_run_id == "":
         return FlowObservation(
             RunFlowStatus.UNKNOWN, observed_at, "No flow run was recorded for the run"
         )

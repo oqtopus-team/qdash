@@ -1,7 +1,7 @@
 """Document model for read-only snapshots of agent chats shared with a project."""
 
 from datetime import datetime
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from uuid import uuid4
 
 from bunnet import Document
@@ -20,29 +20,41 @@ class AgentChatShareBlock(BaseModel):
     """One user-facing piece of a shared answer: Markdown text, a chart, or a composed UI."""
 
     type: Literal["text", "chart", "ui"]
-    content: str | None = Field(
-        default=None, description="Markdown for text; the plain-text fallback for ui"
-    )
-    chart: dict[str, Any] | None = Field(default=None, description="Plotly data and layout")
-    ui: dict[str, Any] | None = Field(default=None, description="A read-only composed UI spec")
+    content: Annotated[
+        str | None,
+        Field(default=None, description="Markdown for text; the plain-text fallback for ui"),
+    ]
+    chart: Annotated[
+        dict[str, Any] | None, Field(default=None, description="Plotly data and layout")
+    ]
+    ui: Annotated[
+        dict[str, Any] | None, Field(default=None, description="A read-only composed UI spec")
+    ]
 
 
 class AgentChatShareMessage(BaseModel):
     """One message of a snapshot, reduced to what the conversation showed its reader."""
 
     role: Literal["user", "assistant"]
-    blocks: list[AgentChatShareBlock] = Field(default_factory=list)
-    is_error: bool = Field(default=False, description="The answer ended with an error")
-    figures_attached: bool = Field(
-        default=False, description="The user message went out with figures; they are not kept"
-    )
-    incomplete: Literal["stopped", "interrupted"] | None = Field(
-        default=None, description="The answer did not end normally"
-    )
-    omitted_content: bool = Field(
-        default=False,
-        description="Tool steps, figures or interactive cards of the answer were left out",
-    )
+    blocks: Annotated[list[AgentChatShareBlock], Field(default_factory=list)]
+    is_error: Annotated[bool, Field(default=False, description="The answer ended with an error")]
+    figures_attached: Annotated[
+        bool,
+        Field(
+            default=False, description="The user message went out with figures; they are not kept"
+        ),
+    ]
+    incomplete: Annotated[
+        Literal["stopped", "interrupted"] | None,
+        Field(default=None, description="The answer did not end normally"),
+    ]
+    omitted_content: Annotated[
+        bool,
+        Field(
+            default=False,
+            description="Tool steps, figures or interactive cards of the answer were left out",
+        ),
+    ]
     created_at: datetime | None = None
 
 
@@ -54,17 +66,25 @@ class AgentChatShareDocument(Document):
     identifiers, so reading it opens nothing of the owner's runtime workspace.
     """
 
-    share_id: str = Field(default_factory=new_share_id, description="Share identifier")
-    project_id: str = Field(..., description="The project whose members may read it")
-    owner_username: str = Field(..., description="The chat's owner")
-    owner_user_id: str | None = Field(default=None, description="The chat owner's user ID")
-    source_session_id: str = Field(
-        ..., description="The owner's chat the snapshot was copied from; never returned"
-    )
-    title: str = Field(default="New Chat", description="Chat title when the snapshot was taken")
-    messages: list[AgentChatShareMessage] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=now, description="When it was first shared")
-    snapshot_at: datetime = Field(default_factory=now, description="When it was last copied")
+    share_id: Annotated[str, Field(default_factory=new_share_id, description="Share identifier")]
+    project_id: Annotated[str, Field(description="The project whose members may read it")]
+    owner_username: Annotated[str, Field(description="The chat's owner")]
+    owner_user_id: Annotated[
+        str | None, Field(default=None, description="The chat owner's user ID")
+    ]
+    source_session_id: Annotated[
+        str, Field(description="The owner's chat the snapshot was copied from; never returned")
+    ]
+    title: Annotated[
+        str, Field(default="New Chat", description="Chat title when the snapshot was taken")
+    ]
+    messages: Annotated[list[AgentChatShareMessage], Field(default_factory=list)]
+    created_at: Annotated[
+        datetime, Field(default_factory=now, description="When it was first shared")
+    ]
+    snapshot_at: Annotated[
+        datetime, Field(default_factory=now, description="When it was last copied")
+    ]
 
     model_config = ConfigDict(from_attributes=True)
 

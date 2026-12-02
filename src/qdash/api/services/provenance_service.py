@@ -35,6 +35,7 @@ from qdash.api.schemas.provenance import (
 from qdash.common.config.metrics import MetricMetadata, load_metrics_config
 
 if TYPE_CHECKING:
+    from qdash.dbmodel.provenance import ParameterVersionDocument
     from qdash.repository.provenance import (
         MongoActivityRepository,
         MongoParameterVersionRepository,
@@ -312,9 +313,7 @@ class ProvenanceService:
         # Build lookup: (parameter_name, qid) -> current version number
         current_version_map: dict[tuple[str, str], int] = {}
         for doc in current_docs:
-            current_version_map[(doc.parameter_name, getattr(doc, "qid", ""))] = getattr(
-                doc, "version", 1
-            )
+            current_version_map[(doc.parameter_name, doc.qid)] = doc.version
 
         # Annotate nodes where a newer version exists
         for node in entity_nodes:
@@ -608,16 +607,16 @@ class ProvenanceService:
         project_id: str,
         limit: int,
         parameter_names: list[str] | None,
-    ) -> list[Any]:
+    ) -> list[ParameterVersionDocument]:
         """Load enough recent versions to satisfy filtering and version checks."""
-        fetch_limit = limit * 5 if parameter_names else limit * 2
+        fetch_limit = limit * 5 if parameter_names not in (None, []) else limit * 2
         return self.parameter_version_repo.get_recent(project_id, limit=fetch_limit)
 
     def _build_recent_changes(
         self,
         *,
         project_id: str,
-        recent_docs: list[Any],
+        recent_docs: list[ParameterVersionDocument],
         limit: int,
         parameter_names: list[str] | None,
     ) -> list[ParameterChangeResponse]:
@@ -634,22 +633,24 @@ class ProvenanceService:
         return changes
 
     @staticmethod
-    def _is_recent_change_candidate(doc: Any, parameter_names: list[str] | None) -> bool:
+    def _is_recent_change_candidate(
+        doc: ParameterVersionDocument, parameter_names: list[str] | None
+    ) -> bool:
         """Return whether a recent version doc should be diffed against its predecessor."""
-        if parameter_names and getattr(doc, "parameter_name", "") not in parameter_names:
+        if parameter_names not in (None, []) and doc.parameter_name not in parameter_names:
             return False
-        return getattr(doc, "version", 1) > 1
+        return doc.version > 1
 
     def _build_recent_change(
         self,
         *,
         project_id: str,
-        doc: Any,
+        doc: ParameterVersionDocument,
     ) -> ParameterChangeResponse | None:
         """Build one recent-change response from a current and previous version pair."""
         from qdash.common.utils.datetime import ensure_timezone
 
-        current_version = getattr(doc, "version", 1)
+        current_version = doc.version
         if current_version <= 1:
             return None
 
@@ -659,10 +660,10 @@ class ProvenanceService:
             qid=doc.qid,
             version=current_version - 1,
         )
-        current_value = getattr(doc, "value", None)
-        previous_value = getattr(previous, "value", None) if previous else None
-        current_error = float(getattr(doc, "error", 0.0) or 0.0)
-        previous_error = float(getattr(previous, "error", 0.0) or 0.0) if previous else None
+        current_value = doc.value
+        previous_value = previous.value if previous is not None else None
+        current_error = doc.error
+        previous_error = previous.error if previous is not None else None
         delta, delta_percent = self._calculate_recent_change_delta(current_value, previous_value)
 
         return ParameterChangeResponse(
@@ -673,13 +674,13 @@ class ProvenanceService:
             previous_value=self._sanitize_value(previous_value)
             if previous_value is not None
             else None,
-            unit=getattr(doc, "unit", ""),
+            unit=doc.unit,
             delta=delta,
             delta_percent=delta_percent,
             version=current_version,
-            valid_from=ensure_timezone(getattr(doc, "valid_from", None)),
-            task_name=getattr(doc, "task_name", ""),
-            execution_id=getattr(doc, "execution_id", ""),
+            valid_from=ensure_timezone(doc.valid_from),
+            task_name=doc.task_name,
+            execution_id=doc.execution_id,
             error=current_error,
             previous_error=previous_error,
         )
@@ -763,7 +764,7 @@ class ProvenanceService:
     ) -> _DegradationTrendConfig:
         """Resolve metric metadata and the subset of parameters eligible for trend checks."""
         eval_modes, all_metrics = self._load_evaluation_modes(parameter_names)
-        if parameter_names:
+        if parameter_names is not None and len(parameter_names) > 0:
             target_params = [name for name in parameter_names if name in eval_modes]
         else:
             target_params = list(eval_modes.keys())
@@ -968,8 +969,7 @@ class ProvenanceService:
         entity = self.parameter_version_repo.get_by_entity_id(entity_id)
         if entity is None:
             return None
-        # Verify project_id matches
-        if getattr(entity, "project_id", "") != project_id:
+        if entity.project_id != project_id:
             return None
         return self._build_version_response(entity)
 
@@ -1027,10 +1027,7 @@ class ProvenanceService:
         source_entity = self.parameter_version_repo.get_by_entity_id(entity_id)
         if source_entity is None:
             return "", ""
-        return (
-            getattr(source_entity, "parameter_name", ""),
-            getattr(source_entity, "qid", ""),
-        )
+        return source_entity.parameter_name, source_entity.qid
 
     def _build_recalibration_recommendation_context(
         self,
@@ -1296,98 +1293,45 @@ class ProvenanceService:
             return float(value)
         return 0.0
 
-    def _build_version_response(self, entity: object) -> ParameterVersionResponse:
-        """Build a ParameterVersionResponse from an entity.
-
-        Parameters
-        ----------
-        entity : object
-            Entity document or dict
-
-        Returns
-        -------
-        ParameterVersionResponse
-            Version response object
-
-        """
+    def _build_version_response(
+        self, entity: ParameterVersionDocument | dict[str, Any]
+    ) -> ParameterVersionResponse:
+        """Build a ParameterVersionResponse from a version document or raw dict."""
         from qdash.common.utils.datetime import ensure_timezone
 
         if isinstance(entity, dict):
+            data: dict[str, Any] = entity
             return ParameterVersionResponse(
-                entity_id=entity.get("entity_id", ""),
-                parameter_name=entity.get("parameter_name", ""),
-                qid=entity.get("qid", ""),
-                value=self._sanitize_value(entity.get("value", 0)),
-                value_type=entity.get("value_type", "float"),
-                unit=entity.get("unit", ""),
-                error=self._sanitize_error(entity.get("error", 0.0)),
-                version=entity.get("version", 1),
-                valid_from=ensure_timezone(entity.get("valid_from")),
-                valid_until=ensure_timezone(entity.get("valid_until")),
-                execution_id=entity.get("execution_id", ""),
-                task_id=entity.get("task_id", ""),
-                task_name=entity.get("task_name", ""),
-                project_id=entity.get("project_id", ""),
-                chip_id=entity.get("chip_id", ""),
+                entity_id=data.get("entity_id", ""),
+                parameter_name=data.get("parameter_name", ""),
+                qid=data.get("qid", ""),
+                value=self._sanitize_value(data.get("value", 0)),
+                value_type=data.get("value_type", "float"),
+                unit=data.get("unit", ""),
+                error=self._sanitize_error(data.get("error", 0.0)),
+                version=data.get("version", 1),
+                valid_from=ensure_timezone(data.get("valid_from")),
+                valid_until=ensure_timezone(data.get("valid_until")),
+                execution_id=data.get("execution_id", ""),
+                task_id=data.get("task_id", ""),
+                task_name=data.get("task_name", ""),
+                project_id=data.get("project_id", ""),
+                chip_id=data.get("chip_id", ""),
             )
         return ParameterVersionResponse(
-            entity_id=getattr(entity, "entity_id", ""),
-            parameter_name=getattr(entity, "parameter_name", ""),
-            qid=getattr(entity, "qid", ""),
-            value=self._sanitize_value(getattr(entity, "value", 0)),
-            value_type=getattr(entity, "value_type", "float"),
-            unit=getattr(entity, "unit", ""),
-            error=self._sanitize_error(getattr(entity, "error", 0.0)),
-            version=getattr(entity, "version", 1),
-            valid_from=ensure_timezone(getattr(entity, "valid_from", None)),
-            valid_until=ensure_timezone(getattr(entity, "valid_until", None)),
-            execution_id=getattr(entity, "execution_id", ""),
-            task_id=getattr(entity, "task_id", ""),
-            task_name=getattr(entity, "task_name", ""),
-            project_id=getattr(entity, "project_id", ""),
-            chip_id=getattr(entity, "chip_id", ""),
-        )
-
-    def _build_activity_response(self, activity: object) -> ActivityResponse:
-        """Build an ActivityResponse from an activity.
-
-        Parameters
-        ----------
-        activity : object
-            Activity document or dict
-
-        Returns
-        -------
-        ActivityResponse
-            Activity response object
-
-        """
-        from qdash.common.utils.datetime import ensure_timezone
-
-        if isinstance(activity, dict):
-            return ActivityResponse(
-                activity_id=activity.get("activity_id", ""),
-                execution_id=activity.get("execution_id", ""),
-                task_id=activity.get("task_id", ""),
-                task_name=activity.get("task_name", ""),
-                task_type=activity.get("task_type", ""),
-                qid=activity.get("qid", ""),
-                started_at=ensure_timezone(activity.get("started_at")),
-                ended_at=ensure_timezone(activity.get("ended_at")),
-                status=activity.get("status", ""),
-                project_id=activity.get("project_id", ""),
-                chip_id=activity.get("chip_id", ""),
-            )
-        return ActivityResponse(
-            activity_id=getattr(activity, "activity_id", ""),
-            execution_id=getattr(activity, "execution_id", ""),
-            task_id=getattr(activity, "task_id", ""),
-            task_name=getattr(activity, "task_name", ""),
-            task_type=getattr(activity, "task_type", ""),
-            qid=getattr(activity, "qid", ""),
-            started_at=ensure_timezone(getattr(activity, "started_at", None)),
-            ended_at=ensure_timezone(getattr(activity, "ended_at", None)),
-            status=getattr(activity, "status", ""),
-            project_id=getattr(activity, "project_id", ""),
-            chip_id=getattr(activity, "chip_id", ""),
+            entity_id=entity.entity_id,
+            parameter_name=entity.parameter_name,
+            qid=entity.qid,
+            value=self._sanitize_value(entity.value),
+            value_type=entity.value_type,
+            unit=entity.unit,
+            error=self._sanitize_error(entity.error),
+            version=entity.version,
+            valid_from=ensure_timezone(entity.valid_from),
+            valid_until=ensure_timezone(entity.valid_until),
+            execution_id=entity.execution_id,
+            task_id=entity.task_id,
+            task_name=entity.task_name,
+            project_id=entity.project_id,
+            chip_id=entity.chip_id,
         )

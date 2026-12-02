@@ -25,4 +25,5 @@ Use [Commands](./commands.md) for task names, [Testing](./testing.md) to choose 
 and [Reference](../reference/index.md) for APIs and data models.
 
 Shared code follows the [datetime](./conventions/datetime.md),
-[logging](./conventions/logging.md), and [credential scanning](./conventions/credential-scan.md) rules.
+[unit handling](./conventions/units.md), [logging](./conventions/logging.md), and
+[credential scanning](./conventions/credential-scan.md) rules.

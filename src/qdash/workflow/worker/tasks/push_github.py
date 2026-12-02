@@ -149,7 +149,7 @@ def push_github(
         raise RuntimeError(f"Push failed: {e!s}")
 
     finally:
-        if temp_dir and Path(temp_dir).exists():
+        if temp_dir is not None and Path(temp_dir).exists():
             shutil.rmtree(temp_dir)
 
 
@@ -215,7 +215,7 @@ def push_github_batch(
         raise RuntimeError(f"Push failed: {e!s}")
 
     finally:
-        if temp_dir and Path(temp_dir).exists():
+        if temp_dir is not None and Path(temp_dir).exists():
             shutil.rmtree(temp_dir)
 
 

@@ -104,4 +104,4 @@ class CooldownWiringEventService:
 
     @staticmethod
     def _count_image_blocks(blocks: list[dict[str, Any]]) -> int:
-        return sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "image")
+        return sum(1 for b in blocks if b.get("type") == "image")

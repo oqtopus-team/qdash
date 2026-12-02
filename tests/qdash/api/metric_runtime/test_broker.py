@@ -69,8 +69,8 @@ def make_broker(
         start=START,
         end=END,
         topology={"qubits": {}, "couplings": [], "muxes": {}},
-        metrics_service=metrics or FakeMetrics(),  # type: ignore[arg-type]
-        task_result_repository=task_results or FakeTaskResults(),  # type: ignore[arg-type]
+        metrics_service=metrics or FakeMetrics(),  # ty: ignore[invalid-argument-type]
+        task_result_repository=task_results or FakeTaskResults(),  # ty: ignore[invalid-argument-type]
     )
 
 

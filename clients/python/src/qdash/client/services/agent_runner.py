@@ -285,9 +285,9 @@ def _attempt_record(
         "reason": outcome.reason[:1000],
         "status": outcome.action.execution_status if outcome.action else "",
     }
-    if outcome.action_id:
+    if outcome.action_id is not None and outcome.action_id != "":
         record["action_id"] = outcome.action_id
-    if outcome.execution_id:
+    if outcome.execution_id is not None and outcome.execution_id != "":
         record["execution_id"] = outcome.execution_id
     if outcome.candidate is not None and outcome.candidate.task_id:
         record["task_id"] = outcome.candidate.task_id
@@ -848,9 +848,14 @@ class AgentPlanRunner:
         """Record a stopped plan in QDash; a failure is reported, never raised."""
         reason = outcome.escalation_reason or AgentInterventionReason.PLATFORM_ERROR
         checkpoint = outcome.checkpoint
-        path_length = len(checkpoint["node_path"]) if checkpoint else 0
-        key = f"{checkpoint['idempotency_prefix'] if checkpoint else 'plan'}-i-{path_length}-{outcome.attempts}"
-        if previous_intervention_id:
+        if checkpoint is not None and len(checkpoint) > 0:
+            path_length = len(checkpoint["node_path"])
+            key_prefix = checkpoint["idempotency_prefix"]
+        else:
+            path_length = 0
+            key_prefix = "plan"
+        key = f"{key_prefix}-i-{path_length}-{outcome.attempts}"
+        if previous_intervention_id is not None and previous_intervention_id != "":
             key = f"{key}-after-{previous_intervention_id[:8]}"
         node = None
         if checkpoint is not None:

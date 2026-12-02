@@ -26,14 +26,18 @@ the session's ``objective``; it is not a step or execution name.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any, TypeVar, overload
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, overload
 
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,
     on_flow_failure,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from prefect import Flow
 
 __all__ = ["SESSION_NAME_ATTRIBUTE", "calibration_flow", "session_name_of"]
 
@@ -42,7 +46,8 @@ SESSION_NAME_ATTRIBUTE = "qdash_session_name"
 
 SESSION_NAME_MAX_LENGTH = 500
 
-_F = TypeVar("_F", bound=Callable[..., Any])
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
 def _checked(session_name: object) -> str | None:
@@ -65,18 +70,22 @@ def session_name_of(flow: object) -> str | None:
 
 
 @overload
-def calibration_flow(fn: _F, /) -> Any: ...
+def calibration_flow(fn: Callable[_P, _R], /) -> Flow[_P, _R]: ...
 
 
 @overload
 def calibration_flow(
     fn: None = None, /, *, session_name: str | None = None, **flow_options: Any
-) -> Callable[[_F], Any]: ...
+) -> Callable[[Callable[_P, _R]], Flow[_P, _R]]: ...
 
 
 def calibration_flow(
-    fn: _F | None = None, /, *, session_name: str | None = None, **flow_options: Any
-) -> Any:
+    fn: Callable[_P, _R] | None = None,
+    /,
+    *,
+    session_name: str | None = None,
+    **flow_options: Any,
+) -> Flow[_P, _R] | Callable[[Callable[_P, _R]], Flow[_P, _R]]:
     """Decorate a workflow entrypoint as a Prefect flow with QDash's terminal hooks.
 
     Args:
@@ -94,7 +103,7 @@ def calibration_flow(
         **flow_options,
     }
 
-    def decorate(function: _F) -> Any:
+    def decorate(function: Callable[_P, _R]) -> Flow[_P, _R]:
         from prefect import flow
 
         wrapped = flow(**options)(function)

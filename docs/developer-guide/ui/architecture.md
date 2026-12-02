@@ -33,6 +33,8 @@ Generated hooks call `ui/src/lib/api/custom-instance.ts`, which adds authenticat
 headers. Mutations invalidate affected queries; project changes invalidate cached data.
 See [API Integration](./api-integration.md) for project-specific keys and request headers.
 
+<Diagram name="ui-data-flow" caption="Request paths from a feature component to FastAPI, and the build-time loop that generates the hooks." />
+
 ## State Ownership
 
 | State | Owner |

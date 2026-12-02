@@ -5,7 +5,10 @@ from typing import ClassVar
 
 from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -16,10 +19,12 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
 )
+from qdash.workflow.calibtasks.qubex.output_units import from_ghz
 from qdash.workflow.calibtasks.qubex.validation import (
     finite_value_error,
     first_validation_error,
@@ -41,7 +46,8 @@ class CheckAdaptiveEFChevron(QubexTask):
         description=(
             "Prepares the first excited state with the session's GE pulse and runs an adaptive "
             "chevron on the e-to-f transition. It writes ef_frequency (also published as "
-            "control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency."
+            "control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, "
+            "stored in MHz."
         ),
         when_to_use=(
             "Run it to start EF calibration. The search starts from the configured EF frequency"
@@ -59,68 +65,55 @@ class CheckAdaptiveEFChevron(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_amplitude.with_description(
+            "Calibrated GE amplitude used to derive the initial EF drive amplitude"
         ),
-        "control_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            description="Calibrated GE amplitude used to derive the initial EF drive amplitude",
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
-        ),
-    }
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(-0.05, 0.05, 41),
             description="Final EF detuning sweep around the adaptively estimated frequency",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="range",
             default=(0, 257, 8),
             description="Final EF drive duration sweep",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS // 4,
             description="Number of shots per EF chevron point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
         "minimum_peak_background_rms_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=5.0,
             description="Minimum matched-transform peak/background RMS ratio",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "ef_frequency": OutputParameterSpec(
-            unit="GHz",
-            description="Measured e-to-f transition frequency",
-            publish_targets=(
-                "ef_frequency",
-                "control_frequency_ef",
-            ),
-        ),
-        "qubit_anharmonicity": OutputParameterSpec(
-            unit="GHz", description="Anharmonicity alpha = ef_frequency - control_frequency"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.ef_frequency.publish("ef_frequency", "control_frequency_ef"),
+        params.qubit_anharmonicity,
+    )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -135,7 +128,8 @@ class CheckAdaptiveEFChevron(QubexTask):
             threshold, "minimum_peak_background_rms_ratio", minimum=0
         )
         self.output_parameters["ef_frequency"].value = frequency
-        self.output_parameters["qubit_anharmonicity"].value = anharmonicity
+        # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
+        self.output_parameters["qubit_anharmonicity"].value = from_ghz(anharmonicity, Unit.MHz)
         # Keep the final chevron and its transform together at the front.
         final_keys = (f"{label}_measurement", f"{label}_transform")
         figures = [result.figures[key] for key in final_keys if key in result.figures]
@@ -155,6 +149,7 @@ class CheckAdaptiveEFChevron(QubexTask):
             ),
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
@@ -190,5 +185,6 @@ class CheckAdaptiveEFChevron(QubexTask):
             )
         return RunResult(raw_result=result)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError(f"{self.name} does not support batch execution")

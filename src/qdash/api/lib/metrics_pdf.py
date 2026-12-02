@@ -78,7 +78,7 @@ class MetricsPDFGenerator:
 
         # Load topology if provided
         self.topology: TopologyDefinition | None = None
-        if topology_id:
+        if topology_id is not None and topology_id != "":
             try:
                 self.topology = load_topology(topology_id)
             except Exception as e:
@@ -122,7 +122,7 @@ class MetricsPDFGenerator:
         for metric_key, metric_meta in self.config.qubit_metrics.items():
             schema_key = self._map_config_to_schema_key(metric_key, "qubit")
             metric_data = qubit_metrics.get(schema_key)
-            if metric_data:
+            if metric_data is not None and len(metric_data) > 0:
                 self._draw_metric_page(
                     c,
                     metric_key=metric_key,
@@ -140,7 +140,7 @@ class MetricsPDFGenerator:
         coupling_metrics = self.metrics_response.coupling_metrics
         for metric_key, metric_meta in self.config.coupling_metrics.items():
             metric_data = coupling_metrics.get(metric_key)
-            if not metric_data:
+            if metric_data is None or len(metric_data) == 0:
                 continue
             for direction in ("forward", "reverse"):
                 directed_data = self._filter_coupling_by_direction(metric_data, direction)
@@ -250,7 +250,7 @@ class MetricsPDFGenerator:
 
         # Info content
         topology_name = self.topology.name if self.topology else "Default Grid"
-        time_range = f"Last {self.within_hours} hours" if self.within_hours else "All time"
+        hours = self.within_hours
 
         info_items = [
             ("Chip ID", self.metrics_response.chip_id),
@@ -258,7 +258,7 @@ class MetricsPDFGenerator:
             ("Qubit Count", str(self.n_qubits)),
             ("Grid Size", f"{self.grid_size} x {self.grid_size}"),
             ("Topology", topology_name),
-            ("Time Range", time_range),
+            ("Time Range", f"Last {hours} hours" if hours not in (None, 0) else "All time"),
             ("Selection Mode", self.selection_mode.capitalize()),
         ]
 
@@ -298,7 +298,7 @@ class MetricsPDFGenerator:
         for metric_key, metric_meta in self.config.qubit_metrics.items():
             schema_key = self._map_config_to_schema_key(metric_key, "qubit")
             metric_data = qubit_metrics.get(schema_key)
-            if metric_data:
+            if metric_data is not None and len(metric_data) > 0:
                 stats = self._calculate_statistics(metric_data, metric_meta.scale, "qubit")
                 all_metrics.append(
                     {
@@ -313,7 +313,7 @@ class MetricsPDFGenerator:
         coupling_metrics = self.metrics_response.coupling_metrics
         for metric_key, metric_meta in self.config.coupling_metrics.items():
             metric_data = coupling_metrics.get(metric_key)
-            if metric_data:
+            if metric_data is not None and len(metric_data) > 0:
                 stats = self._calculate_statistics(metric_data, metric_meta.scale, "coupling")
                 all_metrics.append(
                     {
@@ -1003,7 +1003,7 @@ class MetricsPDFGenerator:
                 continue
             schema_key = self._map_config_to_schema_key(metric_key, metric_type)
             metric_data = metrics_source.get(schema_key)
-            if metric_data:
+            if metric_data is not None:
                 for metric_value in metric_data.values():
                     if metric_value and metric_value.value is not None:
                         return True
@@ -1132,7 +1132,7 @@ class MetricsPDFGenerator:
             # Map config key to schema key for qubit metrics
             schema_key = self._map_config_to_schema_key(metric_key, metric_type)
             metric_data = metrics_source.get(schema_key)
-            if not metric_data:
+            if metric_data is None or len(metric_data) == 0:
                 continue
 
             # Extract and scale values

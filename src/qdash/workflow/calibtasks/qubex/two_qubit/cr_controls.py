@@ -110,7 +110,7 @@ def put_back_cr_entry(calib_note: Any, label: str, entry: dict[str, Any] | None)
 
 
 def _note_timestamp(entry: dict[str, Any] | None) -> datetime | None:
-    value = entry.get("timestamp") if entry else None
+    value = entry.get("timestamp") if entry is not None else None
     if not isinstance(value, str):
         return None
     try:

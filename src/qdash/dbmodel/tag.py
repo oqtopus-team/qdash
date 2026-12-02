@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -17,10 +17,10 @@ class TagDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    name: str = Field(..., description="The name of the tag")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    name: Annotated[str, Field(description="The name of the tag")]
 
     # Configuration to parse attributes automatically.
     model_config = ConfigDict(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -262,10 +262,8 @@ def test_other_project_cannot_see_dashboard(test_client, init_db):
     assert (
         test_client.get(f"/dashboards/{shared['dashboard_id']}", headers=other).status_code == 404
     )
-    assert (
-        test_client.delete(f"/dashboards/{shared['dashboard_id']}", headers=other).status_code
-        == 404
-    )
+    delete_response = test_client.delete(f"/dashboards/{shared['dashboard_id']}", headers=other)
+    assert delete_response.status_code == 404
     # A non-member cannot read the project at all.
     cross = {**other, "X-Project-Id": PROJECT}
     assert test_client.get("/dashboards", headers=cross).status_code == 403
@@ -427,8 +425,7 @@ def test_series_and_scalar_panels_need_compatible_views(test_client, init_db, ru
             "/dashboards", json={"name": "Bad", "panels": [panel]}, headers=owner
         )
         assert response.status_code == 422, response.text
-        detail: str = response.json()["detail"]
-        return detail
+        return cast("str", response.json()["detail"])
 
     assert "set view to 'timeseries'" in rejected(trend_panel(view="map"))
     assert "returns a time series" in rejected(trend_panel(view="table"))
@@ -710,14 +707,16 @@ def test_dashboard_writes_keep_script_pins_in_step(test_client, init_db, runtime
     assert copy.status_code == 201, copy.text
     copy_id = copy.json()["dashboard_id"]
     assert _pins(script_id)[copy_id] == {"revisions": [2], "shared": False}
-    assert test_client.delete(f"/dashboards/{dashboard_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/dashboards/{dashboard_id}", headers=owner)
+    assert delete_response.status_code == 200
     assert _pins(script_id) == {copy_id: {"revisions": [2], "shared": False}}
 
     # Dropping every script panel clears the pin and frees the script for deletion.
     cleared = test_client.patch(f"/dashboards/{copy_id}", json={"panels": _panels()}, headers=owner)
     assert cleared.status_code == 200, cleared.text
     assert _pins(script_id) == {}
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 def test_template_dashboard_pins_its_script(test_client, init_db, runtime):

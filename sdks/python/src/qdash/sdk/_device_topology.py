@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import pydantic
+from typing_extensions import override
 
 from qdash.sdk._generated.types.condition import Condition
 from qdash.sdk._generated.types.fidelity_condition import FidelityCondition
@@ -42,7 +43,7 @@ def _known_keys(model: type[pydantic.BaseModel]) -> set[str]:
     keys: set[str] = set()
     for name, info in model.model_fields.items():
         keys.add(name)
-        if info.alias:
+        if info.alias is not None and info.alias != "":
             keys.add(info.alias)
     return keys
 
@@ -107,6 +108,7 @@ class DeviceTopologyPlot:
     def __init__(self, content: bytes) -> None:
         self._content = content
 
+    @override
     def __repr__(self) -> str:
         return f"{type(self).__name__}(png, {len(self._content)} bytes)"
 
@@ -150,6 +152,7 @@ class DeviceTopology:
         self._api = api
         self.detail = detail
 
+    @override
     def __repr__(self) -> str:
         return (
             f"{type(self).__name__}(device_id={self.device_id!r}, qubits={len(self.qubits)}, "

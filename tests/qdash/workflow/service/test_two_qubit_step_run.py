@@ -13,7 +13,7 @@ from qdash.workflow.service.steps.pipeline import StepContext
 
 def _step(rounds: Any) -> Any:
     built = TwoQubitResult(step_id="two_qubit")
-    built.successful_couplings = lambda: ["0-1"]  # type: ignore[method-assign]
+    built.successful_couplings = lambda: ["0-1"]
     return SimpleNamespace(
         _rounds=rounds,
         name="two_qubit",

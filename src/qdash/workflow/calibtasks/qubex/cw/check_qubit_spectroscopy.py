@@ -1,10 +1,15 @@
 import copy
 import logging
-from typing import TYPE_CHECKING, Any, ClassVar
+import math
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import numpy as np
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -15,6 +20,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.analysis import (
     EstimateQubitFrequencyConfig,
     compute_coarse_control_amplitude,
@@ -58,15 +64,15 @@ class CheckQubitSpectroscopy(QubexTask):
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude,
+        params.qubit_frequency_window_min.optional(),
+        params.qubit_frequency_window_max.optional(),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "simultaneous_drive": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="bool",
             default=True,
             description=(
@@ -75,19 +81,19 @@ class CheckQubitSpectroscopy(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for qubit spectroscopy",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL,
             description="Time interval between shots",
         ),
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -97,7 +103,7 @@ class CheckQubitSpectroscopy(QubexTask):
             ),
         ),
         "power_range": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="np.arange",
             default=(-60, 0, 5),
             description=(
@@ -110,45 +116,31 @@ class CheckQubitSpectroscopy(QubexTask):
     _retry_with_trim: ClassVar[bool] = True
     _seed_amplitude_headroom_db: ClassVar[float] = 10.0
     _max_coarse_control_amplitude: ClassVar[float] = 1.0
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "coarse_qubit_frequency": OutputParameterSpec(
-            unit="GHz",
-            description=(
-                "Coarse f01 estimate from spectroscopy (5 MHz grid). NOT a calibrated "
-                "qubit_frequency (those come from a Rabi-detuning fit such as "
-                "CheckAdaptiveChevron); this is intended as a seed for downstream "
-                "frequency-refinement tasks."
-            ),
-            publish_targets=(
-                "coarse_qubit_frequency",
-                "control_frequency",
-            ),
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        self._auto_resolved_frequency_range: bool = False
+        self._resolved_frequency_ranges: dict[str, tuple[float, float, float]] = {}
+
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.coarse_qubit_frequency.publish(
+            "coarse_qubit_frequency", "control_frequency"
+        ).with_description(
+            "Coarse f01 estimate from spectroscopy (5 MHz grid). NOT a calibrated "
+            "qubit_frequency (those come from a Rabi-detuning fit such as "
+            "CheckAdaptiveChevron); this is intended as a seed for downstream "
+            "frequency-refinement tasks."
         ),
-        "f01_repr_db": OutputParameterSpec(
-            unit="dB",
-            description=(
-                "Representative power level of the detected f01 peak; "
-                "the y-row at which the f01 mountain first develops a non-trivial width."
-            ),
+        params.f01_repr_db,
+        params.f01_quality_level,
+        params.coarse_control_amplitude.with_description(
+            "Coarse drive-amplitude threshold derived from f01_repr_db "
+            "with an additional headroom uplift. NOT a calibrated "
+            "control_amplitude (those come from a Rabi-rate-based fit such as "
+            "CheckControlAmplitude); this is a spectroscopy-derived seed for "
+            "downstream chevron/amplitude calibration."
         ),
-        "f01_quality_level": OutputParameterSpec(
-            unit="a.u.",
-            description=(
-                "Discrete quality score (0..len(f01_moment_thresholds)) for the "
-                "detected f01 peak. Higher = more confident."
-            ),
-        ),
-        "coarse_control_amplitude": OutputParameterSpec(
-            unit="a.u.",
-            description=(
-                "Coarse drive-amplitude threshold derived from f01_repr_db "
-                "with an additional headroom uplift. NOT a calibrated "
-                "control_amplitude (those come from a Rabi-rate-based fit such as "
-                "CheckControlAmplitude); this is a spectroscopy-derived seed for "
-                "downstream chevron/amplitude calibration."
-            ),
-        ),
-    }
+    )
 
     def _compute_coarse_control_amplitude(self, repr_db: float) -> tuple[float, float]:
         return compute_coarse_control_amplitude(
@@ -157,6 +149,7 @@ class CheckQubitSpectroscopy(QubexTask):
             max_amplitude=self._max_coarse_control_amplitude,
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -168,7 +161,7 @@ class CheckQubitSpectroscopy(QubexTask):
         """
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        raw_fig: go.Figure = result[label]["fig"]
+        raw_fig = cast("go.Figure", result[label]["fig"])
 
         # Estimate qubit frequency and create marked figure
         estimated_frequency = 0.0
@@ -279,18 +272,52 @@ class CheckQubitSpectroscopy(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         return None if parameter.value is None else parameter.get_value()
 
+    def _frequency_range_for(self, qid: str) -> Any:
+        """Return the per-qid auto-resolved sweep when present, else the shared range."""
+        resolved = self._resolved_frequency_ranges.get(qid)
+        if resolved is not None:
+            return np.arange(*resolved)
+        return self._frequency_range()
+
+    def _optional_input_float(self, name: str) -> float | None:
+        parameter = self.input_parameters.get(name)
+        if parameter is None or parameter.value is None:
+            return None
+        try:
+            value = float(parameter.value)
+        except (TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Populate the effective device-specific sweep before it is recorded."""
         super().resolve_run_parameters(backend, qid)
         parameter = self.run_parameters["frequency_range"]
-        if parameter.value is not None:
+        if parameter.value is not None and not self._auto_resolved_frequency_range:
             return
 
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         box = exp.ctx.experiment_system.get_control_box_for_qubit(label)
-        parameter.value = tuple(box.traits.default_control_frequency_range)
+        box_start, box_stop, box_step = (
+            float(v) for v in box.traits.default_control_frequency_range
+        )
 
+        resolved_range = (box_start, box_stop, box_step)
+        win_min = self._optional_input_float("qubit_frequency_window_min")
+        win_max = self._optional_input_float("qubit_frequency_window_max")
+        if win_min is not None and win_max is not None and win_max > win_min and box_step > 0:
+            snapped_start = round(math.floor(win_min / box_step) * box_step, 6)
+            snapped_stop = round(math.ceil(win_max / box_step) * box_step, 6)
+            if snapped_stop > snapped_start + box_step:
+                resolved_range = (snapped_start, snapped_stop, box_step)
+
+        self._auto_resolved_frequency_range = True
+        self._resolved_frequency_ranges[qid] = resolved_range
+        parameter.value = resolved_range
+
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)
@@ -320,6 +347,7 @@ class CheckQubitSpectroscopy(QubexTask):
 
         return RunResult(raw_result={label: result})
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 
@@ -328,14 +356,13 @@ class CheckQubitSpectroscopy(QubexTask):
         """
         exp = self.get_experiment(backend)
         labels = [self.get_qubit_label(backend, qid) for qid in qids]
-        frequency_range = self._frequency_range()
         readout_amplitude = self._get_readout_amplitude_value()
         results = {}
-        for label in labels:
+        for qid, label in zip(qids, labels, strict=True):
             result = exp.qubit_spectroscopy(
                 label,
                 simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
-                frequency_range=frequency_range,
+                frequency_range=self._frequency_range_for(qid),
                 power_range=self.run_parameters["power_range"].get_value(),
                 readout_amplitude=readout_amplitude,
                 n_shots=self.run_parameters["shots"].get_value(),

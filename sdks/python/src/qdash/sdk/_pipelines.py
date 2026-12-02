@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, given, read_options
 from qdash.sdk.errors import QDashConfigError
 from qdash.sdk.pipeline import to_spec
@@ -41,6 +43,7 @@ class PipelineRun:
     def execution_id(self) -> str:
         return self.response.execution_id
 
+    @override
     def __repr__(self) -> str:
         return f"PipelineRun(execution_id={self.execution_id!r})"
 
@@ -155,7 +158,7 @@ class Pipelines:
         _non_empty("decision_id", decision_id)
         _non_empty("idempotency_key", idempotency_key)
         _non_empty("calibration_session_id", calibration_session_id)
-        if not self._project_id:
+        if self._project_id is None or self._project_id == "":
             raise QDashConfigError(
                 "running a calibration pipeline needs a project: set QDASH_PROJECT_ID, "
                 "project_id in the profile, or QDash(..., project_id=...)"
@@ -267,7 +270,7 @@ class Pipelines:
         _non_empty("decision_id", decision_id)
         _non_empty("idempotency_key", idempotency_key)
         _non_empty("calibration_session_id", calibration_session_id)
-        if not self._project_id:
+        if self._project_id is None or self._project_id == "":
             raise QDashConfigError(
                 "running a calibration pipeline needs a project: set QDASH_PROJECT_ID, "
                 "project_id in the profile, or QDash(..., project_id=...)"

@@ -95,7 +95,6 @@ See [Parameter Resolution](./parameter-resolution.md) and
 Set `run`, `input`, and `update_calibration_parameters` on each `TaskCall`. Pass
 `default_run_parameters` to `session.run()` for shared run defaults. Sweeps use `sweep.linspace`,
 `sweep.logspace`, `sweep.arange`, `sweep.range`, or `sweep.values`.
-Removed service arguments must follow the [migration guide](./task-calls.md#migrate-per-task-defaults).
 
 ## Preserve Terminal Handling
 
@@ -103,13 +102,6 @@ Removed service arguments must follow the [migration guide](./task-calls.md#migr
 records and release owned reservations. Explicit hook options replace those defaults. Nested
 flows borrowing another run's reservation must use the `*_keep_lock` hooks from
 `qdash.workflow.service.calib_service`.
-
-Existing `@flow` and `CalibService` sources remain supported. To migrate, back up the source,
-use shared definitions from `qdash.calibration`, construct `CalibrationSession.from_context`,
-and move defaults and tags to `session.run()`. Existing `name=flow_name` forwarding still works,
-but is unnecessary. Replace the top-level
-hook block with `@calibration_flow(session_name="...")`; preserve custom or borrowing hooks.
-Test the edited source on Fake and inspect **Execution preview** before using hardware.
 
 ## Test the Template
 

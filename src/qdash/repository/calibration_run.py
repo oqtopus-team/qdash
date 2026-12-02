@@ -8,6 +8,8 @@ session is a record of purpose: a run's guarantees never depend on it.
 
 from __future__ import annotations
 
+from typing import cast
+
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
@@ -103,9 +105,12 @@ def insert_or_load_automatic_session(
         doc.insert()
         return doc
     except DuplicateKeyError:
-        existing = CalibrationSessionDocument.find_one(
-            {"calibration_session_id": calibration_session_id}
-        ).run()
+        existing = cast(
+            "CalibrationSessionDocument | None",
+            CalibrationSessionDocument.find_one(
+                {"calibration_session_id": calibration_session_id}
+            ).run(),
+        )
     if existing is None:
         raise CalibrationRunMismatch(
             f"Calibration session {calibration_session_id} could not be recorded or read"

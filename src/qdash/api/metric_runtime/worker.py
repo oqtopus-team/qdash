@@ -122,7 +122,7 @@ def install_public_module() -> types.ModuleType:
     module = types.ModuleType("qdash_metrics", sdk.__doc__)
     for name in sdk.PUBLIC_NAMES:
         setattr(module, name, getattr(sdk, name))
-    module.__all__ = list(sdk.PUBLIC_NAMES)  # type: ignore[attr-defined]
+    vars(module)["__all__"] = list(sdk.PUBLIC_NAMES)
     sys.modules["qdash_metrics"] = module
     return module
 
@@ -135,6 +135,7 @@ def _address_space_in_use() -> int:
                 if line.startswith("VmSize:"):
                     return int(line.split()[1]) * 1024
     except (OSError, ValueError, IndexError):
+        # No readable /proc status (non-Linux or restricted): report no usage.
         pass
     return 0
 
@@ -699,6 +700,8 @@ def main() -> None:
             result = execute(request, channel)
         payload = {"ok": True, "result": result, "skipped_limits": skipped}
     except BaseException as exc:
+        # A script may raise SystemExit or KeyboardInterrupt (``sys.exit()``,
+        # ``exit()``); the worker still has to report a result to the parent.
         payload = {
             "ok": False,
             "error": error_message(exc)[:MAX_TEXT],

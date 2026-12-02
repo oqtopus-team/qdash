@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { TasksPageContent } from "../TasksPageContent";
 
 const mocks = vi.hoisted(() => ({ source: vi.fn(), workbench: vi.fn(), tasks: vi.fn() }));
@@ -68,6 +70,7 @@ describe("tasks re-execution entry", () => {
       ),
     );
     expect(mocks.workbench).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
   it("waits for the current definition before exposing a form", async () => {
     mocks.tasks.mockReturnValue(new Promise(() => {}));

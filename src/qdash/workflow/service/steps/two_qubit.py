@@ -19,9 +19,10 @@ targets it generates pairs from the candidate qubits.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.common.manual_rounds import PairRounds, pair_rounds_for_mode
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
@@ -158,7 +159,7 @@ def _automatic_groups(
     out, and groups left empty are dropped. Otherwise the step generates its
     own groups (see :func:`_generate_groups`).
     """
-    cached: PairGroups | None = ctx.metadata.get("cr_schedule")
+    cached = cast("PairGroups | None", ctx.metadata.get("cr_schedule"))
     if cached is None:
         return _generate_groups(
             step.name, session, targets, ctx.candidate_qids, _max_parallel_ops(step)
@@ -210,7 +211,7 @@ def _run_two_qubit_step(
         raw_results = automatic
 
     session.record_stage_result(step.name, raw_results)
-    result: TwoQubitResult = step._build_result(raw_results)
+    result = cast("TwoQubitResult", step._build_result(raw_results))
     get_run_logger().info(
         f"[{step.name}] Completed. "
         f"{len(result.successful_couplings())}/{len(raw_results)} successful"
@@ -229,7 +230,7 @@ def _init_mode(step: Any) -> PairRounds | None:
 
 
 def _max_parallel_ops(step: Any) -> int:
-    value: int | None = step.max_parallel_ops
+    value = cast("int | None", step.max_parallel_ops)
     return DEFAULT_MAX_PARALLEL_OPS if value is None else value
 
 
@@ -312,24 +313,30 @@ class CustomTwoQubit(CalibrationStep):
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.step_name}.tasks"))
 
     @property
+    @override
     def name(self) -> str:
         return self.step_name
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         return tuple(self.tasks)
 
     @property
+    @override
     def requires(self) -> set[str]:
         return {"candidate_qids"}
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {self.step_name, "candidate_couplings"}
 
+    @override
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         _preflight_manual(self, session)
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -392,9 +399,11 @@ class GenerateCRSchedule(TransformStep):
     _outcome: dict[str, str] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
+    @override
     def name(self) -> str:
         return "generate_cr_schedule"
 
+    @override
     def result_record(self, before: CandidateSnapshot, ctx: StepContext) -> TransformStepRecord:
         """The groups planned, in order, with the candidates they started from."""
         groups = ctx.metadata.get("cr_schedule") or []
@@ -413,13 +422,16 @@ class GenerateCRSchedule(TransformStep):
         )
 
     @property
+    @override
     def requires(self) -> set[str]:
         return {"candidate_qids"}
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"candidate_couplings"}
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -493,24 +505,30 @@ class TwoQubitCalibration(CalibrationStep):
         self._calls = normalize_calls(calls, where=f"{self.name}.tasks")
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "two_qubit_calibration"
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         return self._calls
 
     @property
+    @override
     def requires(self) -> set[str]:
         return {"candidate_qids"}
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"two_qubit", "candidate_couplings"}
 
+    @override
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         _preflight_manual(self, session)
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -531,8 +549,17 @@ class TwoQubitCalibration(CalibrationStep):
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""
         metrics = {}
+        fidelity = latest_call_output(
+            raw,
+            "ZX90InterleavedRandomizedBenchmarkingV2",
+            fallback_task_name="ZX90InterleavedRandomizedBenchmarking",
+        )
+        value = normalize_metric_value(
+            fidelity.get("zx90_gate_fidelity_v2", fidelity.get("zx90_gate_fidelity"))
+        )
+        if value is not None:
+            metrics["zx90_fidelity"] = value
         for task_name, parameter, metric in (
-            ("ZX90InterleavedRandomizedBenchmarking", "zx90_gate_fidelity", "zx90_fidelity"),
             ("CheckBellState", "bell_fidelity", "bell_fidelity"),
             (
                 "Check2QGateCoherenceLimit",

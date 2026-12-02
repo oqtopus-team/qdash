@@ -344,7 +344,9 @@ def _calib_config(backend_name: str, mapping: MuxMapping | None) -> Any:
     )
 
 
-def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: MagicMock) -> None:
+def test_orchestrator_passes_the_session_mapping_to_the_backend(
+    experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from types import SimpleNamespace
 
     from qdash.workflow.engine.orchestrator import CalibOrchestrator
@@ -352,7 +354,7 @@ def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: Magi
     orchestrator = CalibOrchestrator(
         _calib_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP))
     )
-    orchestrator._task_context = SimpleNamespace(id="manager-1")  # type: ignore[assignment]
+    monkeypatch.setattr(orchestrator, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
         patch.object(QubexBackend, "save_note") as save_note,
@@ -365,14 +367,14 @@ def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: Magi
 
 
 def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
-    experiment: MagicMock,
+    experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
 
     from qdash.workflow.engine.orchestrator import CalibOrchestrator
 
     orchestrator = CalibOrchestrator(_calib_config("qubex", None))
-    orchestrator._task_context = SimpleNamespace(id="manager-1")  # type: ignore[assignment]
+    monkeypatch.setattr(orchestrator, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
         patch(

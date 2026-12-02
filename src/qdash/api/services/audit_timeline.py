@@ -26,7 +26,7 @@ import json
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from bunnet import SortDirection
@@ -344,7 +344,12 @@ def decision_request_hash(body: BaseModel) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-D = TypeVar("D")
+class _HashedDecision(Protocol):
+    @property
+    def request_hash(self) -> str: ...
+
+
+D = TypeVar("D", bound=_HashedDecision)
 
 
 class DecisionLedger(Generic[D]):
@@ -395,7 +400,7 @@ class DecisionLedger(Generic[D]):
         )
 
     def replay(self, existing: D, request_hash: str) -> D:
-        if existing.request_hash != request_hash:  # type: ignore[attr-defined]
+        if existing.request_hash != request_hash:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Idempotency key was already used for a different decision",

@@ -124,7 +124,7 @@ def install_inprocess_runtime(monkeypatch: Any) -> list[dict[str, Any]]:
         requests.append(request)
         worker.install_public_module()
         try:
-            result = worker.execute(request, _InProcessChannel(broker))  # type: ignore[arg-type]
+            result = worker.execute(request, _InProcessChannel(broker))  # ty: ignore[invalid-argument-type]
         except Exception as exc:
             raise executor.ScriptFailure(error_message(exc), diagnostics=[diagnostic(exc)]) from exc
         return executor.WorkerOutcome(result=json.loads(json.dumps(result)))

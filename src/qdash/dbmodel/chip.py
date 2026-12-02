@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -26,36 +26,41 @@ class ChipDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
     chip_id: str = Field("SAMPLE", description="The chip ID")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
     size: int = Field(64, description="The size of the chip")
-    current_cooldown_id: str | None = Field(
-        default=None,
-        description=(
-            "ID of the cool-down cycle the chip is currently loaded in. "
-            "Updated by cool-down assign/unassign endpoints. None when the "
-            "chip is not in any active cool-down."
+    current_cooldown_id: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "ID of the cool-down cycle the chip is currently loaded in. "
+                "Updated by cool-down assign/unassign endpoints. None when the "
+                "chip is not in any active cool-down."
+            ),
         ),
-    )
-    activity_status: Literal["active", "inactive"] = Field(
-        default="active",
-        description="Whether the chip is currently used as an operational/display target.",
-    )
+    ]
+    activity_status: Annotated[
+        Literal["active", "inactive"],
+        Field(
+            default="active",
+            description="Whether the chip is currently used as an operational/display target.",
+        ),
+    ]
     topology_id: str | None = Field(
         None, description="Topology template ID (e.g., 'square-lattice-mux-64')"
     )
-    installed_at: datetime = Field(
-        default_factory=now,
-        description="The time when the chip was installed",
-    )
-    note: NoteModel = Field(
-        default_factory=NoteModel,
-        description="Free-form user note attached to this chip",
-    )
+    installed_at: Annotated[
+        datetime, Field(default_factory=now, description="The time when the chip was installed")
+    ]
+    note: Annotated[
+        NoteModel,
+        Field(default_factory=NoteModel, description="Free-form user note attached to this chip"),
+    ]
 
-    system_info: SystemInfoModel = Field(..., description="The system information")
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -80,7 +85,10 @@ class ChipDocument(Document):
 
     @classmethod
     def get_current_chip(cls, username: str) -> "ChipDocument":
-        chip = cls.find_one({"username": username}, sort=[("installed_at", DESCENDING)]).run()
+        chip = cast(
+            "ChipDocument | None",
+            cls.find_one({"username": username}, sort=[("installed_at", DESCENDING)]).run(),
+        )
         if chip is None:
             raise ValueError(f"Chip not found for user {username}")
         return chip
@@ -100,4 +108,6 @@ class ChipDocument(Document):
             ChipDocument if found, None otherwise
 
         """
-        return cls.find_one({"username": username, "chip_id": chip_id}).run()
+        return cast(
+            "ChipDocument | None", cls.find_one({"username": username, "chip_id": chip_id}).run()
+        )

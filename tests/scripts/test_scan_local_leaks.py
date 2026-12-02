@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -146,7 +147,7 @@ def pinned_version() -> str:
     text = (ROOT / ".devcontainer/Dockerfile").read_text()
     match = re.search(r"^ARG BETTERLEAKS_VERSION=v?(\d+\.\d+\.\d+)\s*$", text, re.MULTILINE)
     assert match, "Dockerfile must pin BETTERLEAKS_VERSION"
-    return match.group(1)
+    return cast("str", match.group(1))
 
 
 def tar_implementations() -> list[str]:
@@ -158,7 +159,7 @@ def tar_implementations() -> list[str]:
         shutil.which("gtar"),
         shutil.which("bsdtar"),
     ]:
-        if not candidate or not Path(candidate).exists():
+        if candidate is None or candidate == "" or not Path(candidate).exists():
             continue
         version = subprocess.run(  # noqa: S603 - probing a local tar binary
             [candidate, "--version"], capture_output=True, text=True, check=False

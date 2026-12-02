@@ -1530,7 +1530,7 @@ class RawChipClient:
         - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
                     qubit_qubit_coupling_strength
 
-        Coupling strength is stored, returned, and displayed in MHz.
+        Coupling strength is stored and returned in GHz, and scaled to MHz for display.
 
         Parameters
         ----------
@@ -3089,7 +3089,7 @@ class AsyncRawChipClient:
         - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
                     qubit_qubit_coupling_strength
 
-        Coupling strength is stored, returned, and displayed in MHz.
+        Coupling strength is stored and returned in GHz, and scaled to MHz for display.
 
         Parameters
         ----------

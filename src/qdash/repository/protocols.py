@@ -9,10 +9,11 @@ The protocols follow the Repository pattern, providing:
 - Clear separation between domain logic and data access
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from qdash.common.units import Unit
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.coupling import CouplingModel
@@ -132,6 +133,7 @@ class TaskResultHistoryRepository(Protocol):
         metric_keys: set[str],
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
+        target_units: Mapping[str, Unit | None] | None = None,
     ) -> dict[str, dict[str, Any]]:
         """Aggregate latest metric values for each entity.
 
@@ -149,6 +151,8 @@ class TaskResultHistoryRepository(Protocol):
             Optional cutoff time for filtering
         end_time : datetime | None
             Optional inclusive upper bound (start_at <= end_time)
+        target_units : Mapping[str, Unit | None] | None
+            Optional unit per metric that results are converted to
 
         Returns
         -------
@@ -167,29 +171,12 @@ class TaskResultHistoryRepository(Protocol):
         metric_modes: dict[str, Literal["maximize", "minimize"]],
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
+        target_units: Mapping[str, Unit | None] | None = None,
     ) -> dict[str, dict[str, Any]]:
         """Aggregate best metric values for each entity.
 
-        Parameters
-        ----------
-        chip_id : str
-            The chip identifier
-        project_id : str
-            The project identifier
-        entity_type : Literal["qubit", "coupling"]
-            Entity type to aggregate
-        metric_modes : dict[str, Literal["maximize", "minimize"]]
-            Optimization mode per metric
-        cutoff_time : datetime | None
-            Optional cutoff time for filtering
-        end_time : datetime | None
-            Optional inclusive upper bound (start_at <= end_time)
-
-        Returns
-        -------
-        dict[str, dict[str, Any]]
-            Nested dict: metric_name -> entity_id -> result
-
+        Takes the arguments of ``aggregate_latest_metrics``, with ``metric_modes`` giving the
+        optimization mode per metric in place of ``metric_keys``, and returns the same shape.
         """
         ...
 
@@ -202,29 +189,11 @@ class TaskResultHistoryRepository(Protocol):
         metric_keys: set[str],
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
+        target_units: Mapping[str, Unit | None] | None = None,
     ) -> dict[str, dict[str, Any]]:
         """Aggregate average metric values for each entity.
 
-        Parameters
-        ----------
-        chip_id : str
-            The chip identifier
-        project_id : str
-            The project identifier
-        entity_type : Literal["qubit", "coupling"]
-            Entity type to aggregate
-        metric_keys : set[str]
-            Set of metric keys to aggregate
-        cutoff_time : datetime | None
-            Optional cutoff time for filtering
-        end_time : datetime | None
-            Optional inclusive upper bound (start_at <= end_time)
-
-        Returns
-        -------
-        dict[str, dict[str, Any]]
-            Nested dict: metric_name -> entity_id -> result
-
+        Takes the arguments and returns the shape of ``aggregate_latest_metrics``.
         """
         ...
 
@@ -399,8 +368,9 @@ class ChipRepository(Protocol):
         project_id: str,
         chip_id: str,
         metric_keys: list[str] | None = None,
+        target_units: Mapping[str, Unit | None] | None = None,
     ) -> dict[str, Any] | None:
-        """Aggregate metrics summary using MongoDB pipeline."""
+        """Aggregate metrics summary, converting values to ``target_units`` per metric."""
         ...
 
     def aggregate_metric_heatmap(
@@ -409,8 +379,9 @@ class ChipRepository(Protocol):
         chip_id: str,
         metric: str,
         is_coupling: bool = False,
+        target_unit: Unit | None = None,
     ) -> dict[str, Any] | None:
-        """Aggregate heatmap data for a single metric."""
+        """Aggregate heatmap data for a single metric, converting values to ``target_unit``."""
         ...
 
     def get_qubit_ids(self, project_id: str, chip_id: str) -> list[str]:

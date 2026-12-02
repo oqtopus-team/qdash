@@ -360,6 +360,7 @@ def test_a_chat_deleted_while_it_is_shared_leaves_no_snapshot(
 ):
     """A deletion that finishes between reading the chat and writing its snapshot."""
     _chat()
+    share_id = None
     if already_shared:
         share_id = _share(test_client)["share_id"]
     check = AgentChatShareService._check_shareable

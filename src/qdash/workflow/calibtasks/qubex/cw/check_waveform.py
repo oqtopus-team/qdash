@@ -2,7 +2,9 @@ from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -37,37 +39,37 @@ class CheckWaveform(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for waveform measurement",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Shot interval for waveform measurement",
         ),
         "readout_amplitude": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=None,
             description="Readout pulse amplitude. Uses qubex default when unset.",
         ),
         "readout_duration": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout pulse duration. Uses qubex default when unset.",
         ),
         "readout_pre_margin": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout pre-margin. Uses qubex default when unset.",
         ),
         "readout_post_margin": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout post-margin. Uses qubex default when unset.",
@@ -93,6 +95,7 @@ class CheckWaveform(QubexTask):
             readout_post_margin=self._optional_run_parameter("readout_post_margin"),
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -105,6 +108,7 @@ class CheckWaveform(QubexTask):
         figures = [figure] if figure is not None else []
         return PostProcessResult(output_parameters={}, figures=figures)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         label = self.get_qubit_label(backend, qid)
@@ -112,6 +116,7 @@ class CheckWaveform(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits."""
         labels = [self.get_qubit_label(backend, qid) for qid in qids]

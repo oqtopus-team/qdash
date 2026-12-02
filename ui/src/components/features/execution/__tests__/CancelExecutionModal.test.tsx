@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CancelExecutionModal } from "@/components/features/execution/CancelExecutionModal";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const confirmText = "Are you sure you want to cancel this execution? This action cannot be undone.";
 
@@ -24,13 +25,14 @@ describe("CancelExecutionModal", () => {
     expect(screen.queryByText(confirmText)).toBeNull();
   });
 
-  it("renders the confirmation content when open", () => {
+  it("renders the confirmation content when open", async () => {
     render(<CancelExecutionModal isOpen isPending={false} onConfirm={vi.fn()} onClose={vi.fn()} />);
 
     expect(screen.getByRole("dialog").classList.contains("modal-box")).toBe(false);
     expect(screen.getByText(confirmText)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel Execution" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    await expectNoA11yViolations();
   });
 
   it("calls onConfirm when the confirm button is clicked", () => {

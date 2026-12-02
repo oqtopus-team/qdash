@@ -160,7 +160,7 @@ def to_spec(pipeline: PipelineSpecInput) -> dict[str, Any]:
                 f"got {type(pipeline).__name__}"
             )
         return dict(pipeline)
-    spec = {
+    spec: dict[str, Any] = {
         "spec_version": pipeline.spec_version,
         **pipeline.model_dump(mode="json", exclude_unset=True),
     }

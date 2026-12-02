@@ -52,9 +52,10 @@ _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 
 def format_exception_details(e: BaseException) -> str:
     """Format exception details, including sub-exceptions for ExceptionGroup."""
-    if hasattr(e, "exceptions"):
+    sub_exceptions = getattr(e, "exceptions", None)
+    if sub_exceptions is not None:
         parts = [f"{e}"]
-        for i, sub_exc in enumerate(e.exceptions, 1):
+        for i, sub_exc in enumerate(sub_exceptions, 1):
             tb_str = "".join(
                 traceback.format_exception(type(sub_exc), sub_exc, sub_exc.__traceback__)
             )
@@ -261,17 +262,23 @@ def call_results(target_result: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [call for call in calls if isinstance(call, dict)] if isinstance(calls, list) else []
 
 
-def latest_call_output(target_result: Mapping[str, Any], task_name: str) -> dict[str, Any]:
+def latest_call_output(
+    target_result: Mapping[str, Any], task_name: str, *, fallback_task_name: str | None = None
+) -> dict[str, Any]:
     """Output of the target's last call of ``task_name``, empty when it did not succeed.
 
     This is the "latest by task" view the built-in steps' metrics use. It never
     falls back to an earlier call of the task when the last one failed.
+    A fallback task is used only when the preferred task has no call.
     """
-    for call in reversed(call_results(target_result)):
-        if call.get("name") != task_name:
-            continue
-        if call.get("status") != SUCCESS:
-            return {}
-        output = call.get("output")
-        return dict(output) if isinstance(output, dict) else {}
+    calls = call_results(target_result)
+    task_names = (task_name,) if fallback_task_name is None else (task_name, fallback_task_name)
+    for name in task_names:
+        for call in reversed(calls):
+            if call.get("name") != name:
+                continue
+            if call.get("status") != SUCCESS:
+                return {}
+            output = call.get("output")
+            return dict(output) if isinstance(output, dict) else {}
     return {}

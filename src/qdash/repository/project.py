@@ -1,6 +1,6 @@
 """Project repository implementation."""
 
-from typing import Any
+from typing import Any, cast
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -30,7 +30,7 @@ class MongoProjectRepository:
         Returns:
             ProjectDocument if found, None otherwise
         """
-        return ProjectDocument.find_one(query).run()
+        return cast("ProjectDocument | None", ProjectDocument.find_one(query).run())
 
     def find(self, query: dict[str, Any]) -> list[ProjectDocument]:
         """Find projects by query.

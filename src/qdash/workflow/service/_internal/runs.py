@@ -104,13 +104,13 @@ def resolve_launch_names(name: str | None) -> tuple[str | None, str | None]:
 
 def load_flow_default_run_parameters(project_id: str, flow_name: str | None) -> dict[str, Any]:
     """Return the saved flow's ``default_run_parameters``, or nothing."""
-    if not flow_name:
+    if flow_name is None or flow_name == "":
         return {}
     try:
         from qdash.repository.flow import MongoFlowRepository
 
         flow = MongoFlowRepository().find_by_project_and_name(project_id, flow_name)
-        if flow and flow.default_run_parameters:
+        if flow is not None and flow.default_run_parameters:
             logger.debug(
                 "Loaded default_run_parameters from flow '%s': %s",
                 flow_name,

@@ -8,13 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 # Re-exported: the audit services import the shared event from this module.
-from qdash.api.schemas.audit import (
-    AgentAuditActorKind as AgentAuditActorKind,  # noqa: PLC0414
-)
 from qdash.api.schemas.audit import AgentAuditEvent as AgentAuditEvent  # noqa: PLC0414, TC001
-from qdash.api.schemas.audit import (
-    AgentAuditProvenance as AgentAuditProvenance,  # noqa: PLC0414
-)
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
     AgentActionType,
@@ -240,7 +234,7 @@ class SubmitAgentActionRequest(BaseModel):
         if self.autonomous and self.action_type != AgentActionType.RUN_TASK:
             raise ValueError("autonomous is only valid for run_task")
         if self.action_type == AgentActionType.RUN_TASK:
-            if not self.task_name:
+            if self.task_name is None or self.task_name == "":
                 raise ValueError("task_name is required for run_task")
             if not self.qids:
                 raise ValueError("qids is required for run_task")

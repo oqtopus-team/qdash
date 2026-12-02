@@ -8,6 +8,8 @@ import type { MemberResponse } from "@/schemas";
 
 const mocks = vi.hoisted(() => ({
   isOwner: true,
+  inviteMember: vi.fn(),
+  inviteError: null as unknown,
   updateMember: vi.fn(),
   removeMember: vi.fn(),
 }));
@@ -50,10 +52,16 @@ function member(username: string, role: MemberResponse["role"]): MemberResponse 
 vi.mock("@/client/projects/projects", () => ({
   getListProjectMembersQueryKey: (projectId: string) => ["members", projectId],
   useListProjectMembers: () => ({
-    data: { data: { members: [member("olivia", "owner"), member("bob", "viewer")] } },
+    data: {
+      data: { members: [member("olivia", "owner"), member("bob", "viewer")] },
+    },
     isLoading: false,
   }),
-  useInviteProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+  useInviteProjectMember: () => ({
+    mutateAsync: mocks.inviteMember,
+    isPending: false,
+    error: mocks.inviteError,
+  }),
   useUpdateProjectMember: () => ({
     mutateAsync: mocks.updateMember,
     isPending: false,
@@ -90,6 +98,7 @@ describe("Settings project members avatars", () => {
     cleanup();
     vi.clearAllMocks();
     mocks.isOwner = true;
+    mocks.inviteError = null;
   });
 
   it("shows each member's avatar beside the username", () => {
@@ -105,7 +114,9 @@ describe("Settings project members avatars", () => {
     const table = renderProjectTab();
     const bobRow = memberRow(table, "bob");
 
-    fireEvent.change(within(bobRow).getByRole("combobox"), { target: { value: "editor" } });
+    fireEvent.change(within(bobRow).getByRole("combobox"), {
+      target: { value: "editor" },
+    });
     await waitFor(() =>
       expect(mocks.updateMember).toHaveBeenCalledWith({
         projectId: "proj-1",
@@ -116,7 +127,10 @@ describe("Settings project members avatars", () => {
 
     fireEvent.click(within(bobRow).getByRole("button", { name: "Remove" }));
     await waitFor(() =>
-      expect(mocks.removeMember).toHaveBeenCalledWith({ projectId: "proj-1", username: "bob" }),
+      expect(mocks.removeMember).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        username: "bob",
+      }),
     );
   });
 
@@ -127,5 +141,34 @@ describe("Settings project members avatars", () => {
 
     expectAvatar(bobRow, "bob");
     expect(within(bobRow).queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("invites a member through the owner invite form", async () => {
+    mocks.inviteMember.mockResolvedValue(undefined);
+    renderProjectTab();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Username" }), {
+      target: { value: " carol " },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Role" }), {
+      target: { value: "editor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add Member" }));
+
+    await waitFor(() =>
+      expect(mocks.inviteMember).toHaveBeenCalledWith({
+        projectId: "proj-1",
+        data: { username: "carol", role: "editor" },
+      }),
+    );
+  });
+
+  it("keeps invite API failures in the member error alert", () => {
+    mocks.inviteError = Object.assign(new Error("Request failed with status code 404"), {
+      response: { data: { detail: "User not found" } },
+    });
+    renderProjectTab();
+
+    expect(screen.getByText("User not found")).toBeTruthy();
   });
 });

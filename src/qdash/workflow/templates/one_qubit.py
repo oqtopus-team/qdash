@@ -167,6 +167,11 @@ def one_qubit(
             TaskCall(name="ReadoutClassification"),
             TaskCall(name="RandomizedBenchmarking"),
             TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+            # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+            # TaskCall(
+            #     name="X90InterleavedRandomizedBenchmarkingV2",
+            #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+            # ),
         ]
 
         # Run coarse -> filter successful qubits -> fine, with one Execution per stage.
