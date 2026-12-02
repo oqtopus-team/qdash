@@ -142,7 +142,8 @@ class ChipHistoryDocument(Document):
         except DuplicateKeyError as exc:
             # If duplicate key error occurs, find and update the existing document
             logger.info(
-                f"History record already exists for chip {chip_doc.chip_id}, updating existing record"
+                "History record already exists for chip %s, updating existing record",
+                chip_doc.chip_id,
             )
             existing_doc = cls.find_one(
                 {

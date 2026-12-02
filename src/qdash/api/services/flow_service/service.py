@@ -173,7 +173,7 @@ class FlowService:
                 deployment_name=deployment_name,
                 old_deployment_id=old_deployment_id,
             )
-            logger.info(f"Registered deployment: {deployment_id}")
+            logger.info("Registered deployment: %s", deployment_id)
         except Exception as exc:
             logger.exception("Failed to register deployment")
             if existing_flow is not None and old_source is not None:
@@ -181,14 +181,13 @@ class FlowService:
             else:
                 self._discard_file(file_path)
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to register deployment: {exc}",
+                status_code=500, detail=f"Failed to register deployment: {exc}"
             ) from exc
 
         try:
             if existing_flow is not None:
                 logger.info(
-                    f"[TRACE] save_flow default_run_parameters={request.default_run_parameters}"
+                    "[TRACE] save_flow default_run_parameters=%s", request.default_run_parameters
                 )
                 self._flow_repo.update_flow(
                     flow=existing_flow,
@@ -203,7 +202,10 @@ class FlowService:
                     folder=folder,
                 )
                 logger.info(
-                    f"Updated flow '{request.name}' in project '{project_id}' by user '{username}'"
+                    "Updated flow '%s' in project '%s' by user '%s'",
+                    request.name,
+                    project_id,
+                    username,
                 )
                 message = f"Flow '{request.name}' updated successfully"
             else:
@@ -222,13 +224,15 @@ class FlowService:
                     folder=folder or "",
                 )
                 logger.info(
-                    f"Created new flow '{request.name}' in project '{project_id}'"
-                    f" by user '{username}'"
+                    "Created new flow '%s' in project '%s' by user '%s'",
+                    request.name,
+                    project_id,
+                    username,
                 )
                 message = f"Flow '{request.name}' created successfully"
         except DuplicateKeyError as exc:
             # Another writer created the flow after the lookup above.
-            logger.exception(f"Flow '{request.name}' was created concurrently")
+            logger.exception("Flow '%s' was created concurrently", request.name)
             if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
@@ -246,8 +250,7 @@ class FlowService:
             else:
                 self._discard_file(file_path)
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to save flow metadata: {exc}",
+                status_code=500, detail=f"Failed to save flow metadata: {exc}"
             ) from exc
 
         return SaveFlowResponse(
@@ -262,7 +265,7 @@ class FlowService:
         try:
             flows = self._flow_repo.list_by_project(project_id)
             logger.info(
-                f"Listed {len(flows)} flows in project '{project_id}' for user '{username}'"
+                "Listed %s flows in project '%s' for user '%s'", len(flows), project_id, username
             )
 
             flow_summaries = [
@@ -284,10 +287,7 @@ class FlowService:
             return ListFlowsResponse(flows=flow_summaries)
         except Exception as exc:
             logger.exception("Failed to list flows")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to list flows: {exc}",
-            ) from exc
+            raise HTTPException(status_code=500, detail=f"Failed to list flows: {exc}") from exc
 
     async def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
@@ -297,11 +297,11 @@ class FlowService:
 
         file_path = Path(flow.file_path)
         if not self._sources.exists(file_path):
-            logger.error(f"Flow file not found: {file_path}")
+            logger.error("Flow file not found: %s", file_path)
             raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
 
         code = self._sources.read(file_path)
-        logger.info(f"[TRACE] get_flow default_run_parameters={flow.default_run_parameters}")
+        logger.info("[TRACE] get_flow default_run_parameters=%s", flow.default_run_parameters)
         return GetFlowResponse(
             name=flow.name,
             created_by=flow.username,
@@ -333,7 +333,7 @@ class FlowService:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         normalized = normalize_folder(folder)
         self._flow_repo.update_flow(flow=flow, folder=normalized)
-        logger.info(f"Moved flow '{name}' in project '{project_id}' to folder '{normalized}'")
+        logger.info("Moved flow '%s' in project '%s' to folder '%s'", name, project_id, normalized)
         return MoveFlowResponse(
             name=name,
             folder=normalized,
@@ -355,12 +355,13 @@ class FlowService:
 
         try:
             self._flow_repo.delete_by_project_and_name(project_id, name)
-            logger.info(f"Deleted flow '{name}' from project '{project_id}' by user '{username}'")
+            logger.info(
+                "Deleted flow '%s' from project '%s' by user '%s'", name, project_id, username
+            )
         except Exception as exc:
             logger.exception("Failed to delete flow from database")
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to delete flow metadata: {exc}",
+                status_code=500, detail=f"Failed to delete flow metadata: {exc}"
             ) from exc
 
         return {"message": f"Flow '{name}' deleted successfully"}
@@ -422,8 +423,7 @@ class FlowService:
             mode = request.target_override.mode
             if mode not in supported_target_modes(code, flow.flow_function_name):
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Flow '{name}' does not accept {mode} target overrides",
+                    status_code=400, detail=f"Flow '{name}' does not accept {mode} target overrides"
                 )
             if mode == "coupling_pairs":
                 self._validate_coupling_pairs(project_id, chip_id, request.target_override)
@@ -473,9 +473,10 @@ class FlowService:
         name = prepared.name
         context = with_calibration_run(prepared.context, calibration_run)
         logger.info(
-            f"Executing flow '{name}' "
-            f"(deployment={prepared.deployment_id}) "
-            f"with parameters: {prepared.parameters}"
+            "Executing flow '%s' (deployment=%s) with parameters: %s",
+            name,
+            prepared.deployment_id,
+            prepared.parameters,
         )
 
         try:
@@ -493,12 +494,9 @@ class FlowService:
             )
         except FlowDispatchError as exc:
             logger.exception("Failed to execute flow")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to execute flow: {exc}",
-            ) from exc
+            raise HTTPException(status_code=500, detail=f"Failed to execute flow: {exc}") from exc
 
-        logger.info(f"Flow run created: {result.flow_run_id}")
+        logger.info("Flow run created: %s", result.flow_run_id)
         return _execute_response(
             result, f"Flow '{name}' execution started successfully", calibration_run
         )
@@ -621,8 +619,11 @@ class FlowService:
         }
 
         logger.info(
-            f"Executing single task '{task_name}' for qid={qid} "
-            f"(deployment={deployment_id}) with parameters: {parameters}"
+            "Executing single task '%s' for qid=%s (deployment=%s) with parameters: %s",
+            task_name,
+            qid,
+            deployment_id,
+            parameters,
         )
 
         try:
@@ -645,11 +646,10 @@ class FlowService:
         except FlowDispatchError as exc:
             logger.exception("Failed to execute single task")
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to execute single task: {exc}",
+                status_code=500, detail=f"Failed to execute single task: {exc}"
             ) from exc
 
-        logger.info(f"Single-task flow run created: {result.flow_run_id}")
+        logger.info("Single-task flow run created: %s", result.flow_run_id)
         return _execute_response(
             result,
             f"Single task '{task_name}' (qid={qid}) "
@@ -705,8 +705,11 @@ class FlowService:
         if approved_plan is not None:
             parameters["approved_plan"] = approved_plan
         logger.info(
-            f"Executing calibration pipeline '{name}' on chip {chip_id} "
-            f"(deployment={deployment_id}, steps={len(spec.get('steps') or [])})"
+            "Executing calibration pipeline '%s' on chip %s (deployment=%s, steps=%s)",
+            name,
+            chip_id,
+            deployment_id,
+            len(spec.get("steps") or []),
         )
 
         try:
@@ -725,11 +728,10 @@ class FlowService:
         except FlowDispatchError as exc:
             logger.exception("Failed to execute calibration pipeline")
             raise HTTPException(
-                status_code=500,
-                detail=f"Failed to execute calibration pipeline: {exc}",
+                status_code=500, detail=f"Failed to execute calibration pipeline: {exc}"
             ) from exc
 
-        logger.info(f"Pipeline flow run created: {result.flow_run_id}")
+        logger.info("Pipeline flow run created: %s", result.flow_run_id)
         return _execute_response(result, f"Calibration pipeline '{name}' started", calibration_run)
 
     async def approved_plan_deployment(self) -> UUID:
@@ -753,8 +755,10 @@ class FlowService:
         if type(advertised) is not int or advertised != APPROVED_PLAN_CONTRACT:
             found = "none" if advertised is None else repr(advertised)
             logger.error(
-                f"Pipeline deployment {deployment.id} does not accept approved plans "
-                f"(contract {found}, need {APPROVED_PLAN_CONTRACT})"
+                "Pipeline deployment %s does not accept approved plans (contract %s, need %s)",
+                deployment.id,
+                found,
+                APPROVED_PLAN_CONTRACT,
             )
             raise HTTPException(
                 status_code=503,
@@ -834,10 +838,7 @@ class FlowService:
         if request.flow_name is not None:
             flow = self._flow_repo.find_by_project_and_name(project_id, request.flow_name)
             if flow is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Flow '{request.flow_name}' not found",
-                )
+                raise HTTPException(status_code=404, detail=f"Flow '{request.flow_name}' not found")
             parameters = {**flow.default_parameters, **parameters}
             fallback_chip_id = flow.chip_id or ""
 
@@ -923,8 +924,7 @@ def approved_plan_contract(schema: Any) -> Any:
 def _flow_exists(name: str) -> HTTPException:
     """The conflict a create-only save reports for a name that is already taken."""
     return HTTPException(
-        status_code=409,
-        detail=f"Flow '{name}' already exists. Choose another name.",
+        status_code=409, detail=f"Flow '{name}' already exists. Choose another name."
     )
 
 

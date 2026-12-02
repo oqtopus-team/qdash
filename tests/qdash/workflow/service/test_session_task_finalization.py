@@ -24,6 +24,14 @@ FINALIZERS = [
 ]
 
 
+def _rendered(log_method: MagicMock) -> str:
+    log_method.assert_called_once()
+    fmt, *args = log_method.call_args.args
+    rendered = fmt % tuple(args)
+    assert isinstance(rendered, str)
+    return rendered
+
+
 def _runtime(project_id: str | None = "proj-1") -> Any:
     runtime = SimpleNamespace(
         execution_service=SimpleNamespace(project_id=project_id), execution_id="exec-1"
@@ -69,7 +77,7 @@ def test_retries_with_backoff_until_nothing_is_left(
         project_id="proj-1", execution_id="exec-1", message="done"
     )
     assert sleeps == [0.5]
-    logger.warning.assert_called_once_with(f"[attempt 1/5] {finalized}")
+    assert _rendered(logger.warning) == f"[attempt 1/5] {finalized}"
     logger.info.assert_not_called()
 
 
@@ -102,11 +110,11 @@ def test_logs_terminal_state_and_swallows_errors(
     getattr(repo, repo_method).return_value = 0
     logger = MagicMock()
     getattr(_runtime(), method)(logger)
-    logger.info.assert_called_once_with("All tasks in terminal state for execution exec-1")
+    assert _rendered(logger.info) == "All tasks in terminal state for execution exec-1"
 
     getattr(repo, repo_method).side_effect = RuntimeError("boom")
     getattr(_runtime(), method)(logger)
-    logger.warning.assert_called_once_with(failure)
+    assert _rendered(logger.warning) == failure
     assert sleeps == []
 
 

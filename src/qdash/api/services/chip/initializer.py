@@ -213,11 +213,14 @@ class ChipInitializer:
                 coupling_doc.insert()
 
             logger.info(
-                f"Successfully created chip {chip_id} for user {username} "
-                f"(project={project_id}) with topology {topology_id}"
+                "Successfully created chip %s for user %s (project=%s) with topology %s",
+                chip_id,
+                username,
+                project_id,
+                topology_id,
             )
         except Exception:
-            logger.exception(f"Error creating chip {chip_id}")
+            logger.exception("Error creating chip %s", chip_id)
             raise
         return chip
 

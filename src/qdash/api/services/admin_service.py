@@ -409,7 +409,7 @@ class AdminService:
         ).run()
         project.delete()
 
-        logger.info(f"Deleted project {project_id} ({project.name})")
+        logger.info("Deleted project %s (%s)", project_id, project.name)
         return {"message": f"Project '{project.name}' deleted successfully"}
 
     # --- Member Management ---
@@ -573,7 +573,7 @@ class AdminService:
             if user.system_info:
                 user.system_info.updated_at = now()
             user.save()
-            logger.info(f"Linked existing project to user {username}")
+            logger.info("Linked existing project to user %s", username)
             return self._user_to_detail(user)
 
         if user.default_project_id:

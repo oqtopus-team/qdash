@@ -248,7 +248,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
             standalone_qids=config.standalone_qids,
         )
 
-        logger.info(f"parallel_by_round schedule: {schedule.total_rounds} rounds")
+        logger.info("parallel_by_round schedule: %s rounds", schedule.total_rounds)
 
         # Collect ALL qids across all rounds for a single execution
         all_qids: list[str] = []

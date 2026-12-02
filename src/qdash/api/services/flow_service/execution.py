@@ -311,8 +311,8 @@ class ExecutionCoordinator:
         """
         if chip_id is None or chip_id == "":
             logger.warning(
-                f"Skipping scheduled execution pre-creation for flow run "
-                f"{flow_run_id}: no chip_id could be resolved"
+                "Skipping scheduled execution pre-creation for flow run %s: no chip_id could be resolved",
+                flow_run_id,
             )
             return None
 

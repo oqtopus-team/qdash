@@ -72,8 +72,8 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         message = (
             current.message if isinstance(current.message, str) else current.message.decode("utf-8")
         )
-        logger.info(f"Updated to commit: {current.hexsha[:8]} - {message.strip()}")
-        logger.info(f"Config files updated successfully in: {target_dir}")
+        logger.info("Updated to commit: %s - %s", current.hexsha[:8], message.strip())
+        logger.info("Config files updated successfully in: %s", target_dir)
 
     except GitCommandError as e:
         # Mask credentials in error message

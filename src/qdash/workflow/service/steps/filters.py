@@ -237,7 +237,7 @@ class FilterByMetric(StepReferenceFilter):
 
         result = self._source(ctx)
         if result is None:
-            logger.warning(f"[{self.name}] No 1-qubit results found, keeping all candidates")
+            logger.warning("[%s] No 1-qubit results found, keeping all candidates", self.name)
             return ctx
 
         input_qids = ctx.candidate_qids.copy()
@@ -250,7 +250,9 @@ class FilterByMetric(StepReferenceFilter):
         output_qids = sorted(set(output_qids) & set(input_qids))
 
         criteria = f"{self._source_label()}: {self.metric} >= {self.threshold}"
-        logger.info(f"[{self.name}] Filtered {len(input_qids)} -> {len(output_qids)} ({criteria})")
+        logger.info(
+            "[%s] Filtered %s -> %s (%s)", self.name, len(input_qids), len(output_qids), criteria
+        )
 
         ctx.candidate_qids = output_qids
         ctx.filters.append(
@@ -299,7 +301,7 @@ class FilterByStatus(StepReferenceFilter):
 
         result = self._source(ctx)
         if result is None:
-            logger.warning(f"[{self.name}] No 1-qubit results found")
+            logger.warning("[%s] No 1-qubit results found", self.name)
             return ctx
 
         input_qids = ctx.candidate_qids.copy()
@@ -312,8 +314,11 @@ class FilterByStatus(StepReferenceFilter):
         output_qids = sorted(set(output_qids) & set(input_qids))
 
         logger.info(
-            f"[{self.name}] Filtered {len(input_qids)} -> {len(output_qids)} qubits "
-            f"({self._source_label()})"
+            "[%s] Filtered %s -> %s qubits (%s)",
+            self.name,
+            len(input_qids),
+            len(output_qids),
+            self._source_label(),
         )
 
         ctx.candidate_qids = output_qids

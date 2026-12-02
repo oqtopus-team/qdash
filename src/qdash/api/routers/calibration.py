@@ -76,7 +76,7 @@ def get_calibration_note(
         404 if no calibration note is found
 
     """
-    logger.info(f"project: {ctx.project_id}, user: {ctx.user.username}")
+    logger.info("project: %s, user: %s", ctx.project_id, ctx.user.username)
     note = calibration_service.get_latest_note(ctx.project_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Calibration note not found")
@@ -137,8 +137,11 @@ def import_seed_parameters(
 
     """
     logger.info(
-        f"Seed import: project={ctx.project_id}, user={ctx.user.username}, "
-        f"chip={request.chip_id}, source={request.source}"
+        "Seed import: project=%s, user=%s, chip=%s, source=%s",
+        ctx.project_id,
+        ctx.user.username,
+        request.chip_id,
+        request.source,
     )
     try:
         return service.import_seeds(
@@ -254,8 +257,12 @@ def update_calibration_parameters(
     "0" for qubit, "0-1" for coupling.
     """
     logger.info(
-        f"Manual parameter update: project={ctx.project_id}, user={ctx.user.username}, "
-        f"chip={request.chip_id}, qid={request.qid}, params={list(request.parameters.keys())}"
+        "Manual parameter update: project=%s, user=%s, chip=%s, qid=%s, params=%s",
+        ctx.project_id,
+        ctx.user.username,
+        request.chip_id,
+        request.qid,
+        list(request.parameters.keys()),
     )
     return service.update_parameters(
         request=request,

@@ -254,11 +254,11 @@ class FileService:
                     source_name=source_path.name,
                     is_dir=stat.S_ISDIR(source_mode),
                 )
-                logger.info(f"Created zip file: {actual_zip_path}")
+                logger.info("Created zip file: %s", actual_zip_path)
 
                 def cleanup_temp_dir() -> None:
                     shutil.rmtree(temp_dir, ignore_errors=True)
-                    logger.info(f"Cleaned up temp directory: {temp_dir}")
+                    logger.info("Cleaned up temp directory: %s", temp_dir)
 
                 background_tasks = BackgroundTasks()
                 background_tasks.add_task(cleanup_temp_dir)
@@ -496,7 +496,7 @@ class FileService:
             file_path.parent.mkdir(parents=True, exist_ok=True)
             file_path.write_text(content, encoding="utf-8")
             self._match_owner(file_path)
-            logger.info(f"File saved successfully: {file_path}")
+            logger.info("File saved successfully: %s", file_path)
         except (OSError, UnicodeError) as e:
             raise OperationFailedError(
                 code=FILE_SAVE_FAILED, message="Failed to save the file"
@@ -633,7 +633,7 @@ class FileService:
                 repo.git.reset("--hard", "origin/main")
                 repo.git.clean("-fd")
             else:
-                logger.info(f"Cloning repository to the {self._label} directory")
+                logger.info("Cloning repository to the %s directory", self._label)
                 if self._base_path.exists():
                     shutil.rmtree(self._base_path)
                 self._base_path.parent.mkdir(parents=True, exist_ok=True)
@@ -647,8 +647,8 @@ class FileService:
                 else current.message.decode("utf-8")
             ).strip()
 
-            logger.info(f"Updated to commit: {commit_sha} - {commit_msg}")
-            logger.info(f"{self._label.capitalize()} files updated in: {self._base_path}")
+            logger.info("Updated to commit: %s - %s", commit_sha, commit_msg)
+            logger.info("%s files updated in: %s", self._label.capitalize(), self._base_path)
             self._run_hook(self._after_pull, "pull")
 
             return {
@@ -672,7 +672,7 @@ class FileService:
                 )
             )
             # No traceback: the GitCommandError message can carry the credentialed URL.
-            logger.error(f"Git pull failed for {masked_url}: {error_msg}")  # noqa: TRY400
+            logger.error("Git pull failed for %s: %s", masked_url, error_msg)  # noqa: TRY400
             # Drop the raw GitCommandError: its message can carry the credentialed URL.
             raise HTTPException(status_code=500, detail=f"Git pull failed: {error_msg}") from None
         except HTTPException:
@@ -751,7 +751,7 @@ class FileService:
                 commit_msg = format_machine_commit_message(commit_message, now_jst)
                 repo.index.commit(commit_msg)
 
-                logger.info(f"Pushing branch {branch_name} to remote")
+                logger.info("Pushing branch %s to remote", branch_name)
                 repo.remotes.origin.push(refspec=f"{branch_name}:{branch_name}")
 
                 commit_sha = repo.head.commit.hexsha[:8]
@@ -778,7 +778,7 @@ class FileService:
                 pr_response.raise_for_status()
                 pr_data = pr_response.json()
 
-                logger.info(f"Pull request created: {pr_data['html_url']}")
+                logger.info("Pull request created: %s", pr_data["html_url"])
 
                 return {
                     "success": True,
@@ -808,11 +808,11 @@ class FileService:
                 )
             )
             # No traceback: the GitCommandError message can carry the credentialed URL.
-            logger.error(f"Git push failed for {masked_url}: {error_msg}")  # noqa: TRY400
+            logger.error("Git push failed for %s: %s", masked_url, error_msg)  # noqa: TRY400
             # Drop the raw GitCommandError: its message can carry the credentialed URL.
             raise HTTPException(status_code=500, detail=f"Git push failed: {error_msg}") from None
         except httpx.HTTPStatusError as e:
-            logger.exception(f"GitHub API error: {e.response.text}")
+            logger.exception("GitHub API error: %s", e.response.text)
             raise HTTPException(
                 status_code=500, detail=f"Failed to create pull request: {e.response.text}"
             ) from e
@@ -858,6 +858,6 @@ class FileService:
                     )
 
         except PermissionError:
-            logger.warning(f"Permission denied accessing directory: {directory}")
+            logger.warning("Permission denied accessing directory: %s", directory)
 
         return nodes

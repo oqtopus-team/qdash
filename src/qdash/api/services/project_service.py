@@ -349,7 +349,9 @@ class ProjectService:
             invited_by=admin_username,
         )
 
-        logger.info(f"Admin {admin_username} invited {username} to project {project_id} as {role}")
+        logger.info(
+            "Admin %s invited %s to project %s as %s", admin_username, username, project_id, role
+        )
         return membership
 
     def update_member(
@@ -485,7 +487,7 @@ class ProjectService:
         membership.system_info.update_time()
         self._membership_repo.save(membership)
 
-        logger.info(f"Admin {admin_username} removed {username} from project {project_id}")
+        logger.info("Admin %s removed %s from project %s", admin_username, username, project_id)
 
     def transfer_ownership(
         self,
@@ -576,8 +578,10 @@ class ProjectService:
         self._project_repo.save(project)
 
         logger.warning(
-            f"Admin {admin_username} transferred project "
-            f"{project_id} ownership to {new_owner_username}"
+            "Admin %s transferred project %s ownership to %s",
+            admin_username,
+            project_id,
+            new_owner_username,
         )
 
         return project

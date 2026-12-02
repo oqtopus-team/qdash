@@ -493,7 +493,7 @@ class ProvenanceService:
             recent_docs = self.parameter_version_repo.get_recent(project_id, limit=100)
             recent_entities = [self._build_version_response(doc) for doc in recent_docs]
         except Exception as e:
-            logger.warning(f"Failed to get provenance stats: {e}")
+            logger.warning("Failed to get provenance stats: %s", e)
             # Return empty stats if queries fail (e.g., collections don't exist)
             return ProvenanceStatsResponse(
                 total_entities=0,
@@ -547,7 +547,7 @@ class ProvenanceService:
                 if item.get("execution_id")
             ]
         except Exception as e:
-            logger.warning(f"Failed to get recent executions: {e}")
+            logger.warning("Failed to get recent executions: %s", e)
             executions = []
 
         return RecentExecutionsResponse(executions=executions)
@@ -596,7 +596,7 @@ class ProvenanceService:
                 total_count=len(changes),
             )
         except Exception as e:
-            logger.warning(f"Failed to get recent changes: {e}")
+            logger.warning("Failed to get recent changes: %s", e)
             return RecentChangesResponse(changes=[], total_count=0)
 
     def _load_recent_change_candidates(

@@ -1099,12 +1099,12 @@ def migrate_fix_invalid_fidelity(dry_run: bool = True) -> dict[str, Any]:
     stats["invalid_found"] = len(invalid_docs)
 
     if invalid_docs:
-        logger.info(f"Found {len(invalid_docs)} documents with invalid fidelity values:")
+        logger.info("Found %s documents with invalid fidelity values:", len(invalid_docs))
         for doc_info in invalid_docs[:10]:  # Show first 10
             params_str = ", ".join(
                 f"{name}={value * 100:.2f}%" for name, value in doc_info["invalid_params"]
             )
-            logger.info(f"  - {doc_info['name']} (qid={doc_info['qid']}): {params_str}")
+            logger.info("  - %s (qid=%s): %s", doc_info["name"], doc_info["qid"], params_str)
             stats["details"].append(
                 {
                     "task_id": doc_info["task_id"],
@@ -1117,7 +1117,7 @@ def migrate_fix_invalid_fidelity(dry_run: bool = True) -> dict[str, Any]:
             )
 
         if len(invalid_docs) > 10:
-            logger.info(f"  ... and {len(invalid_docs) - 10} more")
+            logger.info("  ... and %s more", len(invalid_docs) - 10)
 
     if not dry_run and invalid_docs:
         for doc_info in invalid_docs:
@@ -1138,10 +1138,10 @@ def migrate_fix_invalid_fidelity(dry_run: bool = True) -> dict[str, Any]:
             if result.modified_count > 0:
                 stats["updated"] += 1
 
-        logger.info(f"Updated {stats['updated']} documents to status='failed'")
+        logger.info("Updated %s documents to status='failed'", stats["updated"])
 
     prefix = "[DRY RUN] Would update" if dry_run else "Updated"
-    logger.info(f"{prefix} {stats['invalid_found']} documents with invalid fidelity values")
+    logger.info("%s %s documents with invalid fidelity values", prefix, stats["invalid_found"])
 
     return stats
 
@@ -1178,44 +1178,44 @@ def migrate_remove_best_data(dry_run: bool = True) -> dict[str, int]:
     collection = QubitDocument.get_motor_collection()
     count = collection.count_documents(filter_query)
     stats["qubit"] = count
-    logger.info(f"Found {count} qubit documents with best_data")
+    logger.info("Found %s qubit documents with best_data", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": fields_to_unset})
-        logger.info(f"Updated {result.modified_count} qubit documents")
+        logger.info("Updated %s qubit documents", result.modified_count)
 
     # Migrate QubitHistoryDocument
     collection = QubitHistoryDocument.get_motor_collection()
     count = collection.count_documents(filter_query)
     stats["qubit_history"] = count
-    logger.info(f"Found {count} qubit_history documents with best_data")
+    logger.info("Found %s qubit_history documents with best_data", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": fields_to_unset})
-        logger.info(f"Updated {result.modified_count} qubit_history documents")
+        logger.info("Updated %s qubit_history documents", result.modified_count)
 
     # Migrate CouplingDocument
     collection = CouplingDocument.get_motor_collection()
     count = collection.count_documents(filter_query)
     stats["coupling"] = count
-    logger.info(f"Found {count} coupling documents with best_data")
+    logger.info("Found %s coupling documents with best_data", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": fields_to_unset})
-        logger.info(f"Updated {result.modified_count} coupling documents")
+        logger.info("Updated %s coupling documents", result.modified_count)
 
     # Migrate CouplingHistoryDocument
     collection = CouplingHistoryDocument.get_motor_collection()
     count = collection.count_documents(filter_query)
     stats["coupling_history"] = count
-    logger.info(f"Found {count} coupling_history documents with best_data")
+    logger.info("Found %s coupling_history documents with best_data", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": fields_to_unset})
-        logger.info(f"Updated {result.modified_count} coupling_history documents")
+        logger.info("Updated %s coupling_history documents", result.modified_count)
 
     prefix = "[DRY RUN] Would update" if dry_run else "Updated"
-    logger.info(f"{prefix} documents: {stats}")
+    logger.info("%s documents: %s", prefix, stats)
     return stats
 
 
@@ -1265,17 +1265,17 @@ def migrate_slim_execution_history(dry_run: bool = True) -> dict[str, Any]:
 
     # Count total documents
     stats["total_documents"] = collection.count_documents({})
-    logger.info(f"Total execution_history documents: {stats['total_documents']}")
+    logger.info("Total execution_history documents: %s", stats["total_documents"])
 
     # Find documents with task_results field
     task_results_query: dict[str, Any] = {"task_results": {"$exists": True, "$ne": {}}}
     stats["with_task_results"] = collection.count_documents(task_results_query)
-    logger.info(f"Documents with task_results: {stats['with_task_results']}")
+    logger.info("Documents with task_results: %s", stats["with_task_results"])
 
     # Find documents with calib_data field
     calib_data_query: dict[str, Any] = {"calib_data": {"$exists": True, "$ne": {}}}
     stats["with_calib_data"] = collection.count_documents(calib_data_query)
-    logger.info(f"Documents with calib_data: {stats['with_calib_data']}")
+    logger.info("Documents with calib_data: %s", stats["with_calib_data"])
 
     # Estimate size savings by sampling a few documents
     if stats["with_task_results"] > 0 or stats["with_calib_data"] > 0:
@@ -1298,7 +1298,7 @@ def migrate_slim_execution_history(dry_run: bool = True) -> dict[str, Any]:
             avg_size = total_field_size / len(sample_docs)
             affected_docs = max(stats["with_task_results"], stats["with_calib_data"])
             stats["estimated_size_saved_mb"] = round((avg_size * affected_docs) / (1024 * 1024), 2)
-            logger.info(f"Estimated size savings: ~{stats['estimated_size_saved_mb']} MB")
+            logger.info("Estimated size savings: ~%s MB", stats["estimated_size_saved_mb"])
 
     # Perform the migration
     if not dry_run:
@@ -1314,12 +1314,13 @@ def migrate_slim_execution_history(dry_run: bool = True) -> dict[str, Any]:
             {"$unset": {"task_results": "", "calib_data": ""}},
         )
         stats["updated"] = result.modified_count
-        logger.info(f"Updated {stats['updated']} documents")
+        logger.info("Updated %s documents", stats["updated"])
 
     prefix = "[DRY RUN] Would remove" if dry_run else "Removed"
     logger.info(
-        f"{prefix} task_results and calib_data from execution_history. "
-        f"Affected: {max(stats['with_task_results'], stats['with_calib_data'])} documents"
+        "%s task_results and calib_data from execution_history. Affected: %s documents",
+        prefix,
+        max(stats["with_task_results"], stats["with_calib_data"]),
     )
 
     return stats
@@ -1355,45 +1356,45 @@ def migrate_remove_node_edge_info(dry_run: bool = True) -> dict[str, int]:
     filter_query: dict[str, Any] = {"node_info": {"$exists": True}}
     count = collection.count_documents(filter_query)
     stats["qubit"] = count
-    logger.info(f"Found {count} qubit documents with node_info")
+    logger.info("Found %s qubit documents with node_info", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": {"node_info": ""}})
-        logger.info(f"Updated {result.modified_count} qubit documents")
+        logger.info("Updated %s qubit documents", result.modified_count)
 
     # Remove node_info from QubitHistoryDocument
     collection = QubitHistoryDocument.get_motor_collection()
     count = collection.count_documents(filter_query)
     stats["qubit_history"] = count
-    logger.info(f"Found {count} qubit_history documents with node_info")
+    logger.info("Found %s qubit_history documents with node_info", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": {"node_info": ""}})
-        logger.info(f"Updated {result.modified_count} qubit_history documents")
+        logger.info("Updated %s qubit_history documents", result.modified_count)
 
     # Remove edge_info from CouplingDocument
     collection = CouplingDocument.get_motor_collection()
     filter_query = {"edge_info": {"$exists": True}}
     count = collection.count_documents(filter_query)
     stats["coupling"] = count
-    logger.info(f"Found {count} coupling documents with edge_info")
+    logger.info("Found %s coupling documents with edge_info", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": {"edge_info": ""}})
-        logger.info(f"Updated {result.modified_count} coupling documents")
+        logger.info("Updated %s coupling documents", result.modified_count)
 
     # Remove edge_info from CouplingHistoryDocument
     collection = CouplingHistoryDocument.get_motor_collection()
     count = collection.count_documents(filter_query)
     stats["coupling_history"] = count
-    logger.info(f"Found {count} coupling_history documents with edge_info")
+    logger.info("Found %s coupling_history documents with edge_info", count)
 
     if not dry_run and count > 0:
         result = collection.update_many(filter_query, {"$unset": {"edge_info": ""}})
-        logger.info(f"Updated {result.modified_count} coupling_history documents")
+        logger.info("Updated %s coupling_history documents", result.modified_count)
 
     prefix = "[DRY RUN] Would update" if dry_run else "Updated"
-    logger.info(f"{prefix} documents: {stats}")
+    logger.info("%s documents: %s", prefix, stats)
     return stats
 
 
@@ -1444,9 +1445,9 @@ def migrate_remove_coupling_from_qubit(dry_run: bool = True) -> dict[str, Any]:
         stats["sample_coupling_qids"] = [
             {"qid": doc["qid"], "chip_id": doc.get("chip_id", "")} for doc in sample_docs
         ]
-        logger.info(f"Coupling qids found: {stats['coupling_qids']}")
+        logger.info("Coupling qids found: %s", stats["coupling_qids"])
         for item in stats["sample_coupling_qids"]:
-            logger.info(f"  - chip_id={item['chip_id']}, qid={item['qid']}")
+            logger.info("  - chip_id=%s, qid=%s", item["chip_id"], item["qid"])
 
     # 2. Find zero-padded duplicate qids (e.g. "000", "001", "023")
     #    Valid qids are: "0" through "N" (no leading zeros except "0" itself)
@@ -1462,30 +1463,32 @@ def migrate_remove_coupling_from_qubit(dry_run: bool = True) -> dict[str, Any]:
         stats["sample_padded_qids"] = [
             {"qid": doc["qid"], "chip_id": doc.get("chip_id", "")} for doc in sample_docs
         ]
-        logger.info(f"Zero-padded duplicate qids found: {stats['zero_padded_duplicates']}")
+        logger.info("Zero-padded duplicate qids found: %s", stats["zero_padded_duplicates"])
         for item in stats["sample_padded_qids"]:
-            logger.info(f"  - chip_id={item['chip_id']}, qid={item['qid']}")
+            logger.info("  - chip_id=%s, qid=%s", item["chip_id"], item["qid"])
 
     # Use $or for the actual delete, and count the union to get accurate total
-    combined_filter: dict[str, Any] = {
-        "$or": [coupling_filter, padded_filter],
-    }
+    combined_filter: dict[str, Any] = {"$or": [coupling_filter, padded_filter]}
     stats["total_invalid"] = collection.count_documents(combined_filter)
 
     logger.info(
-        f"Total QubitDocuments: {stats['total_qubit_documents']}, "
-        f"invalid: {stats['total_invalid']} "
-        f"(coupling={stats['coupling_qids']}, zero-padded={stats['zero_padded_duplicates']}), "
-        f"valid after cleanup: {stats['total_qubit_documents'] - stats['total_invalid']}"
+        "Total QubitDocuments: %s, invalid: %s (coupling=%s, zero-padded=%s), valid after cleanup: %s",
+        stats["total_qubit_documents"],
+        stats["total_invalid"],
+        stats["coupling_qids"],
+        stats["zero_padded_duplicates"],
+        stats["total_qubit_documents"] - stats["total_invalid"],
     )
 
     if not dry_run and stats["total_invalid"] > 0:
         result = collection.delete_many(combined_filter)
         stats["deleted"] = result.deleted_count
-        logger.info(f"Deleted {stats['deleted']} invalid QubitDocuments")
+        logger.info("Deleted %s invalid QubitDocuments", stats["deleted"])
 
     prefix = "[DRY RUN] Would delete" if dry_run else "Deleted"
-    logger.info(f"{prefix} {stats['total_invalid']} invalid entries from QubitDocument collection")
+    logger.info(
+        "%s %s invalid entries from QubitDocument collection", prefix, stats["total_invalid"]
+    )
 
     return stats
 
@@ -2089,7 +2092,7 @@ def migrate_rename_database(
     collections = [c for c in source.list_collection_names() if not c.startswith("system.")]
 
     if not collections:
-        logger.warning(f"No collections found in source database '{source_db}'")
+        logger.warning("No collections found in source database '%s'", source_db)
         return {"collections": 0, "documents": 0}
 
     # Check if target database already has data
@@ -2098,8 +2101,9 @@ def migrate_rename_database(
         existing = [c for c in target_collections if not c.startswith("system.")]
         if existing:
             logger.warning(
-                f"Target database '{target_db}' already has collections: {existing}. "
-                "Data will be merged/overwritten."
+                "Target database '%s' already has collections: %s. Data will be merged/overwritten.",
+                target_db,
+                existing,
             )
 
     stats: dict[str, Any] = {
@@ -2115,7 +2119,7 @@ def migrate_rename_database(
         stats["collections"][collection_name] = doc_count
         stats["total_documents"] += doc_count
 
-        logger.info(f"Collection '{collection_name}': {doc_count} documents")
+        logger.info("Collection '%s': %s documents", collection_name, doc_count)
 
         if not dry_run and doc_count > 0:
             target_col = target[collection_name]
@@ -2128,9 +2132,9 @@ def migrate_rename_database(
                         keys = list(index["key"].items())
                         options = {k: v for k, v in index.items() if k not in ("key", "v", "ns")}
                         target_col.create_index(keys, **options)
-                        logger.debug(f"  Created index: {index['name']}")
+                        logger.debug("  Created index: %s", index["name"])
                     except Exception as e:
-                        logger.warning(f"  Failed to create index {index['name']}: {e}")
+                        logger.warning("  Failed to create index %s: %s", index["name"], e)
 
             # Copy documents in batches
             copied = 0
@@ -2143,31 +2147,33 @@ def migrate_rename_database(
                     target_col.insert_many(batch, ordered=False)
                     copied += len(batch)
                     batch = []
-                    logger.debug(f"  Copied {copied}/{doc_count} documents")
+                    logger.debug("  Copied %s/%s documents", copied, doc_count)
 
             # Insert remaining documents
             if batch:
                 target_col.insert_many(batch, ordered=False)
                 copied += len(batch)
 
-            logger.info(f"  Copied {copied} documents to '{target_db}.{collection_name}'")
+            logger.info("  Copied %s documents to '%s.%s'", copied, target_db, collection_name)
 
-    if dry_run:
+    prefix = "[DRY RUN] Would copy" if dry_run else "Successfully copied"
+    logger.info(
+        "%s %s collections (%s documents) from '%s' to '%s'",
+        prefix,
+        len(collections),
+        stats["total_documents"],
+        source_db,
+        target_db,
+    )
+    if not dry_run:
         logger.info(
-            f"[DRY RUN] Would copy {len(collections)} collections "
-            f"({stats['total_documents']} documents) from '{source_db}' to '{target_db}'"
-        )
-    else:
-        logger.info(
-            f"Successfully copied {len(collections)} collections "
-            f"({stats['total_documents']} documents) from '{source_db}' to '{target_db}'"
-        )
-        logger.info(
-            f"\nNext steps:\n"
-            f"  1. Update MONGO_DB_NAME={target_db} in .env\n"
-            f"  2. Restart services: docker compose restart\n"
-            f"  3. Verify the application works correctly\n"
-            f"  4. (Optional) Drop old database: db.dropDatabase() on '{source_db}'"
+            "\nNext steps:\n"
+            "  1. Update MONGO_DB_NAME=%s in .env\n"
+            "  2. Restart services: docker compose restart\n"
+            "  3. Verify the application works correctly\n"
+            "  4. (Optional) Drop old database: db.dropDatabase() on '%s'",
+            target_db,
+            source_db,
         )
 
     return stats
@@ -2383,7 +2389,7 @@ if __name__ == "__main__":
             dry_run=not args.execute,
             allow_missing_artifacts=args.allow_missing_artifacts,
         )
-        logger.info(f"Migration run complete: {stats}")
+        logger.info("Migration run complete: %s", stats)
     elif args.command == "prepare-run-scope":
         client = _get_mongo_client()
         try:
@@ -2394,56 +2400,56 @@ if __name__ == "__main__":
             )
         finally:
             client.close()
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "fix-invalid-fidelity":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_fix_invalid_fidelity(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "remove-best-data":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_remove_best_data(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "rename-database":
         stats = migrate_rename_database(
             source_db=args.source_db,
             target_db=args.target_db,
             dry_run=not args.execute,
         )
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "slim-execution-history":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_slim_execution_history(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "remove-node-edge-info":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_remove_node_edge_info(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "remove-coupling-from-qubit":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_remove_coupling_from_qubit(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "backfill-user-id":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_backfill_user_id(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "metric-notes-to-target-notes":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_metric_notes_to_target_notes(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "metric-notes-to-latest-cooldown-target-notes":
         from qdash.dbmodel.initialize import initialize
 
@@ -2452,25 +2458,25 @@ if __name__ == "__main__":
             dry_run=not args.execute,
             delete_source=args.delete_source,
         )
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "legacy-target-notes-to-comments":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_legacy_target_notes_to_comments(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "backfill-forum-thread-numbers":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_backfill_forum_thread_numbers(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "migrate-forum-status":
         from qdash.dbmodel.initialize import initialize
 
         initialize()
         stats = migrate_forum_status(dry_run=not args.execute)
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     elif args.command == "project-scoped-calibration":
         from qdash.dbmodel.project_calibration_migration import run_from_environment
 
@@ -2478,6 +2484,6 @@ if __name__ == "__main__":
             dry_run=not args.execute,
             allow_missing_artifacts=args.allow_missing_artifacts,
         )
-        logger.info(f"Migration complete: {stats}")
+        logger.info("Migration complete: %s", stats)
     else:
         parser.print_help()

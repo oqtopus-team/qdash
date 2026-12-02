@@ -163,9 +163,9 @@ class FlowScheduleService:
         try:
             async with get_client() as prefect_client:
                 await prefect_client.read_deployment(flow.deployment_id)
-                logger.info(f"Verified deployment {flow.deployment_id} exists in Prefect")
+                logger.info("Verified deployment %s exists in Prefect", flow.deployment_id)
         except Exception as e:
-            logger.exception(f"Deployment {flow.deployment_id} not found in Prefect")
+            logger.exception("Deployment %s not found in Prefect", flow.deployment_id)
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -186,7 +186,7 @@ class FlowScheduleService:
         if "tags" not in parameters and flow.tags:
             parameters["tags"] = flow.tags
 
-        logger.info(f"Scheduling flow '{name}' with parameters: {parameters}")
+        logger.info("Scheduling flow '%s' with parameters: %s", name, parameters)
 
         if request.cron is not None and request.cron != "":
             return await self._schedule_cron(name, request, flow.deployment_id, parameters)
@@ -237,7 +237,7 @@ class FlowScheduleService:
                     deployment = await client.read_deployment(flow.deployment_id)
                     all_schedules.extend(_cron_summaries(deployment, flow))
                 except Exception as e:
-                    logger.warning(f"Failed to read deployment schedule for {flow.name}: {e}")
+                    logger.warning("Failed to read deployment schedule for %s: %s", flow.name, e)
 
                 # Get one-time scheduled runs
                 try:
@@ -259,7 +259,7 @@ class FlowScheduleService:
 
                     all_schedules.extend(_one_time_summaries(flow_runs, now, flow))
                 except Exception as e:
-                    logger.warning(f"Failed to read scheduled flow runs for {flow.name}: {e}")
+                    logger.warning("Failed to read scheduled flow runs for %s: %s", flow.name, e)
 
         all_schedules.sort(
             key=lambda x: (
@@ -317,7 +317,7 @@ class FlowScheduleService:
                 deployment = await client.read_deployment(flow.deployment_id)
                 schedules.extend(_cron_summaries(deployment, flow))
             except Exception as e:
-                logger.warning(f"Failed to read deployment schedule: {e}")
+                logger.warning("Failed to read deployment schedule: %s", e)
 
             try:
                 state_filter = FlowRunFilterStateType(any_=[StateType.SCHEDULED])
@@ -339,7 +339,7 @@ class FlowScheduleService:
 
                 schedules.extend(_one_time_summaries(flow_runs, now, flow))
             except Exception as e:
-                logger.warning(f"Failed to read scheduled flow runs: {e}")
+                logger.warning("Failed to read scheduled flow runs: %s", e)
 
         return ListFlowSchedulesResponse(schedules=schedules)
 
@@ -395,7 +395,7 @@ class FlowScheduleService:
                         active=request.active,
                     )
 
-                logger.info(f"Updated schedule: {schedule_id}")
+                logger.info("Updated schedule: %s", schedule_id)
                 return UpdateScheduleResponse(
                     message="Schedule updated successfully",
                     schedule_id=schedule_id,
@@ -439,7 +439,7 @@ class FlowScheduleService:
             if resolved:
                 _flow, deployment_uuid, schedule = resolved
                 await client.delete_deployment_schedule(deployment_uuid, schedule.id)
-                logger.info(f"Deleted cron schedule: {schedule_id}")
+                logger.info("Deleted cron schedule: %s", schedule_id)
                 return DeleteScheduleResponse(
                     message="Cron schedule deleted successfully",
                     schedule_id=schedule_id,
@@ -455,7 +455,7 @@ class FlowScheduleService:
                     self._require_project_deployment(str(flow_run.deployment_id), project_id)
 
                 await client.delete_flow_run(flow_run_id)
-                logger.info(f"Deleted one-time schedule: {schedule_id}")
+                logger.info("Deleted one-time schedule: %s", schedule_id)
                 return DeleteScheduleResponse(
                     message="One-time schedule deleted successfully",
                     schedule_id=schedule_id,
@@ -514,7 +514,7 @@ class FlowScheduleService:
                 deployment_uuid = uuid.UUID(flow.deployment_id)
                 schedules = await client.read_deployment_schedules(deployment_uuid)
             except Exception as e:
-                logger.debug(f"Failed to read schedules for flow '{flow.name}': {e}")
+                logger.debug("Failed to read schedules for flow '%s': %s", flow.name, e)
                 continue
 
             for schedule in schedules:
@@ -544,7 +544,7 @@ class FlowScheduleService:
                     "parameters": parameters,
                 },
             )
-            logger.info(f"Set cron schedule for flow '{name}': {request.cron}")
+            logger.info("Set cron schedule for flow '%s': %s", name, request.cron)
 
             next_run: datetime | None = None
             try:
@@ -552,7 +552,7 @@ class FlowScheduleService:
                 cron_iter = croniter(request.cron or "", current_time)
                 next_run = cron_iter.get_next(datetime)
             except Exception as e:
-                logger.warning(f"Failed to calculate next run time: {e}")
+                logger.warning("Failed to calculate next run time: %s", e)
 
             return ScheduleFlowResponse(
                 schedule_id=data.get("schedule_id") or deployment_id,
@@ -566,7 +566,7 @@ class FlowScheduleService:
 
         except httpx.HTTPStatusError as e:
             error_detail = e.response.text if hasattr(e.response, "text") else str(e)
-            logger.exception(f"Failed to set cron schedule: {error_detail}")
+            logger.exception("Failed to set cron schedule: %s", error_detail)
             raise HTTPException(
                 status_code=e.response.status_code if hasattr(e, "response") else 500,
                 detail=f"Failed to set cron schedule: {error_detail}",
@@ -595,7 +595,7 @@ class FlowScheduleService:
                 },
             )
             flow_run_id = data["flow_run_id"]
-            logger.info(f"Created one-time schedule for flow '{name}': {request.scheduled_time}")
+            logger.info("Created one-time schedule for flow '%s': %s", name, request.scheduled_time)
 
             return ScheduleFlowResponse(
                 schedule_id=flow_run_id,
@@ -609,7 +609,7 @@ class FlowScheduleService:
 
         except httpx.HTTPStatusError as e:
             error_detail = e.response.text if hasattr(e.response, "text") else str(e)
-            logger.exception(f"Failed to create one-time schedule: {error_detail}")
+            logger.exception("Failed to create one-time schedule: %s", error_detail)
             raise HTTPException(
                 status_code=e.response.status_code if hasattr(e, "response") else 500,
                 detail=f"Failed to create one-time schedule: {error_detail}",
@@ -685,11 +685,11 @@ class FlowScheduleService:
                     if attempt < max_retries - 1:
                         wait_time = 2**attempt
                         logger.warning(
-                            f"Attempt {attempt + 1} failed, retrying in {wait_time}s: {e}"
+                            "Attempt %s failed, retrying in %ss: %s", attempt + 1, wait_time, e
                         )
                         await asyncio.sleep(wait_time)
                     else:
-                        logger.exception(f"All {max_retries} attempts failed")
+                        logger.exception("All %s attempts failed", max_retries)
                 else:
                     result: dict[str, Any] = response.json()
                     return result

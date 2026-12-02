@@ -251,7 +251,7 @@ class CRScheduler:
                     self._topology = load_topology(chip.topology_id)
                 except FileNotFoundError:
                     logger.warning(
-                        f"Topology {chip.topology_id} not found, falling back to design-based"
+                        "Topology %s not found, falling back to design-based", chip.topology_id
                     )
         return self._topology
 
@@ -371,7 +371,9 @@ class CRScheduler:
         )
 
         logger.info(
-            f"Generating CR schedule (plugin mode) for chip_id={self.chip_id}, username={self.username}"
+            "Generating CR schedule (plugin mode) for chip_id=%s, username=%s",
+            self.chip_id,
+            self.username,
         )
 
         # Load chip metadata and qubit data from individual documents (scalable)
@@ -411,7 +413,7 @@ class CRScheduler:
 
         # Get all coupling pairs from individual documents
         all_pairs = self._get_two_qubit_pair_list()
-        logger.info(f"Starting with {len(all_pairs)} coupling pairs")
+        logger.info("Starting with %s coupling pairs", len(all_pairs))
 
         # Apply filters sequentially
         filtered_pairs = all_pairs
@@ -421,7 +423,11 @@ class CRScheduler:
             stats = filter_obj.get_stats()
             filter_stats.append(stats)
             logger.info(
-                f"  Filter {i} ({stats['filter_name']}): {stats['input_pairs']} → {stats['output_pairs']}"
+                "  Filter %s (%s): %s → %s",
+                i,
+                stats["filter_name"],
+                stats["input_pairs"],
+                stats["output_pairs"],
             )
 
         # Whatever the filters, a pair runs only when both qubits are wired MUX
@@ -438,8 +444,8 @@ class CRScheduler:
         ]
         if pairs_before_mux_filter != len(filtered_pairs):
             logger.warning(
-                f"Filtered out {pairs_before_mux_filter - len(filtered_pairs)} pairs "
-                f"with qubits missing from MUX configuration"
+                "Filtered out %s pairs with qubits missing from MUX configuration",
+                pairs_before_mux_filter - len(filtered_pairs),
             )
 
         if len(filtered_pairs) == 0:
@@ -472,9 +478,13 @@ class CRScheduler:
         fast, slow = split_fast_slow_pairs(filtered_pairs, qid_to_mux)
 
         logger.info(
-            f"Generated schedule: {sum(len(g) for g in parallel_groups)} pairs in {len(parallel_groups)} groups"
+            "Generated schedule: %s pairs in %s groups",
+            sum(len(g) for g in parallel_groups),
+            len(parallel_groups),
         )
-        logger.info(f"  Fast pairs (intra-MUX): {len(fast)}, Slow pairs (inter-MUX): {len(slow)}")
+        logger.info(
+            "  Fast pairs (intra-MUX): %s, Slow pairs (inter-MUX): %s", len(fast), len(slow)
+        )
 
         # Build result metadata
         metadata = {
@@ -556,8 +566,11 @@ class CRScheduler:
         )
         parallel_groups = convert_to_parallel_groups(grouped)
         logger.info(
-            f"Scheduled {len(cr_pairs)} selected pairs in {len(parallel_groups)} groups "
-            f"(fast={len(fast)}, slow={len(slow)})"
+            "Scheduled %s selected pairs in %s groups (fast=%s, slow=%s)",
+            len(cr_pairs),
+            len(parallel_groups),
+            len(fast),
+            len(slow),
         )
         metadata = {
             "total_pairs": len(cr_pairs),
@@ -633,19 +646,23 @@ class CRScheduler:
             ```
 
         """
-        logger.info(f"Generating CR schedule for chip_id={self.chip_id}, username={self.username}")
-        logger.info(f"  max_parallel_ops={max_parallel_ops}, inverse={inverse}")
+        logger.info(
+            "Generating CR schedule for chip_id=%s, username=%s", self.chip_id, self.username
+        )
+        logger.info("  max_parallel_ops=%s, inverse=%s", max_parallel_ops, inverse)
         if candidate_qubits is not None:
             logger.info(
-                f"  Using {len(candidate_qubits)} candidate qubits from stage1: {candidate_qubits}"
+                "  Using %s candidate qubits from stage1: %s",
+                len(candidate_qubits),
+                candidate_qubits,
             )
 
         # Load qubit data from individual documents (scalable)
         qubit_models = self._load_qubit_models()
         qubit_frequency = extract_qubit_frequency(qubit_models)
 
-        logger.debug(f"  Total qubits in chip: {len(qubit_models)}")
-        logger.debug(f"  Qubits with frequency data: {len(qubit_frequency)}")
+        logger.debug("  Total qubits in chip: %s", len(qubit_models))
+        logger.debug("  Qubits with frequency data: %s", len(qubit_frequency))
 
         # Get all coupling pairs from individual documents
         all_pairs = self._get_two_qubit_pair_list()
@@ -665,7 +682,9 @@ class CRScheduler:
                 and qubits[1] in candidate_set
             ]
             logger.info(
-                f"Filtered to {len(all_pairs)} pairs using {len(candidate_qubits)} candidate qubits"
+                "Filtered to %s pairs using %s candidate qubits",
+                len(all_pairs),
+                len(candidate_qubits),
             )
 
         # Filter by frequency directionality
@@ -675,12 +694,13 @@ class CRScheduler:
 
         if topology_directions is not None:
             direction_method = "topology"
-            logger.info(f"Using topology-based direction (inverse={inverse})")
+            logger.info("Using topology-based direction (inverse=%s)", inverse)
             cr_pairs = [p for p in all_pairs if p in topology_directions]
         elif use_design_based:
             direction_method = "design_based"
             logger.info(
-                f"Using design-based frequency directionality (checkerboard pattern, inverse={inverse})"
+                "Using design-based frequency directionality (checkerboard pattern, inverse=%s)",
+                inverse,
             )
             if inverse:
                 cr_pairs = [
@@ -722,7 +742,9 @@ class CRScheduler:
                     and qubit_frequency[qubits[0]] < qubit_frequency[qubits[1]]
                 ]
 
-        logger.info(f"Filtering: {len(all_pairs)} total → {len(cr_pairs)} with freq directionality")
+        logger.info(
+            "Filtering: %s total → %s with freq directionality", len(all_pairs), len(cr_pairs)
+        )
 
         if len(cr_pairs) == 0:
             msg = "No valid CR pairs after filtering"
@@ -745,8 +767,8 @@ class CRScheduler:
         ]
         if pairs_before_mux_filter != len(cr_pairs):
             logger.warning(
-                f"Filtered out {pairs_before_mux_filter - len(cr_pairs)} pairs "
-                f"with qubits missing from MUX configuration"
+                "Filtered out %s pairs with qubits missing from MUX configuration",
+                pairs_before_mux_filter - len(cr_pairs),
             )
 
         if len(cr_pairs) == 0:
@@ -767,9 +789,13 @@ class CRScheduler:
         parallel_groups = convert_to_parallel_groups(grouped)
 
         logger.info(
-            f"Generated schedule: {sum(len(g) for g in parallel_groups)} pairs in {len(parallel_groups)} groups"
+            "Generated schedule: %s pairs in %s groups",
+            sum(len(g) for g in parallel_groups),
+            len(parallel_groups),
         )
-        logger.info(f"  Fast pairs (intra-MUX): {len(fast)}, Slow pairs (inter-MUX): {len(slow)}")
+        logger.info(
+            "  Fast pairs (intra-MUX): %s, Slow pairs (inter-MUX): %s", len(fast), len(slow)
+        )
 
         # Build result
         metadata = {

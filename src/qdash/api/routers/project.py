@@ -50,7 +50,7 @@ def create_project(
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> ProjectResponse:
     """Create a new project with the current user as owner."""
-    logger.debug(f"Creating project '{project_data.name}' for user {current_user.username}")
+    logger.debug("Creating project '%s' for user %s", project_data.name, current_user.username)
 
     if current_user.system_role != SystemRole.ADMIN:
         raise HTTPException(
@@ -78,7 +78,7 @@ def list_projects(
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> ProjectListResponse:
     """List all projects the user has access to."""
-    logger.debug(f"Listing projects for user {current_user.username}")
+    logger.debug("Listing projects for user %s", current_user.username)
 
     projects = service.list_projects(current_user.username)
 
@@ -134,7 +134,7 @@ def delete_project(
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> None:
     """Delete a project. Owner only."""
-    logger.warning(f"Deleting project {ctx.project_id} by user {ctx.user.username}")
+    logger.warning("Deleting project %s by user %s", ctx.project_id, ctx.user.username)
     service.delete_project(ctx.project_id, ctx.project)
 
 

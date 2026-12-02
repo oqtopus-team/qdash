@@ -276,13 +276,15 @@ class ProvenanceRecorder:
             )
 
             logger.debug(
-                f"Recorded provenance for task {task.name} "
-                f"(inputs: {len(input_entity_ids)}, outputs: {len(task.output_parameters)})"
+                "Recorded provenance for task %s (inputs: %s, outputs: %s)",
+                task.name,
+                len(input_entity_ids),
+                len(task.output_parameters),
             )
 
         except Exception:
             # Log error but don't fail the task
-            logger.exception(f"Failed to record provenance for task {task.name}")
+            logger.exception("Failed to record provenance for task %s", task.name)
 
     def _record_input_usage(
         self,
@@ -504,7 +506,7 @@ class ProvenanceRecorder:
         )
 
         if not tasks:
-            logger.warning(f"No tasks found for execution {execution_id}")
+            logger.warning("No tasks found for execution %s", execution_id)
             return 0
 
         chip_id = tasks[0].chip_id if tasks else ""
@@ -565,6 +567,6 @@ class ProvenanceRecorder:
                 relations_created += 1
 
         logger.info(
-            f"Inferred {relations_created} provenance relations for execution {execution_id}"
+            "Inferred %s provenance relations for execution %s", relations_created, execution_id
         )
         return relations_created

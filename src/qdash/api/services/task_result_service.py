@@ -437,8 +437,10 @@ class TaskResultService:
                 timeseries_by_qid[qid] = []
             if parameter not in task_result.output_parameters:
                 logger.warning(
-                    f"Parameter '{parameter}' not found in output_parameters for task_result "
-                    f"(qid={qid}, start_at={task_result.start_at}), skipping"
+                    "Parameter '%s' not found in output_parameters for task_result (qid=%s, start_at=%s), skipping",
+                    parameter,
+                    qid,
+                    task_result.start_at,
                 )
                 continue
             param_data = task_result.output_parameters[parameter]

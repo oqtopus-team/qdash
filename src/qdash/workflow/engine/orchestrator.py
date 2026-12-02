@@ -229,7 +229,7 @@ class CalibOrchestrator:
             raise
 
         self._initialized = True
-        logger.info(f"Session initialized: execution_id={config.execution_id}")
+        logger.info("Session initialized: execution_id=%s", config.execution_id)
 
     def _create_directories(self) -> None:
         """Create the calibration directory structure."""
@@ -369,11 +369,12 @@ class CalibOrchestrator:
                         )
                     else:
                         logger.warning(
-                            f"Chip '{config.chip_id}' not found in project '{config.project_id}', "
-                            "skipping history update"
+                            "Chip '%s' not found in project '%s', skipping history update",
+                            config.chip_id,
+                            config.project_id,
                         )
                 except Exception as e:
-                    logger.warning(f"Failed to update chip history: {e}")
+                    logger.warning("Failed to update chip history: %s", e)
 
         # Export calibration note to file if requested
         if export_note_to_file:
@@ -403,9 +404,9 @@ class CalibOrchestrator:
                 note_path = Path(f"{config.calib_data_path}/calib_note/{self.task_context.id}.json")
                 note_path.parent.mkdir(parents=True, exist_ok=True)
                 note_path.write_text(json.dumps(latest_note.note, indent=2, ensure_ascii=False))
-                logger.info(f"Exported calibration note to {note_path}")
+                logger.info("Exported calibration note to %s", note_path)
             else:
-                logger.warning(f"No calibration note found for task_id={self.task_context.id}")
+                logger.warning("No calibration note found for task_id=%s", self.task_context.id)
         except Exception:
             logger.exception("Failed to export calibration note")
 

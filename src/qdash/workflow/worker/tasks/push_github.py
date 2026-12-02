@@ -41,9 +41,9 @@ def _sync_local_repo(
         repo = Repo(str(local_repo_path))
         repo.remotes.origin.fetch()
         repo.git.reset("--hard", f"origin/{branch}")
-        logger.info(f"Synced local qubex-config repo to origin/{branch}")
+        logger.info("Synced local qubex-config repo to origin/%s", branch)
     except (GitCommandError, InvalidGitRepositoryError) as e:
-        logger.warning(f"Failed to sync local qubex-config repo: {e}")
+        logger.warning("Failed to sync local qubex-config repo: %s", e)
     except Exception:
         logger.exception("Unexpected error during local repo sync")
 
@@ -189,7 +189,7 @@ def push_github_batch(
         added_files = []
         for source_path, repo_subpath in files:
             if not Path(source_path).exists():
-                logger.warning(f"Source file not found, skipping: {source_path}")
+                logger.warning("Source file not found, skipping: %s", source_path)
                 continue
 
             target_file_path = Path(temp_dir) / repo_subpath
@@ -215,7 +215,7 @@ def push_github_batch(
 
     else:
         if commit_sha != NO_CHANGES:
-            logger.info(f"Pushed {len(added_files)} files in single commit")
+            logger.info("Pushed %s files in single commit", len(added_files))
         return commit_sha
 
     finally:

@@ -282,13 +282,15 @@ class CustomOneQubit(_OneQubitStep):
         logger = get_run_logger()
 
         if not self.tasks:
-            logger.warning(f"[{self.name}] No tasks specified, skipping")
+            logger.warning("[%s] No tasks specified, skipping", self.name)
             return ctx
 
         plan = self.step_calls(session)
         logger.info(
-            f"[{self.name}] Starting with {len(self.tasks)} calls: "
-            f"{[call.resolved_call_id for call in self.tasks]}"
+            "[%s] Starting with %s calls: %s",
+            self.name,
+            len(self.tasks),
+            [call.resolved_call_id for call in self.tasks],
         )
 
         has_previous_selection = bool(ctx.filters) or ctx.get_latest_one_qubit_result() is not None
@@ -326,8 +328,10 @@ class CustomOneQubit(_OneQubitStep):
         ctx.record_step_result(self.resolved_step_id, result)
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{len(result.successful_qids())}/{len(result.qubits)} successful"
+            "[%s] Completed. %s/%s successful",
+            self.name,
+            len(result.successful_qids()),
+            len(result.qubits),
         )
         return ctx
 
@@ -398,8 +402,10 @@ class OneQubitCheck(_OneQubitStep):
         plan = self.step_calls(session)
 
         logger.info(
-            f"[{self.name}] Starting with execution_mode={self.execution_mode}, "
-            f"{len(plan.calls)} calls"
+            "[%s] Starting with execution_mode=%s, %s calls",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
         )
 
         from qdash.workflow.service.targets import MuxTargets
@@ -429,8 +435,10 @@ class OneQubitCheck(_OneQubitStep):
         ctx.record_step_result(self.resolved_step_id, result)
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{len(result.successful_qids())}/{len(result.qubits)} successful"
+            "[%s] Completed. %s/%s successful",
+            self.name,
+            len(result.successful_qids()),
+            len(result.qubits),
         )
         return ctx
 
@@ -509,8 +517,11 @@ class OneQubitFineTune(_OneQubitStep):
         )
 
         logger.info(
-            f"[{self.name}] Starting with execution_mode={self.execution_mode}, "
-            f"{len(plan.calls)} calls, {len(qids)} qubits"
+            "[%s] Starting with execution_mode=%s, %s calls, %s qubits",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
+            len(qids),
         )
 
         if self._rounds is not None:
@@ -519,13 +530,15 @@ class OneQubitFineTune(_OneQubitStep):
             ctx.one_qubit_fine_tune = result
             ctx.record_step_result(self.resolved_step_id, result)
             logger.info(
-                f"[{self.name}] Completed. "
-                f"{len(result.successful_qids())}/{len(result.qubits)} successful"
+                "[%s] Completed. %s/%s successful",
+                self.name,
+                len(result.successful_qids()),
+                len(result.qubits),
             )
             return ctx
 
         if not qids:
-            logger.warning(f"[{self.name}] No candidate qubits, skipping")
+            logger.warning("[%s] No candidate qubits, skipping", self.name)
             ctx.one_qubit_fine_tune = OneQubitResult(step_id=self.resolved_step_id)
             ctx.record_step_result(self.resolved_step_id, ctx.one_qubit_fine_tune)
             return ctx
@@ -537,8 +550,10 @@ class OneQubitFineTune(_OneQubitStep):
         ctx.record_step_result(self.resolved_step_id, result)
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{len(result.successful_qids())}/{len(result.qubits)} successful"
+            "[%s] Completed. %s/%s successful",
+            self.name,
+            len(result.successful_qids()),
+            len(result.qubits),
         )
         return ctx
 

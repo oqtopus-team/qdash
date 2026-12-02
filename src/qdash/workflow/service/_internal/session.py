@@ -824,7 +824,7 @@ class ExecutionRuntime:
 
         # Persist to database immediately
         service.save()
-        logger.info(f"Recorded stage result for '{stage_name}'")
+        logger.info("Recorded stage result for '%s'", stage_name)
 
     def get_stage_result(self, stage_name: str) -> dict[str, Any] | None:
         """Get the recorded result of a previous calibration stage.
@@ -945,9 +945,11 @@ class ExecutionRuntime:
                 count = finalize(repo, project_id, self.execution_id)
                 if count > 0:
                     logger.warning(
-                        f"[attempt {attempt + 1}/{len(retry_delays)}] "
-                        f"{finalized.format(count=count)} "
-                        f"for execution {self.execution_id}"
+                        "[attempt %s/%s] %s for execution %s",
+                        attempt + 1,
+                        len(retry_delays),
+                        finalized.format(count=count),
+                        self.execution_id,
                     )
                     if attempt < len(retry_delays) - 1:
                         # Wait before re-checking in case more tasks
@@ -956,11 +958,11 @@ class ExecutionRuntime:
                 else:
                     if attempt == 0:
                         logger.info(
-                            f"All tasks in terminal state for execution {self.execution_id}"
+                            "All tasks in terminal state for execution %s", self.execution_id
                         )
                     break
         except Exception as e:
-            logger.warning(f"{failure}: {e}")
+            logger.warning("%s: %s", failure, e)
 
     def _sync_backend_params_before_push(self, logger: Any) -> GitHubPushConfig:
         """Sync recent calibration results into backend YAML params prior to GitHub push.
@@ -986,7 +988,7 @@ class ExecutionRuntime:
             try:
                 push_candidate_files.update(updater_instance.update(qid, params))
             except Exception as exc:
-                logger.warning(f"Failed to sync params for qid={qid}: {exc}")
+                logger.warning("Failed to sync params for qid=%s: %s", qid, exc)
 
         configured_param_files = self.github_push_config.params_file_names
         if configured_param_files is None:
@@ -1131,7 +1133,7 @@ class ExecutionRuntime:
                 )
                 target_data.get(qid, {}).pop(stale_name, None)
         except Exception as exc:
-            logger.warning(f"Failed to merge task result calib_data before push: {exc}")
+            logger.warning("Failed to merge task result calib_data before push: %s", exc)
 
     def finish_calibration(
         self,
@@ -1225,11 +1227,12 @@ class ExecutionRuntime:
                 )
             else:
                 logger.warning(
-                    f"Chip '{self.chip_id}' not found in project '{self.project_id}', "
-                    "skipping history update"
+                    "Chip '%s' not found in project '%s', skipping history update",
+                    self.chip_id,
+                    self.project_id,
                 )
         except Exception as e:
-            logger.warning(f"Failed to update chip history: {e}")
+            logger.warning("Failed to update chip history: %s", e)
 
     def _export_calibration_note(self, logger: Any) -> None:
         """Export calibration note to a local JSON file."""
@@ -1251,9 +1254,9 @@ class ExecutionRuntime:
                 note_path = Path(f"{calib_data_path}/calib_note/{self.task_context.id}.json")
                 note_path.parent.mkdir(parents=True, exist_ok=True)
                 note_path.write_text(json.dumps(latest_note.note, indent=2, ensure_ascii=False))
-                logger.info(f"Exported calibration note to {note_path}")
+                logger.info("Exported calibration note to %s", note_path)
             else:
-                logger.warning(f"No calibration note found for task_id={self.task_context.id}")
+                logger.warning("No calibration note found for task_id=%s", self.task_context.id)
         except Exception:
             logger.exception("Failed to export calibration note")
 
@@ -1275,7 +1278,7 @@ class ExecutionRuntime:
                 if push_results:
                     service.note.github_push_results = push_results
                     service.save()
-                    logger.info(f"GitHub push completed: {push_results}")
+                    logger.info("GitHub push completed: %s", push_results)
             except Exception as e:
                 logger.exception("Failed to push to GitHub")
                 return {"error": str(e)}
@@ -1596,7 +1599,7 @@ class ExecutionRuntime:
             self._acquire_resource_scope(
                 plan_pipeline_resources(self.chip_id, targets, steps, mux_mapping=mux_mapping)
             )
-            run_logger.info(f"Starting calibration pipeline with {len(pipeline)} steps")
+            run_logger.info("Starting calibration pipeline with %s steps", len(pipeline))
 
             ctx = StepContext()
             ctx.candidate_qids = qids
@@ -1605,7 +1608,7 @@ class ExecutionRuntime:
             has_flow_name = pipeline_flow_name is not None and pipeline_flow_name != ""
 
             for i, step in enumerate(pipeline):
-                run_logger.info(f"Step {i + 1}/{len(pipeline)}: {step.name}")
+                run_logger.info("Step %s/%s: %s", i + 1, len(pipeline), step.name)
                 transform_step = step if isinstance(step, TransformStep) else None
                 transform = transform_step is not None
                 if not transform:
@@ -1648,7 +1651,7 @@ class ExecutionRuntime:
                             self.run_execution_ids.append(self.execution_id)
                         ctx = step.execute(self, targets, ctx)
                 except Exception:
-                    run_logger.exception(f"Step {step.name} failed")
+                    run_logger.exception("Step %s failed", step.name)
                     raise
 
             run_logger.info("Pipeline completed successfully")
