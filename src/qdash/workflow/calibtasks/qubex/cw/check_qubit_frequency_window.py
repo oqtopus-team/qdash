@@ -125,7 +125,8 @@ class CheckQubitFrequencyWindow(QubexTask):
             default=DEFAULT_MIN_WINDOW_GHZ,
             description=(
                 "Width of the narrowed frequency window in GHz centered on the detected "
-                "qubit response (default 0.6 GHz, covering both f01 and f02/2)."
+                "qubit response (default 1.2 GHz, covering f01 and f02/2 with enough "
+                "off-resonant background for robust peak detection)."
             ),
         ),
     }

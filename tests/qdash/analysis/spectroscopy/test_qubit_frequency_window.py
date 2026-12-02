@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.analysis.spectroscopy import (
+    DEFAULT_MIN_WINDOW_GHZ,
     create_qubit_frequency_window_figure,
     estimate_qubit_frequency_window,
 )
@@ -45,6 +46,23 @@ def test_prefers_lowest_responsive_power_and_enforces_min_window() -> None:
     assert result.window_max - result.window_min >= 0.6 - 1e-6
     assert result.window_min < 7.85 < result.window_max
     assert result.window_max - result.window_min < 1.0
+
+
+def test_default_min_window_keeps_background_around_f01_and_f02_half() -> None:
+    rows = np.vstack(
+        [
+            _noise(13),
+            _noise(14) + _lorentzian(7.85, 1.4, 0.03),
+            _noise(15) + _lorentzian(7.85, 2.8, 0.40),
+        ]
+    )
+
+    result = estimate_qubit_frequency_window(FREQUENCIES, POWERS, rows, margin_ghz=0.0)
+
+    assert pytest.approx(1.2) == DEFAULT_MIN_WINDOW_GHZ
+    assert result.window_min is not None and result.window_max is not None
+    assert result.window_max - result.window_min == pytest.approx(DEFAULT_MIN_WINDOW_GHZ, abs=1e-6)
+    assert result.window_min < 7.85 < result.window_max
 
 
 def test_dominant_cluster_ignores_distant_weaker_crosstalk() -> None:

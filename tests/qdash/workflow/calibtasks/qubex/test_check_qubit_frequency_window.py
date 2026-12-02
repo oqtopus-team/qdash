@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pytest
 
+from qdash.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
 from qdash.common.config.backend import get_tasks
 from qdash.datamodel.task import InputParameterModel
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_frequency_window import (
@@ -130,7 +131,7 @@ def test_window_task_resolves_coarse_range_and_publishes_narrowed_bounds(monkeyp
     center = float(center_val)
     assert center == pytest.approx(8.15, abs=0.02)
     assert win_min < 8.15 < win_max
-    assert win_max - win_min == pytest.approx(0.6, abs=1e-6)
+    assert win_max - win_min == pytest.approx(DEFAULT_MIN_WINDOW_GHZ, abs=1e-6)
 
 
 def test_window_task_returns_validation_error_when_no_signal(monkeypatch) -> None:

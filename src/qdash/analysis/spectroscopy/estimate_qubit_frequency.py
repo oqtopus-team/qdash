@@ -125,13 +125,62 @@ class QubitFrequencyResult:
 
 RETRY_TRIM_MAX_ROWS = 2
 
+PHASE_LIKE_TOLERANCE = 1e-6
+"""Slack above pi (rad) still treated as wrapped phase data."""
+
+MIN_PHASE_ROBUST_SIGMA = 0.25
+"""Floor (rad) for the robust phase scale so pure-noise images do not over-binarize."""
+
+MARKED_FIGURE_COLORBAR_TITLE = "Abs. phase shift (rad)"
+
+
+def is_wrapped_phase(zs: npt.NDArray[np.float64]) -> bool:
+    """Return whether ``zs`` looks like phase data wrapped into ``[-pi, pi]``."""
+    return zs.size > 0 and float(np.max(np.abs(zs))) <= np.pi + PHASE_LIKE_TOLERANCE
+
+
+def recenter_phase_rows(
+    zs: npt.NDArray[np.float64], bg_col_fraction: float = 0.25
+) -> npt.NDArray[np.float64]:
+    """Circularly shift each power row so its off-resonant background sits at 0 rad.
+
+    qubex subtracts each row's median phase. When a narrow frequency window is
+    mostly covered by power-broadened peaks, that median lands on the peak and
+    inverts the row's background. The quietest columns of the lower-power rows
+    are a better background reference, so each row is re-centered on the
+    circular mean of those columns instead.
+
+    Data that is not wrapped phase, or has fewer than four columns, is returned
+    as an unchanged copy.
+
+    Args:
+        zs: 2D phase image of shape ``(n_powers, n_freqs)`` in rad.
+        bg_col_fraction: Fraction of frequency columns used as background.
+
+    Returns:
+        A new array with each row re-centered and wrapped into ``[-pi, pi]``.
+    """
+    zs = np.asarray(zs, dtype=np.float64)
+    n_rows, n_cols = zs.shape
+    if n_cols < 4 or not is_wrapped_phase(zs):
+        return zs.copy()
+
+    ref_rows = max(1, (3 * n_rows) // 4)
+    col_activity = np.median(np.abs(zs[:ref_rows]), axis=0)
+    k = min(n_cols, max(3, round(n_cols * bg_col_fraction)))
+    bg_cols = np.argsort(col_activity, kind="stable")[:k]
+
+    offsets = np.angle(np.mean(np.exp(1j * zs[:, bg_cols]), axis=1))
+    aligned: npt.NDArray[np.float64] = np.angle(np.exp(1j * (zs - offsets[:, np.newaxis])))
+    return aligned
+
 
 class QubitResponse:
     """Analyzes qubit spectroscopy data to extract frequency information.
 
     This class processes 2D power-frequency spectroscopy data to identify
     the qubit transition frequencies (f01 and f12) by:
-    1. Standardizing and binarizing the data
+    1. Re-centering wrapped phase rows, then standardizing and binarizing the data
     2. Labeling connected regions
     3. Finding peaks that extend from the bottom (high power)
     4. Identifying f01 as the tallest peak
@@ -155,6 +204,8 @@ class QubitResponse:
         )
 
         self._validate_input()
+        # Peak selection and moments read self.zs, so they see the re-centered phase too.
+        self.zs = recenter_phase_rows(self.zs)
 
     def compute_representative_y(self, target_label: int) -> int:
         """Find the y-row that represents the labelled peak (used for repr_db)."""
@@ -355,11 +406,27 @@ class QubitResponse:
 
     @staticmethod
     def standardize(zs: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-        """Standardize the data to zero mean and unit variance."""
-        std = zs.std()
+        """Standardize the data into background-relative sigma units.
+
+        Non-phase data uses the global mean and standard deviation. For wrapped
+        phase, a peak covering a large share of a narrow window inflates the
+        global std until ``+3 sigma`` exceeds pi, so the scale is capped by a
+        robust (MAD-based) sigma around the median. The robust sigma is floored
+        at ``MIN_PHASE_ROBUST_SIGMA`` and never exceeds the global std, so weak
+        signals keep at least the sensitivity of the plain z-score.
+        """
+        std = float(zs.std())
         if std < 1e-12:
             raise ValueError("degenerate std")
-        result: npt.NDArray[np.float64] = (zs - zs.mean()) / std
+        center = float(zs.mean())
+        scale = std
+        if is_wrapped_phase(zs):
+            med = float(np.median(zs))
+            robust_sigma = 1.4826 * float(np.median(np.abs(zs - med)))
+            robust_scale = max(robust_sigma, MIN_PHASE_ROBUST_SIGMA)
+            if robust_scale < std:
+                center, scale = med, robust_scale
+        result: npt.NDArray[np.float64] = (zs - center) / scale
         return result
 
     @staticmethod
@@ -497,6 +564,10 @@ def create_marked_figure(
 ) -> go.Figure:
     """Create a copy of the figure with frequency markers added.
 
+    When the heatmap holds wrapped phase, the copy shows the absolute
+    re-centered phase shift in ``[0, pi]`` so the dispersive shift does not
+    render as a phase-wrap checkerboard. The input figure is never modified.
+
     Args:
         fig: Original plotly figure containing the spectroscopy data.
         result: QubitFrequencyResult containing detected frequencies.
@@ -509,6 +580,7 @@ def create_marked_figure(
     import plotly.graph_objects as pgo
 
     marked_fig = pgo.Figure(fig)
+    _show_abs_phase_shift(marked_fig)
 
     if result.f01 is not None:
         marked_fig.add_vline(
@@ -536,6 +608,23 @@ def create_marked_figure(
         )
 
     return marked_fig
+
+
+def _show_abs_phase_shift(fig: go.Figure) -> None:
+    """Replace a wrapped-phase heatmap in ``fig`` with its absolute re-centered shift."""
+    if not fig.data or fig.data[0].type != "heatmap" or fig.data[0].z is None:
+        return
+    trace = fig.data[0]
+    try:
+        zs = np.asarray(trace.z, dtype=np.float64)
+    except (TypeError, ValueError):
+        return
+    if zs.ndim != 2 or zs.shape[1] == 0 or not np.all(np.isfinite(zs)):
+        return
+    if not is_wrapped_phase(zs):
+        return
+    trace.z = np.abs(recenter_phase_rows(zs))
+    trace.update(colorbar_title_text=MARKED_FIGURE_COLORBAR_TITLE)
 
 
 def estimate_and_mark_figure(
