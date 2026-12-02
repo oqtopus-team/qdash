@@ -21,7 +21,6 @@ router = APIRouter()
 
 @router.post(
     "/device-topology",
-    response_model=Device,
     summary="Get the device topology",
     description="Get the device topology.",
     operation_id="getDeviceTopology",

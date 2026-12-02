@@ -1751,13 +1751,16 @@ class TestAbortClassification:
 
     def test_cancelled_run_as_cause_is_recognised(self):
         """A CancelledRun attached as __cause__ of a RuntimeError is still a cancellation."""
-        try:
+
+        def raise_wrapped() -> None:
             try:
                 raise CancelledRun("cancelled")
             except CancelledRun as cause:
                 raise RuntimeError("wrapped") from cause
-        except RuntimeError as exc:
-            assert _is_cancellation(exc) is True
+
+        with pytest.raises(RuntimeError) as excinfo:
+            raise_wrapped()
+        assert _is_cancellation(excinfo.value) is True
 
     def test_cancelled_run_nested_in_exception_group_is_recognised(self):
         """A CancelledRun nested in an ExceptionGroup alongside a ValueError is still recognised."""
@@ -1770,24 +1773,30 @@ class TestAbortClassification:
         This matches Prefect's async path, which raises
         ``TerminationSignal(...) from exc``.
         """
-        try:
+
+        def raise_termination() -> None:
             try:
                 raise RuntimeError("original")
             except RuntimeError as cause:
                 raise TerminationSignal("SIGTERM") from cause
-        except TerminationSignal as exc:
-            assert _is_external_termination(exc) is True
+
+        with pytest.raises(TerminationSignal) as excinfo:
+            raise_termination()
+        assert _is_external_termination(excinfo.value) is True
 
     def test_context_is_not_followed(self):
         """__context__ is not followed: a real failure while handling a cancellation is not mistaken for one."""
-        try:
+
+        def raise_while_handling() -> None:
             try:
                 raise CancelledRun("cancelled")
             except CancelledRun:
                 raise RuntimeError("real failure") from None
-        except RuntimeError as exc:
-            assert exc.__context__ is not None
-            assert _is_cancellation(exc) is False
+
+        with pytest.raises(RuntimeError, match="real failure") as excinfo:
+            raise_while_handling()
+        assert excinfo.value.__context__ is not None
+        assert _is_cancellation(excinfo.value) is False
 
     def test_self_referencing_cause_does_not_hang(self):
         """A self-referencing __cause__ does not hang the exception chain walk."""

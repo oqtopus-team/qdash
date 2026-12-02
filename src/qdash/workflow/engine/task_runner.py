@@ -94,7 +94,7 @@ def execute_dynamic_task_by_qid_service(
 
     except Exception as e:
         logger.error(f"Failed to execute {task_name}: {e}, id: {task_context.id}")
-        raise RuntimeError(f"Task {task_name} failed: {e}")
+        raise RuntimeError(f"Task {task_name} failed: {e}") from e
 
     return execution_service, task_context
 
@@ -130,6 +130,6 @@ def execute_dynamic_task_batch_service(
 
     except Exception as e:
         logger.error(f"Failed to execute {task_name}: {e}, id: {task_context.id}")
-        raise RuntimeError(f"Task {task_name} failed: {e}")
+        raise RuntimeError(f"Task {task_name} failed: {e}") from e
 
     return execution_service, task_context

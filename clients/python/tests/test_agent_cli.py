@@ -783,7 +783,7 @@ def test_same_claim_after_a_recorded_measurement_error_does_not_run_again(
 
 
 @pytest.mark.parametrize(
-    "requested,stored",
+    ("requested", "stored"),
     [("required", None), ("required", "off"), ("off", None), ("off", "required")],
 )
 def test_start_session_rejects_changed_evaluation_mode(monkeypatch, capsys, requested, stored):

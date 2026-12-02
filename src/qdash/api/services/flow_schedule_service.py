@@ -139,7 +139,7 @@ class FlowScheduleService:
                     f"Flow '{name}' deployment not found in Prefect."
                     f" Please re-save the flow. Error: {e!s}"
                 ),
-            )
+            ) from e
 
         # Merge parameters
         parameters: dict[str, Any] = {
@@ -429,7 +429,9 @@ class FlowScheduleService:
                 raise
             except Exception as e:
                 logger.error(f"Failed to update schedule: {e}")
-                raise HTTPException(status_code=500, detail=f"Failed to update schedule: {e}")
+                raise HTTPException(
+                    status_code=500, detail=f"Failed to update schedule: {e}"
+                ) from e
 
     async def delete_schedule(
         self,
@@ -497,10 +499,10 @@ class FlowScheduleService:
             except HTTPException:
                 raise
             except ValueError:
-                raise HTTPException(status_code=400, detail="Invalid schedule_id format")
+                raise HTTPException(status_code=400, detail="Invalid schedule_id format") from None
             except Exception as e:
                 logger.error(f"Failed to delete schedule: {e}")
-                raise HTTPException(status_code=404, detail="Schedule not found")
+                raise HTTPException(status_code=404, detail="Schedule not found") from e
 
     # --- Private helpers ---
 
@@ -584,7 +586,7 @@ class FlowScheduleService:
             raise HTTPException(
                 status_code=e.response.status_code if hasattr(e, "response") else 500,
                 detail=f"Failed to set cron schedule: {error_detail}",
-            )
+            ) from e
 
     async def _schedule_one_time(
         self,
@@ -627,7 +629,7 @@ class FlowScheduleService:
             raise HTTPException(
                 status_code=e.response.status_code if hasattr(e, "response") else 500,
                 detail=f"Failed to create one-time schedule: {error_detail}",
-            )
+            ) from e
 
     @staticmethod
     def _validate_cron(cron: str | None) -> None:
@@ -640,7 +642,7 @@ class FlowScheduleService:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid cron expression '{cron}': {e!s}",
-            )
+            ) from e
 
     @staticmethod
     def _parse_scheduled_time(scheduled_time_str: str | None) -> datetime:
@@ -679,7 +681,7 @@ class FlowScheduleService:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid scheduled_time format: {e!s}",
-            )
+            ) from e
 
     @staticmethod
     async def _http_post_with_retry(

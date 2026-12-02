@@ -29,10 +29,10 @@ router = APIRouter(
 )
 
 
-@router.post("/login", response_model=TokenResponse, summary="Login user", operation_id="login")
+@router.post("/login", summary="Login user", operation_id="login")
 def login(
-    username: str = Form(),
-    password: str = Form(),
+    username: Annotated[str, Form()],
+    password: Annotated[str, Form()],
 ) -> TokenResponse:
     """Authenticate user and return access token.
 
@@ -75,7 +75,6 @@ def login(
 
 @router.post(
     "/register",
-    response_model=UserWithToken,
     summary="Register a new user (admin only)",
     operation_id="registerUser",
 )
@@ -133,7 +132,7 @@ def register_user(
     )
 
 
-@router.get("/me", response_model=User, summary="Get current user", operation_id="getCurrentUser")
+@router.get("/me", summary="Get current user", operation_id="getCurrentUser")
 def get_current_user(current_user: Annotated[User, Depends(get_current_active_user)]) -> User:
     """Get current authenticated user information.
 
@@ -212,7 +211,6 @@ def check_prefect_access(
 
 @router.patch(
     "/me",
-    response_model=User,
     summary="Update current user profile",
     operation_id="updateCurrentUserProfile",
 )
@@ -241,7 +239,6 @@ def logout() -> dict[str, str]:
 
 @router.post(
     "/change-password",
-    response_model=dict[str, str],
     summary="Change user password",
     operation_id="changePassword",
 )
@@ -272,7 +269,6 @@ def change_password(
 
 @router.post(
     "/reset-password",
-    response_model=PasswordResetResponse,
     summary="Reset user password (admin only)",
     operation_id="resetPassword",
 )

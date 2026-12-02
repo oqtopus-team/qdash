@@ -748,7 +748,7 @@ def test_model_switch_between_steps_keeps_each_records_reported_model(
     ],
 )
 def test_model_identity_accepts_identifiers_only(identity: dict[str, str]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="validation error for AgentModelIdentity"):
         AgentModelIdentity.model_validate(identity)
 
 

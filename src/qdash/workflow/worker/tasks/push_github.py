@@ -143,10 +143,11 @@ def push_github(
         return _commit_and_push(repo, commit_message, branch, sync_local, logger)
 
     except GitCommandError as e:
-        raise RuntimeError(f"Git push failed: {e.stderr}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git push failed: {e.stderr}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}")
+        raise RuntimeError(f"Push failed: {e!s}") from e
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():
@@ -209,10 +210,11 @@ def push_github_batch(
         return commit_sha
 
     except GitCommandError as e:
-        raise RuntimeError(f"Git push failed: {e.stderr}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git push failed: {e.stderr}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}")
+        raise RuntimeError(f"Push failed: {e!s}") from e
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():

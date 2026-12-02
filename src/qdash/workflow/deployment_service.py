@@ -125,7 +125,7 @@ def _parameter_openapi_schema(flow_obj: Any, deployment_name: str) -> dict[str, 
     return schema
 
 
-@app.post("/register-deployment", response_model=RegisterDeploymentResponse)
+@app.post("/register-deployment")
 async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDeploymentResponse:
     """Register a user flow as a Prefect deployment.
 
@@ -257,17 +257,17 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
 
     except FileNotFoundError as e:
         logger.error(f"File not found: {e}")
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except AttributeError as e:
         logger.error(f"Flow function not found: {e}")
         raise HTTPException(
             status_code=400, detail=f"Flow function '{request.flow_function_name}' not found"
-        )
+        ) from e
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Failed to register deployment: {type(e).__name__}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/health")
@@ -317,7 +317,7 @@ class CreateScheduledRunResponse(BaseModel):
     message: str
 
 
-@app.post("/set-schedule", response_model=SetScheduleResponse)
+@app.post("/set-schedule")
 async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
     """Set or update a cron schedule on a deployment.
 
@@ -351,7 +351,7 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 logger.error(f"Failed to read deployment {request.deployment_id}: {e}")
                 raise HTTPException(
                     status_code=404, detail=f"Deployment not found: {request.deployment_id}"
-                )
+                ) from e
 
             try:
                 existing_schedules = await client.read_deployment_schedules(deployment_id)
@@ -389,7 +389,9 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 raise
             except Exception as e:
                 logger.error(f"Failed to update deployment: {e}")
-                raise HTTPException(status_code=500, detail=f"Failed to update deployment: {e!s}")
+                raise HTTPException(
+                    status_code=500, detail=f"Failed to update deployment: {e!s}"
+                ) from e
 
             logger.info(
                 f"Set schedule on deployment {request.deployment_id}: cron={request.cron}, active={request.active}"
@@ -407,10 +409,10 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
         raise
     except Exception as e:
         logger.error(f"Failed to set schedule (unexpected error): {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}")
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}") from e
 
 
-@app.post("/create-scheduled-run", response_model=CreateScheduledRunResponse)
+@app.post("/create-scheduled-run")
 async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateScheduledRunResponse:
     """Create a one-time scheduled flow run.
 
@@ -436,7 +438,9 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
             logger.info(f"Parsed scheduled time: {scheduled_time}")
         except (TypeError, ValueError) as e:
             logger.error(f"Failed to parse scheduled time: {e}")
-            raise HTTPException(status_code=400, detail=f"Invalid scheduled_time format: {e!s}")
+            raise HTTPException(
+                status_code=400, detail=f"Invalid scheduled_time format: {e!s}"
+            ) from e
 
         async with get_client() as client:
             try:
@@ -449,7 +453,9 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
                 logger.info(f"Successfully created scheduled run {flow_run.id}")
             except Exception as e:
                 logger.error(f"Failed to create flow run: {e}")
-                raise HTTPException(status_code=500, detail=f"Failed to create flow run: {e!s}")
+                raise HTTPException(
+                    status_code=500, detail=f"Failed to create flow run: {e!s}"
+                ) from e
 
             logger.info(f"Created scheduled run {flow_run.id} for {scheduled_time}")
 
@@ -463,4 +469,4 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
         raise
     except Exception as e:
         logger.error(f"Failed to create scheduled run (unexpected error): {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}")
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}") from e

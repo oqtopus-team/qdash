@@ -145,7 +145,7 @@ class FileService:
             raise HTTPException(
                 status_code=500,
                 detail=f"{self._label.capitalize()} {stage} done, but applying it failed: {e!s}",
-            )
+            ) from e
 
     def _workspace_files(self) -> Iterator[Path]:
         """Files to push, relative to the workspace, without git internals and excluded paths."""
@@ -254,7 +254,9 @@ class FileService:
             except Exception as e:
                 shutil.rmtree(temp_dir, ignore_errors=True)
                 logger.error(f"Error creating zip file: {e}")
-                raise HTTPException(status_code=500, detail=f"Error creating zip file: {e!s}")
+                raise HTTPException(
+                    status_code=500, detail=f"Error creating zip file: {e!s}"
+                ) from e
 
     def _archive_directory(
         self, zf: zipfile.ZipFile, tree: ConfinedTree, start: tuple[str, ...]
@@ -510,7 +512,7 @@ class FileService:
             raise
         except Exception as e:
             logger.error(f"Error validating file content: {e}")
-            raise HTTPException(status_code=500, detail=f"Validation error: {e!s}")
+            raise HTTPException(status_code=500, detail=f"Validation error: {e!s}") from e
 
     def get_git_status(self) -> dict[str, Any]:
         """Get Git status of config directory.
@@ -572,7 +574,7 @@ class FileService:
             raise
         except Exception as e:
             logger.error(f"Error getting Git status: {e}")
-            raise HTTPException(status_code=500, detail=f"Error getting Git status: {e!s}")
+            raise HTTPException(status_code=500, detail=f"Error getting Git status: {e!s}") from e
 
     def git_pull_config(self) -> dict[str, Any]:
         """Pull latest config from Git repository.
@@ -650,12 +652,13 @@ class FileService:
                 )
             )
             logger.error(f"Git pull failed for {masked_url}: {error_msg}")
-            raise HTTPException(status_code=500, detail=f"Git pull failed: {error_msg}")
+            # Drop the raw GitCommandError: its message can carry the credentialed URL.
+            raise HTTPException(status_code=500, detail=f"Git pull failed: {error_msg}") from None
         except HTTPException:
             raise
         except Exception as e:
             logger.error(f"Error pulling from Git: {e}")
-            raise HTTPException(status_code=500, detail=f"Error pulling from Git: {e!s}")
+            raise HTTPException(status_code=500, detail=f"Error pulling from Git: {e!s}") from e
 
     def git_push_config(self, commit_message: str) -> dict[str, Any]:
         """Push config changes to Git repository.
@@ -804,17 +807,18 @@ class FileService:
                 )
             )
             logger.error(f"Git push failed for {masked_url}: {error_msg}")
-            raise HTTPException(status_code=500, detail=f"Git push failed: {error_msg}")
+            # Drop the raw GitCommandError: its message can carry the credentialed URL.
+            raise HTTPException(status_code=500, detail=f"Git push failed: {error_msg}") from None
         except httpx.HTTPStatusError as e:
             logger.error(f"GitHub API error: {e.response.text}")
             raise HTTPException(
                 status_code=500, detail=f"Failed to create pull request: {e.response.text}"
-            )
+            ) from e
         except HTTPException:
             raise
         except Exception as e:
             logger.error(f"Error pushing to Git: {e}")
-            raise HTTPException(status_code=500, detail=f"Error pushing to Git: {e!s}")
+            raise HTTPException(status_code=500, detail=f"Error pushing to Git: {e!s}") from e
 
     # --- Private helpers ---
 

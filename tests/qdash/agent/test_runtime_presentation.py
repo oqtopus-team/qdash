@@ -289,9 +289,13 @@ async def test_a_line_over_the_bound_is_refused_before_it_ends() -> None:
             yield "x" * 64
 
     lines = []
-    with pytest.raises(EnvelopeTooLargeError):
+
+    async def collect() -> None:
         async for line in bounded_lines(chunks(), limit=256):
             lines.append(line)
+
+    with pytest.raises(EnvelopeTooLargeError):
+        await collect()
     assert lines == ['{"v": 1, "event": "delta", "data": {"text": "ok"}}']
 
     async def huge():

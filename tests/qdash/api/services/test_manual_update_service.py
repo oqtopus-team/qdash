@@ -118,11 +118,11 @@ def test_validate_source_rejects_measured_and_diagnostic_parameters(
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-        ) as find_one,
+            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            **{"return_value.run.return_value": source},
+        ),
         pytest.raises(HTTPException, match="not correctable"),
     ):
-        find_one.return_value.run.return_value = source
         service._validate_source_task(
             _request(parameters={parameter: {"value": 5.0, "unit": "GHz"}}),
             "project",
@@ -142,11 +142,11 @@ def test_validate_source_rejects_unrelated_task(source: SimpleNamespace, detail:
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-        ) as find_one,
+            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            **{"return_value.run.return_value": source},
+        ),
         pytest.raises(HTTPException, match=detail),
     ):
-        find_one.return_value.run.return_value = source
         service._validate_source_task(_request(), "project")
 
 
@@ -155,11 +155,11 @@ def test_validate_source_rejects_unknown_parameter() -> None:
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-        ) as find_one,
+            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            **{"return_value.run.return_value": _source()},
+        ),
         pytest.raises(HTTPException, match="not correctable"),
     ):
-        find_one.return_value.run.return_value = _source()
         service._validate_source_task(
             _request(parameters={"unsupported": {"value": 5.0, "unit": "GHz"}}),
             "project",
@@ -204,8 +204,9 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-        ) as find_one,
+            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            **{"return_value.run.return_value": _source(status="completed")},
+        ),
         patch.object(
             service,
             "_save_correction_figure",
@@ -217,7 +218,6 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
         ),
         pytest.raises(RuntimeError, match="persistence failed"),
     ):
-        find_one.return_value.run.return_value = _source(status="completed")
         service.update_parameters(_request(), "project", "tester")
 
     qubit_repo.update_calib_data.assert_not_called()

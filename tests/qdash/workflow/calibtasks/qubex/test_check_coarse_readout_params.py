@@ -339,19 +339,19 @@ def test_invalid_reference_amplitude_stops_before_measurement(
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
+    ("name", "value", "error"),
     [
-        ("detuning_range", (-0.01, 0.01, 0)),
-        ("detuning_range", (-8.0, -7.0, 3)),
-        ("readout_amplitude_ratio_range", (-0.5, 0.5, 3)),
-        ("readout_amplitude_ratio_range", (0.8, 1.2, 0)),
+        ("detuning_range", (-0.01, 0.01, 0), "detuning_range must contain"),
+        ("detuning_range", (-8.0, -7.0, 3), "frequencies must be finite and positive"),
+        ("readout_amplitude_ratio_range", (-0.5, 0.5, 3), "readout_amplitude_ratio_range"),
+        ("readout_amplitude_ratio_range", (0.8, 1.2, 0), "readout_amplitude_ratio_range"),
     ],
 )
 def test_invalid_scan_stops_before_measurement(
-    coarse_readout: SimpleNamespace, name: str, value: tuple[float, float, int]
+    coarse_readout: SimpleNamespace, name: str, value: tuple[float, float, int], error: str
 ) -> None:
     coarse_readout.task.run_parameters[name].value = value
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=error):
         coarse_readout.task.run(coarse_readout.backend, "0")
     coarse_readout.characterize.assert_not_called()
 

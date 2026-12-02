@@ -620,6 +620,7 @@ class TestProvenanceService:
         assert result.status == "completed"
 
 
+@pytest.mark.usefixtures("_mock_metrics")
 class TestGetDegradationTrends:
     """Tests for ProvenanceService.get_degradation_trends."""
 
@@ -683,7 +684,7 @@ class TestGetDegradationTrends:
             )
         return versions
 
-    def test_maximize_streak_detected(self, service, mock_repos, _mock_metrics):
+    def test_maximize_streak_detected(self, service, mock_repos):
         """Maximize param with consecutive decreases → streak detected."""
         # newest first: 3, 4, 5, 6, 7  → 4 consecutive decreases
         versions = self._make_versions([3, 4, 5, 6, 7])
@@ -702,7 +703,7 @@ class TestGetDegradationTrends:
         assert trend.total_delta_percent == pytest.approx((3.0 - 7.0) / 7.0 * 100)
         assert trend.evaluation_mode == "maximize"
 
-    def test_minimize_streak_detected(self, service, mock_repos, _mock_metrics):
+    def test_minimize_streak_detected(self, service, mock_repos):
         """Minimize param with consecutive increases → streak detected."""
         # newest first: 7, 6, 5, 4, 3  → 4 consecutive increases (worsening for minimize)
         versions = self._make_versions([7, 6, 5, 4, 3])
@@ -718,7 +719,7 @@ class TestGetDegradationTrends:
         assert trend.streak_count == 4
         assert trend.evaluation_mode == "minimize"
 
-    def test_parameter_names_filter(self, service, mock_repos, _mock_metrics):
+    def test_parameter_names_filter(self, service, mock_repos):
         """Only requested parameter_names are passed to the repository."""
         versions_t1 = self._make_versions([3, 4, 5, 6, 7])
         mock_repos["parameter_version"].get_recent_versions_bulk.return_value = [
@@ -734,7 +735,7 @@ class TestGetDegradationTrends:
         assert len(result.trends) == 1
         assert result.trends[0].parameter_name == "t1"
 
-    def test_parameter_names_filter_excludes_no_eval_mode(self, service, mock_repos, _mock_metrics):
+    def test_parameter_names_filter_excludes_no_eval_mode(self, service, mock_repos):
         """Parameters not in eval_modes are excluded even if requested."""
         mock_repos["parameter_version"].get_recent_versions_bulk.return_value = []
 
@@ -746,7 +747,7 @@ class TestGetDegradationTrends:
         assert result.trends == []
         assert result.total_count == 0
 
-    def test_streak_below_min_streak_returns_empty(self, service, mock_repos, _mock_metrics):
+    def test_streak_below_min_streak_returns_empty(self, service, mock_repos):
         """When streak < min_streak, trends list is empty."""
         # streak = 2 (3 values: 4, 5, 6 → 2 decreases), but min_streak=3
         versions = self._make_versions([4, 5, 6])
@@ -759,7 +760,7 @@ class TestGetDegradationTrends:
         assert result.trends == []
         assert result.total_count == 0
 
-    def test_single_version_skipped(self, service, mock_repos, _mock_metrics):
+    def test_single_version_skipped(self, service, mock_repos):
         """Only 1 version → skipped (need at least 2)."""
         versions = self._make_versions([5])
         mock_repos["parameter_version"].get_recent_versions_bulk.return_value = [
@@ -770,7 +771,7 @@ class TestGetDegradationTrends:
 
         assert result.trends == []
 
-    def test_zero_versions_skipped(self, service, mock_repos, _mock_metrics):
+    def test_zero_versions_skipped(self, service, mock_repos):
         """Zero versions → skipped."""
         mock_repos["parameter_version"].get_recent_versions_bulk.return_value = [
             {"parameter_name": "t1", "qid": "Q0", "versions": []},
@@ -780,7 +781,7 @@ class TestGetDegradationTrends:
 
         assert result.trends == []
 
-    def test_non_numeric_value_streak_zero(self, service, mock_repos, _mock_metrics):
+    def test_non_numeric_value_streak_zero(self, service, mock_repos):
         """Non-numeric values break the streak → 0."""
         versions = self._make_versions(["bad", "also_bad", "nope", "still_bad"])
         mock_repos["parameter_version"].get_recent_versions_bulk.return_value = [
@@ -791,7 +792,7 @@ class TestGetDegradationTrends:
 
         assert result.trends == []
 
-    def test_sort_order_streak_then_delta_percent(self, service, mock_repos, _mock_metrics):
+    def test_sort_order_streak_then_delta_percent(self, service, mock_repos):
         """Trends sorted by streak desc, then |delta_percent| desc."""
         # t1: streak=4, delta from 7→3 = -57%
         versions_t1 = self._make_versions([3, 4, 5, 6, 7])
@@ -810,7 +811,7 @@ class TestGetDegradationTrends:
         assert result.trends[0].parameter_name == "qubit_frequency"
         assert result.trends[1].parameter_name == "t1"
 
-    def test_repo_key_type_error_returns_empty(self, service, mock_repos, _mock_metrics):
+    def test_repo_key_type_error_returns_empty(self, service, mock_repos):
         """KeyError/TypeError/ValueError → empty response + warning."""
         mock_repos["parameter_version"].get_recent_versions_bulk.side_effect = TypeError("bad type")
 
@@ -820,7 +821,7 @@ class TestGetDegradationTrends:
         assert result.trends == []
         assert result.total_count == 0
 
-    def test_unexpected_exception_re_raised(self, service, mock_repos, _mock_metrics):
+    def test_unexpected_exception_re_raised(self, service, mock_repos):
         """Non-computation errors are re-raised."""
         mock_repos["parameter_version"].get_recent_versions_bulk.side_effect = RuntimeError(
             "db down"
@@ -829,7 +830,7 @@ class TestGetDegradationTrends:
         with pytest.raises(RuntimeError, match="db down"):
             service.get_degradation_trends("proj", min_streak=3)
 
-    def test_limit_truncates_trends(self, service, mock_repos, _mock_metrics):
+    def test_limit_truncates_trends(self, service, mock_repos):
         """When more trends than limit, result is truncated."""
         # Create 3 separate (param, qid) combos that each have streak=4
         bulk = []

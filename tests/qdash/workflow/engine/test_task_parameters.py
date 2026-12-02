@@ -163,17 +163,20 @@ class TestNormalizeDefaultRunParameters:
 
 class TestSweepDeclarations:
     @pytest.mark.parametrize(
-        "make",
+        ("make", "error"),
         [
-            lambda: sweep.linspace(0, 1, 0),
-            lambda: sweep.logspace(2, 6, -1),
-            lambda: sweep.linspace(0, 1, 2.5),  # ty: ignore[invalid-argument-type]
-            lambda: sweep.arange(0, 10, 0),
-            lambda: sweep.range(0, 10, 0),
+            (lambda: sweep.linspace(0, 1, 0), "num must be a positive integer"),
+            (lambda: sweep.logspace(2, 6, -1), "num must be a positive integer"),
+            (
+                lambda: sweep.linspace(0, 1, 2.5),  # ty: ignore[invalid-argument-type]
+                "num must be a positive integer",
+            ),
+            (lambda: sweep.arange(0, 10, 0), "step must not be zero"),
+            (lambda: sweep.range(0, 10, 0), "step must not be zero"),
         ],
     )
-    def test_rejects_empty_or_endless_sweeps(self, make: Any) -> None:
-        with pytest.raises(ValueError):
+    def test_rejects_empty_or_endless_sweeps(self, make: Any, error: str) -> None:
+        with pytest.raises(ValueError, match=error):
             make()
 
     @pytest.mark.parametrize(
@@ -380,8 +383,8 @@ class TestPerTaskDefaultsAreInternal:
     def test_calib_service_rejects_per_task_defaults_with_task_call_guidance(
         self, name: str
     ) -> None:
+        options: dict[str, Any] = {name: {"CheckRabi": {"run": {"shots": 256}}}}
         with pytest.raises(TypeError, match=rf"{name}: set run, input and .* on each TaskCall"):
-            options: dict[str, Any] = {name: {"CheckRabi": {"run": {"shots": 256}}}}
             CalibService("alice", "chip-1", **options)
 
     def test_bundled_templates_do_not_pass_deprecated_task_settings(self) -> None:

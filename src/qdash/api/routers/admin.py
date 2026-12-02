@@ -34,7 +34,6 @@ router = APIRouter(
 
 @router.post(
     "/config/reload",
-    response_model=ConfigReloadResponse,
     summary="Reload configuration caches",
     operation_id="reloadConfigCaches",
 )
@@ -61,7 +60,6 @@ def reload_config_caches(
 
 @router.get(
     "/users",
-    response_model=UserListResponse,
     summary="List all users",
     operation_id="listAllUsers",
 )
@@ -78,7 +76,6 @@ def list_all_users(
 
 @router.get(
     "/users/{username}",
-    response_model=UserDetailResponse,
     summary="Get user details",
     operation_id="getUserDetails",
 )
@@ -94,7 +91,6 @@ def get_user_details(
 
 @router.put(
     "/users/{username}",
-    response_model=UserDetailResponse,
     summary="Update user settings",
     operation_id="updateUserSettings",
 )
@@ -134,14 +130,13 @@ def delete_user(
 
 @router.post(
     "/users/bulk-import",
-    response_model=BulkUserImportResponse,
     summary="Bulk import users from CSV",
     operation_id="bulkImportUsers",
 )
 async def bulk_import_users(
     admin: Annotated[User, Depends(get_admin_user)],
     service: Annotated[AdminService, Depends(get_admin_service)],
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File()],
 ) -> BulkUserImportResponse:
     """Create users from a CSV file and return generated temporary passwords."""
     logger.debug(f"Admin {admin.username} bulk importing users from {file.filename}")
@@ -154,7 +149,6 @@ async def bulk_import_users(
 
 @router.get(
     "/projects",
-    response_model=ProjectListResponse,
     summary="List all projects",
     operation_id="listAllProjects",
 )
@@ -189,7 +183,6 @@ def admin_delete_project(
 
 @router.get(
     "/projects/{project_id}/members",
-    response_model=MemberListResponse,
     summary="List project members",
     operation_id="listProjectMembersAdmin",
 )
@@ -205,7 +198,6 @@ def list_project_members_admin(
 
 @router.post(
     "/projects/{project_id}/members",
-    response_model=MemberItem,
     status_code=status.HTTP_201_CREATED,
     summary="Add member to project",
     operation_id="addProjectMemberAdmin",
@@ -244,7 +236,6 @@ def remove_project_member_admin(
 
 @router.post(
     "/users/{username}/project",
-    response_model=UserDetailResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create project for user",
     operation_id="createProjectForUser",

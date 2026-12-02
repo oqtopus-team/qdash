@@ -27,7 +27,7 @@ class TestAdminUsersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def regular_user(self, init_db):
@@ -45,7 +45,7 @@ class TestAdminUsersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def admin_headers(self):
@@ -361,7 +361,7 @@ class TestAdminProjectsEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def project_owner(self, init_db):
@@ -377,7 +377,7 @@ class TestAdminProjectsEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def test_project(self, init_db, project_owner):
@@ -391,7 +391,7 @@ class TestAdminProjectsEndpoints:
             system_info=SystemInfoModel(),
         )
         project.insert()
-        yield project
+        return project
 
     @pytest.fixture
     def admin_headers(self):
@@ -495,7 +495,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def project_owner(self, init_db):
@@ -511,7 +511,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def member_user(self, init_db):
@@ -527,7 +527,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def test_project(self, init_db, project_owner):
@@ -541,7 +541,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         project.insert()
-        yield project
+        return project
 
     @pytest.fixture
     def test_membership(self, init_db, test_project, member_user):
@@ -557,7 +557,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         membership.insert()
-        yield membership
+        return membership
 
     @pytest.fixture
     def admin_headers(self):
@@ -653,7 +653,7 @@ class TestAdminCreateProjectForUser:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def user_without_project(self, init_db):
@@ -669,7 +669,7 @@ class TestAdminCreateProjectForUser:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def admin_headers(self):
@@ -708,7 +708,7 @@ class TestAdminRegisterUser:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def admin_headers(self):
