@@ -15,6 +15,10 @@ from qdash.common.mux_mapping import (
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.engine.backend.base import BaseBackend
+from qdash.workflow.engine.backend.qubex_params_overlay import (
+    QubexParamsOverlay,
+    prepare_qubex_params_overlay,
+)
 from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
 from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter
 
@@ -78,6 +82,8 @@ class QubexBackend(BaseBackend):
 
         self._config = config
         self._exp: Experiment | None = None
+        self._params_overlay: QubexParamsOverlay | None = None
+        self._params_dir: Path | None = None
         self._calibration_note_repo = calibration_note_repo
         self._mux_mapping = mux_mapping
         if mux_mapping is not None:
@@ -91,6 +97,15 @@ class QubexBackend(BaseBackend):
 
             self._calibration_note_repo = MongoCalibrationNoteRepository()
         return self._calibration_note_repo
+
+    @property
+    def params_dir(self) -> Path | None:
+        """The real params directory resolved by the last ``connect()``.
+
+        Qubex itself may read a temporary overlay (``Experiment.params_path``),
+        so calibrated values must be written here instead.
+        """
+        return self._params_dir
 
     @property
     def config(self) -> dict[str, Any]:
@@ -170,31 +185,54 @@ class QubexBackend(BaseBackend):
             if classifier_dir is None:
                 msg = "classifier_dir must be provided in config"
                 raise ValueError(msg)
-            self._exp = Experiment(
-                chip_id=chip_id,
-                qubits=qubits,
-                muxes=self._config.get("muxes", None),
-                config_dir=self._config.get("config_dir", str(qubex_paths.config_dir(chip_id))),
-                params_dir=self._config.get("params_dir", str(qubex_paths.params_dir(chip_id))),
-                classifier_dir=classifier_dir,
-                readout_duration=self._config.get("readout_duration"),
-                calib_note_path=self._config.get(
-                    "note_path", str(qubex_paths.default_calib_note_path)
-                ),
-                **(
-                    {"configuration_mode": self._config["configuration_mode"]}
-                    if "configuration_mode" in self._config
-                    else {}
-                ),
+            muxes = self._config.get("muxes", None)
+            config_dir = self._config.get("config_dir", str(qubex_paths.config_dir(chip_id)))
+            params_dir = self._config.get("params_dir", str(qubex_paths.params_dir(chip_id)))
+            # Qubex reads the overlay, which only adds frequencies for wired qubits the
+            # files omit; params_updater keeps writing to the real params_dir.
+            overlay = prepare_qubex_params_overlay(
+                config_dir, params_dir, chip_id=chip_id, qubits=qubits, muxes=muxes
             )
-            self._exp.connect()
+            self._params_dir = Path(params_dir)
+            self._params_overlay = overlay
+            try:
+                self._exp = Experiment(
+                    chip_id=chip_id,
+                    qubits=qubits,
+                    muxes=muxes,
+                    config_dir=config_dir,
+                    params_dir=str(overlay.path),
+                    classifier_dir=classifier_dir,
+                    readout_duration=self._config.get("readout_duration"),
+                    calib_note_path=self._config.get(
+                        "note_path", str(qubex_paths.default_calib_note_path)
+                    ),
+                    **(
+                        {"configuration_mode": self._config["configuration_mode"]}
+                        if "configuration_mode" in self._config
+                        else {}
+                    ),
+                )
+                self._exp.connect()
+            except BaseException:
+                self._exp = None
+                self._close_params_overlay()
+                raise
 
     @override
     def disconnect(self) -> None:
         """Release the Experiment's hardware connections if it was created."""
-        if self._exp is not None:
-            self._exp.disconnect()
-            self._exp = None
+        try:
+            if self._exp is not None:
+                self._exp.disconnect()
+                self._exp = None
+        finally:
+            self._close_params_overlay()
+
+    def _close_params_overlay(self) -> None:
+        if self._params_overlay is not None:
+            self._params_overlay.close()
+            self._params_overlay = None
 
     @property
     @override
