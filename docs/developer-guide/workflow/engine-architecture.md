@@ -23,9 +23,12 @@ allocators cannot safely coexist. Existing collisions are not repaired automatic
 
 ## Task Lifecycle
 
-The executor resolves inputs, validates them, preprocesses, runs hardware, saves raw data,
-postprocesses, validates outputs, and records results. Batch execution invokes one experiment
-and distributes its results to target records. See [Parameter Resolution](./parameter-resolution.md).
+The executor applies any re-execution snapshot and records the running task, preprocesses to
+load inputs from the database, applies explicit input overrides and validates the effective
+inputs, resolves and records run parameters from those inputs, syncs the inputs into the backend
+context, runs hardware, saves raw data, postprocesses, validates outputs, and records results.
+Batch execution skips preprocess and input overrides, invokes one experiment, and distributes its
+results to target records. See [Parameter Resolution](./parameter-resolution.md).
 
 <Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />
 
