@@ -123,7 +123,14 @@ class BaseTask(ABC):
         """Apply resolved and validated inputs immediately before execution."""
 
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
-        """Resolve backend-dependent defaults before run parameters are recorded."""
+        """Resolve backend- or input-dependent run parameters before they are recorded.
+
+        In ``TaskExecutor.execute()`` this runs after preprocess, explicit input
+        overrides, and effective-input validation, so ``input_parameters`` hold
+        their final values; it runs before ``prepare_run()`` and ``run()``.
+        Batch execution has no preprocess, so inputs there come from a snapshot
+        or the task defaults. Keep explicit and snapshot run parameter values.
+        """
 
     def extract_batch_raw_data(
         self, backend: BaseBackend, run_result: RunResult, qids: list[str]

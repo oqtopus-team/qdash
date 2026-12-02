@@ -38,6 +38,19 @@ logger = logging.getLogger(__name__)
 DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL = 1024.0
 
 
+def _snap_grid_index(index: float) -> float:
+    """Absorb binary floating-point error in a grid index, keeping real offsets.
+
+    ``4.8 / 0.005`` evaluates to 959.999..., which a bare floor would widen by
+    one step, while ``4.805000001 / 0.005`` is a genuine offset above a grid
+    point that must still ceil to the next step.
+    """
+    nearest = round(index)
+    if math.isclose(index, nearest, rel_tol=1e-12, abs_tol=1e-12):
+        return float(nearest)
+    return index
+
+
 class CheckQubitSpectroscopy(QubexTask):
     """Task to check the qubit frequencies.
 
@@ -308,8 +321,10 @@ class CheckQubitSpectroscopy(QubexTask):
         win_min = self._optional_input_float("qubit_frequency_window_min")
         win_max = self._optional_input_float("qubit_frequency_window_max")
         if win_min is not None and win_max is not None and win_max > win_min and box_step > 0:
-            snapped_start = round(math.floor(win_min / box_step) * box_step, 6)
-            snapped_stop = round(math.ceil(win_max / box_step) * box_step, 6)
+            start_index = math.floor(_snap_grid_index(win_min / box_step))
+            stop_index = math.ceil(_snap_grid_index(win_max / box_step))
+            snapped_start = round(start_index * box_step, 6)
+            snapped_stop = round(stop_index * box_step, 6)
             if snapped_stop > snapped_start + box_step:
                 resolved_range = (snapped_start, snapped_stop, box_step)
 
