@@ -281,6 +281,13 @@ def score_mapping_grid(
     SNR while preventing a broad high-power response from inflating its own
     noise scale.
 
+    The column scale only sets the noise floor a trace must exceed. The excess
+    phase above that floor is normalized by one grid-wide scale (the median of
+    the column scales), so candidates read out at different amplitudes compare
+    by excess phase in rad: otherwise a quiet high-power column would weight a
+    narrow crosstalk spike far above a true response on a noisier low-power
+    column. With equal column scales the result matches per-column scoring.
+
     Args:
         frequencies: Drive frequencies in GHz shared by every trace.
         traces_grid: Phase traces indexed ``[qubit_row][candidate_column]``;
@@ -300,6 +307,7 @@ def score_mapping_grid(
         return scores
 
     x = np.asarray(frequencies, dtype=float).ravel()
+    col_shared_scales: list[float | None] = []
     for column in range(n_cols):
         col_scales: list[float] = []
         for row in range(n_rows):
@@ -315,16 +323,24 @@ def score_mapping_grid(
             valid = y[np.isfinite(x) & np.isfinite(y)]
             if valid.size >= _MIN_TRACE_POINTS:
                 col_scales.append(_estimate_trace_noise_scale(valid))
+        col_shared_scales.append(
+            max(float(np.percentile(col_scales, 25)), PHASE_NOISE_FLOOR) if col_scales else None
+        )
 
-        shared_scale: float | None = None
-        if col_scales:
-            shared_scale = max(float(np.percentile(col_scales, 25)), PHASE_NOISE_FLOOR)
+    valid_scales = [scale for scale in col_shared_scales if scale is not None]
+    grid_scale: float | None = (
+        max(float(np.median(valid_scales)), PHASE_NOISE_FLOOR) if valid_scales else None
+    )
 
+    for column, shared_scale in enumerate(col_shared_scales):
+        weight = 1.0
+        if shared_scale is not None and grid_scale is not None:
+            weight = shared_scale / grid_scale
         for row in range(n_rows):
             trace = traces_grid[row][column]
             if trace is None:
                 continue
-            scores[row, column] = score_1d_spectroscopy_trace(
+            scores[row, column] = weight * score_1d_spectroscopy_trace(
                 x,
                 trace,
                 noise_floor_sigma=noise_floor_sigma,

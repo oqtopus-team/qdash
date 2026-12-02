@@ -15,6 +15,7 @@ from qdash.analysis.spectroscopy import (
     solve_resonator_qubit_mapping,
     withheld_mapped_qids,
 )
+from qdash.analysis.spectroscopy.resonator_qubit_mapping import _estimate_trace_noise_scale
 
 FREQUENCIES = np.arange(3.0, 5.75, 0.02)
 QIDS = ["0", "1", "2", "3"]
@@ -177,6 +178,48 @@ def test_score_mapping_grid_uses_per_column_noise_floor() -> None:
     assert scores[1, 0] < DEFAULT_MIN_RESPONSE_SCORE
     assert scores[0, 0] > 10.0 * scores[0, 1]
     assert scores[1, 1] > 5.0 * scores[0, 1]
+
+
+def test_quiet_high_power_crosstalk_does_not_outweigh_broad_low_power_response() -> None:
+    # MUX09 Q39 failure mode: C0 is read out at low power (sigma=0.05) and shows a
+    # broad power-broadened response; C1 is read out at high power (sigma=0.01) and
+    # shows only two narrow multi-point crosstalk spikes. Normalizing each column
+    # by its own noise scale gave C1 a 5x per-point weight and an ambiguous mapping.
+    target_c0 = _noise(90, sigma=0.05).copy()
+    target_c0[40:95] += 2.0
+    target_c1 = _noise(91, sigma=0.01).copy()
+    target_c1[30:34] += 3.0
+    target_c1[100:103] -= 3.0
+    other_c0 = _noise(92, sigma=0.05)
+    other_c1 = _noise(93, sigma=0.01)
+
+    scores = score_mapping_grid(FREQUENCIES, [[target_c0, target_c1], [other_c0, other_c1]])
+    result = solve_resonator_qubit_mapping(scores, ["0", "1"], _candidates(2))
+
+    outcome = result.outcomes["0"]
+    assert outcome.status == "mapped"
+    assert outcome.candidate_position == 0
+    assert outcome.margin_ratio >= 4.0
+    assert scores[1, 0] < DEFAULT_MIN_RESPONSE_SCORE
+    assert result.outcomes["1"].status == "no_response"
+
+
+def test_score_mapping_grid_matches_per_column_scoring_for_equal_noise_scales() -> None:
+    # Identical traces per row give every column the same shared noise scale, so the
+    # grid-scale normalization must reduce to plain per-column scoring.
+    response = _noise(100) + _line(4.0, 1.5)
+    quiet = _noise(101)
+    grid = [[response, response, quiet], [quiet, quiet, response]]
+
+    scores = score_mapping_grid(FREQUENCIES, grid)
+
+    trace_scales = [_estimate_trace_noise_scale(response), _estimate_trace_noise_scale(quiet)]
+    column_scale = float(np.percentile(trace_scales, 25))
+    expected = [
+        [score_1d_spectroscopy_trace(FREQUENCIES, trace, noise_scale=column_scale) for trace in row]
+        for row in grid
+    ]
+    np.testing.assert_allclose(scores, expected)
 
 
 # ---------------------------------------------------------------------------
