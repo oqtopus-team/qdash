@@ -345,7 +345,8 @@ class CorrectCaptureDelay(QubexTask):
                     # Keep the verified fallback delay rather than bouncing back
                     # to the delay that just failed verification.
                     verif_edge = candidate_verif[0]
-                    assert verif_edge.rise_ns is not None and verif_edge.fall_ns is not None
+                    if verif_edge.rise_ns is None or verif_edge.fall_ns is None:
+                        raise RuntimeError("verif_edge.rise_ns and verif_edge.fall_ns must be set")
                     pre_margin = verif_edge.rise_ns - verif_edge.time_start_ns
                     post_margin = verif_edge.time_stop_ns - verif_edge.fall_ns
                     if pre_margin < MARGIN_NS or post_margin < MARGIN_NS:

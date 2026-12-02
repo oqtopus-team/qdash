@@ -345,7 +345,7 @@ class ExecutionRuntime:
 
     # -- Reservation and Execution identity ----------------------------------
 
-    def _ensure_execution_id(self) -> None:
+    def _ensure_execution_id(self) -> str:
         """Adopt the API reservation or mint a history ID, retaining the lock owner."""
         flow_run_id = read_flow_run_id_from_context()
         claimed_execution_id: str | None = None
@@ -386,6 +386,7 @@ class ExecutionRuntime:
                 and not supplied_execution_id
                 else self.execution_id
             )
+        return self.execution_id
 
     def _acquire_resource_scope(self, scope: ExecutionResourceScope) -> None:
         """Atomically reserve the whole plan, never dropping already held resources."""
@@ -438,14 +439,13 @@ class ExecutionRuntime:
         )
         flow_run_id = read_flow_run_id_from_context()
 
-        self._ensure_execution_id()
+        execution_id = self._ensure_execution_id()
         self._validate_resource_scope({"qids": qids})
-        assert self.execution_id is not None
 
         self.github_integration = GitHubIntegration(
             username=self.username,
             chip_id=self.chip_id,
-            execution_id=self.execution_id,
+            execution_id=execution_id,
             project_id=self.project_id,
         )
 
@@ -463,7 +463,7 @@ class ExecutionRuntime:
                 username=self.username,
                 chip_id=self.chip_id,
                 qids=qids,
-                execution_id=self.execution_id,
+                execution_id=execution_id,
                 backend_name=self.backend_name,
                 flow_name=self.flow_name,
                 tags=self.tags,
@@ -556,6 +556,12 @@ class ExecutionRuntime:
             self._transform_service = value
 
     @property
+    def _service(self) -> ExecutionService:
+        if self.execution_service is None:
+            raise RuntimeError("ExecutionService not initialized")
+        return self.execution_service
+
+    @property
     def task_context(self) -> TaskContext | None:
         """Get the TaskContext from CalibOrchestrator."""
         if self._orchestrator is None:
@@ -635,15 +641,15 @@ class ExecutionRuntime:
         self._reject_unknown_targets(task_name, [qid])
         self._validate_resource_scope(resource_parameters)
         self._reject_mux_task_on_standalone(task_name, [qid])
-        assert self._orchestrator is not None, "Session not initialized"
-        result: dict[str, Any] = self._orchestrator.run_task(
+        if self._orchestrator is None:
+            raise RuntimeError("Session not initialized")
+        return self._orchestrator.run_task(
             task_name,
             qid,
             settings,
             upstream_id,
             invocation=_with_settings(invocation, effective_settings),
         )
-        return result
 
     def execute_task_batch(
         self,
@@ -668,7 +674,8 @@ class ExecutionRuntime:
         self._reject_unknown_targets(task_name, qids)
         self._validate_resource_scope({"qids": qids})
         self._reject_mux_task_on_standalone(task_name, qids)
-        assert self._orchestrator is not None, "Session not initialized"
+        if self._orchestrator is None:
+            raise RuntimeError("Session not initialized")
         return self._orchestrator.run_task_batch(
             task_name,
             qids,
@@ -750,8 +757,7 @@ class ExecutionRuntime:
             ```
 
         """
-        assert self.execution_service is not None, "ExecutionService not initialized"
-        return self.execution_service.calib_data.qubit.get(qid, {}).get(param_name)
+        return self._service.calib_data.qubit.get(qid, {}).get(param_name)
 
     def set_parameter(self, qid: str, param_name: str, value: Any) -> None:
         """Set a calibration parameter value for a qubit.
@@ -767,10 +773,7 @@ class ExecutionRuntime:
             ```
 
         """
-        assert self.execution_service is not None, "ExecutionService not initialized"
-        if qid not in self.execution_service.calib_data.qubit:
-            self.execution_service.calib_data.qubit[qid] = {}
-        self.execution_service.calib_data.qubit[qid][param_name] = value
+        self._service.calib_data.qubit.setdefault(qid, {})[param_name] = value
 
     def record_stage_result(self, stage_name: str, result: dict[str, Any]) -> None:
         """Record the result of a calibration stage for tracking and history.
@@ -812,15 +815,15 @@ class ExecutionRuntime:
             ```
 
         """
-        assert self.execution_service is not None, "ExecutionService not initialized"
+        service = self._service
         logger = get_run_logger()
 
         # Record stage result using the structured ExecutionNote API
         timestamp = now()
-        self.execution_service.note.record_stage(stage_name, result, timestamp)
+        service.note.record_stage(stage_name, result, timestamp)
 
         # Persist to database immediately
-        self.execution_service.save()
+        service.save()
         logger.info(f"Recorded stage result for '{stage_name}'")
 
     def get_stage_result(self, stage_name: str) -> dict[str, Any] | None:
@@ -842,8 +845,7 @@ class ExecutionRuntime:
             ```
 
         """
-        assert self.execution_service is not None, "ExecutionService not initialized"
-        stage_result = self.execution_service.note.get_stage(stage_name)
+        stage_result = self._service.note.get_stage(stage_name)
 
         if stage_result:
             return dict(stage_result.result)
@@ -968,7 +970,7 @@ class ExecutionRuntime:
         steps share ``self.github_push_config``: narrowing it in place would leave
         later steps with only the files an earlier step touched.
         """
-        assert self.execution_service is not None, "ExecutionService not initialized"
+        service = self._service
         self._merge_task_result_calib_data_before_push(logger)
         updater_instance = get_params_updater(self.backend, self.chip_id)
         if updater_instance is None:
@@ -977,7 +979,7 @@ class ExecutionRuntime:
         from qdash.workflow.engine.params_updater import resolve_param_yaml_file_names
 
         push_candidate_files: set[str] = set()
-        for qid, params in self.execution_service.calib_data.qubit.items():
+        for qid, params in service.calib_data.qubit.items():
             if "-" in qid or not params:
                 continue
             push_candidate_files.update(resolve_param_yaml_file_names(params))
@@ -1013,7 +1015,7 @@ class ExecutionRuntime:
         flow back to the parent process. Rebuild the parent in-memory calib_data
         from completed task results before deciding which params YAML files changed.
         """
-        assert self.execution_service is not None, "ExecutionService not initialized"
+        service = self._service
         execution_id = getattr(self, "execution_id", None)
         if not execution_id:
             return
@@ -1114,13 +1116,13 @@ class ExecutionRuntime:
                 names_by_task[task_key] = set(published_by_doc)
 
             if calib_data.qubit or calib_data.coupling:
-                self.execution_service.merge_calib_data(calib_data)
+                service.merge_calib_data(calib_data)
                 logger.info(
                     "Merged task result calib_data before GitHub push: %d qubit(s), %d coupling(s)",
                     len(calib_data.qubit),
                     len(calib_data.coupling),
                 )
-            current_data = self.execution_service.calib_data
+            current_data = service.calib_data
             for task_type, qid, stale_name in stale_names:
                 target_data = (
                     current_data.coupling
@@ -1179,7 +1181,8 @@ class ExecutionRuntime:
                 logger.info("Skipping finalization (no owned Execution)")
                 return None
 
-            assert self.task_context is not None, "TaskContext not initialized"
+            if self.task_context is None:
+                raise RuntimeError("TaskContext not initialized")
 
             # Finalize any tasks still in RUNNING status before completing execution.
             self._finalize_stale_running_tasks(logger)
@@ -1230,8 +1233,9 @@ class ExecutionRuntime:
 
     def _export_calibration_note(self, logger: Any) -> None:
         """Export calibration note to a local JSON file."""
-        assert self.task_context is not None
-        assert self.execution_service is not None
+        if self.task_context is None:
+            raise RuntimeError("self.task_context is not set")
+        calib_data_path = self._service.calib_data_path
         try:
             from qdash.repository import MongoCalibrationNoteRepository
 
@@ -1244,23 +1248,20 @@ class ExecutionRuntime:
             )
 
             if latest_note:
-                note_path = Path(
-                    f"{self.execution_service.calib_data_path}/calib_note/{self.task_context.id}.json"
-                )
+                note_path = Path(f"{calib_data_path}/calib_note/{self.task_context.id}.json")
                 note_path.parent.mkdir(parents=True, exist_ok=True)
                 note_path.write_text(json.dumps(latest_note.note, indent=2, ensure_ascii=False))
                 logger.info(f"Exported calibration note to {note_path}")
             else:
                 logger.warning(f"No calibration note found for task_id={self.task_context.id}")
-        except Exception as e:
-            logger.error(f"Failed to export calibration note: {e}")
+        except Exception:
+            logger.exception("Failed to export calibration note")
 
     def _push_to_github_if_configured(
         self, logger: Any, push_to_github: bool | None
     ) -> dict[str, Any] | None:
         """Push results to GitHub if configured."""
-        assert self.execution_service is not None
-
+        service = self._service
         should_push = (
             push_to_github if push_to_github is not None else self.github_push_config.enabled
         )
@@ -1272,13 +1273,13 @@ class ExecutionRuntime:
             try:
                 push_results = self.github_integration.push_files(push_config)
                 if push_results:
-                    self.execution_service.note.github_push_results = push_results
-                    self.execution_service.save()
+                    service.note.github_push_results = push_results
+                    service.save()
                     logger.info(f"GitHub push completed: {push_results}")
-                return push_results
             except Exception as e:
-                logger.error(f"Failed to push to GitHub: {e}")
+                logger.exception("Failed to push to GitHub")
                 return {"error": str(e)}
+            return push_results
         else:
             logger.warning("GitHub credentials not configured, skipping push")
             return None
@@ -1436,16 +1437,13 @@ class ExecutionRuntime:
         from qdash.workflow.paths import get_path_resolver
 
         flow_run_id = read_flow_run_id_from_context()
-        self._ensure_execution_id()
-        assert self.execution_id is not None
+        execution_id = self._ensure_execution_id()
         name = self.flow_name or "Python Flow Execution"
         service = ExecutionService.create(
             username=self.username,
-            execution_id=self.execution_id,
+            execution_id=execution_id,
             calib_data_path=str(
-                get_path_resolver().execution_data_dir(
-                    self.project_id, self.chip_id, self.execution_id
-                )
+                get_path_resolver().execution_data_dir(self.project_id, self.chip_id, execution_id)
             ),
             chip_id=self.chip_id,
             name=name,
@@ -1650,20 +1648,20 @@ class ExecutionRuntime:
                         if self.execution_id is not None:
                             self.run_execution_ids.append(self.execution_id)
                         ctx = step.execute(self, targets, ctx)
-                except Exception as e:
-                    run_logger.error(f"Step {step.name} failed: {e}")
+                except Exception:
+                    run_logger.exception(f"Step {step.name} failed")
                     raise
 
             run_logger.info("Pipeline completed successfully")
 
         except BaseException as exc:
             with contextlib.suppress(Exception):
-                run_logger.error(
+                run_logger.exception(
                     "Pipeline aborted by %s (cause=%s, context=%s, group=%s)",
                     type(exc).__name__,
                     type(exc.__cause__).__name__ if exc.__cause__ else None,
                     type(exc.__context__).__name__ if exc.__context__ else None,
-                    [type(sub).__name__ for sub in getattr(exc, "exceptions", [])] or None,
+                    [type(sub).__name__ for sub in getattr(exc, "exceptions", [])] or None,  # noqa: TRY401  # only sub-exception type names, not the message
                 )
             raise
         finally:

@@ -44,8 +44,8 @@ def _sync_local_repo(
         logger.info(f"Synced local qubex-config repo to origin/{branch}")
     except (GitCommandError, InvalidGitRepositoryError) as e:
         logger.warning(f"Failed to sync local qubex-config repo: {e}")
-    except Exception as e:
-        logger.error(f"Unexpected error during local repo sync: {e}")
+    except Exception:
+        logger.exception("Unexpected error during local repo sync")
 
 
 NO_CHANGES = "No changes to commit"
@@ -205,9 +205,6 @@ def push_github_batch(
         repo.index.add(added_files)
 
         commit_sha = _commit_and_push(repo, commit_message, branch, sync_local, logger)
-        if commit_sha != NO_CHANGES:
-            logger.info(f"Pushed {len(added_files)} files in single commit")
-        return commit_sha
 
     except GitCommandError as e:
         # Drop the raw GitCommandError: its message can carry the credentialed URL.
@@ -215,6 +212,11 @@ def push_github_batch(
 
     except Exception as e:
         raise RuntimeError(f"Push failed: {e!s}") from e
+
+    else:
+        if commit_sha != NO_CHANGES:
+            logger.info(f"Pushed {len(added_files)} files in single commit")
+        return commit_sha
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():

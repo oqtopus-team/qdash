@@ -29,6 +29,7 @@ from qdash.workflow.calibtasks.qubex.analysis import (
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -193,33 +194,33 @@ class CheckQubitSpectroscopy(QubexTask):
                 estimated_quality_level = freq_result.f01.quality_level
                 quality_level = freq_result.f01.quality_level
 
-                # Use print for Prefect UI visibility (log_prints=True captures these)
+                # The run logger forwards these to the Prefect UI
                 if quality_level <= 2:
-                    print(
-                        f"[WARNING] Low quality qubit frequency for qid={qid}: "
+                    run_logger(logger).warning(
+                        f"Low quality qubit frequency for qid={qid}: "
                         f"f01={estimated_frequency:.6f} GHz (quality_level={quality_level}/5)"
                     )
                 else:
-                    print(
+                    run_logger(logger).info(
                         f"Estimated qubit frequency for qid={qid}: "
                         f"f01={estimated_frequency:.6f} GHz (quality_level={quality_level}/5)"
                     )
 
                 if freq_result.f12 is not None:
-                    print(
+                    run_logger(logger).info(
                         f"Estimated f12 frequency for qid={qid}: "
                         f"{freq_result.f12.frequency:.6f} GHz"
                     )
                     # Calculate anharmonicity: α = f12 - f01
                     estimated_anharmonicity = freq_result.anharmonicity
                     if estimated_anharmonicity is not None:
-                        print(
+                        run_logger(logger).info(
                             f"Estimated anharmonicity for qid={qid}: "
                             f"{estimated_anharmonicity:.6f} GHz ({estimated_anharmonicity * 1000:.1f} MHz)"
                         )
             else:
-                print(
-                    f"[WARNING] Failed to detect qubit frequency for qid={qid}: no f01 peak found"
+                run_logger(logger).warning(
+                    f"Failed to detect qubit frequency for qid={qid}: no f01 peak found"
                 )
         except Exception:
             logger.warning(
@@ -250,7 +251,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 mark_coarse_control_amplitude(
                     marked_fig, coarse_control_amplitude, coarse_control_marker_db
                 )
-            print(
+            run_logger(logger).info(
                 f"Coarse control amplitude for qid={qid}: "
                 f"{coarse_control_amplitude:.6f} a.u. "
                 f"(from f01_repr_db={estimated_repr_db:.2f} dB, "
@@ -268,7 +269,7 @@ class CheckQubitSpectroscopy(QubexTask):
             error_msg = (
                 f"Qubit frequency too low for qid={qid}: {estimated_frequency:.6f} GHz < 2.5 GHz"
             )
-            print(f"[ERROR] {error_msg}")
+            run_logger(logger).error(error_msg)
             return PostProcessResult(
                 output_parameters={},
                 figures=figures,

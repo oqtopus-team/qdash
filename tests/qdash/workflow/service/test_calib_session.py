@@ -1754,7 +1754,7 @@ class TestAbortClassification:
 
         def raise_wrapped() -> None:
             try:
-                raise CancelledRun("cancelled")
+                raise CancelledRun("cancelled")  # noqa: TRY301  # real raise builds the exception chain
             except CancelledRun as cause:
                 raise RuntimeError("wrapped") from cause
 
@@ -1776,7 +1776,7 @@ class TestAbortClassification:
 
         def raise_termination() -> None:
             try:
-                raise RuntimeError("original")
+                raise RuntimeError("original")  # noqa: TRY301  # real raise builds the exception chain
             except RuntimeError as cause:
                 raise TerminationSignal("SIGTERM") from cause
 
@@ -1789,7 +1789,7 @@ class TestAbortClassification:
 
         def raise_while_handling() -> None:
             try:
-                raise CancelledRun("cancelled")
+                raise CancelledRun("cancelled")  # noqa: TRY301  # real raise builds the exception chain
             except CancelledRun:
                 raise RuntimeError("real failure") from None
 

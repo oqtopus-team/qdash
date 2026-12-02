@@ -18,6 +18,20 @@ def config_github_credentials_available() -> bool:
     return all(os.getenv(key) for key in ("GITHUB_USER", "GITHUB_TOKEN", "CONFIG_REPO_URL"))
 
 
+def _commit_and_push(repo: Repo, message: str) -> str:
+    """Commit the staged files as the bot, push, and return the resulting HEAD SHA."""
+    if not repo.index.diff("HEAD"):
+        return str(repo.head.commit.hexsha)
+    repo.git.config("user.name", "github-actions[bot]")
+    repo.git.config("user.email", "github-actions[bot]@users.noreply.github.com")
+    repo.index.commit(format_machine_commit_message(message, now_iso()))
+    results = repo.remotes.origin.push(kill_after_timeout=30)
+    if not results:
+        raise RuntimeError("No push result returned")
+    results.raise_if_error()
+    return str(repo.head.commit.hexsha)
+
+
 def push_config_files(files: dict[str, bytes], message: str, branch: str = "main") -> str:
     """Publish an immutable file snapshot in one commit and check remote acceptance."""
     if not files:
@@ -46,16 +60,7 @@ def push_config_files(files: dict[str, bytes], message: str, branch: str = "main
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
             repo.index.add(list(files))
-            if not repo.index.diff("HEAD"):
-                return str(repo.head.commit.hexsha)
-            repo.git.config("user.name", "github-actions[bot]")
-            repo.git.config("user.email", "github-actions[bot]@users.noreply.github.com")
-            repo.index.commit(format_machine_commit_message(message, now_iso()))
-            results = repo.remotes.origin.push(kill_after_timeout=30)
-            if not results:
-                raise RuntimeError("No push result returned")
-            results.raise_if_error()
-            return str(repo.head.commit.hexsha)
+            return _commit_and_push(repo, message)
     except Exception:
         # Git errors can contain the authenticated URL; never expose credentials.
         raise RuntimeError(

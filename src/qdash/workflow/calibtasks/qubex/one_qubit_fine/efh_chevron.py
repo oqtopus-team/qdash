@@ -9,11 +9,10 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
 from numpy.linalg import LinAlgError
-from prefect import get_run_logger
-from prefect.exceptions import MissingContextError
 
 from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, MutableMapping
@@ -234,37 +233,44 @@ def _harmonic_fit_frequency(task: QubexTask, measured_name: str, drive_name: str
     return task._get_calibration_value(drive_name)
 
 
+def _accepted_harmonics_fit(
+    task: QubexTask,
+    qid: str,
+    fh_frequency: float,
+    task_logger: logging.Logger | logging.LoggerAdapter[logging.Logger],
+) -> TransmonHarmonicsFit:
+    """Fit the transmon harmonics, raising ValueError when the fit is not acceptable."""
+    raw_limit = task.run_parameters[HARMONIC_FIT_LIMIT].get_value()
+    limit_error = finite_value_error(raw_limit, HARMONIC_FIT_LIMIT, minimum=0)
+    if limit_error is not None:
+        raise ValueError(limit_error)
+    limit = float(raw_limit)
+    fit = fit_transmon_harmonics(
+        ge_frequency=_harmonic_fit_frequency(task, "qubit_frequency", "control_frequency"),
+        ef_frequency=_harmonic_fit_frequency(task, "ef_frequency", "control_frequency_ef"),
+        fh_frequency=fh_frequency,
+    )
+    if fit.active_bounds:
+        task_logger.warning(
+            "Harmonic fit for qid=%s reached parameter bounds for %s",
+            qid,
+            ", ".join(fit.active_bounds),
+        )
+    if not fit.success:
+        raise ValueError(fit.message)
+    if fit.max_abs_residual > limit:
+        raise ValueError(
+            f"maximum transition residual {fit.max_abs_residual:.6g} GHz "
+            f"exceeds the {limit:.6g} GHz limit"
+        )
+    return fit
+
+
 def fit_fh_harmonics(task: QubexTask, qid: str, fh_frequency: float) -> TransmonHarmonicsFit | None:
     """Fit EC, EJ1, and EJ2, or log why the energies are skipped and return None."""
+    task_logger = run_logger(logger)
     try:
-        run_logger = get_run_logger()
-    except MissingContextError:
-        run_logger = logger
-    try:
-        raw_limit = task.run_parameters[HARMONIC_FIT_LIMIT].get_value()
-        limit_error = finite_value_error(raw_limit, HARMONIC_FIT_LIMIT, minimum=0)
-        if limit_error is not None:
-            raise ValueError(limit_error)
-        limit = float(raw_limit)
-        fit = fit_transmon_harmonics(
-            ge_frequency=_harmonic_fit_frequency(task, "qubit_frequency", "control_frequency"),
-            ef_frequency=_harmonic_fit_frequency(task, "ef_frequency", "control_frequency_ef"),
-            fh_frequency=fh_frequency,
-        )
-        if fit.active_bounds:
-            run_logger.warning(
-                "Harmonic fit for qid=%s reached parameter bounds for %s",
-                qid,
-                ", ".join(fit.active_bounds),
-            )
-        if not fit.success:
-            raise ValueError(fit.message)
-        if fit.max_abs_residual > limit:
-            raise ValueError(
-                f"maximum transition residual {fit.max_abs_residual:.6g} GHz "
-                f"exceeds the {limit:.6g} GHz limit"
-            )
+        return _accepted_harmonics_fit(task, qid, fh_frequency, task_logger)
     except (ValueError, LinAlgError, OverflowError) as exc:
-        run_logger.warning("Skipping transmon harmonic energies for qid=%s: %s", qid, exc)
+        task_logger.warning("Skipping transmon harmonic energies for qid=%s: %s", qid, exc)
         return None
-    return fit

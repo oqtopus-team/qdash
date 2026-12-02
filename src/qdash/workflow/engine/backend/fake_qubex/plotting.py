@@ -47,9 +47,10 @@ def _show_figure(
             figure.show(config=viz.get_config(filename=filename, width=width, height=height))
         else:
             figure.show()
-        return
     except Exception:  # noqa: S110 - no renderer available; fall back to inline display
         pass
+    else:
+        return
     _display_if_interactive(figure)
 
 

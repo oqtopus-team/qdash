@@ -368,7 +368,8 @@ class CheckCrossResonance(QubexTask):
             # entry was written during this run, not that it is the last iteration.
             fit_result = require_fresh_cr_entry(previous, exp.calib_note.get_cr_param(label), label)
             if ramptime is not None and fit_result["ramptime"] != optional["ramptime"]:
-                raise RuntimeError(
+                # Raised inside the try so the handler restores the previous CR entry.
+                raise RuntimeError(  # noqa: TRY301
                     f"Qubex stored ramptime {fit_result['ramptime']} for {label}, not the "
                     f"requested {optional['ramptime']}"
                 )

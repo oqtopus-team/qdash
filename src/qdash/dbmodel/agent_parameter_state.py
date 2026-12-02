@@ -175,9 +175,10 @@ def acquire_backend_apply_lock(
     for _ in range(2):
         try:
             collection.insert_one(dict(record))
-            return None
         except DuplicateKeyError:
             holder = collection.find_one({"lock_key": key})
+        else:
+            return None
         if holder is None:
             continue
         if holder.get("commit_id") == commit_id and holder.get("token") == token:

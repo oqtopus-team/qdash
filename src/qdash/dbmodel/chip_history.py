@@ -164,6 +164,6 @@ class ChipHistoryDocument(Document):
                 # This shouldn't happen, but handle it gracefully
                 raise RuntimeError("Document not found after DuplicateKeyError") from exc
 
-        except Exception as e:
-            logger.error(f"Failed to create/update chip history: {e}")
+        except Exception:
+            logger.exception("Failed to create/update chip history")
             raise

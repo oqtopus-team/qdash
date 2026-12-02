@@ -241,7 +241,8 @@ async def _claim(
     counts as nowhere: when it cannot say (``turn_running`` gives None), the
     claim is ``unknown`` and the recorded turn, and what it saved, stay as they are.
     """
-    assert request.session_id is not None and request.turn_start is not None
+    if request.session_id is None or request.turn_start is None:
+        raise ValueError("A turn claim needs the request's session_id and turn_start")
     session_id = request.session_id
     user_message = user_message_of(request, request_id)
     outcome: sessions.ClaimOutcome | Literal["unknown"] = "conflict"

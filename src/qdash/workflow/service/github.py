@@ -237,7 +237,7 @@ class GitHubIntegration:
                 if isinstance(result, dict) and "error" in result:
                     had_error = True
             except Exception as e:
-                self.logger.error(f"Failed to push {file_type.value}: {e}")
+                self.logger.exception(f"Failed to push {file_type.value}")
                 results[file_type.value] = f"Error: {e}"
                 had_error = True
 
@@ -451,7 +451,7 @@ class GitHubIntegration:
             self.logger.info(f"Pushed {len(files)} param files in single commit: {commit_sha}")
             return {"commit": str(commit_sha), "files": file_names}
         except Exception as e:
-            self.logger.error(f"Failed to push params: {e}")
+            self.logger.exception("Failed to push params")
             return {"error": str(e)}
 
     def _select_param_yaml_files(

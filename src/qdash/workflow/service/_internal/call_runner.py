@@ -133,7 +133,7 @@ def run_target_calls(
             # The call cannot run on this target at all (for example a MUX task
             # on a standalone qubit): record it as failed, never on guessed hardware.
             entry = _failure_entry(call, exc, target)
-            logger.error(f"Cannot run {call.name} ({call.resolved_call_id}) for {target}: {exc}")
+            logger.exception(f"Cannot run {call.name} ({call.resolved_call_id}) for {target}")
             calls.append(entry)
             if plan.stops_after_failure(call):
                 stopped_by = call.resolved_call_id
@@ -154,7 +154,8 @@ def run_target_calls(
             )
         except Exception as exc:
             entry = _failure_entry(call, exc, target)
-            logger.error(
+            # error_details already holds the formatted traceback.
+            logger.error(  # noqa: TRY400
                 f"Failed to execute {call.name} ({call.resolved_call_id}) for {target}:\n"
                 f"{entry.get('error_details', '')}"
             )
@@ -231,7 +232,7 @@ def run_batch_calls(
                 calls_by_qid[qid].append(_failure_entry(call, exc, qid))
                 if plan.stops_after_failure(call):
                     stopped_by[qid] = call.resolved_call_id
-            logger.error(f"Batch call {call.resolved_call_id} failed: {exc}")
+            logger.exception(f"Batch call {call.resolved_call_id} failed")
             continue
         for qid in active:
             result = results.get(qid)

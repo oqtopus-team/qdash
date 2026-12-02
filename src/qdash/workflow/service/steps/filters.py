@@ -86,7 +86,8 @@ class StepReferenceFilter(TransformStep):
         """Raise if the referenced step or call does not run before this filter."""
         if self.call_id is not None and self.step is None:
             raise ValueError(f"{self.name}: call_id {self.call_id!r} needs the step it belongs to")
-        assert self.step is not None
+        if self.step is None:
+            raise RuntimeError("self.step is not set")
         target = earlier.get(self.step)
         if target is None:
             known = ", ".join(earlier) or "none"

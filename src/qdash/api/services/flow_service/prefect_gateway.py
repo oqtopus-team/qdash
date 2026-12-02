@@ -102,7 +102,7 @@ class PrefectGateway:
             async with self._client_factory() as client:
                 deployment = await client.read_deployment_by_name(deployment_name)
         except Exception as exc:
-            logger.error(f"System deployment '{deployment_name}' not found")
+            logger.exception(f"System deployment '{deployment_name}' not found")
             raise SystemDeploymentUnavailable(deployment_name) from exc
         return cast("UUID", deployment.id)
 
@@ -112,7 +112,7 @@ class PrefectGateway:
             async with self._client_factory() as client:
                 deployment = await client.read_deployment_by_name(deployment_name)
         except Exception as exc:
-            logger.error(f"System deployment '{deployment_name}' not found")
+            logger.exception(f"System deployment '{deployment_name}' not found")
             raise SystemDeploymentUnavailable(deployment_name) from exc
         schema = getattr(deployment, "parameter_openapi_schema", None)
         return SystemDeployment(

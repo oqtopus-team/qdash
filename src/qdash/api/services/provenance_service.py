@@ -292,14 +292,13 @@ class ProvenanceService:
 
         """
         # Collect (parameter_name, qid) pairs for entity nodes
-        entity_nodes = [n for n in nodes if n.node_type == "entity" and n.entity]
+        entity_nodes = [
+            (n, n.entity) for n in nodes if n.node_type == "entity" and n.entity is not None
+        ]
         if not entity_nodes:
             return
 
-        keys: set[tuple[str, str]] = set()
-        for node in entity_nodes:
-            assert node.entity is not None
-            keys.add((node.entity.parameter_name, node.entity.qid))
+        keys = {(entity.parameter_name, entity.qid) for _, entity in entity_nodes}
 
         if not keys:
             return
@@ -316,11 +315,10 @@ class ProvenanceService:
             current_version_map[(doc.parameter_name, doc.qid)] = doc.version
 
         # Annotate nodes where a newer version exists
-        for node in entity_nodes:
-            assert node.entity is not None
-            key = (node.entity.parameter_name, node.entity.qid)
+        for node, entity in entity_nodes:
+            key = (entity.parameter_name, entity.qid)
             current_ver = current_version_map.get(key)
-            if current_ver is not None and current_ver > node.entity.version:
+            if current_ver is not None and current_ver > entity.version:
                 node.latest_version = current_ver
 
     def compare_executions(

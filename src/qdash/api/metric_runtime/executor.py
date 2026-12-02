@@ -620,7 +620,8 @@ def _converse(
         while True:
             message = connection.read_message(limit, deadline)
             if time.monotonic() >= deadline:
-                raise _Expired
+                # Share the time-limit handler below with expiries raised by read_message.
+                raise _Expired  # noqa: TRY301
             if message is None:
                 # The runner ends every job it accepted with `result` or `failed`; a bare
                 # close means it stopped (crash or shutdown), not that the script failed.
@@ -766,7 +767,8 @@ def _run_local(
             cwd=workdir,
             start_new_session=True,
         )
-        assert process.stdin and process.stdout and process.stderr
+        if not (process.stdin and process.stdout and process.stderr):
+            raise RuntimeError("Metric script subprocess was started without standard pipes")
         stderr = _StderrCollector(process.stderr)
         stderr.start()
         timed_out = threading.Event()

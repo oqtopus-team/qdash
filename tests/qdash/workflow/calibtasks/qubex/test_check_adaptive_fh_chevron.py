@@ -27,7 +27,7 @@ from qdash.workflow.engine.task.backend_saver import BackendSaver
 def fit_logs(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> pytest.LogCaptureFixture:
-    monkeypatch.setattr(efh_chevron, "get_run_logger", lambda: efh_chevron.logger)
+    monkeypatch.setattr(efh_chevron, "run_logger", lambda fallback: fallback)
     return caplog
 
 

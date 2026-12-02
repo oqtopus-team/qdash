@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import yaml
-from typing_extensions import override
+from typing_extensions import TypeIs, override
 
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.common.wiring_resources import mux_module_resources
@@ -107,7 +107,7 @@ def format_issues(step: str, issues: Sequence[RoundIssue]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _sequence(value: object) -> bool:
+def _sequence(value: object) -> TypeIs[list[Any] | tuple[Any, ...]]:
     return isinstance(value, (list, tuple))
 
 
@@ -134,21 +134,19 @@ def parse_qubit_rounds(value: object, *, step: str) -> QubitRounds:
         raise ManualRoundsError(
             step, [RoundIssue("rounds must be a non-empty list of rounds, e.g. [['0', '8']]")]
         )
-    assert isinstance(value, (list, tuple))
     parsed: list[tuple[str, ...]] = []
     first_round: dict[str, int] = {}
     for number, raw_round in enumerate(value, start=1):
         if not _sequence(raw_round) or not raw_round:
             issues.append(RoundIssue("a round must be a non-empty list of qubit IDs", number))
             continue
-        assert isinstance(raw_round, (list, tuple))
         qids: list[str] = []
-        for qid in raw_round:
-            problem = _qid_issue(qid)
+        for raw_qid in raw_round:
+            problem = _qid_issue(raw_qid)
             if problem is not None:
                 issues.append(RoundIssue(problem, number))
                 continue
-            assert isinstance(qid, str)
+            qid = str(raw_qid)
             if qid in qids:
                 issues.append(RoundIssue(f"qubit {qid} appears twice", number, (qid,)))
                 continue
@@ -183,14 +181,12 @@ def parse_pair_rounds(value: object, *, step: str) -> PairRounds:
             step,
             [RoundIssue("rounds must be a non-empty list of rounds, e.g. [[('0', '1')]]")],
         )
-    assert isinstance(value, (list, tuple))
     parsed: list[tuple[tuple[str, str], ...]] = []
     first_round: dict[tuple[str, str], int] = {}
     for number, raw_round in enumerate(value, start=1):
         if not _sequence(raw_round) or not raw_round:
             issues.append(RoundIssue("a round must be a non-empty list of pairs", number))
             continue
-        assert isinstance(raw_round, (list, tuple))
         pairs: list[tuple[str, str]] = []
         for raw_pair in raw_round:
             if not _sequence(raw_pair) or len(raw_pair) != 2:
@@ -201,7 +197,6 @@ def parse_pair_rounds(value: object, *, step: str) -> PairRounds:
                     )
                 )
                 continue
-            assert isinstance(raw_pair, (list, tuple))
             problems = [
                 p
                 for p in (_qid_issue(raw_pair[0]), _qid_issue(raw_pair[1]))
@@ -248,19 +243,35 @@ def parse_pair_rounds(value: object, *, step: str) -> PairRounds:
     return tuple(parsed)
 
 
+def manual_qubit_rounds(rounds: object, *, step: str) -> QubitRounds:
+    """Parsed rounds of a manual one-qubit step, which must set ``rounds``."""
+    if rounds is None:
+        raise ManualRoundsError(
+            step,
+            [RoundIssue("execution_mode='manual' requires rounds, e.g. [['0', '8'], ['1', '9']]")],
+        )
+    return parse_qubit_rounds(rounds, step=step)
+
+
+def manual_pair_rounds(rounds: object, *, step: str) -> PairRounds:
+    """Parsed rounds of a manual two-qubit step, which must set ``rounds``."""
+    if rounds is None:
+        raise ManualRoundsError(
+            step,
+            [
+                RoundIssue(
+                    "execution_mode='manual' requires rounds, "
+                    "e.g. [[('0', '1'), ('4', '5')], [('8', '9')]]"
+                )
+            ],
+        )
+    return parse_pair_rounds(rounds, step=step)
+
+
 def qubit_rounds_for_mode(mode: str, rounds: object, *, step: str) -> QubitRounds | None:
     """Parsed rounds of a one-qubit step; ``rounds`` belongs to ``manual`` only."""
     if mode == "manual":
-        if rounds is None:
-            raise ManualRoundsError(
-                step,
-                [
-                    RoundIssue(
-                        "execution_mode='manual' requires rounds, e.g. [['0', '8'], ['1', '9']]"
-                    )
-                ],
-            )
-        return parse_qubit_rounds(rounds, step=step)
+        return manual_qubit_rounds(rounds, step=step)
     if rounds is not None:
         raise ValueError(
             f"Step {step!r} sets rounds with execution_mode={mode!r}; rounds is only "
@@ -285,17 +296,7 @@ def pair_rounds_for_mode(
                 "max_parallel_ops only caps automatic CR groups, and manual rounds run as "
                 "written. Remove it, or split a round yourself"
             )
-        if rounds is None:
-            raise ManualRoundsError(
-                step,
-                [
-                    RoundIssue(
-                        "execution_mode='manual' requires rounds, "
-                        "e.g. [[('0', '1'), ('4', '5')], [('8', '9')]]"
-                    )
-                ],
-            )
-        return parse_pair_rounds(rounds, step=step)
+        return manual_pair_rounds(rounds, step=step)
     if rounds is not None:
         raise ValueError(
             f"Step {step!r} sets rounds with execution_mode={mode!r}; rounds is only "
@@ -330,12 +331,12 @@ def load_wiring_entries(path: Path, chip_id: str) -> list[dict[str, Any]]:
         raise FileNotFoundError(f"Wiring config not found: {path}")
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        raise ValueError(f"Wiring config {path} is not a mapping")
+        raise ValueError(f"Wiring config {path} is not a mapping")  # noqa: TRY004 - invalid wiring data; documented ValueError contract
     groups = [data[chip_id]] if chip_id in data else list(data.values())
     entries: list[dict[str, Any]] = []
     for group in groups:
         if not isinstance(group, list):
-            raise ValueError(f"Wiring config {path} has a group that is not a list")
+            raise ValueError(f"Wiring config {path} has a group that is not a list")  # noqa: TRY004 - invalid wiring data; documented ValueError contract
         for entry in group:
             if not isinstance(entry, dict) or type(entry.get("mux")) is not int:
                 raise ValueError(f"Wiring config {path} has an entry without an integer mux")

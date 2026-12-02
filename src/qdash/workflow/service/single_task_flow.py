@@ -106,7 +106,9 @@ def _resolve_single_task_writeback(
 
     for source, value in nested.items():
         if not isinstance(value, bool):
-            raise ValueError(f"{source}.update_calibration_parameters must be a boolean")
+            raise ValueError(  # noqa: TRY004  # invalid flow parameter, like the conflict checks
+                f"{source}.update_calibration_parameters must be a boolean"
+            )
     sources = ", ".join(f"{source}={value}" for source, value in nested.items())
     if top_level is not None:
         conflicting = {s: v for s, v in nested.items() if v is not top_level}
@@ -285,7 +287,7 @@ def single_task_executor(
             update_calibration_parameters=writeback,
         )
     except BaseException as e:
-        logger.error(f"Single-task executor ended without completing: {type(e).__name__}: {e}")
+        logger.exception(f"Single-task executor ended without completing: {type(e).__name__}")
         raise
     logger.info(f"Single-task executor completed: {task_name} / {qid}")
     return result

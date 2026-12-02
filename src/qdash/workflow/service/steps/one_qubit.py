@@ -158,7 +158,8 @@ def _execute_manual_one_qubit(
     """Run the step's manual rounds after checking them against its current qubits."""
     from qdash.workflow.service.manual_rounds import run_qubit_rounds
 
-    assert step._rounds is not None
+    if step._rounds is None:
+        raise RuntimeError("step._rounds is not set")
     return run_qubit_rounds(session, step._rounds, plan=plan, candidates=candidates, step=step.name)
 
 

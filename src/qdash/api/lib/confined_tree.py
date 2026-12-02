@@ -260,11 +260,13 @@ class ConfinedTree:
     def _open_regular(cls, dir_fd: int, name: str) -> int:
         fd = os.open(cls._check_part(name), _FILE_FLAGS, dir_fd=dir_fd)
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise NotRegularFileError(errno.EINVAL, "Not a regular file", name)
+            is_regular = stat.S_ISREG(os.fstat(fd).st_mode)
         except BaseException:
             os.close(fd)
             raise
+        if not is_regular:
+            os.close(fd)
+            raise NotRegularFileError(errno.EINVAL, "Not a regular file", name)
         return fd
 
     @staticmethod

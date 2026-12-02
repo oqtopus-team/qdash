@@ -57,13 +57,12 @@ def load_env(path: Path) -> dict[str, str]:
 def load_yaml(path: Path) -> dict[str, Any]:
     try:
         import yaml  # type: ignore[import-not-found]
-
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise SystemExit(f"Scenario must be a YAML mapping: {path}")
-        return data
     except ImportError:
         return _load_minimal_yaml(path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise SystemExit(f"Scenario must be a YAML mapping: {path}")
+    return data
 
 
 def _parse_scalar(value: str) -> Any:
@@ -340,7 +339,7 @@ async def run_step(
             await loc.scroll_into_view_if_needed(timeout=timeout)
             box = await loc.bounding_box()
             if not box:
-                raise RuntimeError(f"drag target not found: {step['target']}")
+                raise RuntimeError(f"drag target not found: {step['target']}")  # noqa: TRY301 - optional-step handler below decides
             cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
             dx, dy = float(step.get("dx", 0)), float(step.get("dy", 0))
             await page.mouse.move(cx, cy, steps=12)

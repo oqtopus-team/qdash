@@ -172,7 +172,8 @@ class PipelinePlanService:
         self, project_id: str, chip_id: str, result: ValidatePipelineResponse
     ) -> tuple[CalibrationPipelineSpec, dict[str, Any]]:
         """The parsed spec of a valid result and its review content, or a 422."""
-        assert result.spec is not None  # a valid result carries its normalized spec
+        if result.spec is None:
+            raise RuntimeError("A valid calibration pipeline result carries no normalized spec")
         parsed = CalibrationPipelineSpec.model_validate(result.spec)
         qids, problem = self._pipelines.initial_target_qids(project_id, chip_id, parsed)
         if problem is not None or qids is None:

@@ -71,7 +71,7 @@ def _names(value: object, label: str) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, str) or not isinstance(value, list | tuple):
-        raise ValueError(f"the task definition's {label} must be a list of names, got {value!r}")
+        raise ValueError(f"the task definition's {label} must be a list of names, got {value!r}")  # noqa: TRY004 - invalid task definition data; callers expect ValueError
     return tuple(str(name) for name in value)
 
 

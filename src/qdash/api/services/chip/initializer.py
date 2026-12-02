@@ -216,11 +216,10 @@ class ChipInitializer:
                 f"Successfully created chip {chip_id} for user {username} "
                 f"(project={project_id}) with topology {topology_id}"
             )
-            return chip
-
-        except Exception as e:
-            logger.error(f"Error creating chip {chip_id}: {e}")
+        except Exception:
+            logger.exception(f"Error creating chip {chip_id}")
             raise
+        return chip
 
     @classmethod
     def ensure_topology_documents(

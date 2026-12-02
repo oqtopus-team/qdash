@@ -132,6 +132,15 @@ def list_chip_config_sources(
     )
 
 
+def _check_preset_topology(
+    scaffolder: ChipConfigScaffolder, preset_id: str, topology_id: str
+) -> None:
+    """Raise ``ChipConfigError`` unless the preset targets the chip's topology."""
+    preset = scaffolder.resolve_preset(preset_id)
+    if topology_id != preset.topology_id:
+        raise ChipConfigError(f"The '{preset_id}' preset needs the {preset.topology_id} topology")
+
+
 @router.post(
     "/chips",
     response_model=CreateChipResponse,
@@ -183,11 +192,7 @@ def create_chip(
         topology_id, topology = ChipInitializer._load_topology(request.topology_id, request.size)
         preset_id = options.preset if options else None
         if preset_id is not None:
-            preset = scaffolder.resolve_preset(preset_id)
-            if topology_id != preset.topology_id:
-                raise ChipConfigError(
-                    f"The '{preset_id}' preset needs the {preset.topology_id} topology"
-                )
+            _check_preset_topology(scaffolder, preset_id, topology_id)
         config_result = None
         if create_config:
             outcome = scaffolder.scaffold(
@@ -240,7 +245,7 @@ def create_chip(
         logger.warning(f"Validation error creating chip {request.chip_id}: {e}")
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error(f"Error creating chip {request.chip_id}: {e}")
+        logger.exception(f"Error creating chip {request.chip_id}")
         raise HTTPException(status_code=500, detail=f"Failed to create chip: {e!s}") from e
 
 

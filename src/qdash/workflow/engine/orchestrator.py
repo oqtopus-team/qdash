@@ -257,7 +257,8 @@ class CalibOrchestrator:
         config = self.config
 
         # task_context must be initialized before calling this method
-        assert self._task_context is not None, "TaskContext must be initialized first"
+        if self._task_context is None:
+            raise RuntimeError("TaskContext must be initialized first")
 
         # Build note_path using task_context.id
         note_path = f"{config.calib_data_path}/calib_note/{self._task_context.id}.json"
@@ -351,24 +352,28 @@ class CalibOrchestrator:
 
         # Update chip history
         if update_chip_history:
-            try:
-                assert config.project_id is not None
-                chip_repo = MongoChipRepository()
-                chip = chip_repo.find_by_id(project_id=config.project_id, chip_id=config.chip_id)
-                if chip is not None:
-                    history_repo = MongoChipHistoryRepository()
-                    history_repo.create_history(
-                        username=config.username,
-                        chip_id=config.chip_id,
-                        project_id=config.project_id,
+            if config.project_id is None:
+                logger.warning("Project ID is not set, skipping chip history update")
+            else:
+                try:
+                    chip_repo = MongoChipRepository()
+                    chip = chip_repo.find_by_id(
+                        project_id=config.project_id, chip_id=config.chip_id
                     )
-                else:
-                    logger.warning(
-                        f"Chip '{config.chip_id}' not found in project '{config.project_id}', "
-                        "skipping history update"
-                    )
-            except Exception as e:
-                logger.warning(f"Failed to update chip history: {e}")
+                    if chip is not None:
+                        history_repo = MongoChipHistoryRepository()
+                        history_repo.create_history(
+                            username=config.username,
+                            chip_id=config.chip_id,
+                            project_id=config.project_id,
+                        )
+                    else:
+                        logger.warning(
+                            f"Chip '{config.chip_id}' not found in project '{config.project_id}', "
+                            "skipping history update"
+                        )
+                except Exception as e:
+                    logger.warning(f"Failed to update chip history: {e}")
 
         # Export calibration note to file if requested
         if export_note_to_file:
@@ -401,8 +406,8 @@ class CalibOrchestrator:
                 logger.info(f"Exported calibration note to {note_path}")
             else:
                 logger.warning(f"No calibration note found for task_id={self.task_context.id}")
-        except Exception as e:
-            logger.error(f"Failed to export calibration note: {e}")
+        except Exception:
+            logger.exception("Failed to export calibration note")
 
     # =========================================================================
     # Task Execution
@@ -625,7 +630,9 @@ class CalibOrchestrator:
             configured.get(UPDATE_CALIBRATION_PARAMETERS, True),
         )
         if not isinstance(value, bool):
-            raise ValueError(f"update_calibration_parameters for {task_name} must be a boolean")
+            raise ValueError(  # noqa: TRY004  # invalid task setting; callers and tests expect ValueError
+                f"update_calibration_parameters for {task_name} must be a boolean"
+            )
         return value
 
     def _prepare_execution_context(

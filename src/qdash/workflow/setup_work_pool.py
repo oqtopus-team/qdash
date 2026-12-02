@@ -35,8 +35,8 @@ async def setup_work_pool() -> None:
             except ObjectAlreadyExists:
                 # Race condition: another process created it
                 logger.info(f"Work pool '{WORK_POOL_NAME}' was created by another process")
-        except Exception as e:
-            logger.error(f"Error checking/creating work pool: {e}")
+        except Exception:
+            logger.exception("Error checking/creating work pool")
             raise
 
 

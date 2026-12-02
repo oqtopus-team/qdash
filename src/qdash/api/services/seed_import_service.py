@@ -51,7 +51,7 @@ def _load_importable_parameter_names() -> set[str] | None:
     workflow_settings = ConfigLoader.load_workflow()
     seed_import_settings = workflow_settings.get("seed_import", {})
     if not isinstance(seed_import_settings, dict):
-        raise ValueError("workflow.seed_import must be a mapping")
+        raise ValueError("workflow.seed_import must be a mapping")  # noqa: TRY004 - invalid config data; callers expect ValueError
     value = seed_import_settings.get("params_file_names")
     if value is None:
         return None
@@ -285,7 +285,7 @@ class SeedImportService:
                         )
                         imported_count += 1
                     except Exception as e:
-                        logger.error(f"Failed to import {param_name} for {yaml_qid}: {e}")
+                        logger.exception(f"Failed to import {param_name} for {yaml_qid}")
                         results.append(
                             SeedImportResultItem(
                                 parameter_name=param_name,
@@ -298,8 +298,8 @@ class SeedImportService:
                         )
                         error_count += 1
 
-            except Exception as e:
-                logger.error(f"Failed to load {yaml_path}: {e}")
+            except Exception:
+                logger.exception(f"Failed to load {yaml_path}")
                 error_count += 1
 
         # Update activity status
@@ -433,7 +433,7 @@ class SeedImportService:
                     )
                     imported_count += 1
                 except Exception as e:
-                    logger.error(f"Failed to import {param_name} for {qid}: {e}")
+                    logger.exception(f"Failed to import {param_name} for {qid}")
                     results.append(
                         SeedImportResultItem(
                             parameter_name=param_name,
@@ -776,8 +776,8 @@ class SeedImportService:
 
                 result["parameters"][param_name] = param_comparison
 
-            except Exception as e:
-                logger.error(f"Failed to load {yaml_path}: {e}")
+            except Exception:
+                logger.exception(f"Failed to load {yaml_path}")
                 continue
 
         return result

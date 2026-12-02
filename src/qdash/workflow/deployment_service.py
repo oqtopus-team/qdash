@@ -65,10 +65,11 @@ async def _ensure_work_pool(client: Any) -> None:
     """Create the user flow work pool if it does not exist."""
     try:
         await client.read_work_pool(WORK_POOL_NAME)
-        return
     except Exception as e:
         if not _is_prefect_status_error(e, names={"ObjectNotFound"}, status_codes={404}):
             raise
+    else:
+        return
 
     try:
         work_pool = await client.create_work_pool(
@@ -125,6 +126,30 @@ def _parameter_openapi_schema(flow_obj: Any, deployment_name: str) -> dict[str, 
     return schema
 
 
+async def _require_flow_file(file_path: Path) -> None:
+    if not await asyncio.to_thread(file_path.exists):
+        raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
+
+
+def _load_flow_function(file_path: Path, flow_function_name: str) -> Any:
+    """Import the flow module and return its flow function, validating that it exists."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("temp_module", file_path)
+    if spec is None or spec.loader is None:
+        raise HTTPException(status_code=400, detail=f"Could not load module from {file_path}")
+
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    if not hasattr(module, flow_function_name):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Flow function '{flow_function_name}' not found in {file_path}",
+        )
+    return getattr(module, flow_function_name)
+
+
 @app.post("/register-deployment")
 async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDeploymentResponse:
     """Register a user flow as a Prefect deployment.
@@ -140,8 +165,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
     """
     try:
         file_path = Path(request.file_path)
-        if not await asyncio.to_thread(file_path.exists):
-            raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
+        await _require_flow_file(file_path)
 
         # Create deployment name
         deployment_name = request.deployment_name or request.flow_function_name
@@ -161,23 +185,7 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
 
         logger.info(f"Using entrypoint: {entrypoint}")
 
-        # Load flow to validate it exists
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("temp_module", file_path)
-        if spec is None or spec.loader is None:
-            raise HTTPException(status_code=400, detail=f"Could not load module from {file_path}")
-
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        if not hasattr(module, request.flow_function_name):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Flow function '{request.flow_function_name}' not found in {file_path}",
-            )
-
-        flow_obj = getattr(module, request.flow_function_name)
+        flow_obj = _load_flow_function(file_path, request.flow_function_name)
 
         # Preserve existing cron schedules and parameters before replacing the deployment.
         # In Prefect 3, schedules and parameters live on the deployment object, so
@@ -256,17 +264,17 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
         )
 
     except FileNotFoundError as e:
-        logger.error(f"File not found: {e}")
+        logger.exception("File not found")
         raise HTTPException(status_code=404, detail=str(e)) from e
     except AttributeError as e:
-        logger.error(f"Flow function not found: {e}")
+        logger.exception("Flow function not found")
         raise HTTPException(
             status_code=400, detail=f"Flow function '{request.flow_function_name}' not found"
         ) from e
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to register deployment: {type(e).__name__}: {e}", exc_info=True)
+        logger.exception(f"Failed to register deployment: {type(e).__name__}")
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -317,6 +325,23 @@ class CreateScheduledRunResponse(BaseModel):
     message: str
 
 
+def _reject_duplicate_schedule(
+    existing_schedules: list[Any], request: SetScheduleRequest, deployment_name: str
+) -> None:
+    for existing in existing_schedules:
+        existing_cron = getattr(existing.schedule, "cron", None)
+        existing_timezone = getattr(existing.schedule, "timezone", None)
+        if existing_cron == request.cron and existing_timezone == request.timezone:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"A schedule with cron '{request.cron}' and timezone "
+                    f"'{request.timezone}' already exists on deployment "
+                    f"{deployment_name}"
+                ),
+            )
+
+
 @app.post("/set-schedule")
 async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
     """Set or update a cron schedule on a deployment.
@@ -348,25 +373,14 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 target_deployment = await client.read_deployment(deployment_id)
                 logger.info(f"Found deployment: {target_deployment.name}")
             except Exception as e:
-                logger.error(f"Failed to read deployment {request.deployment_id}: {e}")
+                logger.exception(f"Failed to read deployment {request.deployment_id}")
                 raise HTTPException(
                     status_code=404, detail=f"Deployment not found: {request.deployment_id}"
                 ) from e
 
             try:
                 existing_schedules = await client.read_deployment_schedules(deployment_id)
-                for existing in existing_schedules:
-                    existing_cron = getattr(existing.schedule, "cron", None)
-                    existing_timezone = getattr(existing.schedule, "timezone", None)
-                    if existing_cron == request.cron and existing_timezone == request.timezone:
-                        raise HTTPException(
-                            status_code=409,
-                            detail=(
-                                f"A schedule with cron '{request.cron}' and timezone "
-                                f"'{request.timezone}' already exists on deployment "
-                                f"{target_deployment.name}"
-                            ),
-                        )
+                _reject_duplicate_schedule(existing_schedules, request, target_deployment.name)
 
                 schedules: list[tuple[Any, bool]] = [(cron_schedule, request.active)]
                 created = await client.create_deployment_schedules(
@@ -388,7 +402,7 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
             except HTTPException:
                 raise
             except Exception as e:
-                logger.error(f"Failed to update deployment: {e}")
+                logger.exception("Failed to update deployment")
                 raise HTTPException(
                     status_code=500, detail=f"Failed to update deployment: {e!s}"
                 ) from e
@@ -437,7 +451,7 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
             scheduled_time = datetime.fromisoformat(request.scheduled_time)
             logger.info(f"Parsed scheduled time: {scheduled_time}")
         except (TypeError, ValueError) as e:
-            logger.error(f"Failed to parse scheduled time: {e}")
+            logger.exception("Failed to parse scheduled time")
             raise HTTPException(
                 status_code=400, detail=f"Invalid scheduled_time format: {e!s}"
             ) from e
@@ -452,7 +466,7 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
                 )
                 logger.info(f"Successfully created scheduled run {flow_run.id}")
             except Exception as e:
-                logger.error(f"Failed to create flow run: {e}")
+                logger.exception("Failed to create flow run")
                 raise HTTPException(
                     status_code=500, detail=f"Failed to create flow run: {e!s}"
                 ) from e

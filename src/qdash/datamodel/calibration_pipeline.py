@@ -41,6 +41,8 @@ from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 - pydantic resolv
 from qdash.common.manual_rounds import (
     PairRounds,
     QubitRounds,
+    manual_pair_rounds,
+    manual_qubit_rounds,
     pair_rounds_for_mode,
     qubit_rounds_for_mode,
 )
@@ -806,12 +808,8 @@ def step_manual_rounds(
         return None
     name = step_name(step)
     if isinstance(step, CustomTwoQubitStep | TwoQubitCalibrationStep):
-        pairs = pair_rounds_for_mode("manual", step.rounds, None, step=name)
-        assert pairs is not None
-        return "coupling", pairs
-    qubits = qubit_rounds_for_mode("manual", getattr(step, "rounds", None), step=name)
-    assert qubits is not None
-    return "qubit", qubits
+        return "coupling", manual_pair_rounds(step.rounds, step=name)
+    return "qubit", manual_qubit_rounds(getattr(step, "rounds", None), step=name)
 
 
 def step_continue_on_failure(step: PipelineStep) -> bool:

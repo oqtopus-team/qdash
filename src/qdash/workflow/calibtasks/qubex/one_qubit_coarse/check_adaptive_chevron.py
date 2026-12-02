@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
@@ -25,6 +26,9 @@ from qdash.workflow.calibtasks.qubex.base import (
 )
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO = 5.0
 CONTROL_AMPLITUDE_MIN = 1e-4
@@ -165,7 +169,7 @@ class CheckAdaptiveChevron(QubexTask):
             target_amplitude_error,
         )
         if validation_error is not None:
-            print(f"[ERROR] {validation_error}")
+            run_logger(logger).error(validation_error)
         return PostProcessResult(
             output_parameters=output_parameters,
             figures=figures,
@@ -180,8 +184,10 @@ class CheckAdaptiveChevron(QubexTask):
         readout_frequency = self.input_parameters["readout_frequency"]
         control_frequency = self.input_parameters["control_frequency"]
         readout_amplitude = self.input_parameters["readout_amplitude"]
-        assert readout_frequency is not None
-        assert control_frequency is not None
+        if readout_frequency is None:
+            raise RuntimeError("readout_frequency is not set")
+        if control_frequency is None:
+            raise RuntimeError("control_frequency is not set")
         if control_frequency.value is None:
             raise ValueError("control_frequency input parameter is required")
         if readout_frequency.value is None:
@@ -197,7 +203,7 @@ class CheckAdaptiveChevron(QubexTask):
             raise ValueError("coarse_control_amplitude input parameter is required")
         ctrl_amp_value = float(control_amplitude)
 
-        print(
+        run_logger(logger).info(
             f"[run] CheckAdaptiveChevron params for {label}: "
             f"coarse_control_amplitude={ctrl_amp_value}, "
             f"control_frequency={control_freq}, "

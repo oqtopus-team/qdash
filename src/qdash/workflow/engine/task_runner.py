@@ -61,6 +61,13 @@ def validate_task_name(
 initialize()
 
 
+def _require_execution_service(es: ExecutionService | None) -> ExecutionService:
+    """Return the executor's ExecutionService, which it always returns when given one."""
+    if es is None:
+        raise RuntimeError("Executor returned no ExecutionService")
+    return es
+
+
 @task(name="execute-dynamic-task-service", cache_policy=CACHE_POLICY_NO_CACHE)
 def execute_dynamic_task_by_qid_service(
     backend: BaseBackend,
@@ -86,14 +93,13 @@ def execute_dynamic_task_by_qid_service(
             execution_service=execution_service,
             qid=qid,
         )
-        assert es is not None  # guaranteed when execution_service is provided
-        execution_service = es
+        execution_service = _require_execution_service(es)
 
         # Save session state
         task_context.save()
 
     except Exception as e:
-        logger.error(f"Failed to execute {task_name}: {e}, id: {task_context.id}")
+        logger.exception(f"Failed to execute {task_name}, id: {task_context.id}")
         raise RuntimeError(f"Task {task_name} failed: {e}") from e
 
     return execution_service, task_context
@@ -122,14 +128,13 @@ def execute_dynamic_task_batch_service(
             execution_service=execution_service,
             qids=qids,
         )
-        assert es is not None  # guaranteed when execution_service is provided
-        execution_service = es
+        execution_service = _require_execution_service(es)
 
         # Save session state
         task_context.save()
 
     except Exception as e:
-        logger.error(f"Failed to execute {task_name}: {e}, id: {task_context.id}")
+        logger.exception(f"Failed to execute {task_name}, id: {task_context.id}")
         raise RuntimeError(f"Task {task_name} failed: {e}") from e
 
     return execution_service, task_context

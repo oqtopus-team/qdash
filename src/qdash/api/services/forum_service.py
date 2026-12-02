@@ -456,9 +456,9 @@ class ForumService:
             import json
 
             raw_json = json.dumps(result, indent=2, ensure_ascii=False)
-            return f"```json\n{raw_json}\n```"
         except (TypeError, ValueError):
             return None
+        return f"```json\n{raw_json}\n```"
 
     @staticmethod
     def _make_category_key(name: str) -> str:
