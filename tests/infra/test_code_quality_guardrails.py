@@ -77,7 +77,6 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "src/qdash/api/services/evaluation_service.py": 1439,
     "src/qdash/api/services/forum_service.py": 1551,
     "src/qdash/api/services/note_service.py": 1230,
-    "src/qdash/api/services/pi_chat_service.py": 1041,
     "src/qdash/api/services/provenance_service.py": 1337,
     "src/qdash/api/services/reanalysis_service.py": 1008,
     "src/qdash/datamodel/calibration_pipeline.py": 1277,

@@ -11,6 +11,7 @@ from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.agent.contracts import ChatRequest, TaskChatTarget, TaskContext, TaskContextBundle
 from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.api.services import pi_chat_service
+from qdash.api.services.task_chat_opening import task_opening_message
 
 _IMAGES_SENT = {
     "experiment_figure": True,
@@ -122,7 +123,7 @@ def _parse(sse: str) -> tuple[str, dict[str, Any]]:
 
 class TestTaskOpeningMessage:
     def test_carries_context_task_and_figure_counts(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="Is this trustworthy?",
@@ -134,7 +135,7 @@ class TestTaskOpeningMessage:
         assert prompt.endswith("## Your task\n\nIs this trustworthy?")
 
     def test_tells_the_model_to_answer_from_the_provided_context(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="hi",
@@ -146,7 +147,7 @@ class TestTaskOpeningMessage:
         assert "Do not re-fetch this result" in prompt
 
     def test_does_not_request_the_blocks_json_schema(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="hi",
@@ -156,7 +157,7 @@ class TestTaskOpeningMessage:
         assert "valid JSON object" not in prompt
 
     def test_no_longer_demands_a_review_block(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="hi",

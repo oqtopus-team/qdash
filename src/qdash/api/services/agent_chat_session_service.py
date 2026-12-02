@@ -52,7 +52,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import pairwise
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
@@ -80,6 +80,9 @@ from qdash.dbmodel.agent_chat_session import (
     AgentChatSteer,
     TurnStatus,
 )
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeTargetPayload
 
 logger = logging.getLogger(__name__)
 
@@ -306,17 +309,14 @@ class RuntimeTarget:
     conversation_id: str | None = None
     generation: str | None = None
 
-    def payload(self) -> dict[str, str]:
+    def payload(self) -> RuntimeTargetPayload:
         """The runtime request fields that name it."""
-        return {
-            "store_session_id": self.store_session_id,
-            **(
-                {"store_conversation_id": self.conversation_id}
-                if self.conversation_id is not None
-                else {}
-            ),
-            **({"store_generation": self.generation} if self.generation is not None else {}),
-        }
+        payload: RuntimeTargetPayload = {"store_session_id": self.store_session_id}
+        if self.conversation_id is not None:
+            payload["store_conversation_id"] = self.conversation_id
+        if self.generation is not None:
+            payload["store_generation"] = self.generation
+        return payload
 
 
 class ChatUnavailableError(Exception):
