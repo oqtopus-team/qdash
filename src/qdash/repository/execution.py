@@ -44,7 +44,7 @@ class MongoExecutionRepository:
         username: str | None = None,
         password: str | None = None,
         database: str | None = None,
-    ):
+    ) -> None:
         """Initialize MongoExecutionRepository.
 
         Parameters

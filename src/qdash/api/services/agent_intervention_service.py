@@ -198,7 +198,7 @@ def plan_binding(checkpoint: AgentPlanCheckpoint, intervention_id: str) -> dict[
 class PlanHistory:
     """What QDash itself recorded of one plan: its run_task actions, by node and visit."""
 
-    def __init__(self, checkpoint: AgentPlanCheckpoint, actions: list[AgentActionDocument]):
+    def __init__(self, checkpoint: AgentPlanCheckpoint, actions: list[AgentActionDocument]) -> None:
         """Attribute every run_task action of the session to a node visit of the plan."""
         self.visits: dict[str, int] = {}
         self.actions: dict[str, tuple[AgentActionDocument, int]] = {}

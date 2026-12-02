@@ -19,7 +19,7 @@ class InternalServerError(HTTPException):
     Use this to raise a 500 error from within endpoint handlers.
     """
 
-    def __init__(self, detail: str):
+    def __init__(self, detail: str) -> None:
         super().__init__(status_code=500, detail=detail)
 
 
@@ -74,7 +74,7 @@ class BadRequestResponse(ErrorResponse):
     def __init__(
         self,
         detail: str,
-    ):
+    ) -> None:
         super().__init__(
             status_code=400,
             content={"detail": detail},
@@ -98,7 +98,7 @@ class InternalServerErrorResponse(ErrorResponse):
     def __init__(
         self,
         detail: str,
-    ):
+    ) -> None:
         super().__init__(
             status_code=500,
             content={"detail": detail},
@@ -122,7 +122,7 @@ class NotFoundErrorResponse(ErrorResponse):
     def __init__(
         self,
         detail: str,
-    ):
+    ) -> None:
         super().__init__(
             status_code=404,
             content={"detail": detail},
@@ -146,7 +146,7 @@ class ConflictErrorResponse(ErrorResponse):
     def __init__(
         self,
         detail: str,
-    ):
+    ) -> None:
         super().__init__(
             status_code=409,
             content={"detail": detail},

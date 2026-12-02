@@ -32,7 +32,7 @@ SCRIPT_PREFIX = SCRIPT_FILENAME.split(":", 1)[0] + ":"
 class ScriptPolicyError(ValueError):
     """A script statement violates the import policy."""
 
-    def __init__(self, message: str, line: int | None = None, column: int | None = None):
+    def __init__(self, message: str, line: int | None = None, column: int | None = None) -> None:
         super().__init__(message)
         self.line, self.column = line, column
 

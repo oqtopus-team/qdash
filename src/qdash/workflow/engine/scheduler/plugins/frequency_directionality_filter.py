@@ -34,7 +34,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, use_design_based: bool = False, inverse: bool = False):
+    def __init__(self, use_design_based: bool = False, inverse: bool = False) -> None:
         """Initialize frequency directionality filter.
 
         Args:

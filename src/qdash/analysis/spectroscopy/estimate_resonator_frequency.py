@@ -38,7 +38,7 @@ class Peak(NamedTuple):
 class PeakGroup:
     """A group of related peaks in the high-power region."""
 
-    def __init__(self, peaks: Sequence[Peak]):
+    def __init__(self, peaks: Sequence[Peak]) -> None:
         self.peaks = list(peaks)
 
     @functools.cached_property
@@ -66,7 +66,7 @@ class Resonance:
         low_power_peak: Peak | None,
         complementary_peaks: list[Peak] | None = None,
         representative_x: int | None = None,
-    ):
+    ) -> None:
         self.high_power_peaks = high_power_peaks
         self.low_power_peak = low_power_peak
         self.complementary_peaks = complementary_peaks or []
