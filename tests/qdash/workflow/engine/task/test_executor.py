@@ -714,6 +714,24 @@ class TestTaskExecutorExecuteTask:
         recorded = mock_state_manager.put_run_parameters.call_args.args[1]
         assert recorded["frequency_range"]["value"] == (5.75, 6.75, 0.002)
 
+    def test_execute_task_records_effective_run_parameters(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task = MockTask()
+        task.run_parameters = {"center_frequency": RunParameterModel(unit="GHz")}
+        original_run = task.run
+
+        def run(backend: Any, qid: str) -> RunResult:
+            task.run_parameters["center_frequency"].value = 4.7
+            return original_run(backend, qid)
+
+        monkeypatch.setattr(task, "run", run)
+        session: Any = MockSession()
+        executor.execute_task(task, session, "0")
+
+        records = mock_state_manager.put_run_parameters.call_args_list
+        assert [record.args[1]["center_frequency"]["value"] for record in records] == [None, 4.7]
+
     def test_execute_task_skips_empty_run_parameters(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
     ) -> None:

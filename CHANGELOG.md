@@ -2,6 +2,12 @@
 
 QDash release notes cover changes to calibration workflows, deployments, and daily use.
 
+## Unreleased
+
+If `rename-check-ef-chevron-to-adaptive-v1` is pending, apply it before running the new
+fixed-sweep `CheckEFChevron` or the **Qubit Health Check** template. The migration stops
+when it detects fixed-sweep history because some references store only the task name.
+
 ## 1.11.0
 
 QDash 1.11.0 introduces calibration sessions, renames Copilot surfaces to Agent, and ships

@@ -100,6 +100,33 @@ def test_rename_check_ef_chevron_migration_uses_ledger_and_preserves_task_catalo
     assert repeated[RENAME_CHECK_EF_CHEVRON_MIGRATION_ID]["already_completed"] is True
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_rename_check_ef_chevron_preserves_mixed_history(init_db, dry_run: bool):
+    init_db["task_result_history"].insert_many(
+        [
+            {"task_id": "legacy", "name": "CheckEFChevron", "run_parameters": {}},
+            {
+                "task_id": "fixed",
+                "name": "CheckEFChevron",
+                "run_parameters": {
+                    "center_frequency": {"value": None},
+                    "drive_amplitude": {"value": None},
+                },
+            },
+        ]
+    )
+    init_db["provenance_activities"].insert_one({"task_name": "CheckEFChevron"})
+
+    with pytest.raises(MigrationError, match="Fixed-sweep history already exists"):
+        run_pending_database_migrations(init_db, dry_run=dry_run)
+
+    assert init_db["task_result_history"].count_documents({"name": "CheckEFChevron"}) == 2
+    assert init_db["provenance_activities"].find_one()["task_name"] == "CheckEFChevron"
+    assert not init_db["migration_ledger"].count_documents(
+        {"migration_id": RENAME_CHECK_EF_CHEVRON_MIGRATION_ID, "status": "completed"}
+    )
+
+
 def test_rename_agent_candidate_set_commits_moves_the_collection(init_db):
     init_db["agent_campaign_commits"].insert_many(
         [{"_id": "c1", "commit_id": "c1"}, {"_id": "c2", "commit_id": "c2"}]

@@ -88,7 +88,9 @@ from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_adaptive_fh_chevron im
 )
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_drag_hpi_pulse import CheckDRAGHPIPulse
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_drag_pi_pulse import CheckDRAGPIPulse
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_ef_chevron import CheckEFChevron
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_ef_rabi import CheckEFRabi
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_fh_chevron import CheckFHChevron
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_drag_hpi_pulse import CreateDRAGHPIPulse
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_drag_pi_pulse import CreateDRAGPIPulse
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_ef_hpi_pulse import CreateEFHPIPulse
@@ -120,7 +122,9 @@ __all__ = [
     "CheckCrossResonance",
     "CheckDRAGHPIPulse",
     "CheckDRAGPIPulse",
+    "CheckEFChevron",
     "CheckEFRabi",
+    "CheckFHChevron",
     "CheckGEFRelaxation",
     "CheckHPIPulse",
     "CheckJAZZ",

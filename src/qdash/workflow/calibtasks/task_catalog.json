@@ -1867,7 +1867,7 @@
           "prerequisites": [
             "GE, EF, and FH drive targets in the current session: configuration_mode ge-ef-fh.",
             "control_frequency, control_amplitude, readout_frequency, and readout_amplitude are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
-            "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
+            "control_frequency_ef (or ef_frequency) stored by CheckEFChevron or CheckAdaptiveEFChevron.",
             "ef_pi_amplitude and ef_pi_duration stored by CreateEFPIPulse."
           ],
           "when_to_use": "Run it after EF pulses are calibrated when the third transition is needed. The search starts from the configured FH frequency or 2*ef - ge, with the GE amplitude divided by sqrt(3)."
@@ -4546,6 +4546,134 @@
         "task_type": "qubit"
       },
       {
+        "class_name": "CheckEFChevron",
+        "description": "Measures the EF resonance with one fixed chevron sweep and estimates anharmonicity from the GE drive frequency.",
+        "documentation": {
+          "description": "Measures the EF resonance with one fixed chevron sweep and estimates anharmonicity from the GE drive frequency.",
+          "prerequisites": [
+            "Configure GE and EF targets in the current session using ge-ef-cr or ge-ef-fh.",
+            "CreateHPIPulse has stored the GE preparation pulse calibration.",
+            "The GE drive amplitude and frequency and the readout amplitude and frequency are stored."
+          ],
+          "when_to_use": "Use when the sweep center and drive amplitude are known. Turn off Update calibration values in the Task Workbench to keep the measurement in task history."
+        },
+        "file_path": "one_qubit_fine/check_ef_chevron.py",
+        "input_parameters": {
+          "control_amplitude": {
+            "default_value": null,
+            "description": "Calibrated GE amplitude used to derive the EF drive amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_frequency": {
+            "default_value": null,
+            "description": "Calibrated GE control frequency",
+            "fallback_parameter_names": [
+              "qubit_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "hpi_amplitude": {
+            "default_value": null,
+            "description": "HPI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "hpi_duration": {
+            "default_value": null,
+            "description": "HPI pulse duration",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "readout_amplitude": {
+            "default_value": null,
+            "description": "Readout pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_frequency": {
+            "default_value": null,
+            "description": "Readout frequency",
+            "fallback_parameter_names": [
+              "resonator_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          }
+        },
+        "name": "CheckEFChevron",
+        "output_parameters": [
+          "ef_frequency",
+          "qubit_anharmonicity"
+        ],
+        "run_parameters": {
+          "center_frequency": {
+            "description": "EF sweep center. Defaults to the configured EF frequency or 18/19 of the GE drive frequency.",
+            "unit": "GHz",
+            "value": null,
+            "value_type": "float"
+          },
+          "detuning_range": {
+            "description": "EF detuning sweep relative to center_frequency",
+            "unit": "GHz",
+            "value": [
+              -0.05,
+              0.05,
+              41
+            ],
+            "value_type": "np.linspace"
+          },
+          "drive_amplitude": {
+            "description": "Normalized EF drive amplitude. Defaults to GE amplitude divided by sqrt(2).",
+            "unit": "a.u.",
+            "value": null,
+            "value_type": "float"
+          },
+          "interval": {
+            "description": "Time interval between shots",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "float"
+          },
+          "minimum_peak_background_rms_ratio": {
+            "description": "Minimum matched-transform peak/background RMS ratio",
+            "unit": "a.u.",
+            "value": 5.0,
+            "value_type": "float"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Number of shots per EF chevron point",
+            "unit": "a.u.",
+            "value": 256,
+            "value_type": "int"
+          },
+          "time_range": {
+            "description": "EF drive duration sweep",
+            "unit": "ns",
+            "value": [
+              0,
+              257,
+              8
+            ],
+            "value_type": "range"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
         "class_name": "CheckEFRabi",
         "description": "Prepares the excited state and measures a Rabi oscillation on the e-to-f transition, storing EF Rabi parameters (ef_rabi_*) that EF pulse calibration uses for normalization.",
         "documentation": {
@@ -4750,6 +4878,181 @@
             "value": [
               0,
               401,
+              8
+            ],
+            "value_type": "range"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
+        "class_name": "CheckFHChevron",
+        "description": "Measures the FH resonance with one fixed chevron sweep and estimates EC, EJ1, and EJ2 when the fit meets the residual limit.",
+        "documentation": {
+          "description": "Measures the FH resonance with one fixed chevron sweep and estimates EC, EJ1, and EJ2 when the fit meets the residual limit.",
+          "prerequisites": [
+            "Configure GE, EF, and FH targets in the current session using ge-ef-fh.",
+            "CreateHPIPulse and CreateEFPIPulse have stored the preparation pulse calibrations.",
+            "CheckEFChevron or CheckAdaptiveEFChevron has measured the EF frequency.",
+            "The GE drive amplitude and frequency and the readout amplitude and frequency are stored."
+          ],
+          "when_to_use": "Use when the sweep center and drive amplitude are known. Turn off Update calibration values in the Task Workbench to keep the measurement in task history."
+        },
+        "file_path": "one_qubit_fine/check_fh_chevron.py",
+        "input_parameters": {
+          "control_amplitude": {
+            "default_value": null,
+            "description": "Calibrated GE amplitude used to derive the FH drive amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_frequency": {
+            "default_value": null,
+            "description": "Calibrated GE control frequency",
+            "fallback_parameter_names": [
+              "qubit_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "control_frequency_ef": {
+            "default_value": null,
+            "description": "Calibrated EF control frequency",
+            "fallback_parameter_names": [
+              "ef_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "ef_frequency": {
+            "default_value": null,
+            "description": "Measured EF resonance preferred for the harmonic fit",
+            "resolution": "database_optional",
+            "unit": "GHz",
+            "user_override": "forbidden"
+          },
+          "ef_pi_amplitude": {
+            "default_value": null,
+            "description": "EF pi amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "ef_pi_duration": {
+            "default_value": null,
+            "description": "EF pi duration",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "hpi_amplitude": {
+            "default_value": null,
+            "description": "HPI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "hpi_duration": {
+            "default_value": null,
+            "description": "HPI pulse duration",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "qubit_frequency": {
+            "default_value": null,
+            "description": "Measured GE resonance preferred for the harmonic fit",
+            "resolution": "database_optional",
+            "unit": "GHz",
+            "user_override": "forbidden"
+          },
+          "readout_amplitude": {
+            "default_value": null,
+            "description": "Readout pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_frequency": {
+            "default_value": null,
+            "description": "Readout frequency",
+            "fallback_parameter_names": [
+              "resonator_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          }
+        },
+        "name": "CheckFHChevron",
+        "output_parameters": [
+          "fh_frequency",
+          "charging_energy",
+          "josephson_energy_first_harmonic",
+          "josephson_energy_second_harmonic"
+        ],
+        "run_parameters": {
+          "center_frequency": {
+            "description": "FH sweep center. Defaults to the configured FH frequency or twice the EF drive frequency minus the GE drive frequency.",
+            "unit": "GHz",
+            "value": null,
+            "value_type": "float"
+          },
+          "detuning_range": {
+            "description": "FH detuning sweep relative to center_frequency",
+            "unit": "GHz",
+            "value": [
+              -0.05,
+              0.05,
+              41
+            ],
+            "value_type": "np.linspace"
+          },
+          "drive_amplitude": {
+            "description": "Normalized FH drive amplitude. Defaults to GE amplitude divided by sqrt(3).",
+            "unit": "a.u.",
+            "value": null,
+            "value_type": "float"
+          },
+          "interval": {
+            "description": "Time interval between shots",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "float"
+          },
+          "maximum_harmonic_fit_residual": {
+            "description": "Maximum absolute GE, EF, or FH residual for publishing EC, EJ1, and EJ2",
+            "unit": "GHz",
+            "value": 0.005,
+            "value_type": "float"
+          },
+          "minimum_peak_background_rms_ratio": {
+            "description": "Minimum matched-transform peak/background RMS ratio",
+            "unit": "a.u.",
+            "value": 5.0,
+            "value_type": "float"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Number of shots per FH chevron point",
+            "unit": "a.u.",
+            "value": 256,
+            "value_type": "int"
+          },
+          "time_range": {
+            "description": "FH drive duration sweep",
+            "unit": "ns",
+            "value": [
+              0,
+              257,
               8
             ],
             "value_type": "range"

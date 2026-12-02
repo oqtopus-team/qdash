@@ -376,7 +376,9 @@ class TaskExecutor:
 
             # 1.5 Apply snapshot overrides, resolve and record run parameters,
             #     and record the task start (production only).
-            self._prepare_run_parameters(task, backend, qid, execution_service)
+            initial_run_parameters = self._prepare_run_parameters(
+                task, backend, qid, execution_service
+            )
             if execution_service is not None:
                 execution_service = self._update_execution(execution_service)
 
@@ -412,7 +414,18 @@ class TaskExecutor:
                 execution_service,
                 task,
             ):
-                run_result = self._run_task(task, backend, qid)
+                try:
+                    run_result = self._run_task(task, backend, qid)
+                finally:
+                    # Some defaults depend on calibration inputs resolved after task start.
+                    effective_run_parameters = {
+                        name: parameter.model_dump()
+                        for name, parameter in task.run_parameters.items()
+                    }
+                    if effective_run_parameters != initial_run_parameters:
+                        self.state_manager.put_run_parameters(
+                            task_name, effective_run_parameters, task_type, qid
+                        )
             result.r2 = run_result.r2 if run_result else None
             if run_result is not None and run_result.r2 is not None:
                 self._record_r2_metric(task_name, task_type, qid, run_result.r2.get(qid))
@@ -641,7 +654,7 @@ class TaskExecutor:
         backend: "BaseBackend",
         qid: str,
         execution_service: "ExecutionService | None",
-    ) -> None:
+    ) -> dict[str, Any]:
         """Resolve and record the run parameters of a started task.
 
         Snapshot overrides are applied first so the initial history record
@@ -662,7 +675,7 @@ class TaskExecutor:
             self.state_manager.put_run_parameters(task_name, run_params, task_type, qid)
 
         if execution_service is None:
-            return
+            return run_params
         executed_task = self.state_manager.get_task(task_name, task_type, qid)
         self.history_recorder.record_task_result(executed_task, execution_service.to_datamodel())
         if self._source_task_id is not None and self._source_task_id != "":
@@ -671,6 +684,7 @@ class TaskExecutor:
                 task_id=executed_task.task_id,
                 source_task_id=self._source_task_id,
             )
+        return run_params
 
     def _record_r2_metric(
         self, task_name: str, task_type: str, qid: str, r2_value: float | None
@@ -830,6 +844,10 @@ class TaskExecutor:
             return
 
         snap_input, snap_run = snapshot
+        validate_run_snapshot = getattr(task, "validate_run_snapshot", None)
+        if callable(validate_run_snapshot):
+            validate_run_snapshot(snap_run)
+
         # Explicit overrides are part of the requested execution conditions, so
         # they replace the recorded values before the snapshot is applied.
         snap_input = snapshot_parameters.merge_overrides(snap_input, task.input_overrides)

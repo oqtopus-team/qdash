@@ -511,13 +511,21 @@ def test_pipeline_filter_reads_the_custom_step_call(
     assert ctx.candidate_qids == ["0", "1"]
 
 
-def test_coherence_check_runs_one_step_with_per_target_fail_fast(
-    recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("template_name", "failed_call"),
+    [
+        ("coherence_check", "rabi_initial"),
+        ("qubit_health_check", "rabi_initial"),
+        ("qubit_health_check", "ConfigureEF"),
+    ],
+)
+def test_check_templates_run_one_step_with_per_target_fail_fast(
+    recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, template_name: str, failed_call: str
 ) -> None:
-    """The coherence check runs all nine calls in one step without a global barrier."""
+    """Each check finishes a round before starting the next round."""
     import importlib
 
-    template = importlib.import_module("qdash.workflow.templates.coherence_check")
+    template = importlib.import_module(f"qdash.workflow.templates.{template_name}")
     captured: dict[str, Any] = {}
 
     fake = install_fake_session(monkeypatch, template)
@@ -530,10 +538,9 @@ def test_coherence_check_runs_one_step_with_per_target_fail_fast(
         captured["steps"] = recorded["steps"]
 
     monkeypatch.setattr(fake, "run", capture)
-    template.coherence_check(username="alice", chip_id="64Q", qids=["0", "1", "4", "5"])
+    getattr(template, template_name)(username="alice", chip_id="64Q", qids=["0", "1", "4", "5"])
     _schedule(monkeypatch)
-    # Qubit 4 fails its first Rabi; the default policy stops only that target.
-    recorder.fail.add(("rabi_initial", "4"))
+    recorder.fail.add((failed_call, "4"))
 
     (step,) = captured["steps"]
     ctx = step.execute(_session(), captured["targets"], StepContext())
@@ -549,35 +556,45 @@ def test_coherence_check_runs_one_step_with_per_target_fail_fast(
         "rabi_long_ramsey",
         "ramsey_long",
     ]
-    assert {step_id for step_id, *_ in recorder.log} == {"coherence_check"}
+    if template_name == "qubit_health_check":
+        full_sequence.extend(("ConfigureEF", "CheckEFChevron"))
+    assert {step_id for step_id, *_ in recorder.log} == {template_name}
     for qid in ("0", "1", "5"):
         assert _per_target(recorder.log, qid) == full_sequence
-    assert _per_target(recorder.log, "4") == full_sequence[:3]
+    failure_index = full_sequence.index(failed_call)
+    assert _per_target(recorder.log, "4") == full_sequence[: failure_index + 1]
 
-    result = ctx.get_step_result("coherence_check")
+    result = ctx.get_step_result(template_name)
     assert isinstance(result, OneQubitResult)
     for qid in ("0", "1", "5"):
         data = result.get_qubit(qid)
         assert data is not None
         assert data.status == "success"
-        assert [call.status for call in data.calls] == ["success"] * 9
+        assert [call.status for call in data.calls] == ["success"] * len(full_sequence)
     failed = result.get_qubit("4")
     assert failed is not None
     assert failed.status == "failed"
-    assert [call.status for call in failed.calls] == ["success", "success", "failed"] + [
-        "skipped"
-    ] * 6
+    assert [call.status for call in failed.calls] == (
+        ["success"] * failure_index
+        + ["failed"]
+        + ["skipped"] * (len(full_sequence) - failure_index - 1)
+    )
 
-    # No per-task barrier: the first parallel_by_round round (qubits 0 and 4) finishes
-    # its long Ramsey before the second round (qubits 1 and 5) starts its short pass.
+    # The first round (qubits 0 and 4) finishes its checks before the second round starts.
     order = [(call_id, qid) for _, call_id, _, qid in recorder.log]
-    assert order.index(("ramsey_long", "0")) < order.index(("configure_initial", "1"))
+    assert order.index((full_sequence[-1], "0")) < order.index(("configure_initial", "1"))
 
     # Workers receive call-level settings only, keyed by each call's own id.
     tasks = {call.resolved_call_id: call for call in step.tasks}
     assert "task_parameters" not in captured["kwargs"]
     for session in recorder.sessions:
-        for call_id in ("ramsey_short", "ramsey_long", "CheckChevron"):
+        for call_id in (
+            "ramsey_short",
+            "ramsey_long",
+            "CheckChevron",
+            "ConfigureEF",
+            "CheckEFChevron",
+        ):
             if call_id in session.parameters:
                 assert session.parameters[call_id] == tasks[call_id].settings()
         if "ramsey_long" in session.parameters:

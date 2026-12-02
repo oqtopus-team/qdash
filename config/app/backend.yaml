@@ -49,10 +49,12 @@ backends:
         - CreateDRAGPIPulse
         - CheckDRAGPIPulse
         - CheckAdaptiveEFChevron
+        - CheckEFChevron
         - CheckEFRabi
         - CreateEFHPIPulse
         - CreateEFPIPulse
         - CheckAdaptiveFHChevron
+        - CheckFHChevron
         - EFReadoutClassification
         - CheckGEFRelaxation
         - CheckThermalExcitation
