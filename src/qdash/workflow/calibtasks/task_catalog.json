@@ -3754,9 +3754,9 @@
       },
       {
         "class_name": "CheckCrossResonance",
-        "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, and ramp time.",
+        "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the control qubit has a measured anharmonicity in the database.",
         "documentation": {
-          "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, and ramp time.",
+          "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the control qubit has a measured anharmonicity in the database.",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) and Rabi parameters on both qubits."
@@ -3814,6 +3814,18 @@
             "ui_group_collapsed": true,
             "unit": "MHz/a.u.",
             "user_override": "allowed"
+          },
+          "control_qubit_anharmonicity": {
+            "default_value": null,
+            "description": "Measured control-qubit anharmonicity for the classical crosstalk metric.",
+            "parameter_aliases": [
+              "anharmonicity"
+            ],
+            "parameter_name": "qubit_anharmonicity",
+            "qid_role": "control",
+            "resolution": "database_optional",
+            "unit": "MHz",
+            "user_override": "forbidden"
           },
           "control_qubit_frequency": {
             "default_value": 0,
@@ -4103,6 +4115,7 @@
           "cancel_beta",
           "rotary_amplitude",
           "zx_rotation_rate",
+          "classical_xt_leakage_db",
           "cr_ramptime",
           "cr_max_amplitude",
           "cr_adiabatic_safe_factor"
@@ -9874,7 +9887,7 @@
             "DRAG half-pi pulses (CreateDRAGHPIPulse) on both qubits and a DRAG pi pulse (CreateDRAGPIPulse) on the control qubit.",
             "CR parameters (cr_*, cancel_*, rotary_amplitude, zx_rotation_rate, cr_ramptime) stored by CheckCrossResonance."
           ],
-          "when_to_use": "Run it after CheckCrossResonance. CheckZX90, the Bell tasks, ZX90InterleavedRandomizedBenchmarking, and Check2QGateCoherenceLimit use its result."
+          "when_to_use": "Run it after CheckCrossResonance. CheckZX90, the Bell tasks, ZX90InterleavedRandomizedBenchmarkingV2, and Check2QGateCoherenceLimit use its result."
         },
         "file_path": "two_qubit/create_zx90.py",
         "input_parameters": {
@@ -10521,7 +10534,7 @@
             "drag_hpi_amplitude, drag_hpi_duration, and drag_hpi_beta stored by CreateDRAGHPIPulse.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
           ],
-          "when_to_use": "Run it after fine calibration to benchmark single-qubit gates as a whole; use X90InterleavedRandomizedBenchmarking for the X90 gate alone."
+          "when_to_use": "Run it after fine calibration to benchmark single-qubit gates as a whole; use X90InterleavedRandomizedBenchmarkingV2 for the X90 gate alone."
         },
         "file_path": "benchmark/randomized_benchmarking.py",
         "input_parameters": {
@@ -11037,6 +11050,234 @@
         "task_type": "qubit"
       },
       {
+        "class_name": "X180InterleavedRandomizedBenchmarkingV2",
+        "description": "Measures paired reference and interleaved X180 decay on a fixed Clifford grid and stores x180_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+        "documentation": {
+          "description": "Measures paired reference and interleaved X180 decay on a fixed Clifford grid and stores x180_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+          "prerequisites": [
+            "DRAG half-pi and pi pulses from CreateDRAGHPIPulse and CreateDRAGPIPulse.",
+            "Rabi IQ normalization calibrated for the benchmark readout settings."
+          ],
+          "when_to_use": "Run after DRAG half-pi and pi calibration to measure X180 fidelity."
+        },
+        "file_path": "benchmark/x180_interleaved_randomized_benchmarking_v2.py",
+        "input_parameters": {
+          "control_amplitude": {
+            "default_value": null,
+            "parameter_name": "control_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_frequency": {
+            "default_value": null,
+            "description": "Calibrated GE control frequency",
+            "fallback_parameter_names": [
+              "qubit_frequency"
+            ],
+            "greater_than": 0.0,
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "drag_hpi_amplitude": {
+            "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "drag_hpi_beta": {
+            "default_value": null,
+            "description": "DRAG HPI pulse beta",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "drag_hpi_duration": {
+            "default_value": null,
+            "description": "DRAG HPI pulse duration",
+            "parameter_aliases": [
+              "drag_hpi_length"
+            ],
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "drag_pi_amplitude": {
+            "default_value": null,
+            "description": "DRAG PI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "drag_pi_beta": {
+            "default_value": null,
+            "description": "DRAG PI pulse beta",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "drag_pi_duration": {
+            "default_value": null,
+            "description": "DRAG PI pulse duration",
+            "parameter_aliases": [
+              "drag_pi_length"
+            ],
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "maximum_rabi_frequency": {
+            "default_value": null,
+            "parameter_name": "maximum_rabi_frequency",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "MHz/a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_amplitude": {
+            "default_value": null,
+            "parameter_name": "rabi_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_angle": {
+            "default_value": null,
+            "parameter_name": "rabi_angle",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "rad",
+            "user_override": "allowed"
+          },
+          "rabi_distance": {
+            "default_value": null,
+            "parameter_name": "rabi_distance",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_noise": {
+            "default_value": null,
+            "parameter_name": "rabi_noise",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_offset": {
+            "default_value": null,
+            "parameter_name": "rabi_offset",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_r2": {
+            "default_value": null,
+            "parameter_name": "rabi_r2",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "",
+            "user_override": "allowed"
+          },
+          "rabi_reference_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_reference_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_amplitude": {
+            "default_value": null,
+            "description": "Readout pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_frequency": {
+            "default_value": null,
+            "description": "Readout frequency",
+            "fallback_parameter_names": [
+              "resonator_frequency"
+            ],
+            "greater_than": 0.0,
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          }
+        },
+        "name": "X180InterleavedRandomizedBenchmarkingV2",
+        "output_parameters": [
+          "x180_gate_fidelity_v2"
+        ],
+        "run_parameters": {
+          "interval": {
+            "description": "Time interval",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "int"
+          },
+          "n_cliffords_range": {
+            "description": "Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+            "value": null,
+            "value_type": "list"
+          },
+          "n_trials": {
+            "description": "Number of paired trials per Clifford length (at least four)",
+            "unit": "a.u.",
+            "value": 30,
+            "value_type": "int"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Number of shots",
+            "unit": "a.u.",
+            "value": 2048,
+            "value_type": "int"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
         "class_name": "X90InterleavedRandomizedBenchmarking",
         "description": "Interleaves the DRAG X90 gate between random single-qubit Cliffords and writes the x90_gate_fidelity and x90_depolarizing_rate relative to the reference decay.",
         "documentation": {
@@ -11217,6 +11458,210 @@
             "description": "Number of trials",
             "unit": "a.u.",
             "value": 10,
+            "value_type": "int"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Number of shots",
+            "unit": "a.u.",
+            "value": 2048,
+            "value_type": "int"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
+        "class_name": "X90InterleavedRandomizedBenchmarkingV2",
+        "description": "Measures paired reference and interleaved X90 decay on a fixed Clifford grid and stores x90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+        "documentation": {
+          "description": "Measures paired reference and interleaved X90 decay on a fixed Clifford grid and stores x90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+          "prerequisites": [
+            "DRAG half-pi pulse from CreateDRAGHPIPulse.",
+            "Rabi IQ normalization calibrated for the benchmark readout settings."
+          ],
+          "when_to_use": "Run after DRAG half-pi calibration to measure X90 fidelity."
+        },
+        "file_path": "benchmark/x90_interleaved_randomized_benchmarking_v2.py",
+        "input_parameters": {
+          "control_amplitude": {
+            "default_value": null,
+            "parameter_name": "control_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_frequency": {
+            "default_value": null,
+            "description": "Calibrated GE control frequency",
+            "fallback_parameter_names": [
+              "qubit_frequency"
+            ],
+            "greater_than": 0.0,
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "drag_hpi_amplitude": {
+            "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "drag_hpi_beta": {
+            "default_value": null,
+            "description": "DRAG HPI pulse beta",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "drag_hpi_duration": {
+            "default_value": null,
+            "description": "DRAG HPI pulse duration",
+            "parameter_aliases": [
+              "drag_hpi_length"
+            ],
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "maximum_rabi_frequency": {
+            "default_value": null,
+            "parameter_name": "maximum_rabi_frequency",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "MHz/a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_amplitude": {
+            "default_value": null,
+            "parameter_name": "rabi_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_angle": {
+            "default_value": null,
+            "parameter_name": "rabi_angle",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "rad",
+            "user_override": "allowed"
+          },
+          "rabi_distance": {
+            "default_value": null,
+            "parameter_name": "rabi_distance",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_noise": {
+            "default_value": null,
+            "parameter_name": "rabi_noise",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_offset": {
+            "default_value": null,
+            "parameter_name": "rabi_offset",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_r2": {
+            "default_value": null,
+            "parameter_name": "rabi_r2",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "",
+            "user_override": "allowed"
+          },
+          "rabi_reference_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_reference_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_amplitude": {
+            "default_value": null,
+            "description": "Readout pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_frequency": {
+            "default_value": null,
+            "description": "Readout frequency",
+            "fallback_parameter_names": [
+              "resonator_frequency"
+            ],
+            "greater_than": 0.0,
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          }
+        },
+        "name": "X90InterleavedRandomizedBenchmarkingV2",
+        "output_parameters": [
+          "x90_gate_fidelity_v2"
+        ],
+        "run_parameters": {
+          "interval": {
+            "description": "Time interval",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "int"
+          },
+          "n_cliffords_range": {
+            "description": "Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+            "value": null,
+            "value_type": "list"
+          },
+          "n_trials": {
+            "description": "Number of paired trials per Clifford length (at least four)",
+            "unit": "a.u.",
+            "value": 30,
             "value_type": "int"
           },
           "readout_duration": {
@@ -11709,6 +12154,228 @@
             "description": "Number of trials",
             "unit": "a.u.",
             "value": 10,
+            "value_type": "int"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Number of shots",
+            "unit": "a.u.",
+            "value": 2048,
+            "value_type": "int"
+          }
+        },
+        "task_type": "coupling"
+      },
+      {
+        "class_name": "ZX90InterleavedRandomizedBenchmarkingV2",
+        "description": "Measures paired reference and interleaved ZX90 decay on a fixed Clifford grid and stores zx90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+        "documentation": {
+          "description": "Measures paired reference and interleaved ZX90 decay on a fixed Clifford grid and stores zx90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+          "prerequisites": [
+            "DRAG half-pi pulses on both qubits and a DRAG pi pulse on the control qubit.",
+            "Calibrated CR and ZX90 parameters from CreateZX90 for the control-target pair.",
+            "State classifiers from ReadoutClassification loaded for both qubits."
+          ],
+          "when_to_use": "Run after CreateZX90 and CheckZX90 to measure two-qubit ZX90 fidelity."
+        },
+        "file_path": "benchmark/zx90_interleaved_randomized_benchmarking_v2.py",
+        "input_parameters": {
+          "cancel_amplitude": {
+            "default_value": null,
+            "description": "Amplitude of the cancel pulse.",
+            "qid_role": "target",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "cancel_beta": {
+            "default_value": null,
+            "description": "Beta of the cancel pulse.",
+            "qid_role": "target",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "cancel_phase": {
+            "default_value": null,
+            "description": "Phase of the cancel pulse.",
+            "qid_role": "target",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_drag_hpi_amplitude": {
+            "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
+            "parameter_name": "drag_hpi_amplitude",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_drag_hpi_beta": {
+            "default_value": null,
+            "description": "DRAG HPI pulse beta",
+            "parameter_name": "drag_hpi_beta",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_drag_hpi_duration": {
+            "default_value": null,
+            "description": "DRAG HPI pulse duration",
+            "parameter_aliases": [
+              "drag_hpi_length"
+            ],
+            "parameter_name": "drag_hpi_duration",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "control_drag_pi_amplitude": {
+            "default_value": null,
+            "description": "DRAG PI pulse amplitude",
+            "parameter_name": "drag_pi_amplitude",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_drag_pi_beta": {
+            "default_value": null,
+            "description": "DRAG PI pulse beta",
+            "parameter_name": "drag_pi_beta",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_drag_pi_duration": {
+            "default_value": null,
+            "description": "DRAG PI pulse duration",
+            "parameter_aliases": [
+              "drag_pi_length"
+            ],
+            "parameter_name": "drag_pi_duration",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "cr_amplitude": {
+            "default_value": null,
+            "description": "Amplitude of the CR pulse.",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "cr_beta": {
+            "default_value": null,
+            "description": "Beta of the CR pulse.",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "cr_duration": {
+            "default_value": null,
+            "description": "Duration of the CR pulse.",
+            "qid_role": "coupling",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "cr_phase": {
+            "default_value": null,
+            "description": "Phase of the CR pulse.",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "cr_ramptime": {
+            "default_value": null,
+            "description": "CR pulse ramp time.",
+            "qid_role": "coupling",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "rotary_amplitude": {
+            "default_value": null,
+            "description": "Amplitude of the rotary pulse.",
+            "qid_role": "control",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "target_drag_hpi_amplitude": {
+            "default_value": null,
+            "description": "DRAG HPI pulse amplitude",
+            "parameter_name": "drag_hpi_amplitude",
+            "qid_role": "target",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "target_drag_hpi_beta": {
+            "default_value": null,
+            "description": "DRAG HPI pulse beta",
+            "parameter_name": "drag_hpi_beta",
+            "qid_role": "target",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "target_drag_hpi_duration": {
+            "default_value": null,
+            "description": "DRAG HPI pulse duration",
+            "parameter_aliases": [
+              "drag_hpi_length"
+            ],
+            "parameter_name": "drag_hpi_duration",
+            "qid_role": "target",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "zx_rotation_rate": {
+            "default_value": null,
+            "description": "ZX rotation rate.",
+            "qid_role": "coupling",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          }
+        },
+        "name": "ZX90InterleavedRandomizedBenchmarkingV2",
+        "output_parameters": [
+          "zx90_gate_fidelity_v2"
+        ],
+        "run_parameters": {
+          "interval": {
+            "description": "Time interval",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "int"
+          },
+          "n_cliffords_range": {
+            "description": "Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+            "value": null,
+            "value_type": "list"
+          },
+          "n_trials": {
+            "description": "Number of paired trials per Clifford length (at least four)",
+            "unit": "a.u.",
+            "value": 30,
             "value_type": "int"
           },
           "readout_duration": {

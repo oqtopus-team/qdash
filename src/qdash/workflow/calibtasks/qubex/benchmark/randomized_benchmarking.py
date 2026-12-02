@@ -38,7 +38,7 @@ class RandomizedBenchmarking(QubexTask):
         ),
         when_to_use=(
             "Run it after fine calibration to benchmark single-qubit gates as a whole; use "
-            "X90InterleavedRandomizedBenchmarking for the X90 gate alone."
+            "X90InterleavedRandomizedBenchmarkingV2 for the X90 gate alone."
         ),
         prerequisites=(
             (

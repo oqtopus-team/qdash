@@ -109,7 +109,7 @@ class CreateZX90(QubexTask):
         ),
         when_to_use=(
             "Run it after CheckCrossResonance. CheckZX90, the Bell tasks, "
-            "ZX90InterleavedRandomizedBenchmarking, and Check2QGateCoherenceLimit use its "
+            "ZX90InterleavedRandomizedBenchmarkingV2, and Check2QGateCoherenceLimit use its "
             "result."
         ),
         prerequisites=(

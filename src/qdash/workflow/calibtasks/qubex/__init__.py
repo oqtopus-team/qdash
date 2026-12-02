@@ -10,11 +10,20 @@ from qdash.workflow.calibtasks.qubex.benchmark.randomized_benchmarking import Ra
 from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchmarking import (
     X90InterleavedRandomizedBenchmarking,
 )
+from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchmarking_v2 import (
+    X90InterleavedRandomizedBenchmarkingV2,
+)
 from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randoized_benchmarking import (
     X180InterleavedRandomizedBenchmarking,
 )
+from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randomized_benchmarking_v2 import (
+    X180InterleavedRandomizedBenchmarkingV2,
+)
 from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randoized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
+)
+from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking_v2 import (
+    ZX90InterleavedRandomizedBenchmarkingV2,
 )
 from qdash.workflow.calibtasks.qubex.box_setup.check_noise import CheckNoise
 from qdash.workflow.calibtasks.qubex.box_setup.check_status import CheckStatus
@@ -168,7 +177,10 @@ __all__ = [
     "ReadoutClassification",
     "ReadoutConfigure",
     "X90InterleavedRandomizedBenchmarking",
+    "X90InterleavedRandomizedBenchmarkingV2",
     "X180InterleavedRandomizedBenchmarking",
+    "X180InterleavedRandomizedBenchmarkingV2",
     "ZX90InterleavedRandomizedBenchmarking",
+    "ZX90InterleavedRandomizedBenchmarkingV2",
     "generate_task_instances",
 ]

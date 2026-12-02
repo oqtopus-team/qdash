@@ -63,7 +63,9 @@ backends:
         - ReadoutClassification
         - RandomizedBenchmarking
         - X90InterleavedRandomizedBenchmarking
+        - X90InterleavedRandomizedBenchmarkingV2
         - X180InterleavedRandomizedBenchmarking
+        - X180InterleavedRandomizedBenchmarkingV2
 
       Two Qubit:
         - CheckCouplingStrength
@@ -74,6 +76,7 @@ backends:
         - CheckBellState
         - CheckBellStateTomography
         - ZX90InterleavedRandomizedBenchmarking
+        - ZX90InterleavedRandomizedBenchmarkingV2
 
       CW:
         - CheckResonatorSpectroscopy

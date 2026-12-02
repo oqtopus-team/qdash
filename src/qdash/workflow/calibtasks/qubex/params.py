@@ -280,6 +280,11 @@ static_zz_interaction = ParameterDef(
     unit=Unit.kHz,
     description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
 )
+classical_xt_leakage_db = ParameterDef(
+    name="classical_xt_leakage_db",
+    unit=Unit.dB,
+    description="Classical crosstalk from the first CR tomography relative to the CR drive.",
+)
 cr_amplitude = ParameterDef(
     name="cr_amplitude", unit=Unit.au, description="Amplitude of the CR pulse."
 )
@@ -331,17 +336,26 @@ depolarizing_rate = ParameterDef(
 x90_gate_fidelity = ParameterDef(
     name="x90_gate_fidelity", unit=Unit.au, description="X90 gate fidelity"
 )
+x90_gate_fidelity_v2 = ParameterDef(
+    name="x90_gate_fidelity_v2", unit=Unit.au, description="X90 gate fidelity from paired IRB"
+)
 x90_depolarizing_rate = ParameterDef(
     name="x90_depolarizing_rate", unit=Unit.au, description="Depolarization error of the X90 gate"
 )
 x180_gate_fidelity = ParameterDef(
     name="x180_gate_fidelity", unit=Unit.au, description="X180 gate fidelity"
 )
+x180_gate_fidelity_v2 = ParameterDef(
+    name="x180_gate_fidelity_v2", unit=Unit.au, description="X180 gate fidelity from paired IRB"
+)
 x180_depolarizing_rate = ParameterDef(
     name="x180_depolarizing_rate", unit=Unit.au, description="Depolarization error of the X180 gate"
 )
 zx90_gate_fidelity = ParameterDef(
     name="zx90_gate_fidelity", unit=Unit.au, description="ZX90 gate fidelity"
+)
+zx90_gate_fidelity_v2 = ParameterDef(
+    name="zx90_gate_fidelity_v2", unit=Unit.au, description="ZX90 gate fidelity from paired IRB"
 )
 zx90_depolarizing_rate = ParameterDef(
     name="zx90_depolarizing_rate", unit=Unit.au, description="Depolarization error of the ZX90 gate"
