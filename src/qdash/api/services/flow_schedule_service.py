@@ -65,6 +65,39 @@ def _iter_cron_schedules(schedules: list[Any]) -> Iterator[Any]:
             yield sched
 
 
+def _cron_summaries(deployment: Any, flow: FlowDocument) -> Iterator[FlowScheduleSummary]:
+    """Yield a summary for each cron schedule on the flow's deployment."""
+    for sched in _iter_cron_schedules(deployment.schedules or []):
+        yield FlowScheduleSummary(
+            schedule_id=str(sched.id),
+            flow_name=flow.name,
+            schedule_type="cron",
+            cron=sched.schedule.cron,
+            next_run=None,
+            active=sched.active,
+            created_at=sched.created or deployment.created or datetime.now(UTC),
+            chip_id=_target_chip_id(getattr(sched, "parameters", None), flow),
+        )
+
+
+def _one_time_summaries(
+    flow_runs: list[Any], now: datetime, flow: FlowDocument
+) -> Iterator[FlowScheduleSummary]:
+    """Yield a summary for each flow run still scheduled to start after ``now``."""
+    for flow_run in flow_runs:
+        if flow_run.next_scheduled_start_time and flow_run.next_scheduled_start_time > now:
+            yield FlowScheduleSummary(
+                schedule_id=str(flow_run.id),
+                flow_name=flow.name,
+                schedule_type="one-time",
+                cron=None,
+                next_run=flow_run.next_scheduled_start_time,
+                active=True,
+                created_at=flow_run.created or datetime.now(UTC),
+                chip_id=_target_chip_id(flow_run.parameters, flow),
+            )
+
+
 class FlowScheduleService:
     """Service for flow schedule management (cron and one-time)."""
 
@@ -202,19 +235,7 @@ class FlowScheduleService:
                 # Get cron schedules (Prefect 3: deployment.schedules is a list)
                 try:
                     deployment = await client.read_deployment(flow.deployment_id)
-                    for sched in _iter_cron_schedules(deployment.schedules or []):
-                        all_schedules.append(
-                            FlowScheduleSummary(
-                                schedule_id=str(sched.id),
-                                flow_name=flow.name,
-                                schedule_type="cron",
-                                cron=sched.schedule.cron,
-                                next_run=None,
-                                active=sched.active,
-                                created_at=sched.created or deployment.created or datetime.now(UTC),
-                                chip_id=_target_chip_id(getattr(sched, "parameters", None), flow),
-                            )
-                        )
+                    all_schedules.extend(_cron_summaries(deployment, flow))
                 except Exception as e:
                     logger.warning(f"Failed to read deployment schedule for {flow.name}: {e}")
 
@@ -236,23 +257,7 @@ class FlowScheduleService:
                         limit=limit,
                     )
 
-                    for flow_run in flow_runs:
-                        if (
-                            flow_run.next_scheduled_start_time
-                            and flow_run.next_scheduled_start_time > now
-                        ):
-                            all_schedules.append(
-                                FlowScheduleSummary(
-                                    schedule_id=str(flow_run.id),
-                                    flow_name=flow.name,
-                                    schedule_type="one-time",
-                                    cron=None,
-                                    next_run=flow_run.next_scheduled_start_time,
-                                    active=True,
-                                    created_at=flow_run.created or datetime.now(UTC),
-                                    chip_id=_target_chip_id(flow_run.parameters, flow),
-                                )
-                            )
+                    all_schedules.extend(_one_time_summaries(flow_runs, now, flow))
                 except Exception as e:
                     logger.warning(f"Failed to read scheduled flow runs for {flow.name}: {e}")
 
@@ -310,19 +315,7 @@ class FlowScheduleService:
             # Get cron schedules (Prefect 3: deployment.schedules is a list)
             try:
                 deployment = await client.read_deployment(flow.deployment_id)
-                for sched in _iter_cron_schedules(deployment.schedules or []):
-                    schedules.append(
-                        FlowScheduleSummary(
-                            schedule_id=str(sched.id),
-                            flow_name=name,
-                            schedule_type="cron",
-                            cron=sched.schedule.cron,
-                            next_run=None,
-                            active=sched.active,
-                            created_at=sched.created or deployment.created or datetime.now(UTC),
-                            chip_id=_target_chip_id(getattr(sched, "parameters", None), flow),
-                        )
-                    )
+                schedules.extend(_cron_summaries(deployment, flow))
             except Exception as e:
                 logger.warning(f"Failed to read deployment schedule: {e}")
 
@@ -344,23 +337,7 @@ class FlowScheduleService:
                     offset=offset,
                 )
 
-                for flow_run in flow_runs:
-                    if (
-                        flow_run.next_scheduled_start_time
-                        and flow_run.next_scheduled_start_time > now
-                    ):
-                        schedules.append(
-                            FlowScheduleSummary(
-                                schedule_id=str(flow_run.id),
-                                flow_name=name,
-                                schedule_type="one-time",
-                                cron=None,
-                                next_run=flow_run.next_scheduled_start_time,
-                                active=True,
-                                created_at=flow_run.created or datetime.now(UTC),
-                                chip_id=_target_chip_id(flow_run.parameters, flow),
-                            )
-                        )
+                schedules.extend(_one_time_summaries(flow_runs, now, flow))
             except Exception as e:
                 logger.warning(f"Failed to read scheduled flow runs: {e}")
 

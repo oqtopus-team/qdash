@@ -266,22 +266,28 @@ class AdminService:
             )
 
         # Prevent demoting the last admin
-        if system_role is not None and system_role != user.system_role:
-            if user.system_role == SystemRole.ADMIN:
-                admin_count = UserDocument.find({"system_role": SystemRole.ADMIN}).count()
-                if admin_count <= 1:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Cannot demote the last admin user",
-                    )
-
-        # Prevent admin from changing their own role
-        if system_role is not None and username == admin_username:
-            if system_role != user.system_role:
+        if (
+            system_role is not None
+            and system_role != user.system_role
+            and user.system_role == SystemRole.ADMIN
+        ):
+            admin_count = UserDocument.find({"system_role": SystemRole.ADMIN}).count()
+            if admin_count <= 1:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Cannot change your own system role",
+                    detail="Cannot demote the last admin user",
                 )
+
+        # Prevent admin from changing their own role
+        if (
+            system_role is not None
+            and username == admin_username
+            and system_role != user.system_role
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot change your own system role",
+            )
 
         if display_name is not None:
             user.display_name = display_name

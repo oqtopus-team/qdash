@@ -364,8 +364,7 @@ def _action_problem(
         for item in decisions
         if action.action_id in item.evidence_action_ids and item.assessment in UNCERTAIN_ASSESSMENTS
     ]
-    for item in uncertain:
-        stamps.append(_utc(item.recorded_at))
+    stamps.extend(_utc(item.recorded_at) for item in uncertain)
     if uncertain:
         latest = uncertain[-1]
         assessed = latest.assessment.value if latest.assessment is not None else ""

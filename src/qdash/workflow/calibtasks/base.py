@@ -161,7 +161,7 @@ class BaseTask(ABC):
             if isinstance(value, (list, tuple)) and len(value) == 3:
                 return tuple(value)  # Convert to tuple for storage
             raise ValueError(f"{value_type} requires a tuple/list of 3 values")
-        elif value_type == "int":
+        if value_type == "int":
             if isinstance(value, str) and "*" in value:
                 # Handle expressions like "150 * 1024"
                 parts = [int(p.strip()) for p in value.split("*")]
@@ -170,9 +170,9 @@ class BaseTask(ABC):
                     result *= p
                 return result
             return int(value)
-        elif value_type == "float":
+        if value_type == "float":
             return float(value)
-        elif value_type == "list":
+        if value_type == "list":
             if not isinstance(value, (list, tuple)):
                 raise ValueError(f"list requires a JSON array, got {value!r}")
             return list(value)

@@ -66,7 +66,7 @@ class FakeSlack:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         self.calls.append({"channel": channel, **kwargs})
         return {"channel": channel, "ts": f"{len(self.calls)}.000"}
 

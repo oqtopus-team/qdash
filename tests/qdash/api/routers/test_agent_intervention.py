@@ -29,7 +29,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.session_calls: list[dict[str, Any]] = []
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         lifecycle = str(kwargs.get("text", "")).startswith("Agent session ")
         if lifecycle:

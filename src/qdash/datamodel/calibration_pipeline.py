@@ -1019,16 +1019,17 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
             custom_since_builtin = []
         elif isinstance(step, CustomOneQubitStep | BringUpStep):
             custom_since_builtin.append(step_name(step))
-        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is None:
-            if custom_since_builtin:
-                found.append(
-                    (
-                        f"steps[{index}]",
-                        f"{step.type} has no step reference, so it reads the latest "
-                        "OneQubitFineTune/OneQubitCheck result and ignores "
-                        f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
-                    )
+        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
+            step.step is None and custom_since_builtin
+        ):
+            found.append(
+                (
+                    f"steps[{index}]",
+                    f"{step.type} has no step reference, so it reads the latest "
+                    "OneQubitFineTune/OneQubitCheck result and ignores "
+                    f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
                 )
+            )
     return found
 
 
@@ -1043,11 +1044,11 @@ def _ignored_mux_ids_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, 
     has_configure_all = any(isinstance(step, ConfigureAllStep) for step in spec.steps)
     if has_configure_all and defaults is not None and "mux_ids" in (defaults.run or {}):
         found.append((f"task_parameters.{CONFIGURE_ALL_CALL.name}.run.mux_ids", message))
-    for index, step in enumerate(spec.steps):
-        if isinstance(step, ConfigureAllStep) and step.call is not None:
-            if "mux_ids" in (step.call.run or {}):
-                found.append((f"steps[{index}].call.run.mux_ids", message))
-    return found
+    return found + [
+        (f"steps[{index}].call.run.mux_ids", message)
+        for index, step in enumerate(spec.steps)
+        if isinstance(step, ConfigureAllStep) and "mux_ids" in ((step.call and step.call.run) or {})
+    ]
 
 
 def pipeline_spec_json_schema() -> dict[str, Any]:

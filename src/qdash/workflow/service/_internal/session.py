@@ -1280,9 +1280,8 @@ class ExecutionRuntime:
                 logger.exception("Failed to push to GitHub")
                 return {"error": str(e)}
             return push_results
-        else:
-            logger.warning("GitHub credentials not configured, skipping push")
-            return None
+        logger.warning("GitHub credentials not configured, skipping push")
+        return None
 
     def _release_lock_if_acquired(self) -> None:
         """Release the execution lock if it was acquired by this session."""

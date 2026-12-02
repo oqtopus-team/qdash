@@ -693,12 +693,11 @@ class MetricsPDFGenerator:
             return "N/A"
         if abs(value) >= 100:
             return f"{value:.2f}"
-        elif abs(value) >= 10:
+        if abs(value) >= 10:
             return f"{value:.3f}"
-        elif abs(value) >= 1:
+        if abs(value) >= 1:
             return f"{value:.4f}"
-        else:
-            return f"{value:.5f}"
+        return f"{value:.5f}"
 
     def _filter_coupling_by_direction(
         self,
@@ -819,16 +818,16 @@ class MetricsPDFGenerator:
                     )
         else:
             # Chips without a topology keep the legacy 2x2 MUX blocks.
-            for mux_row in range(muxes_per_row):
-                for mux_col in range(muxes_per_row):
-                    boxes.append(
-                        (
-                            mux_col * mux_size - 0.5,
-                            mux_row * mux_size - 0.5,
-                            (mux_col + 1) * mux_size - 0.5,
-                            (mux_row + 1) * mux_size - 0.5,
-                        )
-                    )
+            boxes.extend(
+                (
+                    mux_col * mux_size - 0.5,
+                    mux_row * mux_size - 0.5,
+                    (mux_col + 1) * mux_size - 0.5,
+                    (mux_row + 1) * mux_size - 0.5,
+                )
+                for mux_row in range(muxes_per_row)
+                for mux_col in range(muxes_per_row)
+            )
 
         for x0, y0, x1, y1 in boxes:
             # Draw rectangle as line path

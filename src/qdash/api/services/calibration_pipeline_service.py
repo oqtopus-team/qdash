@@ -805,11 +805,11 @@ class CalibrationPipelineService:
         spec: CalibrationPipelineSpec, problems: list[PipelineProblem]
     ) -> None:
         tasks_in_pipeline = set(spec.all_tasks())
-        for task in spec.task_parameters:
-            if task not in tasks_in_pipeline:
-                problems.append(
-                    _problem(
-                        f"task_parameters.{task}",
-                        f"task {task!r} does not run in this pipeline",
-                    )
-                )
+        problems.extend(
+            _problem(
+                f"task_parameters.{task}",
+                f"task {task!r} does not run in this pipeline",
+            )
+            for task in spec.task_parameters
+            if task not in tasks_in_pipeline
+        )

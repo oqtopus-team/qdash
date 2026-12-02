@@ -537,7 +537,7 @@ class _CharacterizationMixin:
 
         data: dict[str, Any] = {}
 
-        def sequence(T: float) -> Any:
+        def sequence(duration: float) -> Any:
             with PulseSchedule(subgroup) as ps:
                 for target in subgroup:
                     ps.set_frequency(
@@ -545,7 +545,7 @@ class _CharacterizationMixin:
                         self.qubit_frequencies[self.qubit_labels.index(self._ge_label(target))],
                     )
                     ps.add(target, self.get_hpi_pulse(target).repeated(2))
-                    ps.add(target, Blank(T))
+                    ps.add(target, Blank(duration))
             return ps
 
         sweep_result = self.sweep_parameter(
@@ -606,7 +606,7 @@ class _CharacterizationMixin:
         data: dict[str, Any] = {}
         cpmg_count = 1 if n_cpmg is None else int(n_cpmg)
 
-        def sequence(T: float) -> Any:
+        def sequence(duration: float) -> Any:
             with PulseSchedule(subgroup) as ps:
                 for target in subgroup:
                     ge_target = self._ge_label(target)
@@ -616,7 +616,7 @@ class _CharacterizationMixin:
                     pi = hpi.repeated(2).shifted(np.pi / 2)
                     ps.add(target, hpi)
                     if n_cpmg is not None:
-                        total_blank = T - pi.duration * cpmg_count
+                        total_blank = duration - pi.duration * cpmg_count
                         if total_blank > 0:
                             total_blank_samples = int(
                                 np.floor(total_blank / float(Waveform.SAMPLING_PERIOD) + 1e-9)
@@ -625,12 +625,12 @@ class _CharacterizationMixin:
                             tau = tau_samples * float(Waveform.SAMPLING_PERIOD)
                             ps.add(target, CPMG(tau=tau, pi=pi, n=cpmg_count))
                         else:
-                            ps.add(target, Blank(T))
+                            ps.add(target, Blank(duration))
                     else:
                         tau = pi.duration * 5
                         cpmg = CPMG(tau=tau, pi=pi, n=2)
-                        n_repeats = int(T // cpmg.duration)
-                        remainder = T % cpmg.duration
+                        n_repeats = int(duration // cpmg.duration)
+                        remainder = duration % cpmg.duration
                         if n_repeats > 0:
                             ps.add(target, cpmg.repeated(n_repeats))
                         if remainder > 0:
@@ -696,7 +696,7 @@ class _CharacterizationMixin:
         run_logger(logger).info(f"Target qubits: {subgroup}")
         run_logger(logger).info(f"Spectator qubits: {spectator_qubits}")
 
-        def sequence(T: float) -> Any:
+        def sequence(duration: float) -> Any:
             target_list_local = list(subgroup)
             if spectator_state != "0":
                 target_list_local = list(dict.fromkeys([*subgroup, *spectator_qubits]))
@@ -720,7 +720,7 @@ class _CharacterizationMixin:
                 for target in subgroup:
                     x90 = self.get_hpi_pulse(target)
                     ps.add(target, x90)
-                    ps.add(target, Blank(T))
+                    ps.add(target, Blank(duration))
                     if second_rotation_axis == "X":
                         ps.add(target, x90.shifted(np.pi))
                     else:

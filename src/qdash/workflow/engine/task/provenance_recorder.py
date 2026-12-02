@@ -78,7 +78,7 @@ def resolve_qid(task_qid: str, qid_role: str) -> str:
         control, target = cast("tuple[str, str]", match.groups())
         if qid_role == "control":
             return control
-        elif qid_role == "target":
+        if qid_role == "target":
             return target
 
     # Fallback: return as-is

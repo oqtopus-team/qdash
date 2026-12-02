@@ -903,10 +903,7 @@ class ProvenanceService:
             prev_val = versions[i + 1].get("value")
             if not isinstance(current_val, (int, float)) or not isinstance(prev_val, (int, float)):
                 break
-            if mode == "maximize":
-                is_worse = current_val < prev_val
-            else:
-                is_worse = current_val > prev_val
+            is_worse = current_val < prev_val if mode == "maximize" else current_val > prev_val
             if is_worse:
                 streak += 1
             else:

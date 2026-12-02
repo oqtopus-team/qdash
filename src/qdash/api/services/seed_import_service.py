@@ -150,10 +150,9 @@ class SeedImportService:
         """
         if request.source == SeedImportSource.QUBEX_PARAMS:
             return self._import_from_qubex(request, project_id, username)
-        elif request.source == SeedImportSource.MANUAL:
+        if request.source == SeedImportSource.MANUAL:
             return self._import_from_manual(request, project_id, username)
-        else:
-            raise ValueError(f"Unknown source: {request.source}")
+        raise ValueError(f"Unknown source: {request.source}")
 
     def _import_from_qubex(
         self,

@@ -388,9 +388,12 @@ class LiveTurn:
     def append_block(self, payload: dict[str, Any]) -> None:
         if payload.get("type") == "ui" and isinstance(payload.get("ui"), dict):
             self.blocks.append(payload)
-        elif payload.get("type") == "text" and isinstance(payload.get("content"), str):
-            if payload["content"]:
-                self.blocks.append({"type": "text", "content": payload["content"], "chart": None})
+        elif (
+            payload.get("type") == "text"
+            and isinstance(payload.get("content"), str)
+            and payload["content"]
+        ):
+            self.blocks.append({"type": "text", "content": payload["content"], "chart": None})
 
     def stopped_blocks(self) -> list[dict[str, Any]]:
         """Finished UI blocks, then the answer text streamed so far."""
