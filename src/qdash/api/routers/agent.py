@@ -267,7 +267,7 @@ async def chat_active(
     result = await pi_chat_service.active_runtime_turn(
         current_user.username, request.session_id, auth=auth, target=target
     )
-    return ChatActiveResponse(**result)
+    return ChatActiveResponse.model_validate(result)
 
 
 @router.post("/chat/steer", include_in_schema=False)
@@ -506,9 +506,9 @@ async def chat_stream(
             ),
             target=target,
         )
-        if active.get("unavailable") is True:
+        if "unavailable" in active:
             return None
-        return active.get("running") is True
+        return active["running"]
 
     # The turn's stream runs in the API apart from this response: closing it, or every
     # window, never ends the turn or what the server records of it; it only ends the

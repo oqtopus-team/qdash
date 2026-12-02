@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import FastAPI
@@ -16,6 +17,9 @@ from qdash.api.routers import agent
 from qdash.api.schemas.auth import UserInDB
 from qdash.api.services import pi_chat_service
 from qdash.api.services.agent_chat_session_service import RuntimeTarget, store_generation
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeChatPayload
 
 
 @pytest.fixture(autouse=True)
@@ -109,7 +113,14 @@ async def test_bridge_sends_credentials_in_headers_only(monkeypatch):
     )
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "internal-token")
     credentials = pi_chat_service.QDashAuth("alice-token", "selected-project")
-    payload = {"owner_id": "alice", "conversation_id": "s1", "message": "hello"}
+    payload: RuntimeChatPayload = {
+        "owner_id": "alice",
+        "conversation_id": "s1",
+        "request_id": "r1",
+        "message": "hello",
+        "model": {"provider": "openai", "name": "gpt-test"},
+        "thinking_level": None,
+    }
     events = [
         event
         async for event in pi_chat_service.stream_payload(
