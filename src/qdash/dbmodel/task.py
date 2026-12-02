@@ -1,5 +1,5 @@
 import logging
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -24,12 +24,12 @@ class TaskDocument(Document):
     """
 
     project_id: str | None = Field(None, description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    name: str = Field(..., description="The name of the task")
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    name: Annotated[str, Field(description="The name of the task")]
     backend: str | None = Field(None, description="The backend of the task")
-    description: str = Field(..., description="Detailed description of the task")
-    task_type: str = Field(..., description="The type of the task")
+    description: Annotated[str, Field(description="Detailed description of the task")]
+    task_type: Annotated[str, Field(description="The type of the task")]
     input_parameters: dict[str, Any] | None = Field(None, description="The input parameters")
     output_parameters: dict[str, Any] | None = Field(None, description="The output parameters")
 
@@ -82,9 +82,12 @@ class TaskDocument(Document):
         inserted_documents = []
         for task in tasks:
             logger.debug(f"Inserting task: {task}")
-            doc = cls.find_one(
-                {"project_id": task.project_id, "name": task.name, "username": task.username}
-            ).run()
+            doc = cast(
+                "TaskDocument | None",
+                cls.find_one(
+                    {"project_id": task.project_id, "name": task.name, "username": task.username}
+                ).run(),
+            )
             if doc is None:
                 logger.debug(f"Task {task.name} not found. Inserting new task.")
                 doc = cls.from_task_model(task)

@@ -61,12 +61,12 @@ def decision_responses(records: CalibrationAuditRecords) -> list[CalibrationDeci
     """Every decision of the session, oldest first, with its runs and its successor."""
     carried: dict[str, list[str]] = defaultdict(list)
     for run in records.runs:
-        if run.decision_id:
+        if run.decision_id is not None and run.decision_id != "":
             carried[run.decision_id].append(run.run_id)
     superseded = {
         d.supersedes_decision_id: d.decision_id
         for d in records.decisions
-        if d.supersedes_decision_id
+        if d.supersedes_decision_id is not None and d.supersedes_decision_id != ""
     }
     return [
         decision_response(d, carried.get(d.decision_id, []), superseded.get(d.decision_id))
@@ -111,7 +111,9 @@ def record_decision(
         raise conflict(f"Not pipeline runs of this session: {', '.join(unknown_runs)}")
     decision_ids = list(dict.fromkeys(body.evidence_decision_ids))
     referenced = decision_ids + (
-        [body.supersedes_decision_id] if body.supersedes_decision_id else []
+        [body.supersedes_decision_id]
+        if body.supersedes_decision_id is not None and body.supersedes_decision_id != ""
+        else []
     )
     unknown_decisions = [d for d in referenced if d not in decisions]
     if unknown_decisions:

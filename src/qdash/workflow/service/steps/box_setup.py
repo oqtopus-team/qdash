@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.calibration_pipeline import configure_all_call
 from qdash.datamodel.task_settings import merge_task_parameters, normalize_task_settings
@@ -36,17 +37,21 @@ class ConfigureAll(CalibrationStep):
         configure_all_call(self.call)
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "configure_all"
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         """The one ConfigureAll call; ``execute`` sets its mux_ids from the targets."""
         return (configure_all_call(self.call),)
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"configure_all"}
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,

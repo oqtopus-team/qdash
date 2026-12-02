@@ -256,7 +256,7 @@ class EvaluationPlanner:
             )
 
         overrides = dict(action.overrides)
-        if action.suggested_range_parameter:
+        if action.suggested_range_parameter is not None and action.suggested_range_parameter != "":
             if verdict.suggested_range is None:
                 return self._escalate(
                     observation,
@@ -339,7 +339,12 @@ class EvaluationPlanner:
                 f"Evaluation run {created.run.run_id} holds no result for task result {task_id}",
                 {"evaluation_run_id": created.run.run_id},
             )
-        if item.status != "completed" or item.output is None or not item.output.diagnosis:
+        if (
+            item.status != "completed"
+            or item.output is None
+            or item.output.diagnosis is None
+            or len(item.output.diagnosis) == 0
+        ):
             # item.error is the evaluation backend's raw error; QDash keeps it on the
             # evaluation, which the ids below lead to.
             raise EvaluationIncomplete(

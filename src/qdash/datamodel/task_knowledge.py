@@ -18,7 +18,7 @@ import json
 import logging
 import os
 import re
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
@@ -217,7 +217,7 @@ def derive_reference(name: str, background: str) -> TaskReference:
     success = next(
         (s for s in expected_sentences if re.match(r"a good result\b", s, re.IGNORECASE)), None
     )
-    if success:
+    if success is not None and success != "":
         success = re.sub(r"^a good result\s*[:\uff1a]?\s*", "", success, flags=re.IGNORECASE)
     elif expected_sentences:
         success = expected_sentences[0]
@@ -273,12 +273,13 @@ class NextAction(BaseModel):
 
     @model_validator(mode="after")
     def _shape(self) -> NextAction:
-        if self.action == "run_task" and not self.task:
+        if self.action == "run_task" and (self.task is None or self.task == ""):
             raise ValueError("next action run_task needs a task")
-        if self.action != "run_task" and self.task:
+        if self.action != "run_task" and self.task is not None and self.task != "":
             raise ValueError(f"next action {self.action} takes no task")
         if self.action in {"continue", "request_human"} and (
-            self.overrides or self.suggested_range_parameter
+            self.overrides
+            or (self.suggested_range_parameter is not None and self.suggested_range_parameter != "")
         ):
             raise ValueError(f"next action {self.action} takes no overrides")
         return self
@@ -311,7 +312,7 @@ class TaskKnowledge(BaseModel):
     )
 
     # A draft's figures live in its own directory, not the shared repository.
-    _task_dir: Any = PrivateAttr(default=None)
+    _task_dir: Path | None = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod
@@ -565,14 +566,16 @@ def get_task_knowledge_repo_metadata() -> tuple[str | None, str | None]:
     if repo_dir is None:
         return repo_url, None
 
-    try:
-        from git import Repo
-        from git.exc import GitError, InvalidGitRepositoryError, NoSuchPathError
+    from git import Repo
+    from git.exc import GitError, InvalidGitRepositoryError, NoSuchPathError
 
+    try:
         repo = Repo(repo_dir)
         if repo_url is None and repo.remotes:
-            repo_url = next((remote.url for remote in repo.remotes if remote.url), None)
-        return repo_url, repo.head.commit.hexsha
+            repo_url = next(
+                (cast("str", remote.url) for remote in repo.remotes if remote.url), None
+            )
+        return repo_url, cast("str", repo.head.commit.hexsha)
     except (GitError, InvalidGitRepositoryError, NoSuchPathError, ValueError):
         return repo_url, None
 

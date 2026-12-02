@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from typing_extensions import override
 
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
@@ -132,7 +133,10 @@ def _session(
 
 
 def _version(session_id: str) -> int:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc.state_version
 
@@ -206,7 +210,10 @@ def _measure(
 def _task_id(action_id: str) -> str:
     action = AgentActionDocument.find_one({"action_id": action_id}).run()
     assert action is not None
-    result = TaskResultHistoryDocument.find_one({"execution_id": action.execution_id}).run()
+    result = cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"execution_id": action.execution_id}).run(),
+    )
     assert result is not None
     return result.task_id
 
@@ -947,12 +954,15 @@ async def test_apply_needs_the_explicit_grant_and_a_commit_of_that_authority(
     assert queued.backend_status == "queued"
     assert queued.backend_authority == "session_policy"
     assert queued.backend_requested_by == OWNER
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": own.commit_id}).run()
+    assert stored is not None
     assert flow.calls == [
         {
             "project_id": PROJECT,
             "session_id": granted,
             "commit_id": own.commit_id,
             "push_to_github": False,
+            "dispatch_token": stored.backend_dispatch_token,
         }
     ]
     replay = await _apply(service, granted, own.commit_id, flow)
@@ -1594,16 +1604,49 @@ async def test_backend_applies_on_a_chip_are_serialized(service: AgentSessionSer
 
 @pytest.mark.asyncio
 async def test_a_refused_dispatch_releases_the_lease(service: AgentSessionService) -> None:
+    """A 503 means nothing reached Prefect, so the apply fails and frees the chip at once."""
+
     class _FailingFlow(_FlowService):
+        @override
         async def execute_agent_candidate_apply(self, **kwargs: object) -> object:
-            raise RuntimeError("deployment unavailable")
+            raise HTTPException(status_code=503, detail="deployment unavailable")
 
     session_id = _session(service, updates=GRANT.model_copy(update={"apply_backend": True}))
     chevron = _measure(service, session_id, "CheckChevron")
     committed = _commit(service, session_id, chevron, _decide(session_id, chevron))
-    with pytest.raises(RuntimeError, match="deployment unavailable"):
+    with pytest.raises(HTTPException, match="deployment unavailable"):
         await _apply(service, session_id, committed.commit_id, _FailingFlow())
     assert AgentBackendApplyLockDocument.find({}).count() == 0
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": committed.commit_id}).run()
+    assert stored is not None
+    assert stored.backend_status == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [HTTPException(status_code=500, detail="dispatch timed out"), TimeoutError("timed out")],
+)
+async def test_a_dispatch_with_an_unknown_outcome_keeps_the_reservation_and_lease(
+    service: AgentSessionService, error: Exception
+) -> None:
+    """Prefect may have accepted the run, so its worker may be writing under the lease."""
+
+    class _AmbiguousFlow(_FlowService):
+        @override
+        async def execute_agent_candidate_apply(self, **kwargs: object) -> object:
+            raise error
+
+    session_id = _session(service, updates=GRANT.model_copy(update={"apply_backend": True}))
+    chevron = _measure(service, session_id, "CheckChevron")
+    committed = _commit(service, session_id, chevron, _decide(session_id, chevron))
+    with pytest.raises(type(error)):
+        await _apply(service, session_id, committed.commit_id, _AmbiguousFlow())
+    assert AgentBackendApplyLockDocument.find({}).count() == 1
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": committed.commit_id}).run()
+    assert stored is not None
+    assert stored.backend_status == "dispatching"
+    assert stored.backend_error.startswith("Dispatch outcome unknown")
 
 
 # --------------------------------------------------------------------------- incomplete evidence

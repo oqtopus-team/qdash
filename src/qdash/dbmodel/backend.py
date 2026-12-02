@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -23,13 +23,14 @@ class BackendDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    name: str = Field(..., description="The name of backend")
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="The system information"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    name: Annotated[str, Field(description="The name of backend")]
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="The system information"),
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,

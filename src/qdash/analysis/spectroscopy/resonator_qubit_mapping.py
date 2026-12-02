@@ -729,7 +729,8 @@ def create_mapping_grid_figure(
         ValueError: If the candidates, labels or grid do not match the result.
     """
     candidate_tuple = tuple(candidates) if candidates is not None else result.candidates
-    withheld = withheld or {}
+    if withheld is None:
+        withheld = dict[str, str]()
     n_rows = len(result.qids)
     n_cols = len(candidate_tuple)
     if n_cols != len(result.candidates):

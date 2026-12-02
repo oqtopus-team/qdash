@@ -125,7 +125,7 @@ def evaluation_model_config(requested: dict[str, str] | None) -> dict[str, str] 
 
 def _model_from_identity(identity: str | None) -> dict[str, str] | None:
     """Parse a stored `provider/modelId`, preserving slashes in the model id."""
-    if not identity or "/" not in identity:
+    if identity is None or identity == "" or "/" not in identity:
         return None
     provider, name = identity.split("/", 1)
     return {"provider": provider, "name": name}
@@ -190,7 +190,7 @@ def _summary(
     run: EvaluationRunDocument, evaluations: list[EvaluationDocument]
 ) -> EvaluationRunSummary:
     completed = [doc for doc in evaluations if doc.status == "completed"]
-    models = sorted({doc.output.model for doc in completed if doc.output and doc.output.model})
+    models = sorted({doc.output.model or "" for doc in completed if doc.output} - {""})
     evaluators_by_identity = {
         (
             doc.evaluator.name,
@@ -344,7 +344,7 @@ def _output_from_record(record: dict[str, Any]) -> EvaluationOutputModel:
 def _answers_from(value: Any) -> dict[str, str] | None:
     if not isinstance(value, dict):
         return None
-    answers = {
+    answers: dict[str, str] = {
         str(key): text for key, text in value.items() if isinstance(text, str) and text.strip()
     }
     return answers or None
@@ -484,6 +484,7 @@ class EvaluationService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
         requested = set(task_ids or [])
+        skipped: dict[str, str] = {}
         if requested:
             targets = self._task_result_repo.find(
                 {
@@ -513,6 +514,11 @@ class EvaluationService:
                 for qid in sorted(qids, key=_natural_key)
                 if qid in latest and (not chosen or qid in chosen)
             ]
+            for qid in sorted(qids, key=_natural_key):
+                if chosen and qid not in chosen:
+                    continue
+                if qid not in latest:
+                    skipped[qid] = "no result"
         run = EvaluationRunDocument(
             run_id=f"evr_{uuid.uuid4().hex}",
             project_id=project_id,
@@ -528,19 +534,12 @@ class EvaluationService:
             planner_model=planner_model,
             evaluation_model=(
                 f"{selected_evaluation_model['provider']}/{selected_evaluation_model['name']}"
-                if selected_evaluation_model
+                if selected_evaluation_model is not None
                 else None
             ),
             requested_by=requested_by,
         )
         evaluations: list[EvaluationDocument] = []
-        skipped: dict[str, str] = {}
-        if not requested:
-            for qid in sorted(qids, key=_natural_key):
-                if chosen and qid not in chosen:
-                    continue
-                if qid not in latest:
-                    skipped[qid] = "no result"
         for doc in targets:
             qid = doc.qid or ""
             if chosen and qid not in chosen:
@@ -853,7 +852,7 @@ class EvaluationService:
         nothing: its provenance is not known. Raises `ChatTurnRefusedError` when the
         turn was admitted in another project than `project_id`.
         """
-        if not session_id or not request_id:
+        if session_id is None or session_id == "" or request_id is None or request_id == "":
             if reattach:
                 return None
             # Without a turn identity a call cannot be named again; it is filed once, as streamed.
@@ -926,7 +925,7 @@ class EvaluationService:
                 AgentChatTurnDocument.session_id == session_id,
                 AgentChatTurnDocument.request_id == request_id,
             ).run()
-            if stored is None:
+            if not isinstance(stored, AgentChatTurnDocument):
                 raise
             return stored
         return turn
@@ -1065,7 +1064,7 @@ class EvaluationService:
             refreshed = EvaluationRunDocument.find_one(
                 EvaluationRunDocument.run_id == run.run_id
             ).run()
-            if refreshed is not None:
+            if isinstance(refreshed, EvaluationRunDocument):
                 run = refreshed
         evaluations = EvaluationDocument.find(EvaluationDocument.run_id == run.run_id).to_list()
         return _summary(run, evaluations)
@@ -1101,9 +1100,9 @@ class EvaluationService:
         """
         size = max(1, min(limit, MAX_RUNS_PAGE))
         query: dict[str, Any] = {"project_id": project_id}
-        if chip_id:
+        if chip_id is not None and chip_id != "":
             query["chip_id"] = chip_id
-        if task:
+        if task is not None and task != "":
             query["task_name"] = task
         runs = (
             EvaluationRunDocument.find(query)
@@ -1278,7 +1277,7 @@ class EvaluationService:
             EvaluationAssetDocument.project_id == project_id,
             EvaluationAssetDocument.sha256 == sha256,
         ).run()
-        if asset is None:
+        if not isinstance(asset, EvaluationAssetDocument):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="figure not found")
         return base64.b64decode(asset.base64_data), asset.mime_type
 
@@ -1313,7 +1312,7 @@ class EvaluationService:
         run = EvaluationRunDocument.find_one(
             EvaluationRunDocument.project_id == project_id, EvaluationRunDocument.run_id == run_id
         ).run()
-        if run is None:
+        if not isinstance(run, EvaluationRunDocument):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f"evaluation run {run_id} not found"
             )
@@ -1397,11 +1396,12 @@ class ChatEvaluationRecorder:
         `call` names the tool call within the turn; see `ChatCallKey`. A recorder of
         a known turn (with `session_id` and `request_id`) stores nothing without it.
         """
-        if not record.get("task_id") and self._task_id:
+        if not record.get("task_id") and self._task_id is not None and self._task_id != "":
             # The opening figures of a task chat are the task's own.
             record = {**record, "task_id": self._task_id}
         key = None
-        if self._session_id and self._request_id:
+        session_id, request_id = self._session_id, self._request_id
+        if session_id is not None and request_id is not None and session_id and request_id:
             if call is None:
                 # The call cannot be named the same way by every stream of the turn, so
                 # storing it could file it twice: it is not stored.
@@ -1410,7 +1410,7 @@ class ChatEvaluationRecorder:
                     self._session_id,
                 )
                 return None
-            key = ChatCallKey(session_id=self._session_id, request_id=self._request_id, call=call)
+            key = ChatCallKey(session_id=session_id, request_id=request_id, call=call)
         try:
             ids = self._service.record_chat_evaluation(
                 project_id=self._project_id,

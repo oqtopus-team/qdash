@@ -1,7 +1,7 @@
 """Content-addressed image snapshots used by calibration evaluations."""
 
 from datetime import datetime
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -17,8 +17,8 @@ class EvaluationAssetDocument(Document):
     sha256: str
     mime_type: str
     bytes: int
-    base64_data: str = Field(..., description="Exact image bytes encoded as base64")
-    created_at: datetime = Field(default_factory=now)
+    base64_data: Annotated[str, Field(description="Exact image bytes encoded as base64")]
+    created_at: Annotated[datetime, Field(default_factory=now)]
 
     model_config = ConfigDict(from_attributes=True)
 

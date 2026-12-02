@@ -378,7 +378,7 @@ async def chat_stream(
     # Refused here, before streaming, for a branch still being created or a deleted chat.
     target = (
         await _runtime_target(current_user.username, request.session_id)
-        if request.session_id
+        if request.session_id is not None and request.session_id != ""
         else None
     )
     investigation_message: str | None = None
@@ -433,7 +433,7 @@ async def chat_stream(
                 config=chat_config,
             )
             img_msg = _figures_status(task_bundle)
-            if img_msg:
+            if img_msg is not None:
                 yield sse_event("status", {"step": "load_images", "message": img_msg})
                 await asyncio.sleep(0)
             images_sent = AgentRuntime.build_images_sent_metadata(
@@ -453,7 +453,7 @@ async def chat_stream(
         # says itself. Each call is named by its result's durable entry, so a call
         # two streams of the turn both saw is stored once.
         recorder = None
-        if effective_project:
+        if effective_project is not None and effective_project != "":
             try:
                 recorder = await asyncio.to_thread(
                     evaluation_service.chat_turn_recorder,
@@ -495,7 +495,7 @@ async def chat_stream(
 
         None: the runtime could not say, so a turn may still run.
         """
-        if not request.session_id:
+        if request.session_id is None or request.session_id == "":
             return False
         active = await pi_chat_service.active_runtime_turn(
             current_user.username,

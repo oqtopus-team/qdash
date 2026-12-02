@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, overload
 
+from typing_extensions import override
+
 from qdash.sdk._runs import Run
 from qdash.sdk.pipeline import CalibrationPipelineSpec, Pipeline
 
@@ -42,6 +44,7 @@ class CalibrationRun(Run):
         super().__init__(executions, response.execution_id)
         self.response = response
 
+    @override
     def _progress_label(self) -> str:
         return f"calibration run {self.execution_id}"
 
@@ -63,6 +66,7 @@ class Chip:
     def chip_id(self) -> str:
         return self._chip_id
 
+    @override
     def __repr__(self) -> str:
         return f"Chip({self._chip_id!r})"
 

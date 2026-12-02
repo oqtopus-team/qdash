@@ -36,8 +36,7 @@ validation, it does not read chip state or preflight calibration data.
 
 `@calibration_flow(session_name="...")` installs terminal hooks and declares the automatic
 group's name. The API reads the literal before dispatch; the worker uses the same metadata for
-scheduled/direct runs. An explicitly selected session keeps its name. Old `@flow` sources and
-`CalibService` remain supported; see the [migration steps](./quickstart.md#preserve-terminal-handling).
+scheduled/direct runs. An explicitly selected session keeps its name.
 
 ### Configuration mode and GitHub policy
 

@@ -17,7 +17,7 @@ def get_timezone() -> str:
     try:
         from qdash.config import get_settings
 
-        return getattr(get_settings(), "timezone", DEFAULT_TIMEZONE)
+        return get_settings().timezone
     except Exception:
         return DEFAULT_TIMEZONE
 

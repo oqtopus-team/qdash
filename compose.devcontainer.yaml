@@ -40,7 +40,6 @@ services:
     environment:
       - PYTHONPATH=/workspace/qdash/src
       - RUFF_CACHE_DIR=/home/vscode/.cache/ruff
-      - MYPY_CACHE_DIR=/home/vscode/.cache/mypy
       - PYTEST_ADDOPTS=-o cache_dir=/home/vscode/.cache/pytest
       - COVERAGE_FILE=/home/vscode/.cache/coverage/qdash
       # Host path of this checkout, for `docker compose` run inside the

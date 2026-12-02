@@ -213,10 +213,10 @@ def service(project):
         MongoChipRepository(), MongoTaskResultHistoryRepository(), concurrency=2, evaluate=evaluate
     )
     launched: list[str] = []
-    svc.launch = lambda run_id, auth: launched.append(run_id)  # type: ignore[method-assign]
-    svc.calls = calls  # type: ignore[attr-defined]
-    svc.modes = modes  # type: ignore[attr-defined]
-    svc.launched = launched  # type: ignore[attr-defined]
+    svc.launch = lambda run_id, auth: launched.append(run_id)
+    svc.calls = calls  # ty: ignore[missing-attribute]
+    svc.modes = modes  # ty: ignore[missing-attribute]
+    svc.launched = launched  # ty: ignore[missing-attribute]
     app.dependency_overrides[get_evaluation_service] = lambda: svc
     yield svc
     app.dependency_overrides.pop(get_evaluation_service, None)

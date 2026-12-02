@@ -145,7 +145,7 @@ def two_qubit(
     # Validation
     # =========================================================================
 
-    if not qids:
+    if qids is None or len(qids) == 0:
         raise ValueError("qids cannot be empty")
 
     if len(qids) < 2:

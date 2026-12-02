@@ -1,4 +1,7 @@
-"""Bring-up v2: MUX-level bring-up with resonator-to-qubit mapping.
+"""Bring-up v2 (Beta): MUX-level bring-up with resonator-to-qubit mapping.
+
+Beta: do not use in production. Use the standard Bring-up template for
+production calibrations.
 
 This template runs the Bring-up tasks with CheckResonatorQubitMapping after
 resonator spectroscopy. Resonator spectroscopy assigns resonators to qubits from
@@ -123,7 +126,10 @@ def bringupv2(
     flow_name: str | None = None,
     project_id: str | None = None,
 ) -> Any:
-    """Bring-up calibration with resonator-to-qubit mapping.
+    """Bring-up calibration with resonator-to-qubit mapping (Beta).
+
+    Beta: do not use in production. Use the standard Bring-up template for
+    production calibrations.
 
     This flow runs MUX-level tasks (CheckResonatorSpectroscopy and
     CheckResonatorQubitMapping) that characterize the entire MUX unit, then the

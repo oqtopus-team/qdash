@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
@@ -79,10 +79,10 @@ class ProjectService:
 
     def _user_id_for_username(self, username: str | None) -> str | None:
         """Resolve a username to a user_id for relationship writes."""
-        if not username:
+        if username is None or username == "":
             return None
         user = self._user_repo.find_one({"username": username})
-        return user.user_id if user else None
+        return user.user_id if user is not None else None
 
     def create_project(
         self,
@@ -114,7 +114,7 @@ class ProjectService:
 
         """
         owner_user_id = self._user_id_for_username(owner_username)
-        if not owner_user_id:
+        if owner_user_id is None or owner_user_id == "":
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{owner_username}' not found",
@@ -151,16 +151,16 @@ class ProjectService:
             The user's default project.
 
         """
-        if user.default_project_id:
+        if user.default_project_id is not None and user.default_project_id != "":
             existing = ProjectDocument.find_by_id(user.default_project_id)
-            if existing:
+            if existing is not None:
                 self._ensure_membership(
                     project_id=existing.project_id,
                     username=user.username,
                     role=ProjectRole.OWNER,
                     status="active",
                 )
-                return cast("ProjectDocument", existing)
+                return existing
             logger.warning(
                 "Default project %s missing for user %s, creating a new one",
                 user.default_project_id,
@@ -299,7 +299,7 @@ class ProjectService:
 
         """
         project = self._project_repo.find_one({"project_id": project_id})
-        if not project:
+        if project is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
@@ -312,7 +312,7 @@ class ProjectService:
             )
 
         target_user = self._user_repo.find_one({"username": username})
-        if not target_user:
+        if target_user is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{username}' not found",
@@ -324,7 +324,7 @@ class ProjectService:
             user_id=target_user.user_id,
         )
 
-        if existing:
+        if existing is not None:
             if existing.status == "active":
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -382,14 +382,14 @@ class ProjectService:
 
         """
         project = self._project_repo.find_one({"project_id": project_id})
-        if not project:
+        if project is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
         target_user = self._user_repo.find_one({"username": username})
-        if not target_user:
+        if target_user is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{username}' not found",
@@ -413,7 +413,7 @@ class ProjectService:
             username=username,
             user_id=target_user_id,
         )
-        if not membership:
+        if membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Member '{username}' not found in project",
@@ -449,14 +449,14 @@ class ProjectService:
 
         """
         project = self._project_repo.find_one({"project_id": project_id})
-        if not project:
+        if project is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
         target_user = self._user_repo.find_one({"username": username})
-        if not target_user:
+        if target_user is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{username}' not found",
@@ -475,7 +475,7 @@ class ProjectService:
             user_id=target_user_id,
             status="active",
         )
-        if not membership:
+        if membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Member '{username}' not found in project",
@@ -517,14 +517,14 @@ class ProjectService:
 
         """
         project = self._project_repo.find_one({"project_id": project_id})
-        if not project:
+        if project is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
         target_user = self._user_repo.find_one({"username": new_owner_username})
-        if not target_user:
+        if target_user is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{new_owner_username}' not found",
@@ -540,7 +540,7 @@ class ProjectService:
         old_owner_membership = self._membership_repo.find_one(
             {"project_id": project_id, "user_id": project.owner_user_id}
         )
-        if old_owner_membership:
+        if old_owner_membership is not None:
             old_owner_membership.role = ProjectRole.EDITOR
             old_owner_membership.system_info.update_time()
             self._membership_repo.save(old_owner_membership)
@@ -552,7 +552,7 @@ class ProjectService:
             user_id=target_user.user_id,
         )
 
-        if new_owner_membership:
+        if new_owner_membership is not None:
             new_owner_membership.role = ProjectRole.OWNER
             new_owner_membership.status = "active"
             new_owner_membership.user_id = target_user.user_id
@@ -604,7 +604,7 @@ class ProjectService:
     ) -> ProjectMembershipDocument:
         """Insert or update a membership entry."""
         user_id = self._user_id_for_username(username)
-        if not user_id:
+        if user_id is None or user_id == "":
             raise HTTPException(
                 status_code=404,
                 detail=f"User '{username}' not found",
@@ -615,7 +615,7 @@ class ProjectService:
             user_id=user_id,
         )
         invited_by_user_id = self._user_id_for_username(invited_by)
-        if membership:
+        if membership is not None:
             membership.user_id = user_id
             membership.role = role
             membership.status = status

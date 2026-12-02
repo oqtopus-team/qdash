@@ -14,11 +14,13 @@ import logging
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
+from pydantic import BaseModel
+
 from qdash.datamodel.task import InputParameterSpec
 
 logger = logging.getLogger(__name__)
 
-_ModelT = TypeVar("_ModelT")
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 def merge_overrides(snapshot_dict: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
@@ -131,7 +133,7 @@ def reconstruct_param(model_cls: type[_ModelT], key: str, value: Any) -> _ModelT
     try:
         if isinstance(value, dict):
             return model_cls(**value)
-        return model_cls(value=value)  # type: ignore[call-arg]
+        return model_cls.model_validate({"value": value})
     except (TypeError, ValueError) as e:
         logger.error("Invalid snapshot parameter %s=%r: %s", key, value, e)
         return None

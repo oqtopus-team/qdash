@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from typing_extensions import override
 
 from qdash.api.metric_runtime import executor, worker
 from qdash.api.metric_runtime.executor import (
@@ -290,6 +291,7 @@ def test_timeout_kills_the_worker():
 class SlowBroker(FakeBroker):
     """Serves ``latest`` only after the run's time limit has passed."""
 
+    @override
     def handle(self, op: str, args: dict[str, Any], *, timeout: float = 60.0) -> Any:
         if op == "latest":
             time.sleep(timeout + 0.2)

@@ -9,6 +9,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
@@ -42,7 +43,7 @@ class MockExecutionService:
         for key, value in kwargs.items():
             setattr(self, key, value)
         self.calib_data_path = kwargs.get("calib_data_path", "")
-        self.calib_data = type("obj", (object,), {"qubit": {}, "coupling": {}})()
+        self.calib_data: Any = type("obj", (object,), {"qubit": {}, "coupling": {}})()
         self.tags = kwargs.get("tags", [])
         self.project_id = kwargs.get("project_id", "test_project")
         self.completed = False
@@ -229,6 +230,7 @@ class FakeExecutionCounterRepository:
 class IncrementingExecutionCounterRepository(FakeExecutionCounterRepository):
     """Counter handing out consecutive indices, so every minted execution ID is distinct."""
 
+    @override
     def get_next_index(self, date: str, username: str, chip_id: str, project_id: str | None) -> int:
         index = self.next_index
         self.next_index += 1
@@ -303,10 +305,12 @@ class BoomStep(Step):
     """Step whose execute() always raises, to exercise the pipeline-abort logging path."""
 
     @property
+    @override
     def name(self) -> str:
         """Return a fixed step name for identification."""
         return "boom"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: Any) -> Any:
         """Raise a RuntimeError to simulate a step failing mid-pipeline."""
         raise RuntimeError("boom")
@@ -319,10 +323,12 @@ class RaisingStep(Step):
     exc: BaseException = field(default_factory=lambda: RuntimeError("boom"))
 
     @property
+    @override
     def name(self) -> str:
         """Return a fixed step name for identification."""
         return "raising"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: Any) -> Any:
         """Raise the exception supplied at construction time."""
         raise self.exc
@@ -592,8 +598,8 @@ class TestCalibSessionInitialization:
 
         getattr(execution_service.reload.return_value, terminal).assert_called_once()
         backend = session.backend
-        assert backend is not None
-        cast("MagicMock", backend.disconnect).assert_called_once_with()
+        assert isinstance(backend, MockBackend)
+        backend.disconnect.assert_called_once_with()
         if terminal == "fail":
             execution_service.reload.return_value.fail.assert_called_once_with("measurement failed")
         assert lock_repo.locked is False
@@ -614,8 +620,8 @@ class TestCalibSessionInitialization:
 
         session.finish_calibration(update_chip_history=False, push_to_github=False)
         backend = session.backend
-        assert backend is not None
-        cast("MagicMock", backend.disconnect).assert_called_once_with()
+        assert isinstance(backend, MockBackend)
+        backend.disconnect.assert_called_once_with()
         session.fail_calibration()
         session.cancel_calibration()
         with pytest.raises(RuntimeError, match="cannot own"), session.owned_execution(["0"]):
@@ -681,8 +687,8 @@ class TestCalibSessionInitialization:
             assert session.github_push_config.enabled is False
             assert session._orchestrator.config.skip_execution is True
 
-        assert backend is not None
-        cast("MagicMock", backend.disconnect).assert_called_once_with()
+        assert isinstance(backend, MockBackend)
+        backend.disconnect.assert_called_once_with()
         execution_service.reload.assert_not_called()
         assert session._initialized is False
 
@@ -1105,11 +1111,11 @@ class TestOwnedExecution:
             assert mock_lock_repo.locked is True
 
         assert session.execution_service is not None
-        assert session.execution_service.completed is True  # type: ignore[attr-defined]
+        assert cast("MockExecutionService", session.execution_service).completed is True
         assert mock_lock_repo.locked is False
         backend = session.backend
-        assert backend is not None
-        cast("MagicMock", backend.disconnect).assert_called_once_with()
+        assert isinstance(backend, MockBackend)
+        backend.disconnect.assert_called_once_with()
 
     @pytest.mark.parametrize(
         ("exc", "handler"),
@@ -1130,8 +1136,12 @@ class TestOwnedExecution:
         for name, mock in handlers.items():
             monkeypatch.setattr(session, name, mock)
 
-        with pytest.raises(type(exc)), session.owned_execution(["0"]):
-            raise exc
+        def abort():
+            with session.owned_execution(["0"]):
+                raise exc
+
+        with pytest.raises(type(exc)):
+            abort()
 
         for name, mock in handlers.items():
             assert mock.called is (name == handler)
@@ -1178,6 +1188,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     )
 
     class RecordingOrchestrator(MockCalibOrchestrator):
+        @override
         def initialize(self):
             super().initialize()
             record = SimpleNamespace(config=self.config, status="running")
@@ -1255,14 +1266,18 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     monkeypatch.setattr(
         "qdash.workflow.service._internal.session.ExecutionService", RecordingTransformExecution
     )
-    for method in (
-        "record_stage_result",
-        "_finalize_stale_running_tasks",
-        "_finalize_tasks_on_cancel",
-        "_update_chip_history",
-        "_push_to_github_if_configured",
-    ):
-        monkeypatch.setattr(ExecutionRuntime, method, MagicMock())
+    runtime_mocks = {
+        method: MagicMock()
+        for method in (
+            "record_stage_result",
+            "_finalize_stale_running_tasks",
+            "_finalize_tasks_on_cancel",
+            "_update_chip_history",
+            "_push_to_github_if_configured",
+        )
+    }
+    for method, mock in runtime_mocks.items():
+        monkeypatch.setattr(ExecutionRuntime, method, mock)
     schedule = SimpleNamespace(
         stages=[SimpleNamespace(box_type="A", parallel_groups=[["0", "1"]])],
         rounds=[SimpleNamespace(box_type="A", parallel_qids=["0", "1"], round_index=0)],
@@ -1276,7 +1291,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     scheduler.generate_rounds_from_mux.return_value = schedule
     scheduler.generate_simultaneous_spectroscopy_batches_from_mux.return_value = schedule
     monkeypatch.setattr("qdash.workflow.service.strategy.OneQubitScheduler", lambda **kw: scheduler)
-    return SimpleNamespace(records=records, lock=lock, claims=claims)
+    return SimpleNamespace(records=records, lock=lock, claims=claims, runtime=runtime_mocks)
 
 
 @pytest.mark.parametrize(
@@ -1377,10 +1392,12 @@ def test_pipeline_failure_preserves_completed_steps(
         pass
 
     class FirstStep(BoomStep):
+        @override
         def execute(self, session, targets, ctx):
             return ctx
 
     class FailureStep(BoomStep):
+        @override
         def execute(self, session, targets, ctx):
             assert env.lock.locked
             assert env.records[0].status == "completed"
@@ -2098,6 +2115,7 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
     from tests.qdash.workflow.context_helpers import granted_context
 
     class Last(CustomOneQubit):
+        @override
         def execute(self, session, targets, ctx):
             if outcome == "failed":
                 raise RuntimeError("measurement failed")
@@ -2106,6 +2124,7 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
             return ctx
 
     class First(CustomOneQubit):
+        @override
         def execute(self, session, targets, ctx):
             return ctx
 

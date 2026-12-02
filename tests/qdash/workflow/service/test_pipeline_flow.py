@@ -318,7 +318,7 @@ def test_unknown_step_object_is_refused() -> None:
         type = "Rogue"
 
     with pytest.raises(ValueError, match="unsupported pipeline step"):
-        build_step(Rogue())  # type: ignore[arg-type]
+        build_step(Rogue())  # ty: ignore[invalid-argument-type]
 
 
 def test_spec_step_type_alias_is_the_union() -> None:

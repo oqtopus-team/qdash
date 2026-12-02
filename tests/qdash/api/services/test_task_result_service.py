@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
+import pytest
+
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
@@ -174,7 +176,7 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
 
     class _Finder:
         def __init__(self, rows: list[_TaskResultDoc]) -> None:
-            self.rows = rows
+            self.rows: list[_TaskResultDoc] = rows
             self.offset = 0
             self.page_limit: int | None = None
 
@@ -352,3 +354,104 @@ def test_get_timeseries_filters_by_tag() -> None:
     assert repo.last_query["project_id"] == "proj-1"
     assert repo.last_query["chip_id"] == "chip-1"
     assert repo.last_query["output_parameter_names"] == "t1"
+
+
+def _timeseries_row(qid: str, parameter: str, data: dict[str, Any]) -> _TaskResultDoc:
+    return _TaskResultDoc(
+        qid=qid,
+        output_parameters={parameter: data},
+        start_at=datetime(2026, 5, 5, tzinfo=timezone.utc),
+    )
+
+
+def test_get_timeseries_normalizes_metric_records_to_the_raw_unit() -> None:
+    stored = {"value": -0.23, "error": 0.002, "unit": "GHz"}
+    repo = _TaskResultRepo(
+        [
+            _timeseries_row("0", "qubit_anharmonicity", {"value": -0.21, "unit": "GHz"}),
+            _timeseries_row("0", "qubit_anharmonicity", stored),
+            _timeseries_row("1", "qubit_anharmonicity", {"value": -200.0, "unit": ""}),
+            _timeseries_row("1", "qubit_anharmonicity", {"value": 3.0, "unit": "ns"}),
+        ]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(
+            chip_id="chip-1", tag=None, parameter="qubit_anharmonicity", project_id="proj-1"
+        )
+        .data
+    )
+
+    assert [(p.value, p.unit) for p in data["0"]] == [
+        (pytest.approx(-210.0), "MHz"),
+        (pytest.approx(-230.0), "MHz"),
+    ]
+    assert data["0"][1].error == pytest.approx(2.0)
+    # Unlabeled and incompatible records are returned as stored.
+    assert [(p.value, p.unit) for p in data["1"]] == [(-200.0, ""), (3.0, "ns")]
+    assert stored == {"value": -0.23, "error": 0.002, "unit": "GHz"}
+
+
+def test_get_timeseries_normalizes_coupling_metrics() -> None:
+    repo = _TaskResultRepo(
+        [_timeseries_row("0-1", "static_zz_interaction", {"value": -0.00002, "unit": "GHz"})]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(
+            chip_id="chip-1", tag=None, parameter="static_zz_interaction", project_id="proj-1"
+        )
+        .data
+    )
+
+    point = data["0-1"][0]
+    assert (point.value, point.unit) == (pytest.approx(-20.0), "kHz")
+
+
+def test_get_timeseries_keeps_non_metric_parameters_as_stored() -> None:
+    repo = _TaskResultRepo(
+        [_timeseries_row("0", "control_amplitude", {"value": 250.0, "unit": "MHz"})]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(
+            chip_id="chip-1", tag=None, parameter="control_amplitude", project_id="proj-1"
+        )
+        .data
+    )
+
+    assert (data["0"][0].value, data["0"][0].unit) == (250.0, "MHz")
+
+
+@pytest.mark.parametrize(
+    ("parameter", "qid", "legacy", "new", "expected"),
+    [
+        ("qubit_anharmonicity", "0", -0.33, -310.0, (-330.0, -310.0, "MHz")),
+        ("qubit_qubit_coupling_strength", "0-1", 0.005, 4.0, (5.0, 4.0, "MHz")),
+        ("static_zz_interaction", "0-1", 0.0001, 80.0, (100.0, 80.0, "kHz")),
+    ],
+)
+def test_get_timeseries_reads_legacy_ghz_records_in_the_new_storage_unit(
+    parameter: str, qid: str, legacy: float, new: float, expected: tuple[float, float, str]
+) -> None:
+    legacy_value, new_value, unit = expected
+    repo = _TaskResultRepo(
+        [
+            _timeseries_row(qid, parameter, {"value": legacy, "unit": "GHz"}),
+            _timeseries_row(qid, parameter, {"value": new, "unit": unit}),
+        ]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(chip_id="chip-1", tag=None, parameter=parameter, project_id="proj-1")
+        .data
+    )
+
+    assert [(p.value, p.unit) for p in data[qid]] == [
+        (pytest.approx(legacy_value), unit),
+        (pytest.approx(new_value), unit),
+    ]

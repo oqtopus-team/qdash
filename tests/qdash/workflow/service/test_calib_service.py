@@ -127,7 +127,7 @@ def test_flow_entry_resolves_and_authorizes_the_context(monkeypatch, recorded_ru
 
 def test_from_context_requires_a_resolved_context() -> None:
     with pytest.raises(TypeError, match="resolve_calib_context"):
-        CalibService.from_context(object())  # type: ignore[arg-type]
+        CalibService.from_context(object())  # ty: ignore[invalid-argument-type]
 
 
 def _deployment_github(monkeypatch: pytest.MonkeyPatch, github: dict[str, Any]) -> None:

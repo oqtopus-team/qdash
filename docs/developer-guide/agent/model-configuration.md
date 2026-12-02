@@ -91,20 +91,6 @@ Generated configuration stores environment references, never secret values.
 | `OPENAI_COMPATIBLE_BASE_URL_<SUFFIX>`, `OPENAI_COMPATIBLE_API_KEY_<SUFFIX>` | Custom endpoint and key |
 | `CLASSIFIER_BASE_URL`, `CLASSIFIER_API_KEY` | Supplied classifier endpoint and key; suffixed variants supported |
 
-### Rename Earlier Variables
-
-Rename `OPENAI_COMPATIBLE_BASE_URL` / `OPENAI_COMPATIBLE_API_KEY` to their `_CHAT` variants,
-and `VLLM_BASE_URL` / `VLLM_API_KEY` to the corresponding `OPENAI_COMPATIBLE_*_EVALUATION` names.
-Add `/v1` to base URLs. Old `OLLAMA_*` variables have no special handling; reference a named
-OpenAI-compatible endpoint instead.
-
-### Rename Copilot Settings
-
-Rename `QDASH_COPILOT_PROFILE` to `QDASH_AGENT_PROFILE`, `COPILOT_CONFIG_PATH` to
-`AGENT_CONFIG_PATH`, and `config/copilot/` to `config/agent/`. Update explicit paths too.
-Legacy names warn; conflicting non-empty old/new values fail. When `agent/` exists, it takes
-precedence over `copilot/`.
-
 ## Implementation Files
 
 Model translation lives in `agent-runtime/src/models-config.ts`. Profile rules live in

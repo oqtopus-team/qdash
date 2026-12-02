@@ -6,13 +6,17 @@ from typing import TYPE_CHECKING, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.benchmark.paired_interleaved_randomized_benchmarking import (
     PairedIRBTask,
@@ -40,103 +44,36 @@ class ZX90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             "State classifiers from ReadoutClassification loaded for both qubits.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        # Control qubit parameters
-        "control_drag_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "control_drag_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_duration",
-            parameter_aliases=("drag_hpi_length",),
-            qid_role="control",
-            unit="ns",
-        ),
-        "control_drag_hpi_beta": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_beta",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "control_drag_pi_amplitude": InputParameterSpec.required_database(
-            parameter_name="drag_pi_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "control_drag_pi_duration": InputParameterSpec.required_database(
-            parameter_name="drag_pi_duration",
-            parameter_aliases=("drag_pi_length",),
-            qid_role="control",
-            unit="ns",
-        ),
-        "control_drag_pi_beta": InputParameterSpec.required_database(
-            parameter_name="drag_pi_beta",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        # Target qubit parameters
-        "target_drag_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_amplitude",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "target_drag_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_duration",
-            parameter_aliases=("drag_hpi_length",),
-            qid_role="target",
-            unit="ns",
-        ),
-        "target_drag_hpi_beta": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_beta",
-            qid_role="target",
-            unit="a.u.",
-        ),
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         # CR parameters (from previous calibration)
-        "cr_duration": InputParameterSpec.required_database(
-            parameter_name="cr_duration", qid_role="coupling", unit="ns"
+        params.cr_duration.role("coupling"),
+        params.cr_amplitude.role("control"),
+        params.cr_phase.role("control"),
+        params.cr_beta.role("control"),
+        params.cancel_amplitude.role("target"),
+        params.cancel_phase.role("target"),
+        params.cancel_beta.role("target"),
+        params.rotary_amplitude.role("control"),
+        params.zx_rotation_rate.role("coupling"),
+        params.cr_ramptime.role("coupling"),
+        # Control qubit parameters
+        control_drag_hpi_amplitude=params.drag_hpi_amplitude.role("control"),
+        control_drag_hpi_duration=params.drag_hpi_duration.role("control").required(
+            parameter_aliases=("drag_hpi_length",)
         ),
-        "cr_amplitude": InputParameterSpec.required_database(
-            parameter_name="cr_amplitude",
-            qid_role="control",
-            unit="a.u.",
+        control_drag_hpi_beta=params.drag_hpi_beta.role("control"),
+        control_drag_pi_amplitude=params.drag_pi_amplitude.role("control"),
+        control_drag_pi_duration=params.drag_pi_duration.role("control").required(
+            parameter_aliases=("drag_pi_length",)
         ),
-        "cr_phase": InputParameterSpec.required_database(
-            parameter_name="cr_phase",
-            qid_role="control",
-            unit="a.u.",
+        control_drag_pi_beta=params.drag_pi_beta.role("control"),
+        # Target qubit parameters
+        target_drag_hpi_amplitude=params.drag_hpi_amplitude.role("target"),
+        target_drag_hpi_duration=params.drag_hpi_duration.role("target").required(
+            parameter_aliases=("drag_hpi_length",)
         ),
-        "cr_beta": InputParameterSpec.required_database(
-            parameter_name="cr_beta", qid_role="control", unit="a.u."
-        ),
-        "cancel_amplitude": InputParameterSpec.required_database(
-            parameter_name="cancel_amplitude",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "cancel_phase": InputParameterSpec.required_database(
-            parameter_name="cancel_phase",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "cancel_beta": InputParameterSpec.required_database(
-            parameter_name="cancel_beta",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "rotary_amplitude": InputParameterSpec.required_database(
-            parameter_name="rotary_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "zx_rotation_rate": InputParameterSpec.required_database(
-            parameter_name="zx_rotation_rate",
-            qid_role="coupling",
-            unit="a.u.",
-        ),
-        "cr_ramptime": InputParameterSpec.required_database(
-            parameter_name="cr_ramptime", qid_role="coupling", unit="ns"
-        ),
-    }
+        target_drag_hpi_beta=params.drag_hpi_beta.role("target"),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "n_cliffords_range": RunParameterSpec(
@@ -145,32 +82,29 @@ class ZX90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             description="Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
         ),
         "n_trials": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=30,
             description="Number of paired trials per Clifford length (at least four)",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "zx90_gate_fidelity_v2": OutputParameterSpec(
-            qid_role="coupling",
-            unit="a.u.",
-            description="ZX90 gate fidelity from paired IRB",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.zx90_gate_fidelity_v2.role("coupling"),
+    )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         control_qid, target_qid = qid.split("-", maxsplit=1)

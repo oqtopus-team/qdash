@@ -29,7 +29,7 @@ def expand_published_parameters(
     """
     published: dict[str, ParameterModel] = {}
     for output_name, parameter in output_parameters.items():
-        targets = tuple(publish_targets.get(output_name, ())) if publish_targets else ()
+        targets = tuple(publish_targets.get(output_name, ())) if publish_targets is not None else ()
         for target in targets or (output_name,):
             if target in published:
                 raise ValueError(f"Multiple outputs publish to '{target}'")

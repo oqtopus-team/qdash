@@ -50,15 +50,28 @@ describe("useExecutionAvailability", () => {
   });
 
   it("polls and enables the target after a conflicting run releases its claim", async () => {
-    mocks.check
-      .mockResolvedValueOnce({ data: { available: false, reason: "Hardware in use" } })
-      .mockResolvedValue({ data: { available: true } });
-    const { wrapper } = setup();
-    const { result } = renderHook(() => useExecutionAvailability(request), { wrapper });
-    await waitFor(() => expect(result.current.disabledReason).toBe("Hardware in use"));
-    expect(result.current.isConflict).toBe(true);
-    await waitFor(() => expect(result.current.disabledReason).toBeNull(), { timeout: 3500 });
-    expect(result.current.isConflict).toBe(false);
+    // Fake intervals are installed before the query starts, so its 2 s poll is skipped ahead
+    // instead of waited out; shouldAdvanceTime keeps waitFor's own polling running.
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setInterval", "clearInterval"] });
+    try {
+      mocks.check
+        .mockResolvedValueOnce({ data: { available: false, reason: "Hardware in use" } })
+        .mockResolvedValue({ data: { available: true } });
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useExecutionAvailability(request), { wrapper });
+      await waitFor(() => expect(result.current.disabledReason).toBe("Hardware in use"));
+      expect(result.current.isConflict).toBe(true);
+      expect(mocks.check).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      await waitFor(() => expect(result.current.disabledReason).toBeNull());
+      expect(result.current.isConflict).toBe(false);
+      expect(mocks.check).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("disables on a failed refresh even if the last response was available", async () => {

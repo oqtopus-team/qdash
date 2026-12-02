@@ -402,7 +402,7 @@ async def _drive(
         current = request
         attempt = 0
         terminal: str | None = None
-        while terminal is None:
+        while True:
             async with contextlib.aclosing(source(current)) as stream:
                 async for chunk in stream:
                     parsed = parse_sse(chunk)
@@ -484,7 +484,12 @@ async def stream_turn(
     The run outlives the response: closing it only unsubscribes. A request of a
     turn that runs here from another project is refused, as the runtime would.
     """
-    if not request.session_id or not request.request_id:
+    if (
+        request.session_id is None
+        or request.session_id == ""
+        or request.request_id is None
+        or request.request_id == ""
+    ):
         async with contextlib.aclosing(source(request)) as stream:
             async for chunk in stream:
                 yield chunk

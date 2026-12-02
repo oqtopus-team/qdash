@@ -8,7 +8,7 @@ merge.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
@@ -16,7 +16,9 @@ from unittest.mock import MagicMock
 import numpy as np
 import plotly.graph_objects as go
 import pytest
+from qubex.experiment.models import calibration_note
 from qubex.experiment.models.calibration_note import CalibrationNote
+from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterModel
 from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
@@ -373,8 +375,18 @@ def test_zx90_puts_the_entry_back_when_run_raises(
 def test_zx90_fails_when_qubex_drops_the_update(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta: timedelta
 ) -> None:
-    # A same-second or future-dated entry makes the Qubex merge drop the new result.
-    incumbent = {**PRIOR_ENTRY, "timestamp": _note_time(delta)}
+    # A same-second or future-dated entry makes the Qubex merge drop the new result. The note's
+    # clock is held at one second, or a slow run could stamp the new result a second later.
+    now = datetime.now().replace(microsecond=0)
+
+    class FrozenClock(datetime):
+        @classmethod
+        @override
+        def now(cls, tz: tzinfo | None = None) -> FrozenClock:
+            return cls.fromtimestamp(now.timestamp(), tz)
+
+    monkeypatch.setattr(calibration_note, "datetime", FrozenClock)
+    incumbent = {**PRIOR_ENTRY, "timestamp": (now + delta).strftime(NOTE_TIMESTAMP_FORMAT)}
     note = _note(tmp_path, incumbent)
     calibrate = FakeZX90Qubex(note, [{"root": 0.31}])
     with pytest.raises(RuntimeError, match="did not store fresh CR parameters"):

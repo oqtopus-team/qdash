@@ -39,6 +39,7 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionResponse,
     SubmitAgentActionRequest,
 )
+from qdash.api.services.agent_apply_reconciliation import settle_failed_apply_dispatch
 from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
 from qdash.api.services.agent_intervention_service import AgentInterventionService
 from qdash.api.services.agent_parameter_update import (
@@ -55,6 +56,7 @@ from qdash.api.services.agent_session_gate import (
     autonomous_session_refusal,
     end_notification_update,
     expire_session_if_due,
+    given,
     in_flight_operations,
     load_agent_session,
     materialize_pending_action,
@@ -198,17 +200,14 @@ class AgentSessionService:
 
     @staticmethod
     def _get_action_document(
-        project_id: str,
-        session_id: str,
-        action_id: str,
+        project_id: str, session_id: str, action_id: str
     ) -> AgentActionDocument:
-        doc = AgentActionDocument.find_one(
-            {
-                "project_id": project_id,
-                "session_id": session_id,
-                "action_id": action_id,
-            }
-        ).run()
+        doc = cast(
+            "AgentActionDocument | None",
+            AgentActionDocument.find_one(
+                {"project_id": project_id, "session_id": session_id, "action_id": action_id}
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -433,9 +432,9 @@ class AgentSessionService:
         finished before its status is filtered.
         """
         query: dict[str, Any] = {"project_id": project_id}
-        if chip_id:
+        if given(chip_id):
             query["chip_id"] = chip_id
-        if created_by:
+        if given(created_by):
             query["created_by"] = created_by
         wanted = set(statuses or [])
         if wanted:
@@ -515,8 +514,6 @@ class AgentSessionService:
             return None
         if session.action_count >= session.policy.max_actions:
             return "Session action limit has been reached"
-        if body.action_type != AgentActionType.RUN_TASK:
-            return None
         if body.task_name not in session.policy.allowed_tasks:
             return f"Task '{body.task_name}' is not allowed by the session policy"
 
@@ -563,7 +560,7 @@ class AgentSessionService:
     @staticmethod
     def _evaluations_of(action: AgentActionDocument) -> list[EvaluationDocument]:
         """The evaluations of an action's authoritative task result; empty when none exist."""
-        if action.execution_id is None or not action.task_name or len(action.qids) != 1:
+        if action.execution_id is None or not given(action.task_name) or len(action.qids) != 1:
             return []
         task_result = TaskResultHistoryDocument.find_one(
             {
@@ -662,7 +659,7 @@ class AgentSessionService:
                     "identical measurement of this session"
                 ),
             )
-        if body.task_name and qid:
+        if given(body.task_name) and given(qid):
             waiting = downstream_refusal(
                 session=session,
                 actions=actions,
@@ -671,7 +668,7 @@ class AgentSessionService:
                 candidates_of=self._candidates_reader(project_id, session.session_id),
                 evaluations_of=self._evaluations_of,
             )
-            if waiting:
+            if given(waiting):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=waiting)
 
     def submit_action(
@@ -736,7 +733,8 @@ class AgentSessionService:
             self._autonomous_step_refusal(project_id, session, body)
 
         rejection = self._policy_rejection(session, body)
-        decision = AgentActionDecision.REJECTED if rejection else AgentActionDecision.AUTHORIZED
+        rejected = rejection is not None
+        decision = AgentActionDecision.REJECTED if rejected else AgentActionDecision.AUTHORIZED
         reason = rejection or "Action authorized by the session policy; execution has not started"
         next_status: AgentSessionStatus = session.status
         if decision == AgentActionDecision.AUTHORIZED:
@@ -757,6 +755,7 @@ class AgentSessionService:
             )
         increments = {"state_version": 1, "action_count": 1}
         intervention = None
+        metadata: dict[str, Any] = {}
         if next_status == AgentSessionStatus.WAITING_FOR_HUMAN:
             # A request for a person does not use the measurement budget.
             intervention = self.interventions.build_request_human(
@@ -766,6 +765,7 @@ class AgentSessionService:
                 diagnosis=body.diagnosis,
                 model=body.model,
             )
+            metadata = {"intervention_id": intervention.intervention_id}
             increments = {"state_version": 1}
         state_version_after = session.state_version + 1
         action = AgentActionDocument(
@@ -784,7 +784,7 @@ class AgentSessionService:
             state_version_before=session.state_version,
             state_version_after=state_version_after,
             created_at=timestamp,
-            metadata={"intervention_id": intervention.intervention_id} if intervention else {},
+            metadata=metadata,
         )
         if username:
             # The authenticated account that proposed the action, for the audit timeline.
@@ -1410,17 +1410,15 @@ class AgentSessionService:
                 session_id=session_id,
                 commit_id=commit_id,
                 push_to_github=body.push_to_github,
+                dispatch_token=token,
             )
         except Exception as exc:
-            commits.update_one(
-                {**reservation, "project_id": project_id},
-                {"$set": {"backend_status": "failed", "backend_error": str(exc)}},
-            )
-            release_backend_apply_lock(apply_chip, commit_id, token)
+            settle_failed_apply_dispatch(project_id, commit_id, token, apply_chip, exc)
             raise
 
         commits.update_one(
-            {**reservation, "project_id": project_id},
+            # The worker records its own run when it starts; that record is never overwritten.
+            {**reservation, "project_id": project_id, "backend_operation_id": None},
             {"$set": {"backend_operation_id": operation.execution_id}},
         )
         commits.update_one(
@@ -1611,7 +1609,7 @@ class AgentSessionService:
             identity = None
             admitted_parent = (
                 session.calibration_session_id
-                if session.calibration_session_id
+                if given(session.calibration_session_id)
                 and session.calibration_admission == CalibrationAdmission.ADMITTED
                 else None
             )
@@ -1668,7 +1666,7 @@ class AgentSessionService:
             "execution_status": "queued",
             "operation_id": operation.flow_run_id,
         }
-        if body.source_execution_id:
+        if given(body.source_execution_id):
             # Provenance only: the run reads the current calibration state.
             queued["metadata.source_execution_id"] = body.source_execution_id
         actions.update_one(reservation, {"$set": queued})

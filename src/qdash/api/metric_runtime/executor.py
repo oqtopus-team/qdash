@@ -99,7 +99,9 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Literal, cast
+from typing import IO, TYPE_CHECKING, Any, Literal
+
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from qdash.api.metric_runtime.broker import BrokerHandler
@@ -215,7 +217,7 @@ def _env_mode() -> RunnerMode:
     if not raw:
         return DEFAULT_RUNNER_MODE
     if raw in ("socket", "local"):
-        return cast("RunnerMode", raw)
+        return raw
     logger.warning("Ignoring invalid METRIC_RUNNER_MODE=%r; using socket", raw)
     return DEFAULT_RUNNER_MODE
 
@@ -665,7 +667,7 @@ def scrubbed_env() -> dict[str, str]:
     """The local worker's whole environment: no database settings, tokens or API keys."""
     python_path = [SOURCE_ROOT]
     inherited = os.environ.get("PYTHONPATH")
-    if inherited:
+    if inherited is not None:
         python_path.extend(part for part in inherited.split(os.pathsep) if part)
     locale = os.environ.get("LANG") or "C.UTF-8"
     return {
@@ -697,6 +699,7 @@ class _StderrCollector(threading.Thread):
         self._stream = stream
         self.data = bytearray()
 
+    @override
     def run(self) -> None:
         while True:
             chunk = self._stream.read(4096)

@@ -332,7 +332,9 @@ def test_summary_is_json_friendly() -> None:
     summary = solve_resonator_qubit_mapping(scores, ["0", "1"], _candidates(2)).summary()
 
     assert summary["margin_ratio"] is None  # inf is reported as None
-    assert summary["outcomes"]["0"]["status"] == "mapped"  # type: ignore[index]
+    outcomes = summary["outcomes"]
+    assert isinstance(outcomes, dict)
+    assert outcomes["0"]["status"] == "mapped"
 
 
 @pytest.mark.parametrize(

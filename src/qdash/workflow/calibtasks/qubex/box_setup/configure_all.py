@@ -1,7 +1,9 @@
 from typing import ClassVar, cast, get_args
 
 from qubex.typing import ConfigurationMode
+from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -44,7 +46,7 @@ class ConfigureAll(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "mux_ids": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="list",
             default=[],
             description="List of MUX IDs to configure",
@@ -57,11 +59,13 @@ class ConfigureAll(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         from qubex import Experiment
 

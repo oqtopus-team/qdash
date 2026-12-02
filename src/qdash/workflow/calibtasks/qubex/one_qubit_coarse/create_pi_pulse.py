@@ -2,7 +2,10 @@ from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, PI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -13,6 +16,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -48,42 +52,37 @@ class CreatePIPulse(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "pi_duration": RunParameterSpec(
-            unit="ns", value_type="int", default=PI_DURATION, description="PI pulse duration"
+            unit=Unit.ns, value_type="int", default=PI_DURATION, description="PI pulse duration"
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for calibration",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for calibration",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "pi_amplitude": OutputParameterSpec(unit="", description="PI pulse amplitude"),
-        "pi_duration": OutputParameterSpec(
-            default=None, unit="ns", description="PI pulse duration"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.pi_amplitude,
+        params.pi_duration.with_default(None),
+    )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -106,15 +105,14 @@ class CreatePIPulse(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
         control_amp_param = self.input_parameters["control_amplitude"]
-        if control_amp_param is not None:
-            exp.params.control_amplitude[labels[0]] = control_amp_param.value
+        exp.params.control_amplitude[labels[0]] = control_amp_param.value
         self._restore_rabi_context(backend, qid)
         result = exp.calibrate_pi_pulse(
             targets=labels,

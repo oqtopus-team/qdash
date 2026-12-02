@@ -36,7 +36,7 @@ def broker() -> FakeBroker:
         latest={
             "qubit": {
                 "qubit_frequency": {"0": 7.0, "1": 7.5},
-                "qubit_anharmonicity": {"0": -0.3},
+                "qubit_anharmonicity": {"0": -300.0},
                 "t1": {"0": 50.0},
                 "average_readout_fidelity": {"0": 0.97},
             },
@@ -150,7 +150,7 @@ def test_metric_decorator_validates_declarations():
     def pair_metric(pair, ctx):
         return None
 
-    definition = pair_metric.__qdash_metric__  # type: ignore[attr-defined]
+    definition = pair_metric.__qdash_metric__  # ty: ignore[missing-attribute]
     assert definition.metadata() == {
         "id": "pair_metric",
         "title": "Pair",

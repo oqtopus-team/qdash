@@ -29,6 +29,11 @@ from qdash.api.schemas.flow import (
     SaveFlowRequest,
     SaveFlowResponse,
 )
+from qdash.api.services.flow_service.agent_apply import (
+    AGENT_CANDIDATE_APPLY_DEPLOYMENT,
+    agent_apply_idempotency_key,
+    agent_apply_parameters,
+)
 from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
 from qdash.api.services.flow_service.execution import (
     DispatchResult,
@@ -62,6 +67,7 @@ from qdash.datamodel.run import RUN_CONTEXT_KEY, RunIdentity
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY, UNGROUPED_MARKER
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from uuid import UUID
 
     from qdash.repository import MongoExecutionLockRepository, MongoFlowRepository
@@ -83,12 +89,14 @@ class FlowService:
         deployment_client: DeploymentServiceClient | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
+        reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
         """Wire the flow repository and the collaborators it coordinates."""
         self._flow_repo = flow_repository
         self._chip_repo = chip_repository
         self._coordinator = coordinator or ExecutionCoordinator(
             lock_repository=execution_lock_repository,
+            reconcile_locks=reconcile_locks,
         )
         self._sources = source_store or FlowSourceStore()
         self._deployment = deployment_client or DeploymentServiceClient()
@@ -138,14 +146,14 @@ class FlowService:
         flow_function_name = request.flow_function_name or request.name
         file_path_str = str(file_path)
         existing_flow = self._flow_repo.find_by_project_and_name(project_id, request.name)
-        if request.create_only and existing_flow:
+        if request.create_only and existing_flow is not None:
             raise _flow_exists(request.name)
-        old_deployment_id = existing_flow.deployment_id if existing_flow else None
+        old_deployment_id = existing_flow.deployment_id if existing_flow is not None else None
 
         # Read the old source on an update path, so we can restore it if the
         # registration or the metadata write fails later.
         old_source: str | None = None
-        if existing_flow and self._sources.exists(file_path):
+        if existing_flow is not None and self._sources.exists(file_path):
             old_source = self._sources.read(file_path)
 
         if request.create_only:
@@ -168,7 +176,7 @@ class FlowService:
             logger.info(f"Registered deployment: {deployment_id}")
         except Exception as exc:
             logger.error(f"Failed to register deployment: {exc}")
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -178,7 +186,7 @@ class FlowService:
             ) from exc
 
         try:
-            if existing_flow:
+            if existing_flow is not None:
                 logger.info(
                     f"[TRACE] save_flow default_run_parameters={request.default_run_parameters}"
                 )
@@ -221,7 +229,7 @@ class FlowService:
         except DuplicateKeyError as exc:
             # Another writer created the flow after the lookup above.
             logger.error(f"Flow '{request.name}' was created concurrently: {exc}")
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -233,7 +241,7 @@ class FlowService:
             # new path, so removing it would leave a dangling registration.
             # On a create, discard the file so a half-saved flow never keeps
             # a source that is not registered.
-            if existing_flow and old_source is not None:
+            if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
@@ -284,7 +292,7 @@ class FlowService:
     async def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
         file_path = Path(flow.file_path)
@@ -321,7 +329,7 @@ class FlowService:
         instant and cannot break a running or scheduled flow.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         normalized = normalize_folder(folder)
         self._flow_repo.update_flow(flow=flow, folder=normalized)
@@ -335,10 +343,10 @@ class FlowService:
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
         """Delete a flow's deployment, source file and metadata."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if flow.deployment_id:
+        if flow.deployment_id is not None and flow.deployment_id != "":
             await self._coordinator.delete_deployment(str(flow.deployment_id))
 
         file_path = Path(flow.file_path)
@@ -382,10 +390,10 @@ class FlowService:
         flow cannot take) is raised here, before a run is recorded or a flow run created.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
-        if not flow.deployment_id:
+        if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
                 status_code=400,
                 detail=(
@@ -505,7 +513,7 @@ class FlowService:
         scheduled, written or sent to hardware.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
-        if not flow:
+        if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
         file_path = Path(flow.file_path)
         if not self._sources.exists(file_path):
@@ -765,30 +773,32 @@ class FlowService:
         session_id: str,
         commit_id: str,
         push_to_github: bool,
+        dispatch_token: str | None = None,
     ) -> ExecuteFlowResponse:
         """Dispatch worker-side application of one audited agent candidate commit."""
-        deployment_id = await self._system_deployment(
-            "agent-candidate-apply/system-candidate-apply",
-            unavailable_detail="Agent candidate apply deployment is not available",
+        try:
+            deployment = await self._coordinator.read_deployment(AGENT_CANDIDATE_APPLY_DEPLOYMENT)
+        except SystemDeploymentUnavailable as exc:
+            detail = "Agent candidate apply deployment is not available"
+            raise HTTPException(status_code=503, detail=detail) from exc
+        parameters = agent_apply_parameters(
+            deployment,
+            project_id=project_id,
+            session_id=session_id,
+            commit_id=commit_id,
+            push_to_github=push_to_github,
+            dispatch_token=dispatch_token,
         )
-
-        parameters = {
-            "project_id": project_id,
-            "session_id": session_id,
-            "commit_id": commit_id,
-            "push_to_github": push_to_github,
-        }
         try:
             operation_id = await self._coordinator.dispatch_background(
-                deployment_id=deployment_id,
+                deployment_id=deployment.id,
                 parameters=parameters,
+                idempotency_key=agent_apply_idempotency_key(commit_id, dispatch_token),
             )
         except FlowDispatchError as exc:
-            logger.error(f"Failed to dispatch agent candidate apply: {exc}")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to dispatch agent candidate apply: {exc}",
-            ) from exc
+            detail = f"Failed to dispatch agent candidate apply: {exc}"
+            logger.error(detail)
+            raise HTTPException(status_code=500, detail=detail) from exc
 
         settings = get_settings()
         return ExecuteFlowResponse(

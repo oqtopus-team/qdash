@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -83,14 +84,20 @@ def _reload_execution(
     execution_id: str = "exec-1", project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Reload the execution document with the given execution_id from the database."""
-    return ExecutionHistoryDocument.find_one(
-        {"project_id": project_id, "execution_id": execution_id}
-    ).run()
+    return cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one(
+            {"project_id": project_id, "execution_id": execution_id}
+        ).run(),
+    )
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Reload the task document with the given task_id from the database."""
-    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
+    return cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
+    )
 
 
 def test_closes_running_execution_and_open_tasks(init_db) -> None:

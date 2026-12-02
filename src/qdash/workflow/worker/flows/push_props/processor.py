@@ -1,11 +1,32 @@
+import logging
 from datetime import timedelta
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from qdash.common.units import Unit, convert_unit, is_frequency_unit, pint_unit_name
 from qdash.common.utils.datetime import now, to_datetime
 
+logger = logging.getLogger(__name__)
+
 T = TypeVar("T", bound=BaseModel)
+
+
+def _frequency_in_ghz(field: str, value: Any, stored_unit: Any) -> Any:
+    """Return a frequency in GHz, the unit Qubex reads from props.yaml.
+
+    QDash stores some frequencies in MHz or kHz, and older records of the same parameter in
+    GHz, so the record's own unit decides the conversion. Values without a frequency unit are
+    returned unchanged.
+    """
+    if not isinstance(stored_unit, str) or not is_frequency_unit(pint_unit_name(stored_unit)):
+        return value
+    try:
+        return convert_unit(value, stored_unit, Unit.GHz)
+    except ValueError:
+        # Drop only this non-finite or non-numeric frequency instead of failing the chip.
+        logger.warning("Skipping %s=%r: not a finite frequency", field, value)
+        return None
 
 
 def _process_data(
@@ -43,7 +64,14 @@ def _process_data(
         field = field_map.get(key)
         if v is not None and field is not None and field != "":
             if field.startswith("t"):
-                v *= 1e3  # us -> ns
+                try:
+                    v = convert_unit(v, Unit.us, Unit.ns)
+                except ValueError:
+                    # Drop only this non-finite or non-numeric time instead of failing the chip.
+                    logger.warning("Skipping %s=%r: not a finite time", field, v)
+                    v = None
+            else:
+                v = _frequency_in_ghz(field, v, value.get("unit"))
             setattr(result, field, v)
         if field == "zx90_gate_fidelity" and v is not None and v > 1.0:
             # Ensure fidelity is within [0, 1]

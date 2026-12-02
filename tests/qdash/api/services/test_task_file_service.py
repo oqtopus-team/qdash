@@ -1,4 +1,3 @@
-import ast
 import json
 import os
 from pathlib import Path
@@ -7,11 +6,13 @@ import pytest
 from fastapi import HTTPException
 
 from qdash.api.dependencies import get_task_file_service
-from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
-from qdash.api.services.task_file_service import (
+from qdash.api.lib.task_catalog import (
     RABI_NORMALIZATION_INPUT_UNITS,
-    TaskFileService,
+    discover_tasks,
+    iter_python_files,
 )
+from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
+from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.backend import clear_cache as clear_backend_config_cache
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
@@ -384,6 +385,31 @@ def test_list_task_info_prefers_generated_catalog(tmp_path: Path) -> None:
     assert task.input_parameters["readout_duration"]["default_value"] == 384.0
 
 
+@pytest.mark.parametrize(
+    "catalog_text",
+    [
+        "{not json",
+        json.dumps([]),
+        json.dumps({"version": 2, "backends": {"qubex": []}}),
+        json.dumps({"version": 1}),
+        json.dumps({"version": 1, "backends": {"fake": []}}),
+        json.dumps({"version": 1, "backends": {"qubex": [{"name": "MissingFields"}]}}),
+    ],
+    ids=["invalid-json", "not-object", "other-version", "no-backends", "no-backend", "invalid"],
+)
+def test_list_task_info_falls_back_to_sources_when_catalog_cannot_serve_backend(
+    tmp_path: Path, catalog_text: str
+) -> None:
+    backend_dir = tmp_path / "qubex"
+    backend_dir.mkdir()
+    (backend_dir / "task.py").write_text('class Task:\n    name = "FromAst"\n', encoding="utf-8")
+    (tmp_path / "task_catalog.json").write_text(catalog_text, encoding="utf-8")
+
+    tasks = TaskFileService(calibtasks_base_path=tmp_path).list_task_info("qubex").tasks
+
+    assert [(task.name, task.file_path) for task in tasks] == [("FromAst", "task.py")]
+
+
 def test_list_task_info_includes_database_input_parameter_dependencies() -> None:
     clear_backend_config_cache()
     service = TaskFileService()
@@ -404,6 +430,8 @@ def test_list_task_info_includes_database_input_parameter_dependencies() -> None
         "resolution": "database_required",
         "user_override": "allowed",
         "default_value": None,
+        "unit": "GHz",
+        "description": "Calibrated GE control frequency",
         "fallback_parameter_names": ["qubit_frequency"],
     }
     assert task.input_parameters["readout_frequency"]["fallback_parameter_names"] == [
@@ -443,95 +471,6 @@ def test_cross_resonance_catalog_groups_control_and_target_rabi_inputs() -> None
     assert all(
         task.input_parameters[name]["ui_group_collapsed"] is True for name in rabi_input_names
     )
-
-
-def test_extract_parameter_metadata_understands_named_spec_constructors() -> None:
-    node = ast.parse(
-        """{
-            "frequency": InputParameterSpec.required_database(unit="GHz"),
-            "amplitude": InputParameterSpec.database_or_default(
-                default=0.1,
-                user_override="forbidden",
-                greater_than=0.0,
-            ),
-            "coarse_amplitude": InputParameterSpec.database_or_default(
-                default=0.0625,
-                greater_than_or_equal=0.0001,
-                less_than_or_equal=1.0,
-            ),
-            "anharmonicity": InputParameterSpec.database_optional(
-                unit="GHz",
-                user_override="forbidden",
-                less_than=0,
-            ),
-        }""",
-        mode="eval",
-    ).body
-
-    assert TaskFileService._extract_parameter_metadata(node) == {
-        "frequency": {
-            "resolution": "database_required",
-            "user_override": "allowed",
-            "default_value": None,
-            "unit": "GHz",
-        },
-        "amplitude": {
-            "resolution": "database_or_default",
-            "user_override": "forbidden",
-            "default_value": 0.1,
-            "greater_than": 0.0,
-        },
-        "coarse_amplitude": {
-            "resolution": "database_or_default",
-            "user_override": "allowed",
-            "default_value": 0.0625,
-            "greater_than_or_equal": 0.0001,
-            "less_than_or_equal": 1.0,
-        },
-        "anharmonicity": {
-            "resolution": "database_optional",
-            "user_override": "forbidden",
-            "default_value": None,
-            "unit": "GHz",
-            "less_than": 0,
-        },
-    }
-
-
-def test_extract_parameter_metadata_expands_rabi_normalization_inputs() -> None:
-    node = ast.parse(
-        """{
-            **required_rabi_normalization_inputs(),
-            **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
-        }""",
-        mode="eval",
-    ).body
-
-    parameters = TaskFileService._extract_parameter_metadata(node)
-
-    assert set(parameters) == set(RABI_NORMALIZATION_INPUT_UNITS) | {
-        f"control_{name}" for name in RABI_NORMALIZATION_INPUT_UNITS
-    }
-    assert parameters["rabi_amplitude"] == {
-        "resolution": "database_required",
-        "user_override": "allowed",
-        "default_value": None,
-        "parameter_name": "rabi_amplitude",
-        "qid_role": "self",
-        "unit": "a.u.",
-        "ui_group": "Rabi normalization",
-        "ui_group_collapsed": True,
-    }
-    assert parameters["control_rabi_angle"] == {
-        "resolution": "database_required",
-        "user_override": "allowed",
-        "default_value": None,
-        "parameter_name": "rabi_angle",
-        "qid_role": "control",
-        "unit": "rad",
-        "ui_group": "Rabi normalization",
-        "ui_group_collapsed": True,
-    }
 
 
 DOCUMENTED_TASK_SOURCE = '''
@@ -656,23 +595,6 @@ def test_catalog_publishes_the_same_documentation_for_fake_and_qubex_tasks() -> 
         documentation = fake[name].documentation
         assert documentation is not None, name
         assert fake[name].description == documentation.description
-
-
-def test_constant_and_parameter_expressions_share_the_restricted_evaluator() -> None:
-    tree = ast.parse(
-        "A = 2\nB = math.sqrt(A * 8)\nC: tuple = (A, -B, A // 3, 2**3)\nD = open('x')\nE = A + D\n"
-    )
-    assert TaskFileService._collect_safe_constants(tree) == {
-        "A": 2,
-        "B": 4.0,
-        "C": (2, -4.0, 0, 8),
-    }
-    expression = ast.parse("np.log10(SCALE) * 2", mode="eval").body
-    assert TaskFileService._evaluate_parameter_expression(expression, {"SCALE": 100}) == 4.0
-    with pytest.raises(ValueError, match="unsupported parameter expression"):
-        TaskFileService._evaluate_parameter_expression(
-            ast.parse("os.getcwd()", mode="eval").body, {}
-        )
 
 
 # --- Backend path confinement ---
@@ -823,7 +745,7 @@ def test_task_discovery_refuses_directory_swapped_for_link_before_descent(
         monkeypatch, [backend / "a", backend / "c"], swap_dir_for_link(backend / "b", outside)
     )
 
-    tasks = TaskFileService(backend.parent)._collect_tasks_from_directory(backend, backend)
+    tasks = discover_tasks(backend.parent, backend).tasks
 
     assert swapped == [True]
     names = {task.name for task in tasks}
@@ -840,7 +762,7 @@ def test_task_discovery_parses_files_from_the_listed_directory(
         monkeypatch, [backend / "b"], swap_dir_for_link(backend / "b", outside)
     )
 
-    tasks = TaskFileService(backend.parent)._collect_tasks_from_directory(backend, backend)
+    tasks = discover_tasks(backend.parent, backend).tasks
 
     assert swapped == [True]
     assert [(task.name, task.file_path) for task in tasks] == [
@@ -857,7 +779,7 @@ def test_task_discovery_closes_descriptors_when_stopped_early(
     backend, _ = swap_backend
     baseline = len(os.listdir("/dev/fd"))
 
-    files = TaskFileService(backend.parent)._iter_python_files(backend)
+    files = iter_python_files(backend.parent, backend)
     assert next(files).parts == ("a", "task.py")
     files.close()
 

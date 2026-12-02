@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from qubex.contrib.experiment import paired_interleaved_randomized_benchmarking
 from qubex.core import DataModel
+from typing_extensions import override
 
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import QubexTask
@@ -31,6 +32,13 @@ class PairedIRBData(DataModel):
 class _PairedIRBRunResult:
     data: PairedIRBData
     figure: go.Figure
+
+
+def _paired_irb_raw(run_result: RunResult) -> _PairedIRBRunResult:
+    raw = run_result.raw_result
+    if not isinstance(raw, _PairedIRBRunResult):
+        raise TypeError(f"Expected a paired IRB run result, got {type(raw).__name__}")
+    return raw
 
 
 class PairedIRBTask(QubexTask):
@@ -118,14 +126,15 @@ class PairedIRBTask(QubexTask):
             else:
                 readout_amplitudes[label] = original_readout_amplitude
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
-        raw: _PairedIRBRunResult = run_result.raw_result
-        return [raw.data]
+        return [_paired_irb_raw(run_result).data]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        raw: _PairedIRBRunResult = run_result.raw_result
+        raw = _paired_irb_raw(run_result)
         result = raw.data.payload
         fidelity = result["gate_fidelity"]
         error = result["gate_fidelity_err"]

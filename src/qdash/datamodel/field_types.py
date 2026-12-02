@@ -10,7 +10,7 @@ from qdash.common.utils.datetime import ensure_timezone, format_elapsed_time, pa
 
 def _serialize_elapsed_time(value: timedelta | None) -> str | None:
     """Serialize an elapsed time to H:MM:SS, or None when it is empty."""
-    return format_elapsed_time(value) if value else None
+    return format_elapsed_time(value) if value is not None and value != timedelta(0) else None
 
 
 def _elapsed_seconds(value: Any) -> float | None:
@@ -22,7 +22,7 @@ def _elapsed_seconds(value: Any) -> float | None:
     if isinstance(value, timedelta):
         return value.total_seconds()
     parsed = parse_elapsed_time(value)
-    return parsed.total_seconds() if parsed else None
+    return parsed.total_seconds() if parsed is not None and parsed != timedelta(0) else None
 
 
 def _ensure_timezone(value: Any) -> Any:

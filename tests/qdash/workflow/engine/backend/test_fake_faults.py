@@ -126,7 +126,7 @@ def test_fake_backend_reads_the_fault_of_its_chip(
 
 
 def test_base_backend_hook_is_a_no_op() -> None:
-    BaseBackend.before_task_run(object(), "CheckT1", "4")  # type: ignore[arg-type]
+    BaseBackend.before_task_run(object(), "CheckT1", "4")  # ty: ignore[invalid-argument-type]
 
 
 class _Task:
@@ -153,9 +153,12 @@ class _PlainBackend:
 
 def test_executor_asks_the_backend_before_the_task_measures() -> None:
     executor = TaskExecutor.__new__(TaskExecutor)
-    task = _Task()
+    # The fakes implement only the members _run_task touches.
+    task: Any = _Task()
+    refusing: Any = _RefusingBackend()
+    plain: Any = _PlainBackend()
     with pytest.raises(FakeValidationFault, match="CheckT1:4"):
-        executor._run_task(task, _RefusingBackend(), "4")  # type: ignore[arg-type]
+        executor._run_task(task, refusing, "4")
     assert task.ran is False
-    executor._run_task(task, _PlainBackend(), "4")  # type: ignore[arg-type]
+    executor._run_task(task, plain, "4")
     assert task.ran is True

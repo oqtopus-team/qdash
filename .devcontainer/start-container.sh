@@ -8,7 +8,6 @@ mkdir -p \
   /home/vscode/.cache/pip \
   /home/vscode/.cache/uv \
   /home/vscode/.cache/ruff \
-  /home/vscode/.cache/mypy \
   /home/vscode/.cache/pytest \
   /home/vscode/.cache/coverage \
   /workspace/qdash/.venv \

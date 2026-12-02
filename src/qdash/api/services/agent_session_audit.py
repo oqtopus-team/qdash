@@ -26,7 +26,8 @@ from qdash.api.schemas.agent_session import (
     RecordAgentDecisionRequest,
 )
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
-from qdash.api.services.agent_session_gate import load_agent_session
+from qdash.api.services.agent_session_audit_notes import AUDIT_NOTES
+from qdash.api.services.agent_session_gate import given, load_agent_session
 from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.api.services.audit_timeline import (
     CURSOR_PREFIX,
@@ -43,7 +44,6 @@ from qdash.api.services.audit_timeline import (
     decision_request_hash,
     decode_cursor,
     encode_cursor,
-    event_sort_key,
     fingerprint,
     json_safe,
     number_events,
@@ -75,7 +75,6 @@ from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
-AUDIT_SCHEMA_VERSION = "qdash.agent-session-audit.v1"
 # Decisions one session may record; far above any real loop, it bounds a runaway client.
 MAX_DECISIONS_PER_SESSION = 2000
 # Shared with the calibration session audit (audit_timeline): page sizes, export bound,
@@ -108,31 +107,6 @@ KIND_RANK = {
     "intervention_resumed": 10,
     "resume_outcome": 11,
 }
-
-AUDIT_NOTES = [
-    "Every event comes from a QDash record; nothing is inferred to fill a gap. A fact the "
-    "records do not hold is listed in the event's `missing`.",
-    "`agent_reported` text (intent, decisions, intervention summaries) is the agent's own "
-    "statement; `server_record` and `server_computed` fields are QDash's. A decision's "
-    "`evidence_snapshot` is what QDash's records said when the decision was recorded.",
-    "`status_is_current` marks a status read live from a record that can still change "
-    "(a running measurement, a commit, a backend apply, an evaluation, an intervention).",
-    "Candidate gate results are recomputed from the task result and the session's immutable "
-    "policy. Figures and raw data are referenced by task_id; read them through the task-result "
-    "API, which checks project access.",
-    "A response is one snapshot of the records, read when its first page or the export was "
-    "requested: two consecutive reads of every record agreed, so it is what the records held "
-    "at one instant, provided no record changed and then changed back in between. Records "
-    "written later are not in it; a new read includes them. Pages of one snapshot share its "
-    "`snapshot_id`; a page is refused when the records changed since the first page.",
-    "`model` is the provider and model the client host (pi CLI, the QDash web Agent, or "
-    "another API client) reported for that record, read from its own runtime rather than from "
-    "the agent's arguments. QDash records it as reported and does not verify it; a record "
-    "without one lists `model` in `missing`. A model switch shows as a different `model` on "
-    "later records and changes no scope or approval.",
-    "Records are append-only through the QDash API. This is an application audit, not a "
-    "tamper-proof ledger: a database administrator can change stored records.",
-]
 
 
 def _snapshot_value(snapshot: dict[str, Any] | None) -> Any:
@@ -173,8 +147,8 @@ class _Records:
 
         # Executions: operation_id is the Prefect flow run id; older actions stored the
         # QDash execution id there or in execution_id.
-        operation_ids = sorted({a.operation_id for a in self.actions if a.operation_id})
-        execution_ids = sorted({a.execution_id for a in self.actions if a.execution_id})
+        operation_ids = sorted({a.operation_id for a in self.actions if given(a.operation_id)})
+        execution_ids = sorted({a.execution_id for a in self.actions if given(a.execution_id)})
         self.executions: dict[str, ExecutionHistoryDocument] = {}
         if operation_ids or execution_ids:
             found = cast(
@@ -192,10 +166,7 @@ class _Records:
             # The order the Execution grouping resolves in (``agent_execution_links``): a flow
             # run id several executions carry names the earliest, never the database's order.
             found.sort(
-                key=lambda e: (
-                    utc(e.start_at) or datetime.min.replace(tzinfo=UTC),
-                    e.execution_id,
-                )
+                key=lambda e: (utc(e.start_at) or datetime.min.replace(tzinfo=UTC), e.execution_id)
             )
             for execution in found:
                 self.executions[execution.execution_id] = execution
@@ -208,7 +179,7 @@ class _Records:
             {
                 execution_id
                 for execution_id in (self.execution_id_of(action) for action in self.actions)
-                if execution_id
+                if given(execution_id)
             }
         )
         by_key: dict[tuple[str, str, str], TaskResultHistoryDocument] = {}
@@ -227,7 +198,7 @@ class _Records:
         self.task_results: dict[str, TaskResultHistoryDocument] = {}
         for action in self.actions:
             execution_id = self.execution_id_of(action)
-            if execution_id is None or not action.task_name or len(action.qids) != 1:
+            if execution_id is None or not given(action.task_name) or len(action.qids) != 1:
                 continue
             matched = by_key.get((execution_id, action.task_name, action.qids[0]))
             if matched is not None and matched.chip_id == session.chip_id:
@@ -270,8 +241,10 @@ def _gate_rows(
             "error": row.error,
             "unit": row.unit,
             "accepted": row.accepted,
-            "acceptance_basis": row.acceptance_basis.value if row.acceptance_basis else None,
-            "rejection": row.rejection.value if row.rejection else None,
+            "acceptance_basis": (
+                row.acceptance_basis.value if row.acceptance_basis is not None else None
+            ),
+            "rejection": row.rejection.value if row.rejection is not None else None,
             "reason": _text(row.reason, 300),
             "minimum": row.minimum,
             "maximum": row.maximum,
@@ -306,7 +279,7 @@ def _measurement_facts(
     if execution is not None:
         facts["started_at"] = _utc(execution.start_at)
         facts["finished_at"] = _utc(execution.end_at)
-    elif action.operation_id and not action.execution_id:
+    elif given(action.operation_id) and not given(action.execution_id):
         missing.append("execution")
     if result is None:
         if execution_status in {"completed", "failed"}:
@@ -317,7 +290,7 @@ def _measurement_facts(
     metrics = {
         name: value
         for name, value in sorted(result.quality_metrics.items())
-        if isinstance(value, (int, float)) and math.isfinite(float(value))
+        if math.isfinite(value)
     }
     facts |= {
         "task_id": result.task_id,
@@ -365,7 +338,7 @@ def _evaluation_facts(evaluation: EvaluationDocument) -> dict[str, Any]:
             {
                 "username": verdict.username,
                 "agree": verdict.agree,
-                "note": _text(verdict.note, 300) if verdict.note else None,
+                "note": _text(verdict.note, 300) if given(verdict.note) else None,
                 "updated_at": _utc(verdict.updated_at),
             }
             for verdict in evaluation.verdicts[:20]
@@ -421,10 +394,7 @@ class AgentSessionAuditService:
         records = _Records(session)
         actions = {action.action_id: action for action in records.actions}
         evidence_ids = list(dict.fromkeys(body.evidence_action_ids))
-        referenced = [
-            *evidence_ids,
-            *([body.next_action_id] if body.next_action_id else []),
-        ]
+        referenced = [*evidence_ids, *([body.next_action_id] if given(body.next_action_id) else [])]
         unknown = [action_id for action_id in referenced if action_id not in actions]
         if unknown:
             raise HTTPException(
@@ -445,14 +415,14 @@ class AgentSessionAuditService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=("Not evaluations of this session's task results: " + ", ".join(foreign)),
             )
-        if body.intervention_id and body.intervention_id not in {
+        if given(body.intervention_id) and body.intervention_id not in {
             item.intervention_id for item in records.interventions
         }:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Not an intervention of this session: {body.intervention_id}",
             )
-        if body.supersedes_decision_id and body.supersedes_decision_id not in {
+        if given(body.supersedes_decision_id) and body.supersedes_decision_id not in {
             item.decision_id for item in records.decisions
         }:
             raise HTTPException(
@@ -569,7 +539,7 @@ class AgentSessionAuditService:
         superseded_by = {
             decision.supersedes_decision_id: decision.decision_id
             for decision in records.decisions
-            if decision.supersedes_decision_id
+            if given(decision.supersedes_decision_id)
         }
 
         def add(**fields: Any) -> None:
@@ -609,7 +579,8 @@ class AgentSessionAuditService:
             autonomous = bool(action.metadata.get("autonomous", False))
             actor = submitted_by or (session.created_by if autonomous else None)
             rejected = action.decision == AgentActionDecision.REJECTED
-            target = f"{action.task_name} on {', '.join(action.qids)}" if action.task_name else ""
+            task_name = action.task_name
+            target = f"{task_name} on {', '.join(action.qids)}" if given(task_name) else ""
             if action.action_type == AgentActionType.RUN_TASK:
                 summary = (
                     f"Rejected {target}: {action.reason} (not executed)"
@@ -635,7 +606,7 @@ class AgentSessionAuditService:
                 qid=action.qids[0] if len(action.qids) == 1 else None,
                 intervention_id=action.metadata.get("intervention_id"),
                 model=action_model,
-                missing=([] if actor else ["actor"]) + ([] if action_model else ["model"]),
+                missing=([] if given(actor) else ["actor"]) + ([] if action_model else ["model"]),
                 data={
                     "action_type": action.action_type.value,
                     "qids": list(action.qids),
@@ -653,7 +624,7 @@ class AgentSessionAuditService:
             )
             if action.action_type != AgentActionType.RUN_TASK or rejected:
                 continue
-            if action.execution_status == "not_started" and not action.operation_id:
+            if action.execution_status == "not_started" and not given(action.operation_id):
                 continue
             facts, missing = _measurement_facts(records, action)
             execution_status = facts["execution_status"]
@@ -720,7 +691,8 @@ class AgentSessionAuditService:
             )
 
         for decision in records.decisions:
-            assessment = decision.assessment.value if decision.assessment else "not stated"
+            stated = decision.assessment.value if decision.assessment is not None else None
+            assessment = "not stated" if stated is None else stated
             add(
                 event_id=f"decision:{decision.decision_id}",
                 state_version=decision.session_state_version_at_record,
@@ -738,10 +710,10 @@ class AgentSessionAuditService:
                 intervention_id=decision.intervention_id,
                 decision_id=decision.decision_id,
                 model=decision.model,
-                missing=([] if decision.assessment else ["assessment"])
+                missing=([] if stated is not None else ["assessment"])
                 + ([] if decision.model else ["model"]),
                 data={
-                    "assessment": decision.assessment.value if decision.assessment else None,
+                    "assessment": stated,
                     "interpretation": decision.interpretation,
                     "next_action": decision.next_action.value,
                     "next_detail": decision.next_detail,
@@ -963,7 +935,7 @@ class AgentSessionAuditService:
                     actor_kind="agent",
                     provenance="server_record",
                     intervention_id=item.intervention_id,
-                    missing=[] if item.resumed_by else ["actor"],
+                    missing=[] if given(item.resumed_by) else ["actor"],
                 )
             if item.resume_outcome is not None:
                 outcome = item.resume_outcome
@@ -1071,7 +1043,6 @@ _Snapshot = AuditSnapshot[AgentAuditSessionHeader]
 _CursorPosition = CursorPosition
 _encode_cursor = encode_cursor
 _decode_cursor = decode_cursor
-_sort_key = event_sort_key(KIND_RANK)
 # Decisions of agent sessions; the quota read goes through the service so it stays observable.
 _LEDGER: DecisionLedger[AgentDecisionDocument] = DecisionLedger(
     AgentDecisionDocument,

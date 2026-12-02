@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import override
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMappingSnapshot  # noqa: TC001 - pydantic field type
@@ -145,6 +146,7 @@ class SessionSettings(BaseModel):
     force_update_params: bool = False
     github: GitHubPolicy = Field(default_factory=GitHubPolicy.disabled)
 
+    @override
     def model_post_init(self, __context: Any) -> None:
         # Normalize once so every derived session sees the canonical form.
         object.__setattr__(

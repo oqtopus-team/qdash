@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from qdash.sdk._http import api_errors, read_options
 
 if TYPE_CHECKING:
+    import builtins
+
     from qdash.sdk._config import QDashConfig
     from qdash.sdk._generated.client import QDashApi
     from qdash.sdk._generated.types.chip_response import ChipResponse
@@ -23,7 +25,7 @@ class Chips:
         self._api = api
         self._config = config
 
-    def list(self) -> list[ChipResponse]:
+    def list(self) -> builtins.list[ChipResponse]:
         """Metadata of every chip in the session's project."""
         with api_errors():
             response = self._api.chip.list_chips(request_options=read_options(self._config))

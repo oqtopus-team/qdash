@@ -21,7 +21,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -42,6 +42,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi.testclient import TestClient
+
+    from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow_service.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"
 TEMPLATES_DIR = REPO_ROOT / "src" / "qdash" / "workflow" / "templates"
@@ -91,9 +94,9 @@ def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
     recorder = _RecordingCoordinator()
     service = FlowService(
         flow_repository=get_flow_repository(),
-        coordinator=recorder,  # type: ignore[arg-type]
+        coordinator=cast("ExecutionCoordinator", recorder),
         source_store=FlowSourceStore(tmp_path / "user_flows"),
-        deployment_client=_RecordingDeployment(),  # type: ignore[arg-type]
+        deployment_client=cast("DeploymentServiceClient", _RecordingDeployment()),
         chip_repository=get_chip_repository(),
         templates=TemplateCatalog(TEMPLATES_DIR),
     )

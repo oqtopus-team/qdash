@@ -10,6 +10,8 @@ interface QubitMetricHistoryModalProps {
   qid: string;
   metricName: string;
   metricUnit: string;
+  /** Factor from the raw API value to `metricUnit`; see `TargetMetricHistoryModal`. */
+  metricScale?: number;
   startAt?: string | null;
   endAt?: string | null;
 }
@@ -20,6 +22,7 @@ export function QubitMetricHistoryModal({
   qid,
   metricName,
   metricUnit,
+  metricScale,
   startAt,
   endAt,
 }: QubitMetricHistoryModalProps) {
@@ -42,6 +45,7 @@ export function QubitMetricHistoryModal({
       targetKind="qubit"
       metricName={metricName}
       metricUnit={metricUnit}
+      metricScale={metricScale}
       startAt={startAt}
       endAt={endAt}
       query={{

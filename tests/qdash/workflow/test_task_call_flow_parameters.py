@@ -17,6 +17,10 @@ from typing import Any
 
 import pytest
 
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("task_call_flow_parameters")
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = Path(__file__).with_name("task_call_flow_contract.py")
 # Every built-in template with a ``tasks: list[TaskCall] | None`` flow parameter.

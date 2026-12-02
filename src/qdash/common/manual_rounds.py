@@ -33,9 +33,10 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import yaml
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.common.wiring_resources import mux_module_resources
@@ -89,6 +90,7 @@ class ManualRoundsError(ValueError):
         self.issues = list(issues)
         super().__init__(format_issues(step, self.issues))
 
+    @override
     def __reduce__(self) -> tuple[Any, ...]:
         # Keep step and issues when the error crosses a process boundary.
         return (type(self), (self.step, self.issues))
@@ -200,7 +202,11 @@ def parse_pair_rounds(value: object, *, step: str) -> PairRounds:
                 )
                 continue
             assert isinstance(raw_pair, (list, tuple))
-            problems = [p for p in (_qid_issue(raw_pair[0]), _qid_issue(raw_pair[1])) if p]
+            problems = [
+                p
+                for p in (_qid_issue(raw_pair[0]), _qid_issue(raw_pair[1]))
+                if p is not None and p != ""
+            ]
             if problems:
                 issues.extend(RoundIssue(problem, number) for problem in problems)
                 continue
@@ -340,7 +346,7 @@ def load_wiring_entries(path: Path, chip_id: str) -> list[dict[str, Any]]:
 def channel_module_id(channel: str) -> str | None:
     """``R21B-5`` -> ``R21B``; ``None`` when the ID is not in that form."""
     match = _CHANNEL.match(channel)
-    return match.group(1) if match else None
+    return cast("str", match.group(1)) if match else None
 
 
 def channel_box_type(channel: str) -> str | None:
@@ -420,7 +426,11 @@ def _wiring_issues(
 def _membership_issue(mapping: MuxMapping, qid: str) -> str | None:
     """Why ``qid`` cannot run on the chip at all, or ``None``."""
     if not mapping.is_known(qid):
-        where = f"topology {mapping.topology_id}" if mapping.topology_id else "the chip topology"
+        where = (
+            f"topology {mapping.topology_id}"
+            if mapping.topology_id is not None and mapping.topology_id != ""
+            else "the chip topology"
+        )
         return f"qubit {qid} is not defined by {where}"
     return None
 

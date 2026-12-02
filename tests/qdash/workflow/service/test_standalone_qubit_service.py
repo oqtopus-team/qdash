@@ -158,7 +158,7 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     lease = WorkerLease(execution_id="owner-execution")
 
     with pytest.raises(ValidationError, match="mux_mapping"):
-        WorkerSpec(settings=settings, lease=lease)  # type: ignore[call-arg]
+        WorkerSpec(settings=settings, lease=lease)  # ty: ignore[missing-argument]
     with pytest.raises(ValueError, match="MUX mapping its owner resolved"):
         ExecutionRuntime(settings, lease=lease)
 
@@ -362,13 +362,13 @@ def test_all_mux_targets_select_only_declared_muxes() -> None:
 def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     from qdash.workflow.service.steps.one_qubit import _execute_scheduled_one_qubit
 
-    session = SimpleNamespace(mux_mapping=_mapping())
+    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
     strategy = MagicMock()
     strategy.execute.return_value = {}
 
     with patch("qdash.workflow.service.strategy.get_one_qubit_strategy", return_value=strategy):
         _execute_scheduled_one_qubit(
-            session,  # type: ignore[arg-type]
+            session,
             qids=["20", "17", "6", "12"],
             plan=_plan(),
             stage_name="check",
@@ -425,11 +425,11 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
 def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping())
+    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
 
     with pytest.raises(ValueError, match=r"standalone qubits \['6'\]"):
-        ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "6"]))  # type: ignore[arg-type]
-    assert ConfigureAll(mux_ids=[9])._resolve_mux_ids(service, QubitTargets(["6"])) == [9]  # type: ignore[arg-type]
+        ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "6"]))
+    assert ConfigureAll(mux_ids=[9])._resolve_mux_ids(service, QubitTargets(["6"])) == [9]
 
 
 def test_bring_up_refuses_standalone_qubit_targets() -> None:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
@@ -370,6 +371,7 @@ class _PerQidProbeTask(_ProbeTask):
         super().__init__("CheckResonatorQubitMapping", is_mux_level=True)
         self.rejected = rejected
 
+    @override
     def postprocess(
         self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
     ) -> PostProcessResult:

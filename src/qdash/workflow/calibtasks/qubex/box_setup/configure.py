@@ -1,6 +1,7 @@
 from typing import ClassVar, get_args
 
 from qubex.typing import ConfigurationMode
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -49,11 +50,13 @@ class Configure(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
 
@@ -131,6 +134,7 @@ class ConfigureEF(Configure):
         ),
     }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         mode = self.run_parameters["configuration_mode"].value
         if mode not in ("ge-ef-cr", "ge-ef-fh"):

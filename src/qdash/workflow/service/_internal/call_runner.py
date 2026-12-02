@@ -52,9 +52,10 @@ _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 
 def format_exception_details(e: BaseException) -> str:
     """Format exception details, including sub-exceptions for ExceptionGroup."""
-    if hasattr(e, "exceptions"):
+    sub_exceptions = getattr(e, "exceptions", None)
+    if sub_exceptions is not None:
         parts = [f"{e}"]
-        for i, sub_exc in enumerate(e.exceptions, 1):
+        for i, sub_exc in enumerate(sub_exceptions, 1):
             tb_str = "".join(
                 traceback.format_exception(type(sub_exc), sub_exc, sub_exc.__traceback__)
             )
@@ -271,7 +272,7 @@ def latest_call_output(
     A fallback task is used only when the preferred task has no call.
     """
     calls = call_results(target_result)
-    task_names = (task_name, fallback_task_name) if fallback_task_name else (task_name,)
+    task_names = (task_name,) if fallback_task_name is None else (task_name, fallback_task_name)
     for name in task_names:
         for call in reversed(calls):
             if call.get("name") != name:

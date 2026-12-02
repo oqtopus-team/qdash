@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
@@ -71,7 +73,7 @@ def _setup(test_client) -> str:
         },
     )
     assert created.status_code == 201, created.text
-    session_id: str = created.json()["session_id"]
+    session_id = cast("str", created.json()["session_id"])
     proposed = test_client.post(
         f"/agent-sessions/{session_id}/actions",
         headers=_headers("owner-token"),
@@ -95,7 +97,11 @@ def _decision(action_id: str | None = None) -> dict[str, object]:
         "assessment": "inconclusive",
         "interpretation": "Not dispatched yet; nothing to judge.",
         "next_action": "stop",
-        **({"evidence_action_ids": [action_id]} if action_id else {}),
+        **(
+            {"evidence_action_ids": [action_id]}
+            if action_id is not None and action_id != ""
+            else {}
+        ),
     }
 
 

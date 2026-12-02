@@ -30,7 +30,7 @@ def _resolve_config_path(path: str | Path | object = _DEFAULT_CONFIG_PATH) -> Pa
         xdg_config_home = os.getenv("XDG_CONFIG_HOME")
         return (
             Path(xdg_config_home, "qdash", "config.ini")
-            if xdg_config_home
+            if xdg_config_home is not None and xdg_config_home != ""
             else Path("~/.config/qdash/config.ini").expanduser()
         )
     return Path(str(path)).expanduser()
@@ -146,7 +146,7 @@ class QDashConfig(BaseModel):
             },
         }
 
-        if not raw["base_url"]:
+        if raw["base_url"] is None or raw["base_url"] == "":
             raise QDashConfigError(f"Environment variable {DEFAULT_BASE_URL_ENV} is required.")
 
         try:
@@ -197,5 +197,11 @@ class QDashConfig(BaseModel):
             "proxy": self.proxy,
             "user_agent": self.user_agent,
         }
-        values.update({key: value for key, value in optional_values.items() if value})
+        values.update(
+            {
+                key: value
+                for key, value in optional_values.items()
+                if value is not None and value != ""
+            }
+        )
         return values

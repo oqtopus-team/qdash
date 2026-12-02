@@ -221,7 +221,8 @@ class NotificationService:
 
         mentioned_usernames = {recipient.username for recipient in mentioned}
         if (
-            parent_author
+            parent_author is not None
+            and parent_author != ""
             and parent_author != actor_username
             and parent_author not in mentioned_usernames
         ):
@@ -252,14 +253,14 @@ class NotificationService:
             "recipient_user_id": user_id_for_username(username) or ""
         }
         query: dict[str, object] = dict(identity_query)
-        if project_id:
+        if project_id is not None and project_id != "":
             query["project_id"] = project_id
         if unread_only:
             query["read_at"] = None
 
         unread_query: dict[str, object] = dict(identity_query)
         unread_query["read_at"] = None
-        if project_id:
+        if project_id is not None and project_id != "":
             unread_query["project_id"] = project_id
 
         total = NotificationDocument.find(query).count()
@@ -283,7 +284,7 @@ class NotificationService:
             "recipient_user_id": user_id_for_username(username) or "",
             "read_at": None,
         }
-        if project_id:
+        if project_id is not None and project_id != "":
             query["project_id"] = project_id
         return UnreadNotificationCountResponse(
             unread_count=NotificationDocument.find(query).count()
@@ -311,7 +312,7 @@ class NotificationService:
             "recipient_user_id": user_id_for_username(username) or "",
             "read_at": None,
         }
-        if project_id:
+        if project_id is not None and project_id != "":
             query["project_id"] = project_id
         read_at = now()
         result = NotificationDocument.find(query).update_many({"$set": {"read_at": read_at}}).run()

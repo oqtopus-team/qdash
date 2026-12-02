@@ -235,6 +235,9 @@ class MongoCalibrationNoteRepository:
             max_retries,
             query,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     def upsert_on_insert(
@@ -301,6 +304,9 @@ class MongoCalibrationNoteRepository:
             max_retries,
             query,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     def merge_note_fields(
@@ -367,6 +373,9 @@ class MongoCalibrationNoteRepository:
             max_retries,
             query_filter,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     def _to_model(self, doc: CalibrationNoteDocument) -> CalibrationNoteModel:

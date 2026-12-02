@@ -260,7 +260,8 @@ def test_deleted_default_forum_labels_are_not_recreated(test_client, init_db):
     assert root.status_code == 201, root.text
 
     for key in DEFAULT_LABEL_KEYS:
-        assert test_client.delete(f"/forum/labels/{key}", headers=headers).status_code == 200
+        delete_response = test_client.delete(f"/forum/labels/{key}", headers=headers)
+        assert delete_response.status_code == 200
 
     assert _label_keys(test_client, headers) == []
     [custom] = _create_named_labels(test_client, headers, "Review")
@@ -392,7 +393,8 @@ def test_delayed_seeder_cannot_undo_default_delete_even_when_reads_fail(
         created = _create_post(test_client, headers, labels=["agent"])
         assert created.status_code == 201, created.text
         thread.update(created.json())
-        assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+        delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+        assert delete_response.status_code == 200
         _fail_reads(monkeypatch)
 
     _pause_default_insert(monkeypatch, "agent", other_requests_run)
@@ -417,7 +419,8 @@ def test_delayed_seeder_preserves_explicitly_recreated_default_and_its_threads(
 
     def other_requests_run() -> None:
         assert _label_keys(test_client, headers) == DEFAULT_LABEL_KEYS
-        assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+        delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+        assert delete_response.status_code == 200
         recreated = test_client.post(
             "/forum/labels", headers=headers, json={"name": "Agent", "color": "#AA0011"}
         )
@@ -472,7 +475,8 @@ def test_label_update_racing_a_delete_does_not_restore_the_label(test_client, in
         nonlocal deleted
         if not deleted:
             deleted = True
-            assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+            delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+            assert delete_response.status_code == 200
         return real_find(*args, **kwargs)
 
     monkeypatch.setattr(ForumLabelDocument, "find", find)
@@ -490,7 +494,8 @@ def test_recreating_deleted_default_restores_its_key(test_client, init_db):
     headers = _setup_owner()
     root = _create_post(test_client, headers, labels=["agent"])
     assert root.status_code == 201, root.text
-    assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+    delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+    assert delete_response.status_code == 200
 
     recreated = test_client.post(
         "/forum/labels",
@@ -519,7 +524,8 @@ def test_recreating_deleted_default_restores_its_key(test_client, init_db):
     )
     assert duplicate.status_code == 409
     # Deleting the restored label hides it again without losing the reserved key.
-    assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+    delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+    assert delete_response.status_code == 200
     assert "agent" not in _label_keys(test_client, headers)
     assert [row["is_deleted"] for row in _label_rows("agent")] == [True]
 
@@ -529,7 +535,8 @@ def test_recreate_falls_back_to_new_key_when_deleted_row_was_restored_first(
 ):
     """If another request restores the deleted row first, the create gets a fresh key."""
     headers = _setup_owner()
-    assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+    delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+    assert delete_response.status_code == 200
     monkeypatch.setattr(
         forum_service.ForumService,
         "_restore_deleted_label",
@@ -551,12 +558,16 @@ def test_deleting_custom_label_removes_its_row(test_client, init_db):
     headers = _setup_owner()
     [key] = _create_named_labels(test_client, headers, "Review")
 
-    assert test_client.delete(f"/forum/labels/{key}", headers=headers).status_code == 200
+    delete_response = test_client.delete(f"/forum/labels/{key}", headers=headers)
+    assert delete_response.status_code == 200
 
     assert _label_rows(key) == []
-    assert test_client.delete(f"/forum/labels/{key}", headers=headers).status_code == 404
-    assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
-    assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 404
+    delete_response = test_client.delete(f"/forum/labels/{key}", headers=headers)
+    assert delete_response.status_code == 404
+    delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+    assert delete_response.status_code == 200
+    delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+    assert delete_response.status_code == 404
     assert (
         test_client.patch("/forum/labels/agent", headers=headers, json={"name": "Back"}).status_code
         == 404
@@ -612,7 +623,8 @@ def test_default_forum_labels_are_project_scoped(test_client, init_db):
     other_headers = {**headers, "X-Project-Id": "other_project"}
 
     assert _label_keys(test_client, headers) == DEFAULT_LABEL_KEYS
-    assert test_client.delete("/forum/labels/agent", headers=headers).status_code == 200
+    delete_response = test_client.delete("/forum/labels/agent", headers=headers)
+    assert delete_response.status_code == 200
     updated = test_client.patch("/forum/labels/hardware", headers=headers, json={"name": "Fridge"})
     assert updated.status_code == 200, updated.text
 
@@ -831,7 +843,8 @@ def test_viewer_cannot_manage_forum_labels(test_client, init_db):
         ).status_code
         == 403
     )
-    assert test_client.delete(f"/forum/labels/{key}", headers=viewer_headers).status_code == 403
+    delete_response = test_client.delete(f"/forum/labels/{key}", headers=viewer_headers)
+    assert delete_response.status_code == 403
 
 
 def test_delete_forum_label_removes_it_from_posts(test_client, init_db):

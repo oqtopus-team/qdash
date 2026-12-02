@@ -122,8 +122,12 @@ def test_calls_are_ordered_and_addressable_by_call_id() -> None:
         "ramsey_coarse",
         "ramsey_fine",
     ]
-    assert data.latest_call("CheckRamsey").call_id == "ramsey_fine"  # type: ignore[union-attr]
-    assert data.call("ramsey_coarse").task_id == "task-ramsey_coarse"  # type: ignore[union-attr]
+    latest = data.latest_call("CheckRamsey")
+    coarse = data.call("ramsey_coarse")
+    assert latest is not None
+    assert coarse is not None
+    assert latest.call_id == "ramsey_fine"
+    assert coarse.task_id == "task-ramsey_coarse"
     assert data.call_metric("ramsey_coarse", "t2_star") == 20.0
     assert data.call_metric("ramsey_fine", "t2_star") is None
     assert data.call("missing") is None

@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -11,15 +11,16 @@ from qdash.dbmodel.lookups import user_id_for_username
 class ExecutionCounterDocument(Document):
     """Document for the execution counter."""
 
-    project_id: str = Field(..., description="Owning project identifier")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
     date: str
     user_id: str | None = None
     username: str
     chip_id: str
     index: int
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="The system information"
-    )
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="The system information"),
+    ]
 
     class Settings:
         """Settings for the document."""

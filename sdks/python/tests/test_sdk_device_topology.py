@@ -180,7 +180,7 @@ def test_an_unknown_or_invalid_condition_is_rejected_before_sending(
 )
 def test_wrongly_typed_arguments_are_rejected_before_sending(arguments: dict[str, Any]) -> None:
     server = topology_server()
-    request = {"name": "n", "device_id": "d", "qubits": ["0"], **arguments}
+    request: dict[str, Any] = {"name": "n", "device_id": "d", "qubits": ["0"], **arguments}
     with server.session() as qdash, pytest.raises(TypeError):
         qdash.device_topology.create(**request)
     assert server.requests == []

@@ -19,7 +19,7 @@ def test_fake_zx90_accepts_explicit_cr_parameters_and_x180(monkeypatch) -> None:
     exp = FakeExperiment()
     x180 = object()
     monkeypatch.setattr(
-        "qdash.workflow.engine.backend.fake_qubex.simulation._simulation_dependencies",
+        "qdash.workflow.engine.backend.fake_qubex.two_qubit._simulation_dependencies",
         lambda: (_ for _ in ()).throw(ImportError),
     )
 

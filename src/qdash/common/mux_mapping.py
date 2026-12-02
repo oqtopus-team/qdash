@@ -368,7 +368,11 @@ class MuxMapping:
             raise MuxMappingError("; ".join(errors))
 
     def _label(self) -> str:
-        return f"topology {self.topology_id}" if self.topology_id else "the MUX mapping"
+        return (
+            f"topology {self.topology_id}"
+            if self.topology_id is not None and self.topology_id != ""
+            else "the MUX mapping"
+        )
 
 
 def _mux_id_number(mux_id: Any) -> int | None:
@@ -436,7 +440,7 @@ def resolve_topology_mux_mapping(topology_id: str | None) -> MuxMapping:
 
     Raises ``MuxMappingError`` when the template is missing or invalid.
     """
-    if not topology_id:
+    if topology_id is None or topology_id == "":
         return MuxMapping.legacy()
     try:
         topology = load_topology(topology_id)
@@ -453,7 +457,7 @@ def resolve_chip_mux_mapping(project_id: str | None, chip_id: str) -> MuxMapping
     Chips without a topology (or without project context) keep the legacy
     convention; a configured but unusable topology raises ``MuxMappingError``.
     """
-    if not project_id or not chip_id:
+    if project_id is None or project_id == "" or chip_id == "":
         logger.warning(
             "No project context for chip %r; using the legacy qid // 4 MUX mapping", chip_id
         )

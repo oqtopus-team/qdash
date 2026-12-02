@@ -31,10 +31,12 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from types import MappingProxyType
-from typing import Any, Literal
+from types import FunctionType, MappingProxyType
+from typing import Any, Literal, cast
 
 import pint
+
+from qdash.common.units import pint_unit_name
 
 units: Any = pint.UnitRegistry()
 """Shared pint unit registry; use ``units.us`` or ``Quantity(value, unit)``."""
@@ -117,24 +119,8 @@ def qid(value: str | int) -> str:
     return str(int(text))
 
 
-_UNIT_ALIASES = {
-    "": "dimensionless",
-    "%": "percent",
-    "μs": "us",
-    "µs": "us",
-    "a.u.": "au",
-    "KHz": "kHz",
-}
-
-
-def unit_name(value: str) -> str:
-    """Normalize QDash unit labels to pint names (``%`` → ``percent``, ``μs`` → ``us``)."""
-    text = value.strip()
-    if text in _UNIT_ALIASES:
-        return _UNIT_ALIASES[text]
-    for alias, name in (("a.u.", "au"), ("μs", "us"), ("µs", "us"), ("KHz", "kHz")):
-        text = text.replace(alias, name)
-    return text
+unit_name = pint_unit_name
+"""Normalize QDash unit labels to pint names (``%`` → ``percent``, ``μs`` → ``us``)."""
 
 
 @dataclass(frozen=True)
@@ -205,8 +191,8 @@ class Parameter:
 
     def __post_init__(self) -> None:
         if self.choices is not None:
-            object.__setattr__(self, "choices", tuple(self.choices))
-            if not self.choices or any(not isinstance(v, str) for v in self.choices):
+            object.__setattr__(self, "choices", values := tuple(self.choices))
+            if not values or any(not isinstance(v, str) for v in cast("Iterable[object]", values)):
                 raise ValueError("Choices must contain strings")
         for bound in (self.min, self.max, self.step):
             if bound is not None and (
@@ -270,12 +256,12 @@ class Parameter:
     @classmethod
     def from_metadata(cls, data: Mapping[str, Any]) -> Parameter:
         """Rebuild a parameter from :meth:`metadata` output (used by the API process)."""
-        default = data.get("default")
+        default: Any = data.get("default")
         if data.get("kind") == "number" and type(default) is int:
             # JSON round trips may turn 3.0 into 3; keep the declared kind.
             default = float(default)
         return cls(
-            default=default,  # type: ignore[arg-type]
+            default=default,
             label=str(data.get("label") or ""),
             min=data.get("min"),
             max=data.get("max"),
@@ -572,7 +558,7 @@ class Topology:
         result: list[QubitPair] = []
         for source in self.qubits:
             first = adjacency[source]
-            second: set[str] = set().union(*(adjacency[mid] for mid in first)) - first - {source}
+            second = set[str]().union(*(adjacency[mid] for mid in first)) - first - {source}
             for distance, targets in ((1, first), (2, second)):
                 if distance in allowed:
                     result.extend(
@@ -649,7 +635,7 @@ class AnalysisContext:
         """``{"qubit_metrics": {...}, "coupling_metrics": {...}}`` with title/unit/scale."""
         if "catalog" not in self._cache:
             self._cache["catalog"] = self._call("metrics_config")
-        return self._cache["catalog"]  # type: ignore[no-any-return]
+        return self._cache["catalog"]
 
     @property
     def config(self) -> dict[str, Any]:
@@ -661,13 +647,13 @@ class AnalysisContext:
         """Topology of the evaluated chip."""
         if "topology" not in self._cache:
             self._cache["topology"] = Topology(self._call("topology"))
-        return self._cache["topology"]  # type: ignore[no-any-return]
+        return cast("Topology", self._cache["topology"])
 
     def _latest(self, kind: str, metric: str) -> dict[str, Any]:
         key = f"latest:{kind}:{metric}"
         if key not in self._cache:
             self._cache[key] = self._call("latest", kind=kind, metric=metric)
-        return self._cache[key]  # type: ignore[no-any-return]
+        return self._cache[key]
 
     def metric_kind(self, metric: str) -> str:
         """``"qubit"`` or ``"coupling"`` for a catalog metric.
@@ -782,7 +768,7 @@ class MetricSeries:
 
     def _config(self) -> dict[str, Any]:
         section = "qubit_metrics" if self.kind == "qubit" else "coupling_metrics"
-        return self.ctx.catalog[section][self.metric]  # type: ignore[no-any-return]
+        return self.ctx.catalog[section][self.metric]
 
     def _finite(self, value: Any) -> float:
         if (
@@ -957,7 +943,7 @@ def metric(
     parameters: dict[str, Parameter] | None = None,
     legend: LegendSpec = None,
     result: str = "scalar",
-) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+) -> Callable[[FunctionType], FunctionType]:
     """Expose a function ``(target, ctx)`` as a metric.
 
     ``target`` is a normalized qubit ID, or a :class:`QubitPair` for pair metrics. A scalar
@@ -994,8 +980,8 @@ def metric(
     declared_target: MetricTarget = "qubit" if target == "qubit" else "pair"
     declared_result: MetricResultKind = "series" if result == "series" else "scalar"
 
-    def decorate(function: Callable[..., Any]) -> Callable[..., Any]:
-        function.__qdash_metric__ = Metric(  # type: ignore[attr-defined]
+    def decorate(function: FunctionType) -> FunctionType:
+        vars(function)["__qdash_metric__"] = Metric(
             function.__name__,
             title,
             unit,

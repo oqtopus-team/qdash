@@ -50,6 +50,9 @@ function setNonFiniteField(label: string, value: string) {
   const input = screen.getByLabelText(label) as HTMLInputElement;
   input.type = "text";
   fireEvent.change(input, { target: { value } });
+  // React restores type="number", whose own validation would block the submit before the
+  // form's schema sees the value; these tests check the schema's error.
+  input.form?.setAttribute("novalidate", "");
 }
 
 /** Clicks the Preview submit button. */

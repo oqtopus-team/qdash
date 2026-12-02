@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from bunnet import SortDirection
@@ -53,11 +53,12 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResponse,
 )
 from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.units import Unit, convert_unit
 from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     import numpy.typing as npt
     import plotly.graph_objs as go
@@ -188,17 +189,17 @@ def _build_inline_figure(figure: dict[str, Any]) -> go.Figure:
         heatmap["colorscale"] = colorscale
     colorbar = trace.get("colorbar")
     colorbar_title = _plain_label(colorbar.get("title")) if isinstance(colorbar, dict) else None
-    if colorbar_title:
+    if colorbar_title is not None:
         heatmap["colorbar"] = {"title": {"text": colorbar_title}}
 
     safe_layout: dict[str, Any] = {}
     title = _plain_label(layout.get("title"))
-    if title:
+    if title is not None:
         safe_layout["title"] = {"text": title}
     for axis in ("xaxis", "yaxis"):
         settings = layout.get(axis)
         axis_title = _plain_label(settings.get("title")) if isinstance(settings, dict) else None
-        if axis_title:
+        if axis_title is not None:
             safe_layout[axis] = {"title": {"text": axis_title}}
     for dimension in ("width", "height"):
         size = _bounded_size(layout.get(dimension))
@@ -299,7 +300,7 @@ def _invalid_parameters(task_name: str) -> HTTPException:
 
 
 @contextmanager
-def _analysis_errors(source: _ReanalysisSource) -> Iterator[None]:
+def _analysis_errors(source: _ReanalysisSource) -> Generator[None, None, None]:
     """Report an analysis that cannot run on an inline figure as HTTP 422.
 
     The estimators raise ``ValueError`` and similar on degenerate grids. For a
@@ -552,13 +553,11 @@ class ReanalysisService:
                     ),
                 ]
             )
-        if freq_result.anharmonicity is not None:
+        alpha_ghz = freq_result.anharmonicity
+        if alpha_ghz is not None and math.isfinite(alpha_ghz):
+            alpha_mhz = convert_unit(float(alpha_ghz), Unit.GHz, Unit.MHz)
             outputs.append(
-                ReanalyzeOutputParameter(
-                    name="qubit_anharmonicity",
-                    value=float(freq_result.anharmonicity),
-                    unit="GHz",
-                )
+                ReanalyzeOutputParameter(name="qubit_anharmonicity", value=alpha_mhz, unit="MHz")
             )
 
         return self._build_response(source, qid, marked_fig, outputs, include_image=include_image)
@@ -581,7 +580,7 @@ class ReanalysisService:
         otherwise the stored task result is loaded.
         """
         if figure is not None:
-            if source_task_id:
+            if source_task_id is not None and source_task_id != "":
                 raise HTTPException(
                     status_code=422,
                     detail="Give either source_task_id or figure, not both.",
@@ -628,7 +627,7 @@ class ReanalysisService:
         source_task_id: str | None,
     ) -> TaskResultHistoryDocument:
         """Resolve the TaskResultHistoryDocument to re-analyze."""
-        if source_task_id:
+        if source_task_id is not None and source_task_id != "":
             doc = TaskResultHistoryDocument.find_one(
                 {"project_id": project_id, "task_id": source_task_id}
             ).run()
@@ -645,7 +644,7 @@ class ReanalysisService:
                         f"(chip_id={chip_id}, qid={qid}, name={task_name})."
                     ),
                 )
-            return doc
+            return cast("TaskResultHistoryDocument", doc)
 
         doc = TaskResultHistoryDocument.find_one(
             {
@@ -664,7 +663,7 @@ class ReanalysisService:
                     f"in project {project_id}."
                 ),
             )
-        return doc
+        return cast("TaskResultHistoryDocument", doc)
 
     @classmethod
     def _load_raw_figure(cls, doc: TaskResultHistoryDocument) -> go.Figure:
@@ -727,7 +726,7 @@ class ReanalysisService:
     def _figure_role(fig: go.Figure) -> str | None:
         meta = getattr(fig.layout, "meta", None)
         if isinstance(meta, dict):
-            role = meta.get(FIGURE_ROLE_META_KEY)
+            role: object = meta.get(FIGURE_ROLE_META_KEY)
             if isinstance(role, str):
                 return role.strip().lower()
         return None
@@ -753,7 +752,7 @@ class ReanalysisService:
                 detail=f"Figure file {figure_path} for task {doc.task_id!r} is missing on disk.",
             )
         try:
-            return pio.from_json(figure_path.read_text(encoding="utf-8"))
+            return cast("go.Figure", pio.from_json(figure_path.read_text(encoding="utf-8")))
         except Exception as exc:
             raise HTTPException(
                 status_code=500,

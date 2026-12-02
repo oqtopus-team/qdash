@@ -6,13 +6,17 @@ from typing import TYPE_CHECKING, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
@@ -42,22 +46,20 @@ class X90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             "Rabi IQ normalization calibrated for the benchmark readout settings.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0.0
+        ),
+        params.drag_hpi_amplitude,
+        params.drag_hpi_duration.required(parameter_aliases=("drag_hpi_length",)),
+        params.drag_hpi_beta,
+        params.readout_amplitude,
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0.0
+        ),
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz", greater_than=0.0
-        ),
-        "drag_hpi_amplitude": InputParameterSpec.required_database(),
-        "drag_hpi_duration": InputParameterSpec.required_database(
-            parameter_aliases=("drag_hpi_length",)
-        ),
-        "drag_hpi_beta": InputParameterSpec.required_database(),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz", greater_than=0.0
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "n_cliffords_range": RunParameterSpec(
@@ -66,30 +68,28 @@ class X90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             description="Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
         ),
         "n_trials": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=30,
             description="Number of paired trials per Clifford length (at least four)",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "x90_gate_fidelity_v2": OutputParameterSpec(
-            unit="a.u.",
-            description="X90 gate fidelity from paired IRB",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.x90_gate_fidelity_v2,
+    )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         return self._run_single_qubit(backend, qid, gate="X90")

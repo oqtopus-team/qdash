@@ -116,7 +116,7 @@ def _merged_shared_fields(collection_name: str, documents: list[dict[str, Any]])
     return {"note": merged}
 
 
-def _is_missing_scope_value(value: Any) -> bool:
+def _is_missing_scope_value(value: object) -> bool:
     return value is None or value == ""
 
 

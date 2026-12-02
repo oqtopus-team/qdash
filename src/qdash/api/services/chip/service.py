@@ -7,7 +7,7 @@ abstracting away the repository layer from the routers.
 import logging
 from datetime import datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from starlette.exceptions import HTTPException
 
@@ -24,8 +24,9 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.common.config.metrics import load_metrics_config
+from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
+from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
 from qdash.datamodel.note import NoteModel
 from qdash.dbmodel.chip import ChipDocument
@@ -61,11 +62,11 @@ def _get_task_names_cached() -> tuple[str, ...]:
         default_backend = "qubex"
 
     service = get_task_file_service()
-    backend_path = service._base_path / default_backend
+    backend_path = service.base_path / default_backend
     if not backend_path.exists() or not backend_path.is_dir():
         logger.warning(f"Backend directory not found: {backend_path}")
         return ()
-    tasks = service._collect_tasks_from_directory(backend_path, backend_path)
+    tasks = service.discover_source_tasks(backend_path)
     return tuple(task.name for task in tasks)
 
 
@@ -205,9 +206,7 @@ class ChipService:
             qids=qids,
             task_names=task_names,
         ):
-            qid = result.qid if hasattr(result, "qid") else ""
-            name = result.name if hasattr(result, "name") else ""
-            task_results.setdefault(qid, {}).setdefault(name, result)
+            task_results.setdefault(result.qid, {}).setdefault(result.name, result)
         return task_results
 
     def _mux_mapping(self, project_id: str, chip_id: str) -> MuxMapping:
@@ -277,32 +276,22 @@ class ChipService:
                 if result is None:
                     task_result = MuxTask(name=task_name)
                 else:
-                    # Get status with proper default value
-                    status = getattr(result, "status", None)
-                    if status is None:
-                        status = "pending"
-                    elif hasattr(status, "value"):
-                        # Handle enum-like status
-                        status = str(status.value)
-                    else:
-                        status = str(status)
-
                     task_result = MuxTask(
-                        task_id=getattr(result, "task_id", None),
-                        name=getattr(result, "name", task_name),
-                        status=status,
-                        message=getattr(result, "message", None),
-                        input_parameters=getattr(result, "input_parameters", None),
-                        output_parameters=getattr(result, "output_parameters", None),
-                        output_parameter_names=getattr(result, "output_parameter_names", None),
-                        note=getattr(result, "note", None),
-                        figure_path=getattr(result, "figure_path", None),
-                        json_figure_path=getattr(result, "json_figure_path", None),
-                        raw_data_path=getattr(result, "raw_data_path", None),
-                        start_at=getattr(result, "start_at", None),
-                        end_at=getattr(result, "end_at", None),
-                        elapsed_time=getattr(result, "elapsed_time", None),
-                        task_type=getattr(result, "task_type", None),
+                        task_id=result.task_id,
+                        name=result.name,
+                        status=result.status,
+                        message=result.message,
+                        input_parameters=result.input_parameters,
+                        output_parameters=result.output_parameters,
+                        output_parameter_names=result.output_parameter_names,
+                        note=result.note,
+                        figure_path=result.figure_path,
+                        json_figure_path=result.json_figure_path,
+                        raw_data_path=result.raw_data_path,
+                        start_at=result.start_at,
+                        end_at=result.end_at,
+                        elapsed_time=result.elapsed_time,
+                        task_type=result.task_type,
                     )
                 detail[qid][task_name] = task_result
 
@@ -414,21 +403,27 @@ class ChipService:
 
     @staticmethod
     def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
-        doc = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        doc = cast(
+            "ChipDocument | None",
+            ChipDocument.find_one(
+                ChipDocument.project_id == project_id,
+                ChipDocument.chip_id == chip_id,
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(status_code=404, detail="Chip not found")
         return doc
 
     @staticmethod
     def _find_chip_note(project_id: str, chip_id: str, scope_key: str) -> ChipNoteDocument | None:
-        return ChipNoteDocument.find_one(
-            ChipNoteDocument.project_id == project_id,
-            ChipNoteDocument.chip_id == chip_id,
-            ChipNoteDocument.scope_key == scope_key,
-        ).run()
+        return cast(
+            "ChipNoteDocument | None",
+            ChipNoteDocument.find_one(
+                ChipNoteDocument.project_id == project_id,
+                ChipNoteDocument.chip_id == chip_id,
+                ChipNoteDocument.scope_key == scope_key,
+            ).run(),
+        )
 
     def get_chip_note(
         self,
@@ -777,7 +772,12 @@ class ChipService:
         metrics_config = load_metrics_config()
         metric_keys = list(metrics_config.qubit_metrics.keys())
 
-        summary = self._chip_repo.aggregate_metrics_summary(project_id, chip_id, metric_keys)
+        summary = self._chip_repo.aggregate_metrics_summary(
+            project_id,
+            chip_id,
+            metric_keys,
+            target_units=metric_storage_units(metrics_config.qubit_metrics),
+        )
         if summary is None:
             return None
         return MetricsSummaryResponse(
@@ -808,13 +808,18 @@ class ChipService:
             Metric values keyed by qubit/coupling ID
 
         """
-        is_coupling = metric in load_metrics_config().coupling_metrics
+        config = load_metrics_config()
+        is_coupling = metric in config.coupling_metrics
+        metadata = (config.coupling_metrics if is_coupling else config.qubit_metrics).get(metric)
 
         result = self._chip_repo.aggregate_metric_heatmap(
             project_id=project_id,
             chip_id=chip_id,
             metric=metric,
             is_coupling=is_coupling,
+            target_unit=(
+                resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
+            ),
         )
         if result is None:
             return None

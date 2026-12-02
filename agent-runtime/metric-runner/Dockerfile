@@ -22,7 +22,14 @@ COPY src/qdash/api/metric_runtime/__init__.py \
      src/qdash/api/metric_runtime/policy.py \
      src/qdash/api/metric_runtime/worker.py \
      /app/metric-runtime/qdash/api/metric_runtime/
+# The SDK normalizes unit labels with qdash.common.units, which needs only pint. The
+# real qdash/common/__init__.py imports the config loaders, so an empty one replaces it.
+COPY src/qdash/common/units/__init__.py \
+     src/qdash/common/units/convert.py \
+     src/qdash/common/units/types.py \
+     /app/metric-runtime/qdash/common/units/
 RUN touch /app/metric-runtime/qdash/__init__.py /app/metric-runtime/qdash/api/__init__.py \
+    /app/metric-runtime/qdash/common/__init__.py \
     && command -v setpriv
 ENV PYTHONDONTWRITEBYTECODE=1 \
     BUN_RUNTIME_TRANSPILER_CACHE_PATH=/tmp/bun-cache \

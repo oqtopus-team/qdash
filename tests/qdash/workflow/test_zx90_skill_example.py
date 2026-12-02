@@ -150,7 +150,8 @@ def test_run_keys_match_the_skill_contract() -> None:
 def test_checkcr_publishes_the_bounds_createzx90_inherits() -> None:
     for name in ("cr_max_amplitude", "cr_adiabatic_safe_factor"):
         assert CheckCrossResonance.output_spec[name].qid_role == "coupling"
-        assert CreateZX90.input_spec[name].parameter_name == name
+        # An empty parameter_name reads the database parameter named by the key.
+        assert (CreateZX90.input_spec[name].parameter_name or name) == name
         assert CreateZX90.input_spec[name].qid_role == "coupling"
 
 

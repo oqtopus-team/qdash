@@ -66,41 +66,6 @@ Stored results can be queried by `execution_id`, `step_id`, and `call_id`.
 Snapshot lookup matches task, target, step, and call. Legacy results without invocation metadata
 are usable only when unambiguous; otherwise lookup fails. Re-execution is not an idempotent retry.
 
-## Migrate Saved Flows
-
-Back up saved flow sources before editing. QDash does not rewrite them automatically.
-
-1. Replace task-name strings with `TaskCall(name=...)`; annotate task-list parameters as
-   `list[TaskCall] | None`.
-2. Give repeated calls and steps distinct IDs.
-3. Replace `stop_on_failure_tasks` with `on_failure="stop"` on those calls.
-4. Move per-occurrence settings onto calls.
-5. Replace raw task-name result lookup with the call accessors above.
-6. Give filters explicit step/call references when they must select a particular result.
-
-Test on the Fake backend and inspect call IDs and effective settings before hardware use.
-Older results remain readable without `invocation`.
-
-## Migrate per-task defaults
-
-`CalibService` rejects `task_parameters` and `task_run_parameters`. Merge each task's old settings
-into every call of that task, preserving values already set on the call, including explicit
-`True` and `False`. Apply old `task_run_parameters` first, then `task_parameters`.
-Keep call IDs, order, and failure policies unchanged.
-
-Shared run values can remain in `default_run_parameters`. A standalone step takes its own call,
-for example `ConfigureAll(call=TaskCall(name="ConfigureAll", run={"configuration_mode": "ge-ef-cr"}))`.
-Its target-derived MUX IDs still override the call's `run.mux_ids`. Compare effective settings
-before and after migration. Pipeline specs still accept deprecated per-task defaults with a warning.
-
-## Migrate session write-back
-
-`CalibService(persist_output_parameters=...)` is removed. Set
-`update_calibration_parameters=False` on **every** call that must remain measurement-only;
-unset calls write back by default. A custom step passes the setting in each
-`session.execute_task(..., parameters={"update_calibration_parameters": False})` call.
-See [output persistence](./parameter-resolution.md#output-persistence) for single-task APIs.
-
 ## Testing
 
 Run `task test-workflow`. Propagation tests are in

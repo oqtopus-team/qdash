@@ -1,5 +1,7 @@
 from typing import ClassVar
 
+from typing_extensions import override
+
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -22,11 +24,13 @@ class LinkUp(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         exp.linkup()

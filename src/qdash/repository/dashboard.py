@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from bunnet.exceptions import DocumentNotFound
 
 from qdash.dbmodel.dashboard import DashboardDocument
@@ -13,21 +15,27 @@ class MongoDashboardRepository:
     def list_visible(self, *, project_id: str, user_id: str) -> list[DashboardDocument]:
         """Project-shared dashboards plus the caller's own, newest update first."""
         docs = list(
-            DashboardDocument.find(
-                {
-                    "project_id": project_id,
-                    "$or": [{"visibility": "project"}, {"user_id": user_id}],
-                }
-            ).run()
+            cast(
+                "list[DashboardDocument]",
+                DashboardDocument.find(
+                    {
+                        "project_id": project_id,
+                        "$or": [{"visibility": "project"}, {"user_id": user_id}],
+                    }
+                ).run(),
+            )
         )
         docs.sort(key=lambda d: d.system_info.updated_at, reverse=True)
         return docs
 
     def get(self, *, project_id: str, dashboard_id: str) -> DashboardDocument | None:
-        return DashboardDocument.find_one(
-            DashboardDocument.project_id == project_id,
-            DashboardDocument.dashboard_id == dashboard_id,
-        ).run()
+        return cast(
+            "DashboardDocument | None",
+            DashboardDocument.find_one(
+                DashboardDocument.project_id == project_id,
+                DashboardDocument.dashboard_id == dashboard_id,
+            ).run(),
+        )
 
     def insert(self, doc: DashboardDocument) -> DashboardDocument:
         doc.insert()

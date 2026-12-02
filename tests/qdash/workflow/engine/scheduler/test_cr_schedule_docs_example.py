@@ -32,6 +32,10 @@ from qdash.workflow.engine.scheduler.plugins.base import ScheduleContext
 if TYPE_CHECKING:
     from types import ModuleType
 
+# Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
+# this module's tests on one worker.
+pytestmark = pytest.mark.xdist_group("cr_schedule_docs_example")
+
 _DEMO = Path(__file__).resolve().parents[5] / "docs" / "demos" / "two_qubit_cr_schedule.py"
 
 

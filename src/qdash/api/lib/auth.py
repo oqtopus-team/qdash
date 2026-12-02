@@ -1,5 +1,4 @@
 import logging
-from typing import cast
 
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
@@ -68,12 +67,12 @@ def get_password_hash(password: str) -> str:
         logger.error(msg)
         raise ValueError(msg)
     salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS, prefix=b"2b")
-    return cast("str", bcrypt.hashpw(_password_bytes(password), salt).decode("utf-8"))
+    return bcrypt.hashpw(_password_bytes(password), salt).decode("utf-8")
 
 
 def _user_in_db(user: UserDocument | None) -> UserInDB | None:
     logger.debug(f"Database lookup result: {user is not None}")
-    return UserInDB.model_validate(user, from_attributes=True) if user else None
+    return UserInDB.model_validate(user, from_attributes=True) if user is not None else None
 
 
 def get_user(username: str) -> UserInDB | None:
@@ -122,7 +121,7 @@ def _authenticated_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if user.disabled:
+    if user.disabled is True:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is disabled",
