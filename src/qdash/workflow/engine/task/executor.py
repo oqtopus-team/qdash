@@ -204,7 +204,7 @@ class TaskExecutor:
         if callable(get_progress_plan):
             return cast("ProgressPlan | None", get_progress_plan())
         name = task.get_name()
-        if name in {"CheckRamsey"}:
+        if name == "CheckRamsey":
             return ProgressPlan(2, 2)
         if name in {"CheckT1Average", "CheckT2EchoAverage"}:
             n_runs = int(task.run_parameters["n_runs"].get_value())
@@ -621,7 +621,7 @@ class TaskExecutor:
                     result.success = True
                     result.message = "Completed"
 
-                except (R2ValidationError, FidelityValidationError, ValueError) as e:  # noqa: PERF203
+                except (R2ValidationError, FidelityValidationError, ValueError) as e:
                     tb = traceback.format_exc()
                     self._fail_task(task_name, task_type, qid, str(e), tb)
                     result.message = str(e)

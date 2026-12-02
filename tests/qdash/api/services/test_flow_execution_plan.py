@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -28,7 +28,7 @@ from tests.qdash.api.services.test_flow_service import (
     _StubDeploymentClient,
 )
 
-UPDATED = datetime(2026, 11, 1, tzinfo=timezone.utc)
+UPDATED = datetime(2026, 11, 1, tzinfo=UTC)
 WIRING = [
     {"mux": mux, "ctrl": [f"Q{mux}A-2"], "read_out": f"Q{mux}A-1", "read_in": f"Q{mux}A-0"}
     for mux in range(4)

@@ -1,7 +1,5 @@
 """Helpers for building qxsimulator systems and preparing pulse schedules."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 import json
@@ -21,7 +19,7 @@ def filter_pulse_schedule_for_simulation(
     """Return a copy of a Qubex ``PulseSchedule`` with irrelevant channels removed."""
     filtered = schedule.copy() if hasattr(schedule, "copy") else schedule
     keep = (
-        set(str(label) for label in labels)
+        {str(label) for label in labels}
         if labels is not None
         else set(getattr(filtered, "labels", ()))
     )
@@ -141,7 +139,7 @@ def build_qxsimulator_system(
     all_qubits = list(topology.get("qubits", ()))
     qubits = list(all_qubits)
     if qubit_labels is not None:
-        selected = set(str(label) for label in qubit_labels)
+        selected = {str(label) for label in qubit_labels}
         qubits = [qubit for qubit in qubits if _qubit_label(qubit, all_qubits) in selected]
     if not qubits:
         raise ValueError("model must contain at least one qubit.")
@@ -281,8 +279,8 @@ def _simulation_dependencies() -> tuple[Any, ...]:
     try:
         import numpy as np
         import pandas as pd
-        import qutip as qt
         import qubex as qx
+        import qutip as qt
         from qubex.experiment.models.result import Result
         from qubex.measurement.classifiers.state_classifier_gmm import (
             StateClassifierGMM,

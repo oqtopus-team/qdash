@@ -91,7 +91,7 @@ def test_time_bins_refuse_bad_input():
     with pytest.raises(ValueError, match="every"):
         time_bins(START, END, "hour")
     with pytest.raises(ValueError, match="timezone"):
-        time_bins(datetime(2026, 11, 1), END)
+        time_bins(datetime(2026, 11, 1), END)  # noqa: DTZ001 - naive on purpose
     with pytest.raises(ValueError, match="before"):
         time_bins(END, START)
     with pytest.raises(ValueError, match="MAX_SERIES_POINTS"):
@@ -152,7 +152,7 @@ def test_serialize_series_converts_units_and_infers_status():
     [
         ([SeriesPoint(START, float("nan"))], "not finite"),
         ([SeriesPoint(START, True)], "bool"),
-        ([SeriesPoint(datetime(2026, 11, 13), 1.0)], "timezone"),
+        ([SeriesPoint(datetime(2026, 11, 13), 1.0)], "timezone"),  # noqa: DTZ001 - naive on purpose
         ([SeriesPoint(START - timedelta(seconds=1), 1.0)], "outside the period"),
         ([SeriesPoint(END + timedelta(seconds=1), 1.0)], "outside the period"),
         ([SeriesPoint(END, 1.0), SeriesPoint(START, 1.0)], "later than"),

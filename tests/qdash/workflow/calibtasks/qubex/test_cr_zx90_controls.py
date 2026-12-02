@@ -39,7 +39,8 @@ LABEL = "Q00-Q01"
 
 
 def _note_time(delta: timedelta) -> str:
-    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)
+    # Qubex note timestamps are naive local time.
+    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ005
 
 
 # calc_control_amplitude(rabi_rate) = 10 * rabi_rate and |f_c - f_t| = 0.1 GHz, so the
@@ -379,7 +380,7 @@ def test_zx90_fails_when_qubex_drops_the_update(
 ) -> None:
     # A same-second or future-dated entry makes the Qubex merge drop the new result. The note's
     # clock is held at one second, or a slow run could stamp the new result a second later.
-    now = datetime.now().replace(microsecond=0)
+    now = datetime.now().replace(microsecond=0)  # noqa: DTZ005 - Qubex note time is naive local
 
     class FrozenClock(datetime):
         @classmethod

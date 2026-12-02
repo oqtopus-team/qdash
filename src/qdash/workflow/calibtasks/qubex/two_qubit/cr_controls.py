@@ -114,7 +114,8 @@ def _note_timestamp(entry: dict[str, Any] | None) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        return datetime.strptime(value, NOTE_TIMESTAMP_FORMAT)
+        # Qubex stamps notes in naive local time; they are only compared with each other.
+        return datetime.strptime(value, NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ007
     except ValueError:
         return None
 

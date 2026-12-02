@@ -371,7 +371,7 @@ async def run_step(
 
         elif action == "capture":
             await settle()
-            frames_dir.mkdir(parents=True, exist_ok=True)
+            frames_dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - sequential script
             await page.screenshot(path=str(frames_dir / f"{index:03d}-{label}.png"))
 
         elif action == "reload":
@@ -433,7 +433,8 @@ async def record(opts: argparse.Namespace) -> dict[str, Any]:
         except Exception as exc:
             if "Executable doesn" in str(exc) or "playwright install" in str(exc):
                 print("[setup] installing Chromium for Playwright (one-time)...", file=sys.stderr)
-                subprocess.run(
+                # One-time setup before any page work; nothing else is running.
+                subprocess.run(  # noqa: ASYNC221
                     [sys.executable, "-m", "playwright", "install", "chromium"], check=True
                 )
                 browser = await pw.chromium.launch(headless=not opts.headed, slow_mo=opts.slowmo)

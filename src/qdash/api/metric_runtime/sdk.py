@@ -95,9 +95,7 @@ def timestamp(value: str | datetime) -> datetime:
     Raises:
         ValueError: If the value has no timezone or cannot be parsed.
     """
-    parsed = (
-        datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
-    )
+    parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
     if not isinstance(parsed, datetime):
         raise ValueError(f"Invalid timestamp: {value!r}")
     if parsed.tzinfo is None:

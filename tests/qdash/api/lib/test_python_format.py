@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import subprocess
 import threading
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import tomllib
 
 from qdash.api.lib import python_format
 from qdash.api.lib.python_format import (

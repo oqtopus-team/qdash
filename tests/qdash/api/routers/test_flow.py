@@ -1,7 +1,7 @@
 """Tests for flow router endpoints."""
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -104,8 +104,8 @@ def sample_flow(test_project):
         default_parameters={"username": "test_user", "chip_id": "test_chip", "qids": ["0", "1"]},
         file_path="/app/flows/test_user/test_flow.py",
         deployment_id="test-deployment-id",
-        created_at=datetime.now(),
-        updated_at=datetime.now(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
         tags=["test"],
         folder="daily/t1",
     )
@@ -149,8 +149,8 @@ class TestFlowRouter:
             description="An existing flow",
             flow_function_name="run_existing_flow",
             file_path=str(flow_path),
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
             tags=[],
         )
         flow.insert()

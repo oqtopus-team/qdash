@@ -1,7 +1,5 @@
 """Measurement, sweep, readout, and tomography emulation for ``FakeExperiment``."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 import math
@@ -490,7 +488,7 @@ class _MeasurementMixin:
                 shots=shots,
                 mode=mode,
             )
-        initial = {label: "0" for label in self.qubit_labels}
+        initial = dict.fromkeys(self.qubit_labels, "0")
         if initial_state:
             initial.update(initial_state)
         result = QuantumSimulator(self._qx_system(include_decoherence=include_decoherence)).mesolve(
@@ -532,7 +530,7 @@ class _MeasurementMixin:
         import numpy as np
 
         labels = self._target_labels(targets)
-        initial = {label: "0" for label in labels}
+        initial = dict.fromkeys(labels, "0")
         if initial_state:
             initial.update({str(key): str(value) for key, value in initial_state.items()})
         data = {}
@@ -565,7 +563,7 @@ class _MeasurementMixin:
     ) -> Any:
         probabilities = {}
         bits = []
-        for target, target_data in measurement.data.items():
+        for target in measurement.data:
             signal = self._measurement_signal(measurement, target)
             p1 = self._iq_to_population(signal)
             probabilities[target] = {"0": 1.0 - p1, "1": p1}
@@ -596,6 +594,7 @@ class _MeasurementMixin:
         targets: Collection[str] | str | None = None,
     ) -> _FakeSweepResult:
         import itertools
+
         import numpy as np
 
         axes = tuple(sweep_axes or sweep_points.keys())
@@ -758,7 +757,7 @@ class _MeasurementMixin:
             ) = _simulation_dependencies()
         except ImportError:
             return self._lightweight_pulse_tomography(sequence, initial_state=initial_state)
-        initial = {label: "0" for label in self.qubit_labels}
+        initial = dict.fromkeys(self.qubit_labels, "0")
         if initial_state:
             initial.update(initial_state)
         result = QuantumSimulator(self._qx_system()).mesolve(
@@ -862,7 +861,7 @@ class _MeasurementMixin:
                 data={
                     "classifiers": classifiers,
                     "distributions": distributions,
-                    "fidelities": {target: 1.0 for target in self._target_labels(targets)},
+                    "fidelities": dict.fromkeys(self._target_labels(targets), 1.0),
                 }
             )
         target_labels = self._target_labels(targets)
@@ -939,7 +938,7 @@ class _MeasurementMixin:
         targets: Collection[str] | str | None = None,
         **_: Any,
     ) -> Any:
-        return self._result(data={target: 8.0 for target in self._target_labels(targets)})
+        return self._result(data=dict.fromkeys(self._target_labels(targets), 8.0))
 
     def sweep_readout_amplitude(self, *args: Any, **kwargs: Any) -> Any:
         return self._sweep_stub("readout_amplitude", *args, **kwargs)

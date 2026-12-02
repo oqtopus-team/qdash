@@ -1,7 +1,7 @@
 """Tests for TaskExecutor."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import ANY, MagicMock
 
 import plotly.graph_objects as go
@@ -136,7 +136,7 @@ class TestTaskExecutorInit:
 
     def test_effective_input_validation_fails_without_mutating_value(self) -> None:
         class DeclaredTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "amplitude": InputParameterSpec(
                     resolution="database_or_default",
                     user_override="allowed",
@@ -257,7 +257,7 @@ class TestTaskExecutorExecuteTask:
         """A workflow input override wins over the database value loaded in preprocess."""
 
         class DeclaredTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "coarse_control_amplitude": InputParameterSpec.required_database(
                     greater_than=0.0,
                 )
@@ -755,7 +755,7 @@ class TestTaskExecutorExecuteTask:
 class _WindowedTask(MockTask):
     """Task whose run parameter derives from a database-resolved input."""
 
-    input_spec = {
+    input_spec: ClassVar = {
         "window": InputParameterSpec(
             resolution="database_or_default",
             user_override="allowed",
@@ -1134,7 +1134,7 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
     ) -> None:
         class AliasedTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "control_drag_pi_duration": InputParameterSpec.required_database(
                     parameter_name="drag_pi_duration",
                     parameter_aliases=("drag_pi_length",),
@@ -1173,7 +1173,7 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
     ) -> None:
         class FrequencyTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "control_frequency": InputParameterSpec.required_database(
                     fallback_parameter_names=("qubit_frequency",),
                 )
@@ -1198,7 +1198,7 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
     ) -> None:
         class FrequencyTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "control_frequency": InputParameterSpec.required_database(
                     fallback_parameter_names=("qubit_frequency",),
                 ),
@@ -1227,7 +1227,7 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
     ) -> None:
         class ExpandedTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "existing": InputParameterSpec.required_database(),
                 "new_dependency": InputParameterSpec.required_database(),
             }
@@ -1296,7 +1296,7 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
     ) -> None:
         class DeclaredTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "control_amplitude": InputParameterSpec.required_database(
                     greater_than=0.0,
                 )
@@ -1417,7 +1417,7 @@ class TestSnapshotOverrides:
         """An override on the declared name wins and the legacy alias is dropped."""
 
         class AliasedTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "control_drag_pi_duration": InputParameterSpec.required_database(
                     parameter_name="drag_pi_duration",
                     parameter_aliases=("drag_pi_length",),
@@ -1447,7 +1447,7 @@ class TestSnapshotOverrides:
         """Only a required snapshot is checked against the declared inputs."""
 
         class ExpandedTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "existing": InputParameterSpec.required_database(),
                 "new_dependency": InputParameterSpec.required_database(),
             }
@@ -1467,7 +1467,7 @@ class TestSnapshotOverrides:
         mock_state_manager: MagicMock,
     ) -> None:
         class TaskWithOptionalInput(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "required": InputParameterSpec.required_database(),
                 "optional": InputParameterSpec.database_optional(),
             }
@@ -1492,7 +1492,7 @@ class TestSnapshotOverrides:
         mock_state_manager: MagicMock,
     ) -> None:
         class ExpandedTask(MockTask):
-            input_spec = {
+            input_spec: ClassVar = {
                 "existing": InputParameterSpec.required_database(),
                 "z_dependency": InputParameterSpec.required_database(),
                 "a_dependency": InputParameterSpec.required_database(),

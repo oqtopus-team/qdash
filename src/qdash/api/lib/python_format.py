@@ -23,7 +23,7 @@ from typing import Literal
 logger = logging.getLogger("uvicorn.app")
 
 RUFF_LINE_LENGTH = 100
-RUFF_TARGET_VERSION = "py310"
+RUFF_TARGET_VERSION = "py311"
 MAX_FORMAT_SOURCE_BYTES = 512 * 1024
 # Formatting rarely grows a module; twice the input is a generous bound.
 MAX_FORMAT_OUTPUT_BYTES = 2 * MAX_FORMAT_SOURCE_BYTES

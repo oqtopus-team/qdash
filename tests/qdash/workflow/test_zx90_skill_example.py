@@ -161,7 +161,8 @@ def test_checkcr_publishes_the_bounds_createzx90_inherits() -> None:
 
 
 def _note_time(delta: timedelta) -> str:
-    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)
+    # Qubex note timestamps are naive local time.
+    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ005
 
 
 def _checkcr_entry(cr_amplitude: float, ramptime: float = 16.0) -> dict[str, Any]:

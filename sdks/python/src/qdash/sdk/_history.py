@@ -100,7 +100,7 @@ def _day(value: object) -> str:
     try:
         if not _COMPACT_DAY.fullmatch(digits):
             raise ValueError
-        return dt.datetime.strptime(digits, "%Y%m%d").date().strftime("%Y%m%d")
+        return dt.datetime.strptime(digits, "%Y%m%d").date().strftime("%Y%m%d")  # noqa: DTZ007 - date only
     except ValueError:
         raise ValueError(
             f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"

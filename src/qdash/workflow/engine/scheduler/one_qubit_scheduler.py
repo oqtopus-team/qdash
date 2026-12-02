@@ -275,7 +275,7 @@ class OneQubitScheduler:
                         box_b_to_muxes[module_id].append(mux_id)
 
         # Sort MUX IDs for deterministic ordering
-        for module_id, mux_ids in box_b_to_muxes.items():
+        for mux_ids in box_b_to_muxes.values():
             mux_ids.sort()
 
         self._box_b_module_to_muxes = box_b_to_muxes
@@ -319,7 +319,7 @@ class OneQubitScheduler:
 
         # Find the maximum group index needed
         max_group_idx = 0
-        for module_id, mux_ids in box_b_module_map.items():
+        for mux_ids in box_b_module_map.values():
             count = sum(1 for m in mux_ids if m in mixed_set)
             max_group_idx = max(max_group_idx, count)
 
@@ -330,7 +330,7 @@ class OneQubitScheduler:
         # Assign each MUX to a group based on its position in the Box B module
         groups: list[list[int]] = [[] for _ in range(max_group_idx)]
 
-        for module_id, mux_ids in box_b_module_map.items():
+        for mux_ids in box_b_module_map.values():
             relevant_muxes = [m for m in mux_ids if m in mixed_set]
             for idx, mux_id in enumerate(relevant_muxes):
                 groups[idx].append(mux_id)
@@ -674,7 +674,7 @@ class OneQubitScheduler:
             logger.info(f"  MIXED MUX groups (Box B sharing): {mux_groups}")
 
             # Create separate stages for each Box B sharing group
-            for group_idx, mux_group in enumerate(mux_groups):
+            for mux_group in mux_groups:
                 # Get qubits for this MUX group
                 group_qids = [
                     qid for qid in mixed_qids if qid in qid_to_mux and qid_to_mux[qid] in mux_group
@@ -981,7 +981,7 @@ class OneQubitScheduler:
 
             # Generate rounds for each MIXED group sequentially
             # Each group gets 4 rounds, so 2 groups = 8 rounds total
-            for group_idx, mux_group in enumerate(mux_groups):
+            for mux_group in mux_groups:
                 # Get qubits for this MUX group
                 group_qids = [
                     qid for qid in mixed_qids if qid in qid_to_mux and qid_to_mux[qid] in mux_group

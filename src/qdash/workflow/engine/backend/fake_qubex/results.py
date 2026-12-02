@@ -1,7 +1,5 @@
 """Qubex-like result and calibration containers returned by the fake experiment."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -20,7 +18,7 @@ if TYPE_CHECKING:
     from .simulation import FakeExperiment
 
 
-class _FallbackResult(dict):
+class _FallbackResult(dict):  # noqa: PLW1641 - mutable mapping, unhashable like dict
     """Minimal Result fallback used before qubex result models are importable."""
 
     def __init__(
@@ -53,7 +51,7 @@ class _FallbackResult(dict):
     def plot(self, *args: Any, **kwargs: Any) -> None:
         if self.figure is not None:
             _display_if_interactive(self.figure)
-        return None
+        return
 
 
 class _FallbackExperimentResult:
@@ -108,7 +106,7 @@ class _FallbackExperimentResult:
                     yaxis_type=getattr(value, "yaxis_type", "linear"),
                     **kwargs,
                 )
-        return None
+        return
 
     def fit(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {key: getattr(value, "rabi_param", None) for key, value in self.data.items()}
@@ -264,9 +262,9 @@ class _FakeSweepResult:
 
     def plot(self, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("normalize", True)
-        for target, value in self.data.items():
+        for value in self.data.values():
             value.plot(**kwargs)
-        return None
+        return
 
     def get_sweep_point(self, index: tuple[int, ...] | int) -> dict[str, Any]:
         if isinstance(index, tuple):
@@ -366,7 +364,7 @@ class _FakeCalibNote:
 
 
 class _FakeControlParams:
-    def __init__(self, experiment: "FakeExperiment") -> None:
+    def __init__(self, experiment: FakeExperiment) -> None:
         self._experiment = experiment
 
     def get_readout_amplitude(self, target: str) -> float:

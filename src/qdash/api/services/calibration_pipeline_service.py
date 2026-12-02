@@ -97,8 +97,7 @@ def _pydantic_problems(error: ValidationError) -> list[PipelineProblem]:
         # Discriminated unions add the chosen tag as a location segment; drop it.
         path = ".".join(part for part in parts if part not in STEP_CATALOG) or "spec"
         message = item["msg"]
-        if message.startswith("Value error, "):
-            message = message[len("Value error, ") :]
+        message = message.removeprefix("Value error, ")
         problems.append(_problem(path, message))
     return problems
 

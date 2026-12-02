@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -654,7 +654,7 @@ def _resume_args(*extra: str) -> list[str]:
 class _CountingPlanRunner:
     """Stands in for AgentPlanRunner; every run_plan call would be a hardware run."""
 
-    runs: list[dict[str, Any]] = []
+    runs: ClassVar[list[dict[str, Any]]] = []
     outcome = AgentSkillTransition.PASS
 
     def __init__(self, runner_client, **kwargs):

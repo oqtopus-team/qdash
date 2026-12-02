@@ -6,10 +6,10 @@ directly and need neither Docker nor a network.
 """
 
 import re
+import tomllib
 from pathlib import Path
 from typing import Any, cast
 
-import tomllib
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -55,6 +55,7 @@ import os
 import sys
 import types
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import IO, Any
 
 from qdash.api.metric_runtime import sdk
@@ -130,7 +131,7 @@ def install_public_module() -> types.ModuleType:
 def _address_space_in_use() -> int:
     """Current virtual memory size in bytes on Linux, else 0."""
     try:
-        with open("/proc/self/status", encoding="ascii") as status:
+        with Path("/proc/self/status").open(encoding="ascii") as status:
             for line in status:
                 if line.startswith("VmSize:"):
                     return int(line.split()[1]) * 1024
@@ -147,7 +148,7 @@ def raise_oom_score(path: str = OOM_SCORE_ADJ_PATH) -> bool:
     not writable, nothing happens.
     """
     try:
-        with open(path, "w", encoding="ascii") as adj:
+        with Path(path).open("w", encoding="ascii") as adj:
             adj.write(str(OOM_SCORE_ADJ))
     except OSError:
         return False
@@ -695,7 +696,7 @@ def main() -> None:
         skipped = apply_limits(
             int(request.get("memory_mb", 1024)), float(request.get("timeout_seconds", 60))
         )
-        sys.stdin = open(os.devnull)  # noqa: SIM115 - scripts never read stdin
+        sys.stdin = Path(os.devnull).open()  # noqa: SIM115 - scripts never read stdin
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
             result = execute(request, channel)
         payload = {"ok": True, "result": result, "skipped_limits": skipped}

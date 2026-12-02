@@ -1,7 +1,7 @@
 """Database model for project-defined flows."""
 
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document, SortDirection
 from pydantic import ConfigDict, Field
@@ -67,7 +67,7 @@ class FlowDocument(Document):
         """Settings for the document."""
 
         name = "flows"
-        indexes = [
+        indexes: ClassVar = [
             [
                 ("project_id", ASCENDING),
                 ("username", ASCENDING),

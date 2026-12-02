@@ -124,7 +124,7 @@ class CheckT2EchoAverage(QubexTask):
         r2_values = []
         results = []
 
-        for i in range(n_runs):
+        for _ in range(n_runs):
             result = exp.t2_experiment(
                 labels,
                 time_range=self.run_parameters["time_range"].get_value(),

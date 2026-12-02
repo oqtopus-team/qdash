@@ -335,7 +335,7 @@ def test_show_displays_the_png_with_ipython(monkeypatch: pytest.MonkeyPatch) -> 
     shown: list[Any] = []
 
     class Image:
-        def __init__(self, *, data: bytes, format: str) -> None:
+        def __init__(self, *, data: bytes, format: str) -> None:  # noqa: A002
             self.data, self.format = data, format
 
     display_module = types.ModuleType("IPython.display")

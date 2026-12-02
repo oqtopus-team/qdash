@@ -1,17 +1,14 @@
 """Qubex-compatible ``FakeExperiment`` assembled from domain mixins."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 import json
 import random
-from collections.abc import Collection, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from qdash.common.fake_device import (
     FAKE_CONTROL_AMPLITUDE,
@@ -34,6 +31,9 @@ from .qxsim import (
 )
 from .results import _FakeCalibNote, _FakeControlParams, _FallbackExperimentResult, _FallbackResult
 from .two_qubit import _TwoQubitMixin
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
 
 
 @dataclass
@@ -75,8 +75,8 @@ class FakeExperiment(
     readout_post_margin: float = 0.0
     config_path: str = ""
     params_path: str = ""
-    property_dir: Path = Path(".")
-    classifier_dir: Path = Path(".")
+    property_dir: Path = Path()
+    classifier_dir: Path = Path()
     classifier_type: str = "gmm"
     configuration_mode: str = "ge-cr-cr"
     drag_hpi_pulses: dict[str, Any] = field(default_factory=dict, init=False)
@@ -199,8 +199,8 @@ class FakeExperiment(
         self.readout_assignment_errors = {}
         self.properties = {}
         self._params = SimpleNamespace(
-            readout_amplitude={label: FAKE_READOUT_AMPLITUDE for label in labels},
-            control_amplitude={label: self.CONTROL_AMPLITUDE_SCALE for label in labels},
+            readout_amplitude=dict.fromkeys(labels, FAKE_READOUT_AMPLITUDE),
+            control_amplitude=dict.fromkeys(labels, self.CONTROL_AMPLITUDE_SCALE),
         )
         self._control_params = _FakeControlParams(self)
         self._calib_note = _FakeCalibNote()
@@ -225,7 +225,7 @@ class FakeExperiment(
         return method
 
     @property
-    def ctx(self) -> "FakeExperiment":
+    def ctx(self) -> FakeExperiment:
         """Return a context-like object for facade compatibility."""
         return self
 
@@ -268,35 +268,35 @@ class FakeExperiment(
         yield
 
     @property
-    def session_service(self) -> "FakeExperiment":
+    def session_service(self) -> FakeExperiment:
         return self
 
     @property
-    def measurement_service(self) -> "FakeExperiment":
+    def measurement_service(self) -> FakeExperiment:
         return self
 
     @property
-    def calibration_service(self) -> "FakeExperiment":
+    def calibration_service(self) -> FakeExperiment:
         return self
 
     @property
-    def characterization_service(self) -> "FakeExperiment":
+    def characterization_service(self) -> FakeExperiment:
         return self
 
     @property
-    def benchmarking_service(self) -> "FakeExperiment":
+    def benchmarking_service(self) -> FakeExperiment:
         return self
 
     @property
-    def optimization_service(self) -> "FakeExperiment":
+    def optimization_service(self) -> FakeExperiment:
         return self
 
     @property
-    def tool(self) -> "FakeExperiment":
+    def tool(self) -> FakeExperiment:
         return self
 
     @property
-    def util(self) -> "FakeExperiment":
+    def util(self) -> FakeExperiment:
         return self
 
     def discretize_time_range(self, values: Any, sampling_period: float | None = None) -> Any:
@@ -319,19 +319,19 @@ class FakeExperiment(
         return [array[index : index + chunk_size] for index in range(0, len(array), chunk_size)]
 
     @property
-    def measurement(self) -> "FakeExperiment":
+    def measurement(self) -> FakeExperiment:
         return self
 
     @property
-    def system_manager(self) -> "FakeExperiment":
+    def system_manager(self) -> FakeExperiment:
         return self
 
     @property
-    def config_loader(self) -> "FakeExperiment":
+    def config_loader(self) -> FakeExperiment:
         return self
 
     @property
-    def experiment_system(self) -> "FakeExperiment":
+    def experiment_system(self) -> FakeExperiment:
         return self
 
     @property
@@ -343,15 +343,15 @@ class FakeExperiment(
         return self._control_params
 
     @property
-    def control_system(self) -> "FakeExperiment":
+    def control_system(self) -> FakeExperiment:
         return self
 
     @property
-    def device_controller(self) -> "FakeExperiment":
+    def device_controller(self) -> FakeExperiment:
         return self
 
     @property
-    def backend_controller(self) -> "FakeExperiment":
+    def backend_controller(self) -> FakeExperiment:
         return self
 
     @property
@@ -443,7 +443,7 @@ class FakeExperiment(
 
     @property
     def reference_phases(self) -> dict[str, float]:
-        return {label: 0.0 for label in self.qubit_labels}
+        return dict.fromkeys(self.qubit_labels, 0.0)
 
     @property
     def drag_hpi_duration(self) -> float:
@@ -649,7 +649,7 @@ class FakeExperiment(
     def is_connected(self) -> bool:
         return self._connected
 
-    def connect(self, *args: Any, **kwargs: Any) -> "FakeExperiment":
+    def connect(self, *args: Any, **kwargs: Any) -> FakeExperiment:
         self._connected = True
         return self
 
@@ -1034,7 +1034,7 @@ class FakeExperiment(
 
     @staticmethod
     def _is_ef_label(label: str) -> bool:
-        return label.endswith("/ef") or label.endswith(".ef") or label.startswith("EF")
+        return label.endswith(("/ef", ".ef")) or label.startswith("EF")
 
     @staticmethod
     def _ge_label(label: str) -> str:
@@ -1051,8 +1051,8 @@ class FakeExperiment(
             return self.qubit_lifetimes[index]
         t1_base, t2_base = self.qubit_lifetime
         qid_jitter = ((index % 5) - 2) * 0.03
-        t1 = float(t1_base) * (1.0 + qid_jitter + random.uniform(-0.04, 0.04))
-        t2 = float(t2_base) * (0.88 - qid_jitter * 0.5 + random.uniform(-0.04, 0.04))
+        t1 = float(t1_base) * (1.0 + qid_jitter + random.uniform(-0.04, 0.04))  # noqa: S311
+        t2 = float(t2_base) * (0.88 - qid_jitter * 0.5 + random.uniform(-0.04, 0.04))  # noqa: S311
         return (t1, t2)
 
     def _qx_system(self, *, include_decoherence: bool = True) -> Any:

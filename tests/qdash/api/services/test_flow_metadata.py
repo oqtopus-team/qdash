@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
@@ -136,7 +136,7 @@ return session.run(targets=targets, steps=[TwoQubitCalibration()], name=flow_nam
     response = build_execution_plan(
         flow_name="my_flow",
         chip_id="chip-1",
-        updated_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 11, 1, tzinfo=UTC),
         code=manual,
         function_name="my_flow",
         parameters={},

@@ -6,7 +6,7 @@ reach the flow service and its project scoping. Prefect dispatch is patched; not
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
@@ -35,8 +35,8 @@ def save(project_id: str, name: str, file_path: Path) -> None:
         default_parameters={"qids": ["0"], "shots": 1024},
         file_path=str(file_path),
         deployment_id=f"{name}-deployment",
-        created_at=datetime.now(),
-        updated_at=datetime.now(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
         tags=["coherence"],
     ).insert()
 

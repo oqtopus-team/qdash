@@ -1,7 +1,5 @@
 """Cross-resonance, ZX90/CNOT, and Bell-state emulation for ``FakeExperiment``."""
 
-# ruff: noqa
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping

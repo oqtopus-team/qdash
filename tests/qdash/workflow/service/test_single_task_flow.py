@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,7 +27,7 @@ class TerminationSignal(ExternalSignal):
 class RecordingSession(ExecutionRuntime):
     """A real ExecutionRuntime lifecycle with hardware, database and handlers stubbed."""
 
-    instances: list[RecordingSession] = []
+    instances: ClassVar[list[RecordingSession]] = []
     error: BaseException | None = None
     failing_handler: str | None = None
 

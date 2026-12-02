@@ -93,4 +93,4 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         if temp_dir and Path(temp_dir).exists():
             shutil.rmtree(temp_dir)
 
-        return str(current.hexsha[:8]) if current else ""
+    return str(current.hexsha[:8])

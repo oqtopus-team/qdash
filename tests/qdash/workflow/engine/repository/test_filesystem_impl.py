@@ -110,7 +110,7 @@ class TestFilesystemCalibDataSaver:
         # Verify content
         import json
 
-        with open(path) as f:
+        with Path(path).open() as f:
             loaded = json.load(f)
         assert loaded["name"] == "CheckRabi"
 

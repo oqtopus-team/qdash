@@ -8,7 +8,7 @@ from qdash.api.lib.confined_tree import ConfinedTree, NotRegularFileError
 
 def _open_fd_count() -> int:
     # /dev/fd lists the descriptors of the current process on Linux and macOS.
-    return len(os.listdir("/dev/fd"))
+    return len(list(Path("/dev/fd").iterdir()))
 
 
 @pytest.fixture

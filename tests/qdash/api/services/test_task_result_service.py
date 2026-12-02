@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -121,7 +121,7 @@ def _service(repo: _TaskResultRepo) -> TaskResultService:
 
 
 def test_get_latest_results_keeps_latest_per_qid_and_fills_missing() -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     # qid "0" has two rows (newest first, as the repo returns latest-per-group);
     # qid "1" has one; qid "2" (from _ChipRepo.get_qubit_ids) has none.
     docs = [
@@ -147,7 +147,7 @@ def test_get_latest_results_keeps_latest_per_qid_and_fills_missing() -> None:
 
 
 def test_get_latest_results_coupling_uses_coupling_ids() -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     doc = _doc("c01", "0-1", now)
     doc.task_type = "coupling"
     repo = _TaskResultRepo([doc])
@@ -162,7 +162,7 @@ def test_get_latest_results_coupling_uses_coupling_ids() -> None:
 
 
 def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     docs = [
         _doc("failed-q0", "0", now),
         _doc("failed-q1", "1", now - timedelta(minutes=5)),
@@ -186,7 +186,7 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
         def sort(self, sort: list[tuple[str, Any]]) -> _Finder:
             self.rows = sorted(
                 self.rows,
-                key=lambda doc: (doc.start_at or datetime.min, doc.task_id),
+                key=lambda doc: (doc.start_at or datetime.min.replace(tzinfo=UTC), doc.task_id),
                 reverse=True,
             )
             return self
@@ -254,7 +254,7 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
 def test_list_task_results_selects_one_call_by_its_identity(monkeypatch: Any) -> None:
     from qdash.datamodel.task_invocation import TaskInvocation
 
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     coarse = _doc("coarse-q0", "0", now)
     fine = _doc("fine-q0", "0", now - timedelta(minutes=1))
     coarse.invocation = TaskInvocation(step_id="ramsey", call_id="ramsey_coarse")
@@ -337,7 +337,7 @@ def test_create_figures_zip_maps_container_calib_data_path(tmp_path, monkeypatch
 
 
 def test_get_timeseries_filters_by_tag() -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     repo = _TaskResultRepo([])
 
     _service(repo).get_timeseries(
@@ -360,7 +360,7 @@ def _timeseries_row(qid: str, parameter: str, data: dict[str, Any]) -> _TaskResu
     return _TaskResultDoc(
         qid=qid,
         output_parameters={parameter: data},
-        start_at=datetime(2026, 5, 5, tzinfo=timezone.utc),
+        start_at=datetime(2026, 5, 5, tzinfo=UTC),
     )
 
 
