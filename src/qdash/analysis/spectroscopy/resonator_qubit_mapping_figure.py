@@ -39,6 +39,10 @@ _FILL_COLORS = {
 _WINDOW_SHADE_COLOR = "rgba(12, 93, 165, 0.12)"  # light Qubex blue
 _BADGE_TEXT_COLORS = {_SELECTED_COLOR: "white", _AMBIGUOUS_COLOR: "black"}
 _PHASE_YAXIS_RANGE = (-0.1, math.pi + 0.15)
+# Lower drive powers are overlaid as unfilled lines; the dash style tells them
+# apart from the filled highest-power trace without adding colors.
+_LOWER_POWER_DASHES = ("dot", "dashdot", "dash")
+_LEGEND_LINE_COLOR = "#424242"
 
 
 def create_mapping_grid_figure(
@@ -49,6 +53,8 @@ def create_mapping_grid_figure(
     candidates: Sequence[ResonatorCandidate] | None = None,
     withheld: Mapping[str, str] | None = None,
     windows: Mapping[str, tuple[float, float]] | None = None,
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]] | None = None,
+    powers: Sequence[float] | None = None,
 ) -> go.Figure:
     """Draw every (qubit, candidate) phase trace in one grid for review.
 
@@ -60,6 +66,11 @@ def create_mapping_grid_figure(
     ``SELECTED``. A published qubit listed in ``windows`` also gets its
     frequency window shaded on the selected cell. The row axis title states
     each qubit's status.
+
+    With ``traces_by_power`` holding more than one power, every cell overlays
+    all powers: the last (highest) power keeps the filled solid trace and each
+    lower power is an unfilled dashed line in the same color, and a legend names
+    the powers.
 
     Args:
         frequencies: Drive frequencies in GHz shared by every trace.
@@ -73,12 +84,18 @@ def create_mapping_grid_figure(
             returned by :func:`withheld_mapped_qids`.
         windows: Published qubit frequency window ``(window_min, window_max)`` in
             GHz keyed by qid. Ignored for qubits that are not published.
+        traces_by_power: Phase traces indexed ``[power][qubit_row][candidate_column]``
+            in ascending power order. When given, these are drawn instead of
+            ``traces_grid``.
+        powers: Drive power in dB of each grid in ``traces_by_power``, used in
+            trace names, hover text and the legend.
 
     Returns:
         The grid figure.
 
     Raises:
-        ValueError: If the candidates, labels or grid do not match the result.
+        ValueError: If the candidates, labels, grids or powers do not match the
+            result or each other.
     """
     # Imported here because resonator_qubit_mapping re-exports this function.
     from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
@@ -108,6 +125,8 @@ def create_mapping_grid_figure(
         raise ValueError(f"traces_grid must be {n_rows} x {n_cols}")
     if n_rows == 0 or n_cols == 0:
         raise ValueError("The mapping grid needs at least one qubit and one candidate")
+    layers = _power_layers(traces_grid, traces_by_power, powers, n_rows, n_cols)
+    multi_power = len(layers) > 1
     x = np.asarray(frequencies, dtype=float).ravel()
 
     titles = [
@@ -141,21 +160,40 @@ def create_mapping_grid_figure(
             color = _IDLE_COLOR
             if selected:
                 color = _SELECTED_COLOR if published else _AMBIGUOUS_COLOR
-            if trace is not None:
+            pair = f"{qubit_labels[row]} @ C{candidate_tuple[column].candidate_index}"
+            # The filled highest power goes first so lower-power lines stay on top.
+            for index in reversed(range(len(layers))):
+                power_label, grid = layers[index]
+                trace = grid[row][column]
+                if trace is None:
+                    continue
                 y = _abs_phase_deviation(np.asarray(trace, dtype=float).ravel())
+                primary = index == len(layers) - 1
+                suffix = f" ({power_label})" if multi_power else ""
+                line: dict[str, Any] = {"color": color, "width": 2.2 if selected else 1.3}
+                if not primary:
+                    line = {
+                        "color": color,
+                        "width": 1.5 if selected else 1.0,
+                        "dash": _lower_power_dash(index, len(layers) - 1),
+                    }
                 figure.add_trace(
                     go.Scatter(
                         x=x[: y.size],
                         y=y,
                         mode="lines",
-                        fill="tozeroy",
-                        fillcolor=_FILL_COLORS[color],
-                        line={"color": color, "width": 2.2 if selected else 1.3},
-                        name=f"{qubit_labels[row]} / C{candidate_tuple[column].candidate_index}",
+                        fill="tozeroy" if primary else None,
+                        fillcolor=_FILL_COLORS[color] if primary else None,
+                        line=line,
+                        opacity=1.0 if primary else 0.8,
+                        name=(
+                            f"{qubit_labels[row]} / "
+                            f"C{candidate_tuple[column].candidate_index}{suffix}"
+                        ),
                         showlegend=False,
                         hovertemplate=(
-                            f"{qubit_labels[row]} @ C{candidate_tuple[column].candidate_index}"
-                            "<br>%{x:.4f} GHz<br>|Δφ| = %{y:.3f} rad<extra></extra>"
+                            f"{pair}{suffix}<br>%{{x:.4f}} GHz<br>|Δφ| = %{{y:.3f}} rad"
+                            "<extra></extra>"
                         ),
                     ),
                     row=row + 1,
@@ -206,6 +244,8 @@ def create_mapping_grid_figure(
 
     for column in range(n_cols):
         figure.update_xaxes(title_text="Drive frequency (GHz)", row=n_rows, col=column + 1)
+    if multi_power:
+        _add_power_legend(figure, [label for label, _grid in layers])
     figure.update_layout(
         title={
             "text": "Resonator-qubit mapping (1D high-power qubit spectroscopy)",
@@ -225,8 +265,8 @@ def create_mapping_grid_figure(
         paper_bgcolor="white",
         plot_bgcolor="rgba(0,0,0,0)",
         width=max(260 * n_cols, 600),
-        height=max(180 * n_rows, 300) + 100,
-        margin={"l": 70, "r": 30, "b": 60, "t": 100},
+        height=max(180 * n_rows, 300) + (130 if multi_power else 100),
+        margin={"l": 70, "r": 30, "b": 60, "t": 130 if multi_power else 100},
     )
     axis_style: dict[str, Any] = {
         "showline": True,
@@ -246,6 +286,77 @@ def create_mapping_grid_figure(
         tickvals=[0, 1, 2, 3],
     )
     return figure
+
+
+def _power_layers(
+    traces_grid: Sequence[Sequence[ArrayLike | None]],
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]] | None,
+    powers: Sequence[float] | None,
+    n_rows: int,
+    n_cols: int,
+) -> list[tuple[str, Sequence[Sequence[ArrayLike | None]]]]:
+    """Return ``(power label, grid)`` pairs to draw, in ascending power order."""
+    if traces_by_power is None:
+        if powers is not None and len(powers) != 1:
+            raise ValueError(f"Expected 1 power for traces_grid, got {len(powers)}")
+        return [(_power_label(powers[0]) if powers is not None else "", traces_grid)]
+    if len(traces_by_power) == 0:
+        raise ValueError("traces_by_power must contain at least one power grid")
+    for grid in traces_by_power:
+        if len(grid) != n_rows or any(len(row) != n_cols for row in grid):
+            raise ValueError(f"Every grid in traces_by_power must be {n_rows} x {n_cols}")
+    if powers is not None and len(powers) != len(traces_by_power):
+        raise ValueError(
+            f"Expected {len(traces_by_power)} powers to match traces_by_power, got {len(powers)}"
+        )
+    labels = (
+        [_power_label(power) for power in powers]
+        if powers is not None
+        else [f"power {index + 1}" for index in range(len(traces_by_power))]
+    )
+    return list(zip(labels, traces_by_power, strict=True))
+
+
+def _power_label(power: float) -> str:
+    return f"{float(power):g} dB"
+
+
+def _lower_power_dash(index: int, n_lower: int) -> str:
+    """Dash style of lower power ``index``; a single lower power is ``"dash"``."""
+    return _LOWER_POWER_DASHES[(index - n_lower) % len(_LOWER_POWER_DASHES)]
+
+
+def _add_power_legend(figure: go.Figure, labels: Sequence[str]) -> None:
+    """Add neutral legend entries, one per power, from highest to lowest."""
+    n_lower = len(labels) - 1
+    for index in reversed(range(len(labels))):
+        line: dict[str, Any] = {"color": _LEGEND_LINE_COLOR, "width": 2.0}
+        if index < n_lower:
+            line["dash"] = _lower_power_dash(index, n_lower)
+        figure.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="lines",
+                line=line,
+                name=labels[index],
+                showlegend=True,
+                hoverinfo="skip",
+            )
+        )
+    figure.update_layout(
+        showlegend=True,
+        legend={
+            "orientation": "h",
+            "x": 1.0,
+            "xanchor": "right",
+            "y": 0.99,
+            "yanchor": "top",
+            "yref": "container",
+            "font": {"size": _AXIS_TICKFONT_SIZE},
+            "bgcolor": "rgba(0,0,0,0)",
+        },
+    )
 
 
 def _axis_suffix(row: int, column: int, n_cols: int) -> str:

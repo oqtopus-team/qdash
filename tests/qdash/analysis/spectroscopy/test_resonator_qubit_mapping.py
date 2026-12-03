@@ -1,6 +1,8 @@
 """Tests for resonator-to-qubit mapping analysis."""
 
 import math
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
@@ -9,6 +11,7 @@ import pytest
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_RESPONSE_SCORE,
     ResonatorCandidate,
+    ResonatorQubitMappingResult,
     create_mapping_grid_figure,
     detect_telegraph_columns,
     score_1d_spectroscopy_trace,
@@ -594,6 +597,113 @@ def test_grid_figure_draws_all_traces_and_marks_selection() -> None:
     assert len(titles) == 16
     assert "score 50.0" in titles[1]  # row 0 selects candidate 1
     assert figure.layout.yaxis.title.text == "Q00<br>mapped"
+
+
+def _permuted_mapping() -> tuple[list[list[np.ndarray | None]], ResonatorQubitMappingResult]:
+    permutation = [1, 0, 3, 2]
+    scores = np.zeros((4, 4))
+    traces: list[list[np.ndarray | None]] = []
+    for row, column_selected in enumerate(permutation):
+        scores[row, column_selected] = 50.0
+        traces.append(
+            [
+                _noise(row * 4 + column) + (_line(4.0, 0.5) if column == column_selected else 0.0)
+                for column in range(4)
+            ]
+        )
+    return traces, solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+
+LABELS = ["Q00", "Q01", "Q02", "Q03"]
+
+
+def test_grid_figure_with_one_power_keeps_single_trace_look() -> None:
+    traces, result = _permuted_mapping()
+
+    legacy = create_mapping_grid_figure(FREQUENCIES, traces, result, LABELS)
+    single = create_mapping_grid_figure(
+        FREQUENCIES, traces, result, LABELS, traces_by_power=[traces], powers=[0.0]
+    )
+
+    for figure in (legacy, single):
+        assert len(figure.data) == 16
+        assert all(trace.fill == "tozeroy" and trace.line.dash is None for trace in figure.data)
+        assert not any(trace.showlegend for trace in figure.data)
+        assert figure.layout.showlegend is None
+        assert "dB" not in figure.data[0].hovertemplate
+    assert legacy.layout.height == single.layout.height
+
+
+def test_grid_figure_overlays_lower_power_as_dashed_line() -> None:
+    low, result = _permuted_mapping()
+    high = [[None if trace is None else 2.0 * trace for trace in row] for row in low]
+
+    figure = create_mapping_grid_figure(
+        FREQUENCIES, high, result, LABELS, traces_by_power=[low, high], powers=[-15.0, 0.0]
+    )
+
+    cells = [trace for trace in figure.data if not trace.showlegend]
+    assert len(cells) == 32
+    selected_high, selected_low = cells[2], cells[3]  # row 0 selects candidate 1
+    assert selected_high.name == "Q00 / C1 (0 dB)"
+    assert selected_high.fill == "tozeroy"
+    assert selected_high.line.dash is None
+    assert selected_high.line.width == 2.2
+    assert selected_low.name == "Q00 / C1 (-15 dB)"
+    assert selected_low.fill is None
+    assert selected_low.line.dash == "dash"
+    assert selected_low.line.width == 1.5
+    assert selected_low.opacity == 0.8
+    assert selected_low.line.color == selected_high.line.color
+    assert "-15 dB" in selected_low.hovertemplate
+    assert "0 dB" in selected_high.hovertemplate
+    assert cells[0].line.width == 1.3 and cells[1].line.width == 1.0  # idle cell
+    legend = [trace for trace in figure.data if trace.showlegend]
+    assert [(trace.name, trace.line.dash) for trace in legend] == [
+        ("0 dB", None),
+        ("-15 dB", "dash"),
+    ]
+    assert figure.layout.showlegend is True
+    assert figure.layout.legend.orientation == "h"
+
+
+def test_grid_figure_distinguishes_several_lower_powers_by_dash() -> None:
+    traces, result = _permuted_mapping()
+
+    figure = create_mapping_grid_figure(
+        FREQUENCIES,
+        traces,
+        result,
+        LABELS,
+        traces_by_power=[traces, traces, traces],
+        powers=[-25.0, -12.5, 0.0],
+    )
+
+    legend = [trace for trace in figure.data if trace.showlegend]
+    assert [(trace.name, trace.line.dash) for trace in legend] == [
+        ("0 dB", None),
+        ("-12.5 dB", "dash"),
+        ("-25 dB", "dashdot"),
+    ]
+
+
+GridKwargs = Callable[[list[list[np.ndarray | None]]], dict[str, Any]]
+
+
+@pytest.mark.parametrize(
+    ("build", "match"),
+    [
+        (lambda _traces: {"traces_by_power": []}, "at least one power grid"),
+        (lambda traces: {"traces_by_power": [traces, traces[:3]]}, "must be 4 x 4"),
+        (lambda traces: {"traces_by_power": [traces, traces], "powers": [0.0]}, "Expected 2"),
+        (lambda _traces: {"powers": [-15.0, 0.0]}, "Expected 1 power"),
+    ],
+)
+def test_grid_figure_rejects_mismatched_power_grids(build: GridKwargs, match: str) -> None:
+    traces, result = _permuted_mapping()
+
+    with pytest.raises(ValueError, match=match):
+        create_mapping_grid_figure(FREQUENCIES, traces, result, LABELS, **build(traces))
 
 
 def test_grid_figure_shades_windows_of_published_qubits_only() -> None:

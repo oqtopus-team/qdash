@@ -727,6 +727,8 @@ class CheckResonatorQubitMapping(QubexTask):
             [labels[member] for member in measured_qids],
             candidates,
             withheld=withheld,
+            traces_by_power=traces_by_power,
+            powers=powers.tolist(),
             windows={
                 member: (window.window_min, window.window_max)
                 for member, window in windows.items()
@@ -754,6 +756,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 "fig": figure,
                 "frequency_range": frequencies,
                 "power_range": powers,
+                "traces_by_power": traces_by_power,
                 "qubit_labels": labels,
                 "spectroscopy": spectroscopy,
             }

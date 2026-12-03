@@ -384,6 +384,36 @@ def test_mapped_qubits_publish_frequency_window_around_their_response(monkeypatc
     assert len(shaded) == 4
 
 
+def test_default_run_figure_overlays_both_powers(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+
+    figure = task.postprocess(backend, "exec-1", run_result, "0").figures[0]
+
+    cells = [trace for trace in figure.data if not trace.showlegend]
+    assert len(cells) == 32
+    assert sum(trace.name.endswith("(0 dB)") and trace.fill == "tozeroy" for trace in cells) == 16
+    assert (
+        sum(trace.name.endswith("(-15 dB)") and trace.line.dash == "dash" for trace in cells) == 16
+    )
+    assert [trace.name for trace in figure.data if trace.showlegend] == ["0 dB", "-15 dB"]
+    raw_traces = run_result.raw_result["traces_by_power"]
+    assert len(raw_traces) == 2
+    assert all(len(grid) == 4 and all(len(row) == 4 for row in grid) for grid in raw_traces)
+
+
+def test_single_drive_power_figure_has_no_power_legend(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["drive_power"].value = 0.0
+
+    figure = task.run(backend, "0").raw_result["fig"]
+
+    assert len(figure.data) == 16
+    assert not any(trace.showlegend for trace in figure.data)
+
+
 def test_window_width_sets_published_window_width(monkeypatch) -> None:
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
