@@ -1,9 +1,9 @@
+from __future__ import annotations
+
 import json
 import logging
-from collections.abc import Mapping
-from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
@@ -16,23 +16,32 @@ from qdash.common.mux_mapping import (
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.engine.backend.base import BaseBackend
-from qdash.workflow.engine.backend.qubex_params_overlay import (
+from qdash.workflow.engine.backend.qubex.params_overlay import (
     QubexParamsOverlay,
     prepare_qubex_params_overlay,
 )
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
-from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter
+from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from contextlib import AbstractContextManager
+
+    from qubex import Experiment
+
     from qdash.repository.protocols import CalibrationNoteRepository
+    from qdash.workflow.engine.config import CalibConfig
+    from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter
 
 
 class QubexBackend(BaseBackend):
     """Backend management for Qubex experiments."""
 
     name: str = "qubex"
+    # Fake tasks run on Qubex-compatible sessions and persist their outputs the same way.
+    supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "fake")
 
     @override
     def capture_progress(
@@ -43,19 +52,15 @@ class QubexBackend(BaseBackend):
         plan: ProgressPlan | None = None,
     ) -> AbstractContextManager[None]:
         """Capture qubex tqdm sweeps for the current task."""
-        from qdash.workflow.engine.backend.plugins.qubex_progress import (
-            capture_qubex_progress,
-        )
+        from qdash.workflow.engine.backend.qubex.progress import capture_qubex_progress
 
         return capture_qubex_progress(reporter, task_name=task_name, plan=plan)
-
-    from qubex import Experiment
 
     def __init__(
         self,
         config: Mapping[str, Any],
         *,
-        calibration_note_repo: "CalibrationNoteRepository | None" = None,
+        calibration_note_repo: CalibrationNoteRepository | None = None,
         mux_mapping: MuxMapping | None = None,
     ) -> None:
         """Initialize the Qubex backend with a configuration dictionary.
@@ -79,7 +84,8 @@ class QubexBackend(BaseBackend):
             does not drive.
 
         """
-        from qubex import Experiment
+        # Fail construction with ImportError when qubex is not installed.
+        from qubex import Experiment  # noqa: F401
 
         self._config = config
         self._exp: Experiment | None = None
@@ -91,7 +97,7 @@ class QubexBackend(BaseBackend):
             check_qubex_mux_mapping(mux_mapping)
 
     @property
-    def calibration_note_repo(self) -> "CalibrationNoteRepository":
+    def calibration_note_repo(self) -> CalibrationNoteRepository:
         """Get the calibration note repository, creating default if needed."""
         if self._calibration_note_repo is None:
             from qdash.repository import MongoCalibrationNoteRepository
@@ -119,6 +125,28 @@ class QubexBackend(BaseBackend):
         from qubex.version import get_version
 
         return str(get_version())
+
+    @override
+    def prepare_for_execution(self, config: CalibConfig, task_manager_id: str) -> None:
+        """Validate the MUX layout, then save the calibration note ``connect()`` reads."""
+        # CalibConfig rejects a missing project_id on construction; narrow it for save_note.
+        if config.project_id is None:
+            raise ValueError("project_id is required for calibration paths")
+        # Fail on an unsupported MUX layout before touching params files.
+        self.ensure_mux_mapping_compatible()
+        self.save_note(
+            username=config.username,
+            chip_id=config.chip_id,
+            calib_dir=config.calib_data_path,
+            execution_id=config.execution_id,
+            task_manager_id=task_manager_id,
+            project_id=config.project_id,
+        )
+
+    @override
+    def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
+        """Write calibrated values to the real params directory, not the session overlay."""
+        return QubexParamsUpdater(self, chip_id)
 
     def ensure_mux_mapping_compatible(self) -> MuxMapping:
         """Return the chip's MUX mapping after checking that Qubex can drive it.
@@ -310,12 +338,8 @@ class QubexBackend(BaseBackend):
             return
 
         from qdash.repository.qubit import MongoQubitCalibrationRepository
-        from qdash.workflow.engine.params_updater import get_params_updater
 
-        updater = get_params_updater(self, chip_id)
-        if updater is None:
-            return
-
+        updater = self.create_params_updater(chip_id)
         qubit_repo = MongoQubitCalibrationRepository()
         qubit_ids = sorted({qubit for qid in qids for qubit in str(qid).split("-")})
         for qid in qubit_ids:

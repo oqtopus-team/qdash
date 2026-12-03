@@ -151,7 +151,7 @@ exclude = [
     "docs",
     "src/qdash/workflow/user_flows",
     "src/qdash/api/metric_runtime/templates",
-    "src/qdash/workflow/engine/backend/fake_qubex",
+    "src/qdash/workflow/engine/backend/fake/fake_qubex",
 ]
 
 # Fern's generated client is type checked, without the compatibility diagnostics its

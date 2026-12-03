@@ -105,7 +105,7 @@ def test_delegating_session_keeps_execution_without_connecting_backend(monkeypat
     runner.initialize()
 
     backend_factory.assert_called_once()
-    backend.save_note.assert_called_once()
+    backend.prepare_for_execution.assert_called_once()
     backend.connect.assert_not_called()
     assert runner.backend is backend
     execution = repo.find_by_id(config.execution_id)

@@ -1,12 +1,13 @@
 """Tests for building the session backend of a calibration execution."""
 
 from typing import get_type_hints
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from qdash.workflow.engine.backend.base import BackendSessionConfig
 from qdash.workflow.engine.backend.factory import create_backend_for_execution
+from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.engine.config import CalibConfig
 
 FACTORY = "qdash.workflow.engine.backend.factory.create_backend"
@@ -48,7 +49,7 @@ def test_session_config_carries_execution_scope(monkeypatch: pytest.MonkeyPatch)
     assert session["classifier_dir"] == config.classifier_dir
     assert session["muxes"] == [3]
     assert session["configuration_mode"] == "ge-ef-cr"
-    backend.save_note.assert_not_called()
+    backend.prepare_for_execution.assert_called_once_with(config, "manager-1")
 
 
 def test_optional_session_keys_are_omitted_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,16 +63,29 @@ def test_optional_session_keys_are_omitted_when_unset(monkeypatch: pytest.Monkey
     assert "configuration_mode" not in session
 
 
-def test_qubex_checks_mux_layout_then_saves_note(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_backend_is_prepared_before_it_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config("qubex")
     backend = MagicMock()
-    backend.name = "qubex"
     monkeypatch.setattr(FACTORY, MagicMock(return_value=backend))
 
-    create_backend_for_execution(config, "manager-1")
+    assert create_backend_for_execution(config, "manager-1") is backend
 
-    backend.ensure_mux_mapping_compatible.assert_called_once_with()
-    backend.save_note.assert_called_once_with(
+    backend.prepare_for_execution.assert_called_once_with(config, "manager-1")
+
+
+def test_qubex_prepare_checks_mux_layout_then_saves_note() -> None:
+    config = _config("qubex")
+    backend = QubexBackend({"chip_id": "chip-1", "project_id": "project-1"})
+    calls = MagicMock()
+
+    with (
+        patch.object(backend, "ensure_mux_mapping_compatible", calls.ensure_mux_mapping_compatible),
+        patch.object(backend, "save_note", calls.save_note),
+    ):
+        backend.prepare_for_execution(config, "manager-1")
+
+    calls.ensure_mux_mapping_compatible.assert_called_once_with()
+    calls.save_note.assert_called_once_with(
         username="alice",
         chip_id="chip-1",
         calib_dir=config.calib_data_path,
@@ -79,7 +93,7 @@ def test_qubex_checks_mux_layout_then_saves_note(monkeypatch: pytest.MonkeyPatch
         task_manager_id="manager-1",
         project_id="project-1",
     )
-    assert [c[0] for c in backend.method_calls] == [
+    assert [c[0] for c in calls.method_calls] == [
         "ensure_mux_mapping_compatible",
         "save_note",
     ]

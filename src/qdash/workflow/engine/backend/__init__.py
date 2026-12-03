@@ -7,20 +7,22 @@ Components
 ----------
 BaseBackend
     Abstract base class defining the backend interface.
-    All backends must implement:
-    - connect(): Initialize hardware connection
-    - get_instance(): Return the experiment session
-    - save_note(): Save calibration note to database
-    - update_note(): Update existing calibration note
+    All backends must implement connect(), disconnect(), is_connected,
+    version() and get_instance(). Optional hooks with no-op defaults:
+    - prepare_for_execution(): Prepare state before the execution connects
+    - accepts_task(): Decide whether to persist a task's outputs
+    - create_params_updater(): Return the writer for backend params files
+    - save_note() / update_note(): Save or update the calibration note
 
-FakeBackend
+FakeBackend (``engine/backend/fake/``)
     Simulation backend for testing without real hardware.
-    Returns mock results for all measurements.
+    Runs Qubex task classes against the ``FakeExperiment`` simulator in ``fake_qubex/``.
 
-QubexBackend
+QubexBackend (``engine/backend/qubex/``)
     Real hardware backend using the qubex library.
-    Not exported by default to avoid import errors when qubex is not installed.
-    Import directly: ``from qdash.workflow.engine.backend.qubex import QubexBackend``
+    Not exported here; import it directly:
+    ``from qdash.workflow.engine.backend.qubex import QubexBackend``.
+    Importing the package does not import qubex; constructing the backend does.
 
 create_backend
     Factory function to create backends by name.
@@ -69,8 +71,8 @@ Usage Example
 
 Adding a New Backend
 --------------------
-1. Create a new file ``engine/backend/your_backend.py``
-2. Implement the ``BaseBackend`` interface
+1. Create a package ``engine/backend/your_backend/`` that re-exports the backend class
+2. Implement the ``BaseBackend`` interface and override the hooks it needs
 3. Register in ``engine/backend/factory.py``
 """
 
@@ -85,5 +87,4 @@ __all__ = [
     "create_backend",
 ]
 
-# Note: QubexBackend is not exported here to avoid import errors when qubex is not installed.
-# Import it directly: from qdash.workflow.engine.backend.qubex import QubexBackend
+# QubexBackend is not exported here; import it from qdash.workflow.engine.backend.qubex.

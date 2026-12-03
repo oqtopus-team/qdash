@@ -1,4 +1,4 @@
-"""Resolve workflow backends for the shared Qubex YAML parameter updater."""
+"""Write calibrated values to the Qubex params YAML files a backend reads."""
 
 from __future__ import annotations
 
@@ -8,71 +8,16 @@ from typing import TYPE_CHECKING, cast
 
 from typing_extensions import override
 
-from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.params_updater import (
-    ParamsUpdater,
-    YamlParamsUpdater,
-    _load_extra_file_map,
-    _load_param_file_map,
-    resolve_param_yaml_file_names,
-)
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.common.config.params_updater import YamlParamsUpdater
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.base import BaseBackend
 
 logger = logging.getLogger(__name__)
 
-__all__ = [
-    "ConfigLoader",
-    "ParamsUpdater",
-    "_load_extra_file_map",
-    "_load_param_file_map",
-    "get_params_updater",
-    "resolve_param_yaml_file_names",
-]
 
-
-def get_params_updater(
-    backend: BaseBackend | None, chip_id: str | None = None
-) -> ParamsUpdater | None:
-    """Resolve a backend-specific params updater for the given backend."""
-    if backend is None:
-        return None
-    qubex_updater = _resolve_qubex_updater(backend, chip_id)
-    if qubex_updater is not None:
-        return qubex_updater
-    fake_updater = _resolve_fake_updater(backend, chip_id)
-    if fake_updater is not None:
-        return fake_updater
-    return None
-
-
-def _resolve_qubex_updater(backend: BaseBackend, chip_id: str | None) -> ParamsUpdater | None:
-    try:
-        from qdash.workflow.engine.backend.qubex import QubexBackend
-    except ImportError:
-        return None
-
-    if not isinstance(backend, QubexBackend):
-        return None
-
-    return _QubexParamsUpdater(backend, chip_id)
-
-
-def _resolve_fake_updater(backend: BaseBackend, chip_id: str | None) -> ParamsUpdater | None:
-    try:
-        from qdash.workflow.engine.backend.fake import FakeBackend
-    except ImportError:
-        return None
-
-    if not isinstance(backend, FakeBackend):
-        return None
-
-    return _QubexParamsUpdater(backend, chip_id)
-
-
-class _QubexParamsUpdater(YamlParamsUpdater):
+class QubexParamsUpdater(YamlParamsUpdater):
     """Resolve worker-side configuration and labels without reconnecting hardware."""
 
     def __init__(self, backend: BaseBackend, chip_id: str | None) -> None:
@@ -81,10 +26,8 @@ class _QubexParamsUpdater(YamlParamsUpdater):
         self._chip_id = chip_id
 
     def _real_params_dir(self) -> Path | None:
-        try:
-            from qdash.workflow.engine.backend.qubex import QubexBackend
-        except ImportError:
-            return None
+        # Imported lazily: the Qubex backend module creates this updater.
+        from qdash.workflow.engine.backend.qubex.backend import QubexBackend
 
         if isinstance(self._backend, QubexBackend):
             return self._backend.params_dir

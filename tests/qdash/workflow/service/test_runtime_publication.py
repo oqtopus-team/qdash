@@ -49,8 +49,7 @@ def test_sync_backend_params_filters_configured_push_files_to_touched_files(monk
         record, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-        lambda backend, chip_id: FakeUpdater(),
+        context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     logger = MagicMock()
 
@@ -75,8 +74,7 @@ def test_sync_backend_params_does_not_narrow_later_pipeline_steps(monkeypatch):
         push_config=GitHubPushConfig(params_file_names=["capture_delay.yaml", "t1.yaml"]),
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-        lambda backend, chip_id: FakeUpdater(),
+        context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
 
     # Step 1 (ConfigureAll) updates no params.
@@ -105,11 +103,10 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
         record, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-        lambda backend, chip_id: FakeUpdater(),
+        context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -155,11 +152,10 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
         push_config=GitHubPushConfig(params_file_names=["control_frequency_fh.yaml", "t1.yaml"]),
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-        lambda backend, chip_id: FakeUpdater(),
+        context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

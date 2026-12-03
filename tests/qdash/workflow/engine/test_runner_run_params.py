@@ -41,7 +41,7 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
-    factory = MagicMock(return_value=SimpleNamespace(name="fake"))
+    factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
     runner._create_backend()
@@ -69,7 +69,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
-    factory = MagicMock(return_value=SimpleNamespace(name="fake"))
+    factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
     runner._create_backend()
@@ -88,7 +88,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
-    factory = MagicMock(return_value=SimpleNamespace(name="fake"))
+    factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
     runner._create_backend()
