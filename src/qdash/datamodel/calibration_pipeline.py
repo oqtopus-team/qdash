@@ -72,7 +72,6 @@ if TYPE_CHECKING:
     from pydantic.config import JsonDict
 
 SPEC_VERSION = 2
-
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 # ---------------------------------------------------------------------------
@@ -616,6 +615,8 @@ PipelineStep = Annotated[
 ]
 
 TaskScope = Literal["qubit", "coupling"]
+PipelineStepKind = Literal["calibration", "transform"]
+"""Whether a step runs hardware (calibration) or only filters its targets (transform)."""
 
 
 class StepCatalogEntry(BaseModel):
@@ -624,7 +625,7 @@ class StepCatalogEntry(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     type: str
-    kind: Literal["calibration", "transform"]
+    kind: PipelineStepKind
     description: str
     name: str = Field(description="Default step name, and step_id when none is set.")
     requires: frozenset[str] = frozenset()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from qdash.api.schemas.agent_chat_session import (
     AgentChatBranchSchema,
+    AgentChatContext,
     AgentChatMessageSchema,
     AgentChatSessionResponse,
     AgentChatSessionSummary,
@@ -86,7 +87,7 @@ def to_response(
     return AgentChatSessionResponse(
         session_id=doc.session_id,
         title=doc.title,
-        context=doc.context,
+        context=AgentChatContext.from_stored(doc.context),
         messages=[to_schema_message(m) for m in doc.messages],
         branch=to_branch_schema(doc),
         turn=None if isinstance(turn_project, _NoTurn) else to_turn_schema(doc, turn_project),
@@ -99,7 +100,7 @@ def to_summary(doc: AgentChatSessionDocument) -> AgentChatSessionSummary:
     return AgentChatSessionSummary(
         session_id=doc.session_id,
         title=doc.title,
-        context=doc.context,
+        context=AgentChatContext.from_stored(doc.context),
         message_count=len(doc.messages),
         branch=to_branch_schema(doc),
         created_at=doc.created_at,

@@ -22,6 +22,8 @@ from .agent_candidate_rejection import AgentCandidateRejection
 from .agent_candidate_response import AgentCandidateResponse
 from .agent_candidate_set_commit_response import AgentCandidateSetCommitResponse
 from .agent_chat_branch_schema import AgentChatBranchSchema
+from .agent_chat_context import AgentChatContext
+from .agent_chat_investigation_context import AgentChatInvestigationContext
 from .agent_chat_message_schema import AgentChatMessageSchema
 from .agent_chat_session_response import AgentChatSessionResponse
 from .agent_chat_session_summary import AgentChatSessionSummary
@@ -436,6 +438,7 @@ from .pipeline_problems_detail import PipelineProblemsDetail
 from .pipeline_progress import PipelineProgress
 from .pipeline_step_progress import PipelineStepProgress
 from .pipeline_step_type_info import PipelineStepTypeInfo
+from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .pipeline_targets import PipelineTargets
 from .position import Position
 from .project_list_item import ProjectListItem
@@ -471,8 +474,12 @@ from .requested_parameter_change_model import RequestedParameterChangeModel
 from .requested_parameter_change_model_previous import RequestedParameterChangeModelPrevious
 from .requested_parameter_change_model_value import RequestedParameterChangeModelValue
 from .resolved_pipeline_step import ResolvedPipelineStep
+from .resolved_pipeline_step_kind import ResolvedPipelineStepKind
 from .resolved_pipeline_targets import ResolvedPipelineTargets
+from .resolved_step_reference import ResolvedStepReference
 from .resolved_task_call import ResolvedTaskCall
+from .resolved_task_call_on_failure import ResolvedTaskCallOnFailure
+from .resolved_task_call_settings import ResolvedTaskCallSettings
 from .retry_evaluation_run_response import RetryEvaluationRunResponse
 from .run_flow_end_state import RunFlowEndState
 from .run_flow_status import RunFlowStatus
@@ -596,6 +603,8 @@ __all__ = [
     "AgentCandidateResponse",
     "AgentCandidateSetCommitResponse",
     "AgentChatBranchSchema",
+    "AgentChatContext",
+    "AgentChatInvestigationContext",
     "AgentChatMessageSchema",
     "AgentChatSessionResponse",
     "AgentChatSessionSummary",
@@ -996,6 +1005,7 @@ __all__ = [
     "PipelineProgress",
     "PipelineStepProgress",
     "PipelineStepTypeInfo",
+    "PipelineStepTypeInfoKind",
     "PipelineTargets",
     "Position",
     "ProjectListItem",
@@ -1029,8 +1039,12 @@ __all__ = [
     "RequestedParameterChangeModelPrevious",
     "RequestedParameterChangeModelValue",
     "ResolvedPipelineStep",
+    "ResolvedPipelineStepKind",
     "ResolvedPipelineTargets",
+    "ResolvedStepReference",
     "ResolvedTaskCall",
+    "ResolvedTaskCallOnFailure",
+    "ResolvedTaskCallSettings",
     "RetryEvaluationRunResponse",
     "RunFlowEndState",
     "RunFlowStatus",

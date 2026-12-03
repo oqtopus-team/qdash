@@ -14,11 +14,11 @@ export interface ResolvedPipelineStep {
     /** Plan-scoped id of a calibration step; filters reference it. */
     step_id?: (string | null) | undefined;
     /** "calibration" runs hardware; "transform" only filters. */
-    kind: string;
+    kind: QDashApi.ResolvedPipelineStepKind;
     /** Task names in call order, with repeats; empty for transforms. */
     tasks: string[];
     /** The calls each target runs, in order. */
     calls?: QDashApi.ResolvedTaskCall[] | undefined;
     /** For filters: the step and call they read, or null for the default. */
-    reference?: (Record<string, unknown> | null) | undefined;
+    reference?: (QDashApi.ResolvedStepReference | null) | undefined;
 }

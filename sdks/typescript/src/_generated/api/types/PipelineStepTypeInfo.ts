@@ -7,7 +7,7 @@ import type * as QDashApi from "../index.js";
  */
 export interface PipelineStepTypeInfo {
     type: string;
-    kind: string;
+    kind: QDashApi.PipelineStepTypeInfoKind;
     description: string;
     /** Any one of these must come from an earlier step. */
     requires: string[];

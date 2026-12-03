@@ -238,6 +238,36 @@ class AgentChatBranchSchema(BaseModel):
     """
 
 
+class AgentChatInvestigationContext(BaseModel):
+    """
+    The failed execution, or one task of it, that a chat investigates.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    executionId: Annotated[str | None, Field(title="Executionid")] = None
+    """
+    Execution that failed
+    """
+    taskId: Annotated[str | None, Field(title="Taskid")] = None
+    """
+    Failed task, when one is named
+    """
+    taskName: Annotated[str | None, Field(title="Taskname")] = None
+    """
+    Name of that task
+    """
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Qubit or coupling of that task
+    """
+    chipId: Annotated[str | None, Field(title="Chipid")] = None
+    """
+    Chip of the execution
+    """
+
+
 class EntryId(RootModel[str]):
     root: Annotated[str, Field(pattern="^[0-9]{1,15}$", title="Entry Id")]
     """
@@ -250,20 +280,6 @@ class TurnRequestId(RootModel[str]):
     """
     The chat turn this message belongs to. The server records the latest turn's messages itself; a save cannot replace them.
     """
-
-
-class AgentChatSessionSummary(BaseModel):
-    """
-    Lightweight session entry used in the session list.
-    """
-
-    session_id: Annotated[str, Field(title="Session Id")]
-    title: Annotated[str, Field(title="Title")]
-    context: Annotated[dict[str, Any] | None, Field(title="Context")] = None
-    message_count: Annotated[int, Field(title="Message Count")] = 0
-    branch: AgentChatBranchSchema | None = None
-    created_at: Annotated[AwareDatetime, Field(title="Created At")]
-    updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
 
 
 class AgentChatShareBlockType(StrEnum):
@@ -3789,14 +3805,6 @@ class LineageEdgeResponse(BaseModel):
     target_id: Annotated[str, Field(title="Target Id")]
 
 
-class ListAgentChatSessionsResponse(BaseModel):
-    """
-    Response for GET /agent/chat/sessions.
-    """
-
-    sessions: Annotated[list[AgentChatSessionSummary], Field(title="Sessions")]
-
-
 class ListBackendsResponse(BaseModel):
     """
     Response model for listing all backends.
@@ -4914,6 +4922,11 @@ class PipelineProblemsDetail(BaseModel):
     problems: Annotated[list[PipelineProblem] | None, Field(title="Problems")] = None
 
 
+class Kind6(StrEnum):
+    calibration = "calibration"
+    transform = "transform"
+
+
 class Position(BaseModel):
     """
     Position of the qubit on the device.
@@ -5640,6 +5653,15 @@ class RequestedParameterChangeModel(BaseModel):
     """
 
 
+class Kind7(StrEnum):
+    """
+    "calibration" runs hardware; "transform" only filters.
+    """
+
+    calibration = "calibration"
+    transform = "transform"
+
+
 class ResolvedPipelineTargets(BaseModel):
     """
     The starting targets after chip lookup.
@@ -5657,26 +5679,48 @@ class ResolvedPipelineTargets(BaseModel):
     """
 
 
-class ResolvedTaskCall(BaseModel):
+class ResolvedStepReference(BaseModel):
     """
-    One call as it will run: identity and settings after per-task defaults.
+    The step, and optionally the call, whose results a filter reads.
     """
 
-    call_id: Annotated[str, Field(title="Call Id")]
+    step: Annotated[str, Field(title="Step")]
     """
-    Identifier of the call within its step.
+    step_id of the calibration step the filter reads.
     """
-    name: Annotated[str, Field(title="Name")]
+    call_id: Annotated[str | None, Field(title="Call Id")] = None
     """
-    Task name.
+    Call within that step, or null for its default call.
     """
-    on_failure: Annotated[str, Field(title="On Failure")]
+
+
+class OnFailure(StrEnum):
     """
     "stop" or "continue": what the target's later calls do if this one fails.
     """
-    settings: Annotated[dict[str, Any], Field(title="Settings")]
+
+    continue_ = "continue"
+    stop = "stop"
+
+
+class ResolvedTaskCallSettings(BaseModel):
     """
-    Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs.
+    A call's effective settings in canonical form.
+    """
+
+    run: Annotated[dict[str, dict[str, Any]] | None, Field(title="Run")] = None
+    """
+    Run parameters by name, each as {value, value_type?, unit?, description?}.
+    """
+    input: Annotated[dict[str, Any] | None, Field(title="Input")] = None
+    """
+    Calibration input overrides, as plain values.
+    """
+    update_calibration_parameters: Annotated[
+        bool | None, Field(title="Update Calibration Parameters")
+    ] = None
+    """
+    Whether the call writes its results back; omitted when not set.
     """
 
 
@@ -6209,7 +6253,7 @@ class CallId1(RootModel[str]):
     """
 
 
-class OnFailure(StrEnum):
+class OnFailure1(StrEnum):
     """
     "stop" skips this target's later calls in the step when this call fails; "continue" runs them. None inherits the step's continue_on_failure.
     """
@@ -6248,7 +6292,7 @@ class TaskCall(BaseModel):
     """
     False records outputs as measurement history only. None inherits the next layer and finally the workflow's policy.
     """
-    on_failure: Annotated[OnFailure | None, Field(title="On Failure")] = None
+    on_failure: Annotated[OnFailure1 | None, Field(title="On Failure")] = None
     """
     "stop" skips this target's later calls in the step when this call fails; "continue" runs them. None inherits the step's continue_on_failure.
     """
@@ -6792,7 +6836,7 @@ class TokenResponse(BaseModel):
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
 
 
-class Kind6(StrEnum):
+class Kind8(StrEnum):
     """
     "filter", "cr_schedule", or "transform" for a custom transform step
     """
@@ -6810,7 +6854,7 @@ class TransformStepRecord(BaseModel):
     apply to a kind stay at their defaults (``None`` or empty).
     """
 
-    kind: Annotated[Kind6, Field(title="Kind")]
+    kind: Annotated[Kind8, Field(title="Kind")]
     """
     "filter", "cr_schedule", or "transform" for a custom transform step
     """
@@ -7889,6 +7933,44 @@ class AgentCandidateSetCommitResponse(BaseModel):
     committed_at: Annotated[AwareDatetime | None, Field(title="Committed At")] = None
 
 
+class AgentChatContext(BaseModel):
+    """
+    What a chat is about: one calibration result, or an investigated failure.
+
+    A task chat sets ``taskName``, ``chipId``, ``qid``, ``executionId`` and ``taskId``; an
+    investigation chat sets only ``investigation``. Unset fields are left out of responses,
+    so a task chat context never carries an ``investigation`` key.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    taskName: Annotated[str | None, Field(title="Taskname")] = None
+    """
+    Task of the calibration result
+    """
+    chipId: Annotated[str | None, Field(title="Chipid")] = None
+    """
+    Chip of the calibration result
+    """
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Qubit or coupling of the calibration result
+    """
+    executionId: Annotated[str | None, Field(title="Executionid")] = None
+    """
+    Execution of the result
+    """
+    taskId: Annotated[str | None, Field(title="Taskid")] = None
+    """
+    Task result ID
+    """
+    investigation: AgentChatInvestigationContext | None = None
+    """
+    Set instead of the task fields when the chat investigates a failure
+    """
+
+
 class AgentChatMessageSchema(BaseModel):
     """
     One message inside an agent chat session.
@@ -7925,13 +8007,27 @@ class AgentChatSessionResponse(BaseModel):
 
     session_id: Annotated[str, Field(title="Session Id")]
     title: Annotated[str, Field(title="Title")]
-    context: Annotated[dict[str, Any] | None, Field(title="Context")] = None
+    context: AgentChatContext | None = None
     messages: Annotated[list[AgentChatMessageSchema] | None, Field(title="Messages")] = None
     branch: AgentChatBranchSchema | None = None
     turn: AgentChatTurnSchema | None = None
     """
     The latest turn the server records for the chat
     """
+    created_at: Annotated[AwareDatetime, Field(title="Created At")]
+    updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
+
+
+class AgentChatSessionSummary(BaseModel):
+    """
+    Lightweight session entry used in the session list.
+    """
+
+    session_id: Annotated[str, Field(title="Session Id")]
+    title: Annotated[str, Field(title="Title")]
+    context: AgentChatContext | None = None
+    message_count: Annotated[int, Field(title="Message Count")] = 0
+    branch: AgentChatBranchSchema | None = None
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
 
@@ -8687,7 +8783,7 @@ class CreateAgentChatSessionRequest(BaseModel):
     Client-generated session identifier
     """
     title: Annotated[str, Field(title="Title")] = "New Chat"
-    context: Annotated[dict[str, Any] | None, Field(title="Context")] = None
+    context: AgentChatContext | None = None
     messages: Annotated[list[AgentChatMessageSchema] | None, Field(title="Messages")] = None
 
 
@@ -9679,6 +9775,14 @@ class ListAgentCandidatesResponse(BaseModel):
     total: Annotated[int, Field(title="Total")]
 
 
+class ListAgentChatSessionsResponse(BaseModel):
+    """
+    Response for GET /agent/chat/sessions.
+    """
+
+    sessions: Annotated[list[AgentChatSessionSummary], Field(title="Sessions")]
+
+
 class ListAgentDecisionsResponse(BaseModel):
     """
     Decisions of one session, oldest first.
@@ -10254,7 +10358,7 @@ class PipelineStepTypeInfo(BaseModel):
     """
 
     type: Annotated[str, Field(title="Type")]
-    kind: Annotated[str, Field(title="Kind")]
+    kind: Annotated[Kind6, Field(title="Kind")]
     description: Annotated[str, Field(title="Description")]
     requires: Annotated[list[str], Field(title="Requires")]
     """
@@ -10412,39 +10516,26 @@ class RecordCalibrationDecisionRequest(BaseModel):
     """
 
 
-class ResolvedPipelineStep(BaseModel):
+class ResolvedTaskCall(BaseModel):
     """
-    A step as it will run: effective calls filled in from the catalog defaults.
+    One call as it will run: identity and settings after per-task defaults.
     """
 
-    index: Annotated[int, Field(title="Index")]
+    call_id: Annotated[str, Field(title="Call Id")]
     """
-    1-based position in the pipeline.
+    Identifier of the call within its step.
     """
-    type: Annotated[str, Field(title="Type")]
     name: Annotated[str, Field(title="Name")]
     """
-    Step name as it appears in execution history.
+    Task name.
     """
-    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    on_failure: Annotated[OnFailure, Field(title="On Failure")]
     """
-    Plan-scoped id of a calibration step; filters reference it.
+    "stop" or "continue": what the target's later calls do if this one fails.
     """
-    kind: Annotated[str, Field(title="Kind")]
+    settings: ResolvedTaskCallSettings
     """
-    "calibration" runs hardware; "transform" only filters.
-    """
-    tasks: Annotated[list[str], Field(title="Tasks")]
-    """
-    Task names in call order, with repeats; empty for transforms.
-    """
-    calls: Annotated[list[ResolvedTaskCall] | None, Field(title="Calls")] = None
-    """
-    The calls each target runs, in order.
-    """
-    reference: Annotated[dict[str, Any] | None, Field(title="Reference")] = None
-    """
-    For filters: the step and call they read, or null for the default.
+    Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs.
     """
 
 
@@ -10655,47 +10746,8 @@ class UpdateAgentChatSessionRequest(BaseModel):
     """
 
     title: Annotated[str | None, Field(title="Title")] = None
-    context: Annotated[dict[str, Any] | None, Field(title="Context")] = None
+    context: AgentChatContext | None = None
     messages: Annotated[list[AgentChatMessageSchema] | None, Field(title="Messages")] = None
-
-
-class ValidatePipelineResponse(BaseModel):
-    """
-    Whether the spec can run, and what it would do.
-
-    ``valid`` is true exactly when ``problems`` is empty. ``warnings`` never make
-    a spec invalid; they point at choices that are allowed but probably unintended.
-    """
-
-    valid: Annotated[bool, Field(title="Valid")]
-    problems: Annotated[list[PipelineProblem] | None, Field(title="Problems")] = None
-    warnings: Annotated[list[PipelineProblem] | None, Field(title="Warnings")] = None
-    """
-    Allowed but probably unintended choices.
-    """
-    backend_name: Annotated[str, Field(title="Backend Name")]
-    spec_version: Annotated[int | None, Field(title="Spec Version")] = None
-    """
-    Version of the submitted spec, when it could be read.
-    """
-    spec: Annotated[dict[str, Any] | None, Field(title="Spec")] = None
-    """
-    The normalized spec, when it parsed; defaults filled in.
-    """
-    migrated_spec: Annotated[dict[str, Any] | None, Field(title="Migrated Spec")] = None
-    """
-    For a convertible version 1 spec: the same pipeline converted to version 2. Absent when a one-qubit step uses a removed mode setting or name. Review it, rename generated call_ids if you like, and submit it instead.
-    """
-    plan_digest: Annotated[str | None, Field(title="Plan Digest")] = None
-    """
-    Digest of the validated spec, stored as note.pipeline.spec_digest on each step execution. Task results carry the worker's resolved-plan digest (note.calibration_plan.digest) in invocation.plan_digest.
-    """
-    targets: ResolvedPipelineTargets | None = None
-    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
-    task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
-    """
-    Task calls per target qubit or coupling.
-    """
 
 
 class QdashApiSchemasAdminMemberListResponse(BaseModel):
@@ -11163,63 +11215,6 @@ class EvaluationRunDetailResponse(BaseModel):
     evaluations: Annotated[list[EvaluationItem], Field(title="Evaluations")]
 
 
-class ExecutePipelineResponse(BaseModel):
-    """
-    Dispatch result plus the resolved plan that was started.
-    """
-
-    execution_id: Annotated[str, Field(title="Execution Id")]
-    """
-    QDash execution ID (falls back to the Prefect flow run ID when no execution row could be pre-created)
-    """
-    flow_run_id: Annotated[str, Field(title="Flow Run Id")]
-    """
-    Prefect flow run ID
-    """
-    flow_run_url: Annotated[str, Field(title="Flow Run Url")]
-    """
-    Prefect flow run URL
-    """
-    qdash_ui_url: Annotated[str, Field(title="Qdash Ui Url")]
-    """
-    QDash UI URL for execution
-    """
-    message: Annotated[str, Field(title="Message")]
-    """
-    Success message
-    """
-    calibration_session_id: Annotated[str | None, Field(title="Calibration Session Id")] = None
-    """
-    The calibration session the run joined: the one the request named, or an automatic one; null when the run joined none
-    """
-    calibration_run_id: Annotated[str | None, Field(title="Calibration Run Id")] = None
-    """
-    The run QDash recorded for the launch; every step execution carries it. Null only for a run the worker records when it starts (a saved flow with no chip)
-    """
-    replayed: Annotated[bool, Field(title="Replayed")] = False
-    """
-    True when a retry returned the run an earlier request with its key started
-    """
-    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
-    targets: ResolvedPipelineTargets | None = None
-    pipeline_run_id: Annotated[str | None, Field(title="Pipeline Run Id")] = None
-    """
-    The run QDash recorded for the launch (calibration_run_id)
-    """
-    decision_id: Annotated[str | None, Field(title="Decision Id")] = None
-    """
-    The decision the recorded run carries out, as QDash linked it; null when the request named none. A client that sent a decision checks it is echoed here
-    """
-    plan_id: Annotated[str | None, Field(title="Plan Id")] = None
-    """
-    For a run of a stored plan: the plan it carries out. A client that ran a plan checks it and review_digest are echoed here
-    """
-    review_digest: Annotated[str | None, Field(title="Review Digest")] = None
-    """
-    For a run of a stored plan: the review digest it ran.
-    """
-
-
 class ExecutionGroupItem(BaseModel):
     """
     One row of the grouped Execution list: an execution, an agent session, or a
@@ -11439,62 +11434,6 @@ class PipelineCatalogResponse(BaseModel):
     example: Annotated[dict[str, Any] | None, Field(title="Example")] = None
 
 
-class PipelinePlanResponse(BaseModel):
-    """
-    A stored plan and everything an approval of it covers.
-
-    A plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256
-    of the review content: the normalized spec with every default task list written out,
-    the qubits its targets resolve to when the run starts, the resolved calls of every step,
-    and the run defaults. Running the plan names that digest, so the run is the plan that
-    was reviewed. Filters and CR schedules still select from results while the run goes;
-    calibration values, task code and hardware state are read when it runs.
-    """
-
-    plan_id: Annotated[str, Field(title="Plan Id")]
-    """
-    Opaque ID of the plan.
-    """
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    backend_name: Annotated[str, Field(title="Backend Name")]
-    created_by: Annotated[str, Field(title="Created By")]
-    created_at: Annotated[AwareDatetime, Field(title="Created At")]
-    expires_at: Annotated[AwareDatetime, Field(title="Expires At")]
-    """
-    After this the plan cannot be executed; create a new plan instead.
-    """
-    expired: Annotated[bool, Field(title="Expired")]
-    review_version: Annotated[int, Field(title="Review Version")]
-    review_digest: Annotated[str, Field(title="Review Digest")]
-    """
-    sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest.
-    """
-    spec: Annotated[dict[str, Any], Field(title="Spec")]
-    """
-    The normalized spec with default task lists.
-    """
-    spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
-    """
-    The short spec digest /validate reports as plan_digest, for history.
-    """
-    targets: ResolvedPipelineTargets | None = None
-    target_qids: Annotated[list[str], Field(title="Target Qids")]
-    """
-    The qubits the targets resolve to when the run starts (MUXes expanded).
-    """
-    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
-    warnings: Annotated[list[PipelineProblem] | None, Field(title="Warnings")] = None
-    task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
-    default_run_parameters: Annotated[
-        dict[str, Any] | None, Field(title="Default Run Parameters")
-    ] = None
-    task_parameters: Annotated[dict[str, Any] | None, Field(title="Task Parameters")] = None
-    replayed: Annotated[bool, Field(title="Replayed")] = False
-    """
-    True when a repeated creation returned the plan it stored before.
-    """
-
-
 class PipelineProgress(BaseModel):
     """
     A pipeline run as a whole: one execution per step it reached, same flow run.
@@ -11511,6 +11450,81 @@ class PipelineProgress(BaseModel):
     """
     status: Annotated[str, Field(title="Status")]
     steps: Annotated[list[PipelineStepProgress], Field(title="Steps")]
+
+
+class ResolvedPipelineStep(BaseModel):
+    """
+    A step as it will run: effective calls filled in from the catalog defaults.
+    """
+
+    index: Annotated[int, Field(title="Index")]
+    """
+    1-based position in the pipeline.
+    """
+    type: Annotated[str, Field(title="Type")]
+    name: Annotated[str, Field(title="Name")]
+    """
+    Step name as it appears in execution history.
+    """
+    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    """
+    Plan-scoped id of a calibration step; filters reference it.
+    """
+    kind: Annotated[Kind7, Field(title="Kind")]
+    """
+    "calibration" runs hardware; "transform" only filters.
+    """
+    tasks: Annotated[list[str], Field(title="Tasks")]
+    """
+    Task names in call order, with repeats; empty for transforms.
+    """
+    calls: Annotated[list[ResolvedTaskCall] | None, Field(title="Calls")] = None
+    """
+    The calls each target runs, in order.
+    """
+    reference: ResolvedStepReference | None = None
+    """
+    For filters: the step and call they read, or null for the default.
+    """
+
+
+class ValidatePipelineResponse(BaseModel):
+    """
+    Whether the spec can run, and what it would do.
+
+    ``valid`` is true exactly when ``problems`` is empty. ``warnings`` never make
+    a spec invalid; they point at choices that are allowed but probably unintended.
+    """
+
+    valid: Annotated[bool, Field(title="Valid")]
+    problems: Annotated[list[PipelineProblem] | None, Field(title="Problems")] = None
+    warnings: Annotated[list[PipelineProblem] | None, Field(title="Warnings")] = None
+    """
+    Allowed but probably unintended choices.
+    """
+    backend_name: Annotated[str, Field(title="Backend Name")]
+    spec_version: Annotated[int | None, Field(title="Spec Version")] = None
+    """
+    Version of the submitted spec, when it could be read.
+    """
+    spec: Annotated[dict[str, Any] | None, Field(title="Spec")] = None
+    """
+    The normalized spec, when it parsed; defaults filled in.
+    """
+    migrated_spec: Annotated[dict[str, Any] | None, Field(title="Migrated Spec")] = None
+    """
+    For a convertible version 1 spec: the same pipeline converted to version 2. Absent when a one-qubit step uses a removed mode setting or name. Review it, rename generated call_ids if you like, and submit it instead.
+    """
+    plan_digest: Annotated[str | None, Field(title="Plan Digest")] = None
+    """
+    Digest of the validated spec, stored as note.pipeline.spec_digest on each step execution. Task results carry the worker's resolved-plan digest (note.calibration_plan.digest) in invocation.plan_digest.
+    """
+    targets: ResolvedPipelineTargets | None = None
+    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
+    task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
+    """
+    Task calls per target qubit or coupling.
+    """
 
 
 class AgentSessionGraphResponse(BaseModel):
@@ -11795,6 +11809,63 @@ class CalibrationSessionDetailResponse(BaseModel):
     """
 
 
+class ExecutePipelineResponse(BaseModel):
+    """
+    Dispatch result plus the resolved plan that was started.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    """
+    QDash execution ID (falls back to the Prefect flow run ID when no execution row could be pre-created)
+    """
+    flow_run_id: Annotated[str, Field(title="Flow Run Id")]
+    """
+    Prefect flow run ID
+    """
+    flow_run_url: Annotated[str, Field(title="Flow Run Url")]
+    """
+    Prefect flow run URL
+    """
+    qdash_ui_url: Annotated[str, Field(title="Qdash Ui Url")]
+    """
+    QDash UI URL for execution
+    """
+    message: Annotated[str, Field(title="Message")]
+    """
+    Success message
+    """
+    calibration_session_id: Annotated[str | None, Field(title="Calibration Session Id")] = None
+    """
+    The calibration session the run joined: the one the request named, or an automatic one; null when the run joined none
+    """
+    calibration_run_id: Annotated[str | None, Field(title="Calibration Run Id")] = None
+    """
+    The run QDash recorded for the launch; every step execution carries it. Null only for a run the worker records when it starts (a saved flow with no chip)
+    """
+    replayed: Annotated[bool, Field(title="Replayed")] = False
+    """
+    True when a retry returned the run an earlier request with its key started
+    """
+    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
+    targets: ResolvedPipelineTargets | None = None
+    pipeline_run_id: Annotated[str | None, Field(title="Pipeline Run Id")] = None
+    """
+    The run QDash recorded for the launch (calibration_run_id)
+    """
+    decision_id: Annotated[str | None, Field(title="Decision Id")] = None
+    """
+    The decision the recorded run carries out, as QDash linked it; null when the request named none. A client that sent a decision checks it is echoed here
+    """
+    plan_id: Annotated[str | None, Field(title="Plan Id")] = None
+    """
+    For a run of a stored plan: the plan it carries out. A client that ran a plan checks it and review_digest are echoed here
+    """
+    review_digest: Annotated[str | None, Field(title="Review Digest")] = None
+    """
+    For a run of a stored plan: the review digest it ran.
+    """
+
+
 class ExecutionResponseDetail(BaseModel):
     """
     ExecutionResponseDetail is a Pydantic model that represents the detail of an execution response.
@@ -11842,6 +11913,62 @@ class ExecutionResponseDetail(BaseModel):
     reported_origin: ReportedLaunchOrigin | None = None
     """
     How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
+    """
+
+
+class PipelinePlanResponse(BaseModel):
+    """
+    A stored plan and everything an approval of it covers.
+
+    A plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256
+    of the review content: the normalized spec with every default task list written out,
+    the qubits its targets resolve to when the run starts, the resolved calls of every step,
+    and the run defaults. Running the plan names that digest, so the run is the plan that
+    was reviewed. Filters and CR schedules still select from results while the run goes;
+    calibration values, task code and hardware state are read when it runs.
+    """
+
+    plan_id: Annotated[str, Field(title="Plan Id")]
+    """
+    Opaque ID of the plan.
+    """
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    backend_name: Annotated[str, Field(title="Backend Name")]
+    created_by: Annotated[str, Field(title="Created By")]
+    created_at: Annotated[AwareDatetime, Field(title="Created At")]
+    expires_at: Annotated[AwareDatetime, Field(title="Expires At")]
+    """
+    After this the plan cannot be executed; create a new plan instead.
+    """
+    expired: Annotated[bool, Field(title="Expired")]
+    review_version: Annotated[int, Field(title="Review Version")]
+    review_digest: Annotated[str, Field(title="Review Digest")]
+    """
+    sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest.
+    """
+    spec: Annotated[dict[str, Any], Field(title="Spec")]
+    """
+    The normalized spec with default task lists.
+    """
+    spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
+    """
+    The short spec digest /validate reports as plan_digest, for history.
+    """
+    targets: ResolvedPipelineTargets | None = None
+    target_qids: Annotated[list[str], Field(title="Target Qids")]
+    """
+    The qubits the targets resolve to when the run starts (MUXes expanded).
+    """
+    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
+    warnings: Annotated[list[PipelineProblem] | None, Field(title="Warnings")] = None
+    task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
+    default_run_parameters: Annotated[
+        dict[str, Any] | None, Field(title="Default Run Parameters")
+    ] = None
+    task_parameters: Annotated[dict[str, Any] | None, Field(title="Task Parameters")] = None
+    replayed: Annotated[bool, Field(title="Replayed")] = False
+    """
+    True when a repeated creation returned the plan it stored before.
     """
 
 

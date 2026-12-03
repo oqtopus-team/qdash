@@ -22524,6 +22524,153 @@
         "title": "AgentChatBranchSchema",
         "description": "Where a branched chat came from."
       },
+      "AgentChatContext": {
+        "properties": {
+          "taskName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskname",
+            "description": "Task of the calibration result"
+          },
+          "chipId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chipid",
+            "description": "Chip of the calibration result"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Qubit or coupling of the calibration result"
+          },
+          "executionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionid",
+            "description": "Execution of the result"
+          },
+          "taskId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskid",
+            "description": "Task result ID"
+          },
+          "investigation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatInvestigationContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set instead of the task fields when the chat investigates a failure"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "AgentChatContext",
+        "description": "What a chat is about: one calibration result, or an investigated failure.\n\nA task chat sets ``taskName``, ``chipId``, ``qid``, ``executionId`` and ``taskId``; an\ninvestigation chat sets only ``investigation``. Unset fields are left out of responses,\nso a task chat context never carries an ``investigation`` key."
+      },
+      "AgentChatInvestigationContext": {
+        "properties": {
+          "executionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionid",
+            "description": "Execution that failed"
+          },
+          "taskId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskid",
+            "description": "Failed task, when one is named"
+          },
+          "taskName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskname",
+            "description": "Name of that task"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Qubit or coupling of that task"
+          },
+          "chipId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chipid",
+            "description": "Chip of the execution"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "AgentChatInvestigationContext",
+        "description": "The failed execution, or one task of it, that a chat investigates."
+      },
       "AgentChatMessageSchema": {
         "properties": {
           "role": {
@@ -22618,14 +22765,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "messages": {
             "items": {
@@ -22689,14 +22834,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "message_count": {
             "type": "integer",
@@ -29983,14 +30126,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "messages": {
             "items": {
@@ -41429,6 +41570,10 @@
           },
           "kind": {
             "type": "string",
+            "enum": [
+              "calibration",
+              "transform"
+            ],
             "title": "Kind"
           },
           "description": {
@@ -43161,6 +43306,10 @@
           },
           "kind": {
             "type": "string",
+            "enum": [
+              "calibration",
+              "transform"
+            ],
             "title": "Kind",
             "description": "\"calibration\" runs hardware; \"transform\" only filters."
           },
@@ -43183,14 +43332,12 @@
           "reference": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/ResolvedStepReference"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Reference",
             "description": "For filters: the step and call they read, or null for the default."
           }
         },
@@ -43248,6 +43395,33 @@
         "title": "ResolvedPipelineTargets",
         "description": "The starting targets after chip lookup."
       },
+      "ResolvedStepReference": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "title": "Step",
+            "description": "step_id of the calibration step the filter reads."
+          },
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id",
+            "description": "Call within that step, or null for its default call."
+          }
+        },
+        "type": "object",
+        "required": [
+          "step"
+        ],
+        "title": "ResolvedStepReference",
+        "description": "The step, and optionally the call, whose results a filter reads."
+      },
       "ResolvedTaskCall": {
         "properties": {
           "call_id": {
@@ -43262,13 +43436,15 @@
           },
           "on_failure": {
             "type": "string",
+            "enum": [
+              "continue",
+              "stop"
+            ],
             "title": "On Failure",
             "description": "\"stop\" or \"continue\": what the target's later calls do if this one fails."
           },
           "settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Settings",
+            "$ref": "#/components/schemas/ResolvedTaskCallSettings",
             "description": "Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs."
           }
         },
@@ -43281,6 +43457,40 @@
         ],
         "title": "ResolvedTaskCall",
         "description": "One call as it will run: identity and settings after per-task defaults."
+      },
+      "ResolvedTaskCallSettings": {
+        "properties": {
+          "run": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Run",
+            "description": "Run parameters by name, each as {value, value_type?, unit?, description?}."
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input",
+            "description": "Calibration input overrides, as plain values."
+          },
+          "update_calibration_parameters": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Update Calibration Parameters",
+            "description": "Whether the call writes its results back; omitted when not set."
+          }
+        },
+        "type": "object",
+        "title": "ResolvedTaskCallSettings",
+        "description": "A call's effective settings in canonical form."
       },
       "RespondAgentInterventionRequest": {
         "properties": {
@@ -47143,14 +47353,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "messages": {
             "anyOf": [
