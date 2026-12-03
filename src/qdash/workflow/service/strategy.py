@@ -21,7 +21,7 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_execution_mode,
 )
 from qdash.workflow.engine import OneQubitScheduler
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.service._internal.scheduling_tasks import (
     calibrate_mux_qubits as _calibrate_mux_qubits,
 )

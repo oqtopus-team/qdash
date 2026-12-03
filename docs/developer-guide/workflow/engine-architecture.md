@@ -107,14 +107,26 @@ coverage is tested in `tests/scripts/test_generate_task_catalog.py`.
 
 ## Add a backend
 
-Implement `BaseBackend` and construction in `engine/backend/factory.py`. Test connection and
-supported operations rather than adding backend-name branches throughout the engine.
+Add a package under `engine/backend/` that implements `BaseBackend`, and register its
+construction in `engine/backend/factory.py`. Express backend-specific behavior through the
+`BaseBackend` hooks instead of backend-name branches in the engine:
+
+| Hook | Called by | Default |
+| --- | --- | --- |
+| `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
+| `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
+| `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply | `None`, so no params files are written |
+| `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
+
+`QubexBackend` validates the MUX layout and saves the calibration note in
+`prepare_for_execution`. `QubexBackend` and `FakeBackend` both accept `qubex` and `fake` tasks and
+write Qubex params YAML through `QubexParamsUpdater`. Test connection and supported operations.
 
 ## Keep the fake backend in step with qubex
 
 The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
 fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
-in the matching `FakeExperiment` mixin under `engine/backend/fake_qubex/` (`calibration.py`,
+in the matching `FakeExperiment` mixin under `engine/backend/fake/fake_qubex/` (`calibration.py`,
 `two_qubit.py`, `measurement.py`, `benchmarking.py`, or `characterization.py`), reusing Qubex
 analysis.
 Fake fault injection is opt-in, scoped, and expires; its rules are covered by
@@ -132,6 +144,9 @@ Runtime code lives under `src/qdash/workflow/engine/`; run policy is under
 | `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `engine/backend/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
+| `engine/backend/base.py` | `BaseBackend` contract and lifecycle hooks |
+| `engine/backend/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
+| `engine/backend/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |
 | `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
 | `engine/progress.py` | Task progress plans and backend progress capture |
 | `engine/task/executor.py`, `task/input_resolver.py` | `TaskExecutor` and `TaskInputResolver` |

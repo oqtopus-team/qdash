@@ -71,7 +71,7 @@ def fake_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     from qdash.api.services.chip import ChipConfigScaffolder
     from qdash.workflow import paths as workflow_paths
     from qdash.workflow.engine import task_runner
-    from qdash.workflow.engine.backend import qubex_paths
+    from qdash.workflow.engine.backend.qubex import paths as qubex_paths
 
     config_root = tmp_path / "qubex-config"
     config_root.mkdir()
@@ -181,7 +181,7 @@ def test_a_high_numbered_subset_simulates_the_same_device(
     project: None, fake_deployment: Path, test_client: TestClient
 ) -> None:
     """A session on the last MUX sees the parameters the full device gives those qubits."""
-    from qdash.workflow.engine.backend.fake_qubex import FakeExperiment
+    from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
 
     _create_fake_chip(test_client)
     full = FakeExperiment(qubits=list(range(FAKE_DEVICE_QUBITS)))
@@ -308,7 +308,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
     from qdash.workflow.engine import OneQubitScheduler
-    from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+    from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
     from qdash.workflow.service import strategy
     from qdash.workflow.service.steps.pipeline import StepContext
 

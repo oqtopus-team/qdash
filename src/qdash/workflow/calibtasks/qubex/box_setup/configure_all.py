@@ -17,8 +17,8 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
-from qdash.workflow.engine.backend.qubex_params_overlay import prepare_qubex_params_overlay
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.params_overlay import prepare_qubex_params_overlay
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)

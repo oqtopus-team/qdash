@@ -6,6 +6,7 @@ from qdash.datamodel.task import (
     OutputParameterSpec,
     ParameterModel,
 )
+from qdash.workflow.engine.backend.fake import FakeBackend
 from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
 
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as repo_cls,
-        patch("qdash.workflow.engine.task.backend_saver.get_params_updater", return_value=updater),
+        patch.object(backend, "create_params_updater", return_value=updater),
     ):
         repo_cls.return_value.get_calibration_data_for_update.return_value = {
             "readout_frequency": {"value": 5.987, "unit": "GHz"}
@@ -100,8 +101,9 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
         patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo_cls,
-        patch(
-            "qdash.workflow.engine.task.backend_saver.get_params_updater",
+        patch.object(
+            backend,
+            "create_params_updater",
             return_value=updater,
         ),
     ):
@@ -182,7 +184,7 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
         patch("qdash.repository.MongoCouplingCalibrationRepository"),
-        patch("qdash.workflow.engine.task.backend_saver.get_params_updater", return_value=None),
+        patch.object(backend, "create_params_updater", return_value=None),
     ):
         qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {
             "drive_amplitude": {"value": 0.08, "unit": "a.u."}
@@ -303,8 +305,9 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
         patch("qdash.repository.MongoCouplingCalibrationRepository"),
-        patch(
-            "qdash.workflow.engine.task.backend_saver.get_params_updater",
+        patch.object(
+            backend,
+            "create_params_updater",
             return_value=updater,
         ),
     ):
@@ -363,8 +366,7 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
     task.is_qubit_task.return_value = True
     task.is_coupling_task.return_value = False
     task.__class__.output_spec = {}
-    backend = MagicMock()
-    backend.name = "fake"
+    backend = FakeBackend({"chip_id": "chip-1"})
     updater = MagicMock()
 
     saver = BackendSaver(
@@ -377,16 +379,31 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
         patch("qdash.repository.MongoCouplingCalibrationRepository"),
-        patch(
-            "qdash.workflow.engine.task.backend_saver.get_params_updater",
+        patch.object(
+            backend,
+            "create_params_updater",
             return_value=updater,
         ),
     ):
         qubit_repo_cls.return_value.get_qubit_data.return_value = {}
         saver.save(task, execution_record, "1", backend, success=True)
 
-    backend.update_note.assert_not_called()
     qubit_repo_cls.return_value.update_calib_data.assert_called_once()
     persisted = qubit_repo_cls.return_value.update_calib_data.call_args.kwargs["output_parameters"]
     assert "qubit_frequency" in persisted
     updater.update.assert_called_once()
+
+
+def test_save_skips_tasks_the_backend_does_not_accept() -> None:
+    backend = MagicMock()
+    backend.accepts_task.return_value = False
+    task = MagicMock()
+    saver = BackendSaver(MagicMock(), "alice", "/tmp/calib", "tm-1")
+
+    with patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls:
+        saver.save(task, cast("ExecutionRecord", SimpleNamespace()), "1", backend, success=True)
+
+    backend.accepts_task.assert_called_once_with(task)
+    qubit_repo_cls.assert_not_called()
+    backend.update_note.assert_not_called()
+    backend.create_params_updater.assert_not_called()

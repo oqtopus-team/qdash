@@ -14,7 +14,6 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any, cast
 
 from qdash.datamodel.task import OutputParameterSpec
-from qdash.workflow.engine.params_updater import get_params_updater
 
 if TYPE_CHECKING:
     from qdash.datamodel.task import TaskResultOutputParameter
@@ -52,7 +51,7 @@ class BackendSaver:
     """Handles backend-specific persistence for calibration task results.
 
     Responsibilities:
-    - Dispatching to the correct backend saver (qubex, fake, etc.)
+    - Persisting results only for tasks the backend accepts
     - Saving calibration data to MongoDB (qubit and coupling repositories)
     - Updating calibration notes on the backend
     - Updating backend parameter files (e.g. Qubex YAML)
@@ -114,9 +113,7 @@ class BackendSaver:
         success : bool
             Whether backend updates should be applied
         """
-        if task.backend in ("qubex", "fake"):
-            # Fake tasks run on a QUBEX-compatible simulator and persist their outputs the
-            # same way, so the qubex tasks routed to the fake backend find their inputs.
+        if backend.accepts_task(task):
             self._save_calibration(task, execution_record, qid, backend, success)
 
     def save_mux_qid(
@@ -217,7 +214,8 @@ class BackendSaver:
 
         # Some measurements restore pulse inputs into the session without producing
         # new calibration-note entries. Do not publish their temporary pulse values.
-        if backend.name == "qubex" and task.persist_calibration_note:
+        # Backends without calibration notes inherit a no-op update_note.
+        if task.persist_calibration_note:
             note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
             backend.update_note(
                 username=self._username,
@@ -332,7 +330,7 @@ class BackendSaver:
         output_parameters : dict[str, Any]
             Output parameters to update
         """
-        updater = get_params_updater(backend, execution_record.chip_id)
+        updater = backend.create_params_updater(execution_record.chip_id)
         if updater is None:
             return
         try:

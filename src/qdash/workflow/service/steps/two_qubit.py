@@ -31,7 +31,7 @@ from qdash.datamodel.two_qubit_execution_mode import (
     TwoQubitExecutionMode,
     validate_two_qubit_execution_mode,
 )
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.service._internal.call_runner import latest_call_output
 from qdash.workflow.service.results import (
     TwoQubitResult,

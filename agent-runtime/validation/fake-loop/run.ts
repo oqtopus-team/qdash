@@ -175,7 +175,7 @@ const qubitValue = (qubit: Json, name: string): number | undefined => {
 
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
-/** The fault file the fake backend reads (src/qdash/workflow/engine/backend/fake_faults.py). */
+/** The fault file the fake backend reads (src/qdash/workflow/engine/backend/fake/faults.py). */
 export function faultPath(configPath: string, chipId: string): string {
   return join(configPath, chipId, "validation", "fake-fault.json");
 }

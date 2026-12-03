@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.engine.params_updater import get_params_updater
+from qdash.common.config.params_updater import resolve_param_yaml_file_names
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 if TYPE_CHECKING:
@@ -75,11 +75,11 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     """
     record = context.record
     merge_task_result_calib_data_before_push(context, logger)
-    updater_instance = get_params_updater(context.backend, context.chip_id)
+    if context.backend is None:
+        return context.push_config
+    updater_instance = context.backend.create_params_updater(context.chip_id)
     if updater_instance is None:
         return context.push_config
-
-    from qdash.workflow.engine.params_updater import resolve_param_yaml_file_names
 
     push_candidate_files: set[str] = set()
     for qid, params in record.calib_data.qubit.items():

@@ -1,6 +1,6 @@
 import math
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.task import RunParameterModel, TaskTypes
@@ -8,16 +8,15 @@ from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.backend.qubex import QubexBackend
     from qdash.workflow.engine.config import CalibConfig
 
 
 def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) -> BaseBackend:
     """Build the session backend for a calibration execution without connecting it.
 
-    For Qubex, the MUX layout is validated and the calibration note is saved
-    before the caller connects, because connecting loads parameter overrides
-    from that note.
+    The backend's ``prepare_for_execution`` hook runs before the caller
+    connects; Qubex uses it to validate the MUX layout and save the calibration
+    note, because connecting loads parameter overrides from that note.
     """
     note_path = f"{config.calib_data_path}/calib_note/{task_manager_id}.json"
     task_type = TaskTypes.COUPLING if any("-" in qid for qid in config.qids) else TaskTypes.QUBIT
@@ -43,18 +42,7 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         mux_mapping=config.mux_mapping,
     )
 
-    if backend.name == "qubex":
-        # Fail on an unsupported MUX layout before touching params files.
-        cast("QubexBackend", backend).ensure_mux_mapping_compatible()
-        backend.save_note(
-            username=config.username,
-            chip_id=config.chip_id,
-            calib_dir=config.calib_data_path,
-            execution_id=config.execution_id,
-            task_manager_id=task_manager_id,
-            project_id=config.project_id,
-        )
-
+    backend.prepare_for_execution(config, task_manager_id)
     return backend
 
 

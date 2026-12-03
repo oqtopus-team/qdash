@@ -17,7 +17,7 @@ from prefect import get_run_logger
 from pydantic import BaseModel, Field
 
 from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 

@@ -360,7 +360,7 @@ class TestTaskExecutorExecuteTask:
         with (
             patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
             patch("qdash.repository.MongoCouplingCalibrationRepository"),
-            patch("qdash.workflow.engine.task.backend_saver.get_params_updater"),
+            patch.object(backend, "create_params_updater"),
         ):
             task: Any = MockTask()
             task.postprocess = MagicMock(
