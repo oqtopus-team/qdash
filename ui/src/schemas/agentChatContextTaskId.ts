@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 
-export type UpdateAgentChatSessionRequestContextAnyOf = { [key: string]: unknown };
+/**
+ * Task result ID
+ */
+export type AgentChatContextTaskId = string | null;

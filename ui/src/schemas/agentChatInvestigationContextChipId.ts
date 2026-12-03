@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 
-export type ResolvedPipelineStepReferenceAnyOf = { [key: string]: unknown };
+/**
+ * Chip of the execution
+ */
+export type AgentChatInvestigationContextChipId = string | null;

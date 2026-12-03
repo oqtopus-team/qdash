@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 
-export type AgentChatSessionResponseContextAnyOf = { [key: string]: unknown };
+/**
+ * Failed task, when one is named
+ */
+export type AgentChatInvestigationContextTaskId = string | null;

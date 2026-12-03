@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 
-export type CreateAgentChatSessionRequestContextAnyOf = { [key: string]: unknown };
+/**
+ * Call within that step, or null for its default call.
+ */
+export type ResolvedStepReferenceCallId = string | null;

@@ -20,7 +20,9 @@ from qdash.api.schemas.calibration_pipeline import (
     PipelineStepTypeInfo,
     ResolvedPipelineStep,
     ResolvedPipelineTargets,
+    ResolvedStepReference,
     ResolvedTaskCall,
+    ResolvedTaskCallSettings,
     ValidatePipelineResponse,
 )
 from qdash.api.services.calibration_pipeline_preflight import (
@@ -472,7 +474,7 @@ class CalibrationPipelineService:
         continue_on_failure = step_continue_on_failure(step)
         reference = None
         if isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is not None:
-            reference = {"step": step.step, "call_id": step.call_id}
+            reference = ResolvedStepReference(step=step.step, call_id=step.call_id)
         return ResolvedPipelineStep(
             index=index,
             type=step.type,
@@ -485,7 +487,9 @@ class CalibrationPipelineService:
                     call_id=call.resolved_call_id,
                     name=call.name,
                     on_failure=call.on_failure or ("continue" if continue_on_failure else "stop"),
-                    settings=call.effective_settings(defaults),
+                    settings=ResolvedTaskCallSettings.model_validate(
+                        call.effective_settings(defaults)
+                    ),
                 )
                 for call in calls
             ],

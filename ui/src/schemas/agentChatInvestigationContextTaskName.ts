@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 
-export type AgentChatSessionSummaryContextAnyOf = { [key: string]: unknown };
+/**
+ * Name of that task
+ */
+export type AgentChatInvestigationContextTaskName = string | null;

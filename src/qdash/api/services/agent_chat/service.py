@@ -69,7 +69,7 @@ class AgentChatSessionService:
             username=username,
             session_id=request.session_id,
             title=request.title,
-            context=request.context,
+            context=request.context.to_stored() if request.context is not None else None,
             messages=[to_doc_message(m) for m in request.messages],
             created_at=timestamp,
             updated_at=timestamp,
@@ -99,7 +99,7 @@ class AgentChatSessionService:
             if request.title is not None:
                 changes["title"] = request.title
             if request.context is not None:
-                changes["context"] = request.context
+                changes["context"] = request.context.to_stored()
             query: dict[str, Any] = {"_id": doc.id, **store.VISIBLE}
             update: dict[str, Any] = {"$set": changes}
             if incoming is not None:

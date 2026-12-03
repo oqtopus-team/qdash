@@ -1,6 +1,7 @@
 """Schema definitions for task router."""
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -244,35 +245,38 @@ class EvaluationPromptPreviewResponse(BaseModel):
     examples_used: int = Field(default=0, description="How many of them the prompts show")
 
     @classmethod
-    def from_runtime(cls, payload: dict[str, Any]) -> "EvaluationPromptPreviewResponse":
-        """Build the response from the runtime's preview body."""
+    def from_runtime(cls, payload: Mapping[str, object]) -> "EvaluationPromptPreviewResponse":
+        """Build the response from the runtime's preview body.
+
+        The body is unvalidated JSON from another process, so each field is read only when
+        it has the expected type and falls back to its default otherwise.
+        """
         knowledge = payload.get("knowledge")
-        if not isinstance(knowledge, dict):
+        if not isinstance(knowledge, Mapping):
             knowledge = {}
         questions = payload.get("questions")
         examples = payload.get("examples")
+        model = payload.get("model")
+        chars = knowledge.get("chars")
+        sha256 = knowledge.get("sha256")
         examples_used = payload.get("examples_used")
         return cls(
             task_name=str(payload.get("task_name") or ""),
             with_examples=payload.get("with_examples") is True,
-            model=payload.get("model") if isinstance(payload.get("model"), str) else None,
+            model=model if isinstance(model, str) else None,
             questions=[
                 EvaluationPromptQuestion(
                     key=str(q.get("key") or ""), prompt=str(q.get("prompt") or "")
                 )
                 for q in (questions if isinstance(questions, list) else [])
-                if isinstance(q, dict)
+                if isinstance(q, Mapping)
             ],
-            knowledge_chars=knowledge.get("chars")
-            if isinstance(knowledge.get("chars"), int)
-            else None,
-            knowledge_sha256=knowledge.get("sha256")
-            if isinstance(knowledge.get("sha256"), str)
-            else None,
+            knowledge_chars=chars if isinstance(chars, int) else None,
+            knowledge_sha256=sha256 if isinstance(sha256, str) else None,
             examples=[
                 EvaluationExampleModel.model_validate(e)
                 for e in (examples if isinstance(examples, list) else [])
-                if isinstance(e, dict)
+                if isinstance(e, Mapping)
             ],
             examples_used=examples_used if isinstance(examples_used, int) else 0,
         )
