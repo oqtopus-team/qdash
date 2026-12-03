@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.agent_chat_session_service import AgentChatSessionService
+from qdash.api.services.agent_chat import AgentChatSessionService, removal
 from qdash.api.services.agent_chat_share_service import AgentChatShareService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
@@ -549,14 +549,14 @@ def test_a_deletion_failing_after_hiding_the_chat_still_removes_its_shares(
 ):
     """Stopping the turn or removing the store may fail once the chat is hidden."""
 
-    async def no_stop(self: Any, doc: Any, stop_chat: Any) -> None:
+    async def no_stop(doc: Any, stop_chat: Any) -> None:
         return None
 
-    async def failing_settle(self: Any, *args: Any) -> bool:
+    async def failing_settle(*args: Any) -> bool:
         raise RuntimeError("store removal failed")
 
-    monkeypatch.setattr(AgentChatSessionService, "_stop_deleted", no_stop)
-    monkeypatch.setattr(AgentChatSessionService, "_settle_store", failing_settle)
+    monkeypatch.setattr(removal, "stop_deleted", no_stop)
+    monkeypatch.setattr(removal, "settle_store", failing_settle)
     _chat()
     share_id = _share(test_client)["share_id"]
     with pytest.raises(RuntimeError, match="store removal failed"):

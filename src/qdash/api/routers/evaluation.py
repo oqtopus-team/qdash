@@ -37,7 +37,7 @@ from qdash.api.schemas.evaluation import (
     SetEvaluationVerdictRequest,
 )
 from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
-from qdash.api.services.evaluation_service import (
+from qdash.api.services.evaluation import (
     EvaluationService,
 )
 from qdash.api.services.knowledge_draft_service import (

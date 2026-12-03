@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.agent_chat_session_service import merge_saved_messages
+from qdash.api.services.agent_chat import merge_saved_messages
 from qdash.dbmodel.agent_chat_session import (
     AgentChatMessage,
     AgentChatServerTurn,

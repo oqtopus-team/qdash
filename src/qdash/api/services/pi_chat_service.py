@@ -26,7 +26,7 @@ from qdash.agent.contracts.models import ChatTurnStart
 from qdash.agent.contracts.presentation import PRESENTATION_ACCEPT
 from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.api.lib.sse import sse_event
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     BranchRefusedError,
     ForkedBranch,
     ForkSettledError,
@@ -35,7 +35,7 @@ from qdash.api.services.agent_chat_session_service import (
     store_generation,
     store_in_use,
 )
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     runtime_target as _stored_runtime_target,
 )
 from qdash.api.services.pi_runtime_legacy import translate
