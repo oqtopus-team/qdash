@@ -5,9 +5,18 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import type { FlowExecutionPlanState } from "@/hooks/useFlowExecutionPlan";
-import type { FlowTargetOverride, GetFlowResponseTargetModesItem } from "@/schemas";
+import type {
+  FlowTargetOverride,
+  GetFlowResponseTargetModesItem,
+  RunTriageConfig,
+} from "@/schemas";
 
 import { FlowExecutionPreview } from "@/components/features/flow/FlowExecutionPreview";
+import {
+  DEFAULT_TRIAGE_SETTINGS,
+  FlowTriageFieldset,
+  triageConfigOf,
+} from "@/components/features/flow/FlowTriageFieldset";
 import { flowTagsSchema } from "@/components/features/flow/flowMetadataSchema";
 import {
   flowTargetsSchema,
@@ -55,7 +64,9 @@ interface FlowExecuteConfirmModalProps {
   /** Whether the editor holds changes that the saved source, and so this run, lacks. */
   hasUnsavedChanges?: boolean;
   disabledReason: string | null;
-  onConfirm: (override?: FlowTargetOverride) => void;
+  /** Whether the server's Agent is enabled; post-run triage is offered only then. */
+  agentEnabled?: boolean;
+  onConfirm: (override?: FlowTargetOverride, triage?: RunTriageConfig) => void;
   onClose: () => void;
 }
 
@@ -73,6 +84,7 @@ export function FlowExecuteConfirmModal({
   plan,
   hasUnsavedChanges = false,
   disabledReason,
+  agentEnabled = false,
   onConfirm,
   onClose,
 }: FlowExecuteConfirmModalProps) {
@@ -122,6 +134,10 @@ export function FlowExecuteConfirmModal({
   >({ resolver: zodResolver(flowTargetsSchema), defaultValues });
   const [mode, ids, excluded] = useWatch({ control, name: ["mode", "ids", "excluded"] });
   const [changed, setChanged] = useState(false);
+  const [triageSettings, setTriageSettings] = useState(DEFAULT_TRIAGE_SETTINGS);
+  // QDash records a run it can triage only when it knows the run's chip before the launch.
+  const triageUnavailable = chipId ? null : "Triage needs a chip; this workflow names none.";
+  const triage = agentEnabled && !triageUnavailable ? triageConfigOf(triageSettings) : undefined;
   const tagList = flowTagsSchema.parse(tags);
   const parsed = flowTargetsSchema.safeParse({ mode, ids, excluded });
   const error = changed && !parsed.success ? (parsed.error.issues[0]?.message ?? null) : null;
@@ -159,11 +175,14 @@ export function FlowExecuteConfirmModal({
   /** Runs the flow, submitting the validated target override only after the targets change. */
   function handleExecute() {
     if (blockedReason || error) return;
+    // A run without triage confirms with the override alone, as it always did.
+    const confirm = (override?: FlowTargetOverride) =>
+      triage ? onConfirm(override, triage) : onConfirm(override);
     if (!changed || !overridesAccepted) {
-      onConfirm(undefined);
+      confirm(undefined);
       return;
     }
-    void handleSubmit((override) => onConfirm(override))();
+    void handleSubmit((override) => confirm(override))();
   }
 
   return (
@@ -330,6 +349,13 @@ export function FlowExecuteConfirmModal({
               </>
             )}
           </fieldset>
+          {agentEnabled && (
+            <FlowTriageFieldset
+              value={triageSettings}
+              onChange={setTriageSettings}
+              unavailableReason={triageUnavailable}
+            />
+          )}
         </div>
         <div
           role="tabpanel"

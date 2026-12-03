@@ -822,6 +822,37 @@ class TestSweeper:
         assert finished.is_set()
         assert task.cancelled()
 
+    @pytest.mark.asyncio
+    async def test_each_sweep_then_starts_pending_triages_even_after_a_failure(self):
+        import asyncio
+
+        from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+
+        class Failing:
+            def sweep(self, *, stop: Any) -> list[Any]:
+                raise RuntimeError("mongo unavailable")
+
+        triaged = asyncio.Event()
+
+        class Triage:
+            calls = 0
+
+            async def sweep(self, *, stop: Any = None) -> int:
+                Triage.calls += 1
+                if Triage.calls >= 2:
+                    triaged.set()
+                return 0
+
+        task = run_lifecycle_sweeper(
+            Failing(),  # ty: ignore[invalid-argument-type]
+            interval_seconds=0.01,
+            triage=Triage(),
+        )
+        await asyncio.wait_for(triaged.wait(), timeout=5)
+        task.cancel()
+        await asyncio.wait({task})
+        assert Triage.calls >= 2
+
 
 def test_no_environment_setting_controls_the_sweep():
     from qdash.api.services import calibration_session_lifecycle as lifecycle

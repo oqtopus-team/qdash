@@ -9,6 +9,7 @@ import type { AgentActionType } from './agentActionType';
 import type { AgentAutonomy } from './agentAutonomy';
 import type { AgentSessionPolicyAllowedOverrides } from './agentSessionPolicyAllowedOverrides';
 import type { AgentSessionPolicyEvaluation } from './agentSessionPolicyEvaluation';
+import type { AgentSessionPolicyMaxRoundsPerQubit } from './agentSessionPolicyMaxRoundsPerQubit';
 import type { AgentSessionPolicyParameterUpdates } from './agentSessionPolicyParameterUpdates';
 import type { AgentSessionPolicyQualityGates } from './agentSessionPolicyQualityGates';
 import type { AgentSessionPolicyTaskQualityGates } from './agentSessionPolicyTaskQualityGates';
@@ -43,6 +44,8 @@ export interface AgentSessionPolicy {
      * @maximum 20
      */
   max_rounds_per_target?: number;
+  /** How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target */
+  max_rounds_per_qubit?: AgentSessionPolicyMaxRoundsPerQubit;
   /** Opt-in authority to commit (and optionally apply) passing candidates without a per-update approval; absent means every commit and apply is reviewed */
   parameter_updates?: AgentSessionPolicyParameterUpdates;
   /** Calibration evaluator use, fixed at approval: off (the agent does not call qcal_evaluate) or required (every autonomous update needs a completed evaluation of its result with a reliable fit and a SUCCESS diagnosis). New sessions record off unless they ask for required; null marks a session approved before this field, which keeps its earlier meaning. In every mode an existing evaluation that is pending, failed, disputed, or negative blocks an update */

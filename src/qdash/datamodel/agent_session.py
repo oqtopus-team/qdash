@@ -322,6 +322,16 @@ class AgentSessionPolicy(BaseModel):
         le=20,
         description="How many times an autonomous plan may run the same node on one target",
     )
+    max_rounds_per_qubit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description=(
+            "How many authorized run_task actions may target one qubit, across all tasks; "
+            "null (the default) sets no per-qubit cap beyond max_actions and "
+            "max_rounds_per_target"
+        ),
+    )
     parameter_updates: AgentParameterUpdatePolicy | None = Field(
         default=None,
         description=(

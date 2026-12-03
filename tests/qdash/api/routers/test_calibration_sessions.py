@@ -1427,3 +1427,112 @@ class TestAgentAdmission:
         )
         assert refused.status_code == 409
         assert "may still start after the close" in refused.json()["detail"]
+
+
+class TestRunTriageTrigger:
+    """``POST .../runs/{run_id}/triage`` starts a triage of an ended run in the background."""
+
+    AGENT = "qdash.api.services.run_triage_service.load_agent_config"
+    READER = "qdash.api.services.calibration_session_lifecycle.read_prefect_flow_states"
+    EXECUTE = "qdash.api.services.run_triage_service.RunTriageService.execute"
+
+    def _launched(self, test_client) -> tuple[str, str]:
+        session_id = _create_session(test_client)
+        with prefect(["fr-triage"]):
+            response = _run(test_client, session_id, "triage-run")
+        assert response.status_code == 202, response.text
+        _release_locks()
+        return session_id, str(response.json()["calibration_run_id"])
+
+    def _trigger(
+        self,
+        test_client,
+        session_id: str,
+        run_id: str,
+        *,
+        state: str | None = "COMPLETED",
+        agent_enabled: bool = True,
+        body: dict[str, Any] | None = None,
+        user: str = "owner",
+    ):
+        from qdash.agent.config import AgentConfig
+
+        states = {"fr-triage": state} if state is not None else {}
+        execute = AsyncMock(return_value=None)
+        with (
+            patch(self.AGENT, new=lambda: AgentConfig(enabled=agent_enabled)),
+            patch(self.READER, new=lambda ids: {i: states[i] for i in ids if i in states}),
+            patch(self.EXECUTE, new=execute),
+        ):
+            response = test_client.post(
+                f"/calibration-sessions/{session_id}/runs/{run_id}/triage",
+                headers=_headers(user),
+                **({"json": body} if body is not None else {}),
+            )
+        return response, execute
+
+    def test_an_ended_run_is_claimed_as_the_caller(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+
+        response, execute = self._trigger(test_client, session_id, run_id, user="colleague")
+
+        assert response.status_code == 202, response.text
+        body = response.json()
+        assert body["status"] == "evaluating_gate"
+        assert body["triggered_by"] == "colleague"
+        assert body["config"] == {
+            "enabled": True,
+            "mode": "triage_only",
+            "max_retries_per_qubit": 1,
+            "max_total_retries": 4,
+        }
+        execute.assert_awaited_once()
+        detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
+        [run] = detail.json()["pipeline_runs"]
+        assert run["triage"]["status"] == "evaluating_gate"
+
+    def test_a_triage_already_running_is_refused(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+        first, _ = self._trigger(test_client, session_id, run_id)
+
+        second, execute = self._trigger(test_client, session_id, run_id)
+
+        assert first.status_code == 202
+        assert second.status_code == 409
+        assert "already running" in second.json()["detail"]
+        execute.assert_not_awaited()
+
+    def test_a_run_still_running_is_refused(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+
+        response, execute = self._trigger(test_client, session_id, run_id, state="RUNNING")
+
+        assert response.status_code == 409
+        assert "has not ended" in response.json()["detail"]
+        execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("state", ["CANCELLED", "CRASHED"])
+    def test_a_stopped_run_is_refused(self, test_client, lab, state):
+        session_id, run_id = self._launched(test_client)
+
+        response, execute = self._trigger(test_client, session_id, run_id, state=state)
+
+        assert response.status_code == 409
+        assert f"ended {state.lower()}" in response.json()["detail"]
+        execute.assert_not_awaited()
+        run = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
+        assert run is not None
+        assert run.triage is None
+
+    def test_refusals_before_reading_the_run(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+
+        disabled, _ = self._trigger(test_client, session_id, run_id, agent_enabled=False)
+        not_enabled, _ = self._trigger(test_client, session_id, run_id, body={"enabled": False})
+        missing, _ = self._trigger(test_client, session_id, "cpr-missing")
+        viewer, _ = self._trigger(test_client, session_id, run_id, user="viewer")
+
+        assert disabled.status_code == 400
+        assert not_enabled.status_code == 400
+        assert missing.status_code == 404
+        assert viewer.status_code == 403

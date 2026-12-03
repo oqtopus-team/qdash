@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 
 from qdash.api.dependencies import get_calibration_session_service
 from qdash.api.lib.project import (
@@ -24,12 +25,16 @@ from qdash.api.schemas.calibration_session import (
     ListCalibrationSessionsResponse,
     RecordCalibrationDecisionRequest,
 )
+from qdash.api.schemas.error import Detail
 from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
 from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.run_triage_service import RunTriageService
 from qdash.datamodel.calibration_session import CalibrationSessionOrigin, CalibrationSessionStatus
+from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState
 
 router = APIRouter(prefix="/calibration-sessions")
+logger = logging.getLogger("uvicorn.app")
 
 
 @router.post(
@@ -130,6 +135,53 @@ def get_calibration_session_run(
     return service.get_run(
         project_id=ctx.project_id, calibration_session_id=calibration_session_id, run_id=run_id
     )
+
+
+@router.post(
+    "/{calibration_session_id}/runs/{run_id}/triage",
+    response_model=RunTriageState,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start a post-run Agent triage of an ended run",
+    operation_id="triageCalibrationSessionRun",
+    responses={
+        400: {"model": Detail, "description": "The Agent is disabled or triage is not enabled"},
+        404: {"model": Detail, "description": "The run is not in the calibration session"},
+        409: {
+            "model": Detail,
+            "description": "The run's flow run has not ended, or a triage of it is running",
+        },
+    },
+)
+async def triage_calibration_session_run(
+    calibration_session_id: str,
+    run_id: str,
+    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    body: Annotated[RunTriageConfig | None, Body()] = None,
+) -> RunTriageState:
+    """Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+
+    The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+    first, and the Agent chat only for flagged tasks; both run in the background, so the
+    response is the triage as started (``evaluating_gate``). Without a body the triage is
+    ``triage_only``. A run triaged before is triaged again.
+    """
+    config = body or RunTriageConfig(enabled=True)
+    try:
+        return await RunTriageService().trigger(
+            project_id=ctx.project_id,
+            calibration_session_id=calibration_session_id,
+            run_id=run_id,
+            username=ctx.user.username,
+            config=config,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Starting the triage of run %s failed", run_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"The triage of run {run_id} could not be started",
+        ) from exc
 
 
 @router.post(

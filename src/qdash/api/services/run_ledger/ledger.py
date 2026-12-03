@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     from qdash.api.schemas.flow import ExecuteFlowResponse
     from qdash.api.services.calibration_session_service import CalibrationSessionService
     from qdash.datamodel.launch_origin import ReportedLaunchOrigin
+    from qdash.datamodel.run_triage import RunTriageState
     from qdash.dbmodel.calibration_session import CalibrationSessionDocument
 
 logger = logging.getLogger("uvicorn.app")
@@ -114,8 +115,12 @@ class RunLedger:
         async_preflight: Callable[[TPrepared], Awaitable[None]] | None = None,
         session_name: str | None = None,
         recorded_plan: Callable[[TPrepared], RecordedPlan | None] | None = None,
+        triage: RunTriageState | None = None,
     ) -> RunDispatch:
         """Launch one run at most once per idempotency key.
+
+        ``triage`` is the post-run Agent triage recorded on the run (pending until its flow
+        run ends); its configuration must already be part of ``request_hash``.
 
         ``run_name`` may be a function of the validated request, called only once the request
         was validated, so a replayed run never needs what the name is derived from.
@@ -171,6 +176,7 @@ class RunLedger:
                 backend_name=backend_name,
                 reported_origin=reported_origin,
                 decision_id=decision_id,
+                triage=triage,
             )
 
         session: CalibrationSessionDocument
@@ -225,6 +231,7 @@ class RunLedger:
             backend_name=backend_name,
             reported_origin=reported_origin,
             decision_id=decision_id,
+            triage=triage,
         )
 
     @staticmethod
@@ -443,6 +450,7 @@ class RunLedger:
         reported_origin: ReportedLaunchOrigin | None,
         decision_id: str | None,
         recorded_plan: Callable[[TPrepared], RecordedPlan | None] | None = None,
+        triage: RunTriageState | None = None,
     ) -> RunDispatch:
         """Record, admit, launch, and settle one attempt of a new or refused run."""
         run_id = existing.run_id if existing is not None else f"cpr-{uuid4()}"
@@ -474,6 +482,7 @@ class RunLedger:
                 spec=recorded_spec(validated) if recorded_spec is not None else None,
                 decision_id=decision_id,
                 plan=recorded_plan(validated) if recorded_plan is not None else None,
+                triage=triage,
             )
             # Only an attempt that removes its own reservation may launch: a close that
             # cleared it meanwhile has already counted this run as never started.
@@ -603,6 +612,7 @@ class RunLedger:
         spec: dict[str, Any] | None = None,
         decision_id: str | None = None,
         plan: RecordedPlan | None = None,
+        triage: RunTriageState | None = None,
     ) -> RunDocument:
         """Record the launch before it happens: a new run, or a new attempt of a refused one.
 
@@ -633,6 +643,7 @@ class RunLedger:
                 pipeline_name=run_name if kind == RunKind.PIPELINE else "",
                 spec=spec,
                 decision_id=decision_id,
+                triage=triage,
                 requested_at=timestamp,
                 updated_at=timestamp,
                 **provenance,
@@ -663,6 +674,7 @@ class RunLedger:
                     "admission": admission.value,
                     "error": "",
                     "spec": spec,
+                    "triage": triage.model_dump(mode="json") if triage is not None else None,
                     **provenance,
                     "updated_at": timestamp,
                 },
@@ -683,6 +695,7 @@ class RunLedger:
                 "attempts": existing.attempts + 1,
                 "error": "",
                 "spec": spec,
+                "triage": triage,
                 **provenance,
             }
         )

@@ -1031,6 +1031,13 @@ class AgentSessionNotificationResponse(BaseModel):
     sent_at: Annotated[AwareDatetime | None, Field(title="Sent At")] = None
 
 
+class MaxRoundsPerQubit(RootModel[int]):
+    root: Annotated[int, Field(ge=1, le=100, title="Max Rounds Per Qubit")]
+    """
+    How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target
+    """
+
+
 class AgentSessionStatus(StrEnum):
     """
     Lifecycle state of an agent session.
@@ -5791,6 +5798,37 @@ class RunFlowStatus(StrEnum):
     unavailable = "unavailable"
 
 
+class RunTriageMode(StrEnum):
+    """
+    What a triage may do.
+
+    ``triage_only``: read results, evaluate figures, and reanalyze offline; never measure.
+    ``auto_recover``: also retry the recoverable qubits, inside a bounded agent session.
+    """
+
+    triage_only = "triage_only"
+    auto_recover = "auto_recover"
+
+
+class RunTriageStatus(StrEnum):
+    """
+    Where a run's triage is.
+
+    ``pending``: waiting for the run's flow run to end. ``evaluating_gate``: claimed by one API
+    process, which evaluates the gate. ``skipped_clean``: nothing was flagged, or the run was
+    cancelled or crashed, so no Agent turn ran. ``running``: the Agent chat is working.
+    ``completed``: the chat ended and its summary is recorded. ``failed``: the triage could not
+    run or ended with an error.
+    """
+
+    pending = "pending"
+    evaluating_gate = "evaluating_gate"
+    skipped_clean = "skipped_clean"
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+
+
 class SaveFileRequest(BaseModel):
     """
     Request model for saving file content.
@@ -6132,7 +6170,7 @@ class SubmitAgentActionRequest(BaseModel):
     diagnosis: Annotated[str, Field(max_length=5000, title="Diagnosis")] = ""
     autonomous: Annotated[bool, Field(title="Autonomous")] = False
     """
-    The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+    The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
     """
     repeat_of_action_id: Annotated[RepeatOfActionId | None, Field(title="Repeat Of Action Id")] = (
         None
@@ -8280,6 +8318,12 @@ class AgentSessionPolicy(BaseModel):
     """
     How many times an autonomous plan may run the same node on one target
     """
+    max_rounds_per_qubit: Annotated[
+        MaxRoundsPerQubit | None, Field(title="Max Rounds Per Qubit")
+    ] = None
+    """
+    How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target
+    """
     parameter_updates: AgentParameterUpdatePolicy | None = None
     """
     Opt-in authority to commit (and optionally apply) passing candidates without a per-update approval; absent means every commit and apply is reviewed
@@ -9300,31 +9344,6 @@ class EvaluationRunSummary(BaseModel):
     evaluators: Annotated[list[EvaluatorModel] | None, Field(title="Evaluators")] = None
     """
     All evaluator builds represented in the run
-    """
-
-
-class ExecuteFlowRequest(BaseModel):
-    """
-    Request to execute a Flow.
-    """
-
-    target_override: FlowTargetOverride | None = None
-    """
-    Targets for this run, overriding the initial targets of every CalibrationSession.run (or legacy CalibService.run) and pipeline
-    """
-    parameters: Annotated[dict[str, Any] | None, Field(title="Parameters")] = None
-    """
-    Execution parameters (overrides default_parameters)
-    """
-    calibration_session_id: Annotated[
-        CalibrationSessionId2 | None, Field(title="Calibration Session Id")
-    ] = None
-    """
-    Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it.
-    """
-    idempotency_key: Annotated[IdempotencyKey1 | None, Field(title="Idempotency Key")] = None
-    """
-    A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run.
     """
 
 
@@ -10548,6 +10567,67 @@ class RetryEvaluationRunResponse(BaseModel):
     retried: Annotated[int, Field(title="Retried")]
 
 
+class RunTriageConfig(BaseModel):
+    """
+    The triage a run was launched with.
+    """
+
+    enabled: Annotated[bool, Field(title="Enabled")] = False
+    """
+    Triage the run once its flow run ends
+    """
+    mode: RunTriageMode = RunTriageMode.triage_only
+    """
+    triage_only reads, evaluates, and reanalyzes offline without measuring; auto_recover may also retry recoverable qubits in a bounded agent session
+    """
+    max_retries_per_qubit: Annotated[int, Field(ge=1, le=3, title="Max Retries Per Qubit")] = 1
+    """
+    Retries auto_recover may spend on one qubit
+    """
+    max_total_retries: Annotated[int, Field(ge=1, le=16, title="Max Total Retries")] = 4
+    """
+    Retries auto_recover may spend on the whole run
+    """
+
+
+class RunTriageState(BaseModel):
+    """
+    A run's triage: its configuration, where it is, and what it found.
+    """
+
+    config: RunTriageConfig
+    status: RunTriageStatus = RunTriageStatus.pending
+    attempt_id: Annotated[str | None, Field(title="Attempt Id")] = None
+    """
+    The claim that runs the triage now, set when it is claimed; every later write of that attempt requires it, so a stale attempt never overwrites a newer one
+    """
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    triggered_by: Annotated[str | None, Field(title="Triggered By")] = None
+    """
+    The user the triage runs as and whose Agent chat holds it
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session the triage ran in
+    """
+    agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
+    """
+    The bounded agent session of an auto_recover triage
+    """
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's final triage summary
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+
+
 class SearchSourceResponse(BaseModel):
     """
     Matches of a literal source search.
@@ -11215,6 +11295,35 @@ class EvaluationRunDetailResponse(BaseModel):
     evaluations: Annotated[list[EvaluationItem], Field(title="Evaluations")]
 
 
+class ExecuteFlowRequest(BaseModel):
+    """
+    Request to execute a Flow.
+    """
+
+    target_override: FlowTargetOverride | None = None
+    """
+    Targets for this run, overriding the initial targets of every CalibrationSession.run (or legacy CalibService.run) and pipeline
+    """
+    parameters: Annotated[dict[str, Any] | None, Field(title="Parameters")] = None
+    """
+    Execution parameters (overrides default_parameters)
+    """
+    calibration_session_id: Annotated[
+        CalibrationSessionId2 | None, Field(title="Calibration Session Id")
+    ] = None
+    """
+    Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it.
+    """
+    idempotency_key: Annotated[IdempotencyKey1 | None, Field(title="Idempotency Key")] = None
+    """
+    A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run.
+    """
+    triage: RunTriageConfig | None = None
+    """
+    Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip.
+    """
+
+
 class ExecutionGroupItem(BaseModel):
     """
     One row of the grouped Execution list: an execution, an agent session, or a
@@ -11618,6 +11727,10 @@ class CalibrationPipelineRunResponse(BaseModel):
     """
     Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run
     """
+    triage: RunTriageState | None = None
+    """
+    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    """
 
 
 class CalibrationRunStateResponse(BaseModel):
@@ -11691,6 +11804,10 @@ class CalibrationRunStateResponse(BaseModel):
     executions: Annotated[list[ExecutionResponseSummary] | None, Field(title="Executions")] = None
     """
     Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run
+    """
+    triage: RunTriageState | None = None
+    """
+    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
     """
     flow_status: RunFlowStatus
     """

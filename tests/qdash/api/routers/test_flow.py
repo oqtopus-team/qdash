@@ -533,6 +533,104 @@ class TestFlowExecutionRunRecording:
         assert run.dispatch_token not in second.text
 
 
+class TestFlowExecutionTriage:
+    """A flow launched with an enabled triage records it pending on its run."""
+
+    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
+    AGENT = "qdash.api.services.calibration_run_launch.load_agent_config"
+
+    @staticmethod
+    def _run(run_id: str):
+        from qdash.dbmodel.run import RunDocument
+
+        run = RunDocument.find_one({"run_id": run_id}).run()
+        assert run is not None
+        return run
+
+    def _execute(self, test_client, headers, body, *, agent_enabled: bool = True):
+        from qdash.agent.config import AgentConfig
+        from qdash.dbmodel.execution_lock import ExecutionLockDocument
+
+        create_flow_run = AsyncMock(return_value="flow-run-triage")
+        with (
+            patch(self.CREATE, new=create_flow_run),
+            patch(self.AGENT, new=lambda: AgentConfig(enabled=agent_enabled)),
+        ):
+            response = test_client.post("/flows/test_flow/execute", headers=headers, json=body)
+        # Each launch claims the chip; the next one in a test is a new launch.
+        ExecutionLockDocument.get_motor_collection().delete_many({})
+        return response, create_flow_run
+
+    def test_enabled_triage_is_recorded_pending(self, test_client, auth_headers, sample_flow):
+        response, _ = self._execute(
+            test_client,
+            auth_headers,
+            {
+                "parameters": {},
+                "triage": {"enabled": True, "mode": "auto_recover", "max_retries_per_qubit": 2},
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        triage = self._run(response.json()["calibration_run_id"]).triage
+        assert triage is not None
+        assert triage.status == "pending"
+        assert triage.triggered_by == "test_user"
+        assert triage.config.mode == "auto_recover"
+        assert triage.config.max_retries_per_qubit == 2
+        assert triage.config.max_total_retries == 4
+
+    def test_disabled_agent_refuses_before_launch(self, test_client, auth_headers, sample_flow):
+        response, create_flow_run = self._execute(
+            test_client,
+            auth_headers,
+            {"parameters": {}, "triage": {"enabled": True}},
+            agent_enabled=False,
+        )
+
+        assert response.status_code == 400
+        assert "Agent" in response.json()["detail"]
+        create_flow_run.assert_not_awaited()
+        from qdash.dbmodel.run import RunDocument
+
+        assert RunDocument.find({"project_id": "test_project"}).count() == 0
+
+    def test_disabled_triage_records_none_and_keeps_the_hash(
+        self, test_client, auth_headers, sample_flow
+    ):
+        plain, _ = self._execute(
+            test_client, auth_headers, {"parameters": {}, "idempotency_key": "plain"}
+        )
+        off, _ = self._execute(
+            test_client,
+            auth_headers,
+            {"parameters": {}, "idempotency_key": "off", "triage": {"enabled": False}},
+            agent_enabled=False,
+        )
+
+        assert plain.status_code == off.status_code == 200
+        plain_run = self._run(plain.json()["calibration_run_id"])
+        off_run = self._run(off.json()["calibration_run_id"])
+        assert off_run.triage is None
+        assert off_run.request_hash == plain_run.request_hash
+
+    def test_a_retry_with_another_triage_is_a_different_request(
+        self, test_client, auth_headers, sample_flow
+    ):
+        first, _ = self._execute(
+            test_client, auth_headers, {"parameters": {}, "idempotency_key": "same"}
+        )
+        retried, _ = self._execute(
+            test_client,
+            auth_headers,
+            {"parameters": {}, "idempotency_key": "same", "triage": {"enabled": True}},
+        )
+
+        assert first.status_code == 200
+        assert retried.status_code == 409
+        assert "was used for a different request" in retried.json()["detail"]
+
+
 class TestFlowExecutionOnBusyHardware:
     """A saved flow whose chip is already claimed is refused before anything is recorded."""
 

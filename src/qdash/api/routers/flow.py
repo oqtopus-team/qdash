@@ -273,6 +273,13 @@ async def get_flow_execution_plan(
     summary="Execute a flow",
     operation_id="executeFlow",
     responses={
+        400: {
+            "model": Detail,
+            "description": (
+                "The run cannot be recorded as requested, or its triage cannot run "
+                "(the Agent is disabled or the run names no chip)"
+            ),
+        },
         500: {
             "model": OperationErrorDetail,
             "description": "The flow file could not be read or the run could not be started",
@@ -292,7 +299,8 @@ async def execute_flow(
     (refused before launch if that session cannot take it); otherwise an automatic session
     created for it. Every step execution of the run
     carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-    return the recorded run instead of starting another.
+    return the recorded run instead of starting another. ``triage`` opts the run into a
+    post-run Agent triage of its failed and borderline tasks.
     """
     prepared = service.prepare_flow_run(name, request, ctx.user.username, ctx.project_id)
     return await launch_run(
@@ -314,6 +322,7 @@ async def execute_flow(
         },
         calibration_session_id=request.calibration_session_id,
         idempotency_key=request.idempotency_key,
+        triage=request.triage,
         validate=lambda: prepared,
         dispatch=service.dispatch_flow_run,
         # A saved flow claims the whole chip; refuse it before anything is recorded.

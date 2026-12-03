@@ -23,6 +23,27 @@ Target edits apply only to this run. **Use code defaults** clears them. Coupling
 `control-target`, such as `0-1`; reversing a pair changes the operation. Manual-round workflows
 use their saved rounds and do not accept target overrides.
 
+## Triage a Run with the Agent
+
+Use post-run triage to have the Agent review a workflow's failed and borderline tasks once the
+run ends. It is offered only when the Agent is enabled and the workflow names a chip.
+
+1. In **Execute Flow**, under **Agent Triage**, turn on **Enable post-run Agent Triage**.
+2. Choose a mode:
+   - **Triage & Reanalyze (read-only)** evaluates figures and reanalyzes data offline. It never
+     measures again.
+   - **Triage & Auto-Recover** may also retry the qubits that a retry can help, without asking
+     for each step. Set **Max retries per qubit** (1–3); the run spends at most 4 retries in
+     total. Code errors are reported, never retried.
+3. Confirm **Execute**.
+
+QDash checks the results first and opens an Agent chat only when a task failed or looks
+borderline, so a clean run costs no model call. Cancelled or crashed runs are not triaged.
+The run's calibration session page shows the triage status and summary; **Open triage chat**
+shows the conversation to the user who started it. To triage a completed or failed run again,
+or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this
+triage is read-only. Auto-Recover still leaves committing new calibration values to your review.
+
 ## Schedule a Workflow
 
 Save and test the workflow with its intended default targets first; schedules use those defaults.

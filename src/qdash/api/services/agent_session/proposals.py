@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastapi import HTTPException, status
 
@@ -11,7 +11,8 @@ from qdash.api.services.agent_session import records
 from qdash.api.services.agent_session.mappers import measurement_key
 from qdash.api.services.agent_session.records import FINISHED_RUN_STATUSES
 from qdash.api.services.agent_session_gate import given
-from qdash.datamodel.agent_session import AgentActionType
+from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
+from qdash.dbmodel.agent_session import AgentActionDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import SubmitAgentActionRequest
@@ -43,6 +44,52 @@ def policy_rejection(session: AgentSessionDocument, body: SubmitAgentActionReque
         if not bounds.contains(value):
             return f"Parameter override '{name}' is outside the allowed bounds"
     return None
+
+
+def qubit_round_rejection(
+    project_id: str, session: AgentSessionDocument, body: SubmitAgentActionRequest
+) -> str | None:
+    """Why a run_task would exceed the session's per-qubit cap, across all its tasks.
+
+    Counts the session's authorized run_task actions on each target qubit. The caller
+    authorizes with a compare-and-set on the state version, so every action counted up to
+    that version is read here.
+    """
+    cap = session.policy.max_rounds_per_qubit
+    if cap is None or body.action_type != AgentActionType.RUN_TASK:
+        return None
+    actions = cast(
+        "list[AgentActionDocument]",
+        AgentActionDocument.find(
+            {
+                "project_id": project_id,
+                "session_id": session.session_id,
+                "action_type": AgentActionType.RUN_TASK.value,
+                "decision": AgentActionDecision.AUTHORIZED.value,
+            }
+        ).run(),
+    )
+    for qid in dict.fromkeys(body.qids):
+        used = sum(1 for action in actions if qid in action.qids)
+        if used >= cap:
+            return (
+                f"Qubit {qid} already has {used} authorized run_task actions, the "
+                "session's max_rounds_per_qubit"
+            )
+    return None
+
+
+def checked_qubit_rounds(
+    project_id: str, session: AgentSessionDocument, body: SubmitAgentActionRequest
+) -> str | None:
+    """The per-qubit rejection of a reviewed proposal; an autonomous one over the cap is refused.
+
+    Like every refused autonomous step, the refusal (409) is not recorded and uses no budget.
+    """
+    rejection = qubit_round_rejection(project_id, session, body)
+    if rejection is not None and body.autonomous:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=rejection)
+    return rejection
 
 
 def autonomous_step_refusal(

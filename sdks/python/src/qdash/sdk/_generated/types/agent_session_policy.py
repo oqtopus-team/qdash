@@ -48,6 +48,11 @@ class AgentSessionPolicy(UniversalBaseModel):
     How many times an autonomous plan may run the same node on one target
     """
 
+    max_rounds_per_qubit: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target
+    """
+
     parameter_updates: typing.Optional[AgentParameterUpdatePolicy] = pydantic.Field(default=None)
     """
     Opt-in authority to commit (and optionally apply) passing candidates without a per-update approval; absent means every commit and apply is reviewed

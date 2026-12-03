@@ -339,6 +339,99 @@ export class CalibrationSessionClient {
     }
 
     /**
+     * Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+     *
+     * The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+     * first, and the Agent chat only for flagged tasks; both run in the background, so the
+     * response is the triage as started (``evaluating_gate``). Without a body the triage is
+     * ``triage_only``. A run triaged before is triaged again.
+     *
+     * @param {QDashApi.TriageCalibrationSessionRunRequest} request
+     * @param {CalibrationSessionClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.ConflictError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.calibrationSession.triageCalibrationSessionRun({
+     *         calibration_session_id: "calibration_session_id",
+     *         run_id: "run_id",
+     *         body: {}
+     *     })
+     */
+    public triageCalibrationSessionRun(
+        request: QDashApi.TriageCalibrationSessionRunRequest,
+        requestOptions?: CalibrationSessionClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.RunTriageState> {
+        return core.HttpResponsePromise.fromPromise(this.__triageCalibrationSessionRun(request, requestOptions));
+    }
+
+    private async __triageCalibrationSessionRun(
+        request: QDashApi.TriageCalibrationSessionRunRequest,
+        requestOptions?: CalibrationSessionClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.RunTriageState>> {
+        const { calibration_session_id: calibrationSessionId, run_id: runId, body: _body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `calibration-sessions/${core.url.encodePathParam(calibrationSessionId, errors.ApiError)}/runs/${core.url.encodePathParam(runId, errors.ApiError)}/triage`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.RunTriageState, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 409:
+                    throw new QDashApi.ConflictError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/calibration-sessions/{calibration_session_id}/runs/{run_id}/triage",
+        );
+    }
+
+    /**
      * End work on the objective; no new run can start in it.
      *
      * Refused (409) while a pipeline run or agent session in it still runs or waits. Closing

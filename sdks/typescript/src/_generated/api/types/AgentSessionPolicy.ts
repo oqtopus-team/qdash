@@ -21,6 +21,8 @@ export interface AgentSessionPolicy {
     autonomy?: QDashApi.AgentAutonomy | undefined;
     /** How many times an autonomous plan may run the same node on one target */
     max_rounds_per_target?: number | undefined;
+    /** How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target */
+    max_rounds_per_qubit?: (number | null) | undefined;
     /** Opt-in authority to commit (and optionally apply) passing candidates without a per-update approval; absent means every commit and apply is reviewed */
     parameter_updates?: (QDashApi.AgentParameterUpdatePolicy | null) | undefined;
     /** Calibration evaluator use, fixed at approval: off (the agent does not call qcal_evaluate) or required (every autonomous update needs a completed evaluation of its result with a reliable fit and a SUCCESS diagnosis). New sessions record off unless they ask for required; null marks a session approved before this field, which keeps its earlier meaning. In every mode an existing evaluation that is pending, failed, disputed, or negative blocks an update */

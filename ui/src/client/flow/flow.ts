@@ -1170,7 +1170,8 @@ export function useGetFlowExecutionPlan<TData = Awaited<ReturnType<typeof getFlo
  * (refused before launch if that session cannot take it); otherwise an automatic session
  * created for it. Every step execution of the run
  * carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
- * return the recorded run instead of starting another.
+ * return the recorded run instead of starting another. ``triage`` opts the run into a
+ * post-run Agent triage of its failed and borderline tasks.
  * @summary Execute a flow
  */
 export const executeFlow = (
@@ -1191,7 +1192,7 @@ export const executeFlow = (
 
 
 
-export const getExecuteFlowMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
+export const getExecuteFlowMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof executeFlow>>, TError,{name: string;data: ExecuteFlowRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof executeFlow>>, TError,{name: string;data: ExecuteFlowRequest}, TContext> => {
 
@@ -1220,12 +1221,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ExecuteFlowMutationResult = NonNullable<Awaited<ReturnType<typeof executeFlow>>>
     export type ExecuteFlowMutationBody = ExecuteFlowRequest
-    export type ExecuteFlowMutationError = HTTPValidationError | OperationErrorDetail
+    export type ExecuteFlowMutationError = Detail | HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Execute a flow
  */
-export const useExecuteFlow = <TError = HTTPValidationError | OperationErrorDetail,
+export const useExecuteFlow = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof executeFlow>>, TError,{name: string;data: ExecuteFlowRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof executeFlow>>,

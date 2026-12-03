@@ -1019,11 +1019,13 @@ export class FlowClient {
      * (refused before launch if that session cannot take it); otherwise an automatic session
      * created for it. Every step execution of the run
      * carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-     * return the recorded run instead of starting another.
+     * return the recorded run instead of starting another. ``triage`` opts the run into a
+     * post-run Agent triage of its failed and borderline tasks.
      *
      * @param {QDashApi.ExecuteFlowRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
@@ -1084,6 +1086,8 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 case 500:
