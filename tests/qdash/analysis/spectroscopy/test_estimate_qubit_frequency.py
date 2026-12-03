@@ -86,7 +86,7 @@ def _qubex_median_wrap(rows: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]
 
 
 def _power_broadened_scan(
-    width_ghz: float, seed: int = 0
+    width_ghz: float, seed: int = 0, onset_db: float = -np.inf
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Return a qubex-style phase scan whose f01/f02-half peaks saturate and broaden."""
     xs = np.round(np.arange(F01_GHZ - width_ghz / 2, F01_GHZ + width_ghz / 2 + 1e-9, 0.005), 6)
@@ -96,6 +96,8 @@ def _power_broadened_scan(
         drive = 10 ** ((power + 60) / 20)
         sigma = 0.006 + 0.002 * np.sqrt(drive)
         row = 2.9 * np.tanh(drive / 4 * np.exp(-((xs - F01_GHZ) ** 2) / (2 * sigma**2)))
+        if power < onset_db:
+            row[:] = 0.0
         if power >= -35:
             row += 2.9 * np.tanh(drive / 40 * np.exp(-((xs - F02_HALF_GHZ) ** 2) / (2 * sigma**2)))
         row = np.minimum(row, 2.9) + rng.normal(0.0, 0.04, xs.size)
@@ -214,3 +216,181 @@ def test_marked_figure_keeps_non_phase_heatmap_values() -> None:
 
     np.testing.assert_array_equal(np.asarray(marked_fig.data[0].z), zs)
     assert marked_fig.data[0].colorbar.title.text == "Phase (rad)"
+
+
+ALPHA_GHZ = -0.3
+MULTIPHOTON_F02_HALF_GHZ = F01_GHZ + ALPHA_GHZ / 2
+F03_THIRD_GHZ = F01_GHZ + ALPHA_GHZ
+F04_QUARTER_GHZ = F01_GHZ + 1.5 * ALPHA_GHZ
+
+
+def _dip(xs: npt.NDArray[np.float64], center: float, depth: float) -> npt.NDArray[np.float64]:
+    return depth * np.exp(-((xs - center) ** 2) / (2 * 0.006**2))
+
+
+def _multiphoton_scan(
+    sign: float, seed: int
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return a qubex-style scan whose f01/f02-half lines fade as f03/3 and f04/4 appear.
+
+    The three highest-power rows also carry a large, noisy background distortion.
+    """
+    xs = np.round(np.arange(7.3, 8.0 + 1e-9, 0.005), 6)
+    rng = np.random.default_rng(seed)
+    rows = []
+    for power in POWERS:
+        row = rng.normal(0.0, 0.04, xs.size)
+        if power <= -25:
+            row += sign * _dip(xs, F01_GHZ, 1.0)
+        if -45 <= power <= -25:
+            row += sign * _dip(xs, MULTIPHOTON_F02_HALF_GHZ, 0.8)
+        if power >= -20:
+            row += sign * _dip(xs, F03_THIRD_GHZ, 1.2)
+            row += sign * _dip(xs, F04_QUARTER_GHZ, 1.2)
+        if power >= -15:
+            row += 1.2 * np.sin(2 * np.pi * (xs - 7.3) / 0.23) + rng.normal(0.0, 0.5, xs.size)
+        rows.append(np.angle(np.exp(1j * (row + rng.uniform(-np.pi, np.pi)))))
+    return xs, _qubex_median_wrap(np.asarray(rows))
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_faded_f01_and_two_photon_line_win_over_high_power_multiphoton_lines(
+    sign: float, seed: int
+) -> None:
+    xs, zs = _multiphoton_scan(sign, seed)
+
+    result = estimate_qubit_frequency(xs.tolist(), POWERS.tolist(), zs.tolist())
+
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(F01_GHZ, abs=0.006)
+    assert result.f01.repr_db == pytest.approx(-60.0)
+    assert result.f12 is not None
+    assert result.f12.frequency == pytest.approx(MULTIPHOTON_F02_HALF_GHZ, abs=0.006)
+    assert result.anharmonicity == pytest.approx(2 * (result.f12.frequency - result.f01.frequency))
+    assert result.anharmonicity == pytest.approx(ALPHA_GHZ, abs=0.015)
+
+
+def _quiet_phase(seed: int, n_cols: int = 120) -> tuple[list[float], npt.NDArray[np.float64]]:
+    xs = np.round(np.linspace(7.5, 8.1, n_cols), 6).tolist()
+    zs = np.random.default_rng(seed).normal(0.0, 0.02, (POWERS.size, n_cols))
+    return xs, zs
+
+
+def _add_noise_specks(zs: npt.NDArray[np.float64]) -> None:
+    zs[0, 10:16] = 1.5
+    zs[1:3, 30:34] = -1.5
+    zs[0:5, 90] = 1.5
+
+
+def test_low_power_noise_specks_do_not_hijack_f01() -> None:
+    xs, zs = _quiet_phase(seed=5)
+    _add_noise_specks(zs)
+    zs[3:, 60:62] = 1.0
+
+    result = estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist())
+
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(xs[60], abs=0.006)
+    assert result.f01.repr_db == pytest.approx(-45.0)
+
+
+def test_low_power_noise_specks_alone_do_not_produce_f01() -> None:
+    xs, zs = _quiet_phase(seed=6)
+    _add_noise_specks(zs)
+
+    result = estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist())
+
+    assert result.f01 is None
+    assert result.f12 is None
+
+
+def test_detached_region_must_span_f01_height_min_on_its_own() -> None:
+    xs, zs = _quiet_phase(seed=7)
+    f01_col, short_col = 80, 40
+    # Detached line covering -60..-45 dB: a 20 dB span that clears f12_height_min only.
+    zs[0:4, short_col : short_col + 2] = 1.0
+    zs[4:, f01_col : f01_col + 2] = 1.0
+    config = EstimateQubitFrequencyConfig(
+        f01_height_min=30.0, f12_height_min=10.0, f12_distance_max=0.5
+    )
+
+    result = estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist(), config)
+
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(xs[f01_col], abs=0.006)
+    assert result.f01.repr_db == pytest.approx(-40.0)
+    assert result.f12 is not None
+    assert result.f12.frequency == pytest.approx(xs[short_col], abs=0.006)
+
+    zs[4:, f01_col : f01_col + 2] = 0.0
+    assert estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist(), config).f01 is None
+
+
+def test_noiseless_phase_rows_standardize_without_division_by_zero() -> None:
+    xs = np.round(np.linspace(7.5, 8.1, 40), 6).tolist()
+    zs = np.zeros((POWERS.size, 40))
+    zs[2:, 20:22] = 1.0
+
+    with np.errstate(all="raise"):
+        standardized = QubitResponse.standardize(zs)
+        result = estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist())
+
+    assert np.all(np.isfinite(standardized))
+    np.testing.assert_array_equal(standardized[:2], 0.0)
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(xs[20], abs=0.016)
+    assert result.f01.repr_db == pytest.approx(-50.0)
+    # Two 1.0 rad columns over levers 50..5 dB in 5 dB steps.
+    assert result.f01.moment == pytest.approx(2 * 275.0 * 5.0)
+    assert result.f01.quality_level == 2
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_narrow_window_with_delayed_onset_still_detects_f01(seed: int) -> None:
+    xs, zs = _power_broadened_scan(0.6, seed, onset_db=-45.0)
+
+    result = estimate_qubit_frequency(xs.tolist(), POWERS.tolist(), zs.tolist())
+
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(F01_GHZ, abs=0.01)
+    assert result.f01.repr_db == pytest.approx(-45.0)
+
+
+def _stacked_regions_phase() -> tuple[list[float], npt.NDArray[np.float64]]:
+    """Return a noiseless scan with a 20 dB region stacked above a 35 dB one in one column pair."""
+    xs = np.round(np.linspace(7.5, 8.1, 120), 6).tolist()
+    zs = np.zeros((POWERS.size, 120))
+    zs[0:4, 80:82] = 1.0
+    zs[5:, 80:82] = 1.0
+    return xs, zs
+
+
+def test_short_region_above_a_valid_f01_region_does_not_mask_it() -> None:
+    xs, zs = _stacked_regions_phase()
+    config = EstimateQubitFrequencyConfig(f01_height_min=30.0, f12_height_min=10.0)
+
+    result = estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist(), config)
+
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(xs[80])
+    assert result.f01.idx_y == 5
+    assert result.f01.repr_db == pytest.approx(-35.0)
+    # Two 1.0 rad columns over levers 35..5 dB in 5 dB steps.
+    assert result.f01.moment == pytest.approx(2 * 140.0 * 5.0)
+    assert result.f01.quality_level == 1
+
+
+def test_short_region_above_a_valid_f12_region_does_not_mask_it() -> None:
+    xs, zs = _stacked_regions_phase()
+    # Full-height and stronger, so it wins the f01 tie-break against the short region.
+    zs[:, 110:112] = 1.5
+    config = EstimateQubitFrequencyConfig(f01_height_min=10.0, f12_height_min=30.0)
+
+    result = estimate_qubit_frequency(xs, POWERS.tolist(), zs.tolist(), config)
+
+    assert result.f01 is not None
+    assert result.f01.frequency == pytest.approx(xs[110])
+    assert result.f12 is not None
+    assert result.f12.frequency == pytest.approx(xs[80])
+    assert result.f12.idx_y == 5
