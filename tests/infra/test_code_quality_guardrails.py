@@ -83,7 +83,6 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "src/qdash/dbmodel/migration.py": 2489,
     "src/qdash/repository/protocols.py": 1227,
     "src/qdash/repository/provenance.py": 1190,
-    "src/qdash/workflow/calibtasks/qubex/base.py": 1089,
     "src/qdash/workflow/engine/backend/fake_qubex/measurement.py": 1024,
     "src/qdash/workflow/engine/backend/fake_qubex/simulation.py": 1116,
     "src/qdash/workflow/engine/backend/fake_qubex/two_qubit.py": 1112,
