@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.datamodel.task import CalibDataModel, ParameterModel, TaskStatusModel
+from qdash.datamodel.task import CalibDataModel, ParameterModel, TaskResultModel, TaskStatusModel
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
@@ -51,6 +51,7 @@ def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
 
     executed_context = SimpleNamespace(
         calib_data=CalibDataModel(qubit={}, coupling={}),
+        task_result=TaskResultModel(),
         get_task=get_task,
         state=SimpleNamespace(
             get_output_parameter_by_task_name=get_output_parameter_by_task_name,
@@ -101,6 +102,7 @@ def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> 
     measured_output = {"qubit_frequency": {"value": 5.1}}
     executed_context = SimpleNamespace(
         calib_data=CalibDataModel(qubit={"0": measured}, coupling={}),
+        task_result=TaskResultModel(),
         get_task=lambda **_kwargs: task,
         state=SimpleNamespace(
             get_output_parameter_by_task_name=lambda *_args, **_kwargs: measured_output.copy()
@@ -148,6 +150,7 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
             SimpleNamespace(
                 state=child_state,
                 calib_data=child_state.calib_data,
+                task_result=child_state.task_result,
                 get_task=lambda **_kwargs: child_state.get_task(task_name, "qubit", "0"),
             ),
         )

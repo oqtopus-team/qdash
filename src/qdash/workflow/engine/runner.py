@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from prefect import get_run_logger
 
+from qdash.common.mux_mapping import canonical_qid
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.engine.backend.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -535,9 +536,15 @@ class ExecutionRunner:
         if upstream_id is not None:
             exec_context.set_upstream_task_id(upstream_id)
         else:
-            last_ids = [self._last_executed_task_id_by_qid.get(qid, "") for qid in qids]
-            exec_context.set_upstream_task_id(
-                next((task_id for task_id in last_ids if task_id), "")
+            # Every qubit or coupling run, including MUX-distributed siblings that
+            # are not in ``qids``, chains to its own previous run. Global and
+            # system tasks have no per-qid identity and keep the first target's.
+            last_ids = [
+                self._last_executed_task_id_by_qid.get(canonical_qid(qid), "") for qid in qids
+            ]
+            exec_context.set_upstream_task_ids_by_qid(
+                self._last_executed_task_id_by_qid,
+                fallback_task_id=next((task_id for task_id in last_ids if task_id), ""),
             )
 
         return exec_context
@@ -604,6 +611,7 @@ class ExecutionRunner:
         _, result = self._track_and_extract(
             executed_context, task_name, task_type, qid, update_calibration_parameters
         )
+        self._track_distributed_runs(executed_context, task_name, task_type, [qid])
         return result
 
     def _merge_and_extract_batch_results(
@@ -636,6 +644,7 @@ class ExecutionRunner:
                     result["message"] = executed_task.message
             results[qid] = result
 
+        self._track_distributed_runs(executed_context, task_name, task_type, qids)
         return results
 
     def _merge_calib_data(
@@ -663,13 +672,39 @@ class ExecutionRunner:
         executed_task = executed_context.get_task(task_name=task_name, task_type=task_type, qid=qid)
         if update_calibration_parameters and executed_task.status.value == "completed":
             self._reconcile_published_parameters(executed_context, task_name, task_type, qid)
-        self._last_executed_task_id_by_qid[qid] = executed_task.task_id
+        # Keyed by canonical_qid so "Q01", "1" and MUX-distributed "1" share one
+        # history; coupling IDs such as "0-1" are left unchanged by it.
+        self._last_executed_task_id_by_qid[canonical_qid(qid)] = executed_task.task_id
 
         result = executed_context.state.get_output_parameter_by_task_name(
             task_name, task_type=task_type, qid=qid
         )
         result["task_id"] = executed_task.task_id
         return executed_task, dict(result)
+
+    def _track_distributed_runs(
+        self,
+        executed_context: TaskContext,
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+    ) -> None:
+        """Track runs a MUX-level task fanned out to qubits other than ``qids``.
+
+        The execution context is fresh per call, so a run of ``task_name`` on
+        another qubit came from this call's MUX distribution. Tracking it lets
+        that qubit's next task chain to its own run, not the representative's.
+        """
+        if task_type != TaskTypes.QUBIT:
+            return
+        targets = {canonical_qid(qid) for qid in qids}
+        for qid, tasks in executed_context.task_result.qubit_tasks.items():
+            key = canonical_qid(qid)
+            if key in targets:
+                continue
+            for task in tasks:
+                if task.name == task_name:
+                    self._last_executed_task_id_by_qid[key] = task.task_id
 
     def _reconcile_published_parameters(
         self, executed_context: TaskContext, task_name: str, task_type: str, qid: str
