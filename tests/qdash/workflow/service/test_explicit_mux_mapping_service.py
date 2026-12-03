@@ -17,7 +17,7 @@ from qdash.workflow.service._internal.scheduling_tasks import (
 from qdash.workflow.service.targets import AllMuxTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3", "30", "7"]}
 
@@ -139,11 +139,11 @@ def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
 
 
 def _session() -> ExecutionRuntime:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     return ExecutionRuntime(
-        SessionSettings(
+        RuntimeSettings(
             username="alice",
             chip_id="chip-x",
             project_id="project-1",

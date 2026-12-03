@@ -11,13 +11,13 @@ from qdash.workflow.engine.execution.service import ExecutionService
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
-    from qdash.workflow.service._internal.settings import SessionSettings
+    from qdash.workflow.service._internal.settings import RuntimeSettings
 
 logger = logging.getLogger(__name__)
 
 
 def build_calib_config(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     *,
     qids: list[str],
     execution_id: str,
@@ -56,7 +56,7 @@ def build_calib_config(
     return config
 
 
-def build_snapshot_loader(settings: SessionSettings) -> SnapshotParameterLoader | None:
+def build_snapshot_loader(settings: RuntimeSettings) -> SnapshotParameterLoader | None:
     """The parameter loader of a snapshot re-execution, or ``None`` for a normal run."""
     snapshot = settings.snapshot
     if not snapshot.active:
@@ -78,7 +78,7 @@ def build_snapshot_loader(settings: SessionSettings) -> SnapshotParameterLoader 
 
 
 def create_transform_service(
-    settings: SessionSettings, *, execution_id: str, note: dict[str, Any]
+    settings: RuntimeSettings, *, execution_id: str, note: dict[str, Any]
 ) -> ExecutionService:
     """An unsaved, history-only Execution for a transform step: no backend or tasks."""
     from qdash.workflow.paths import get_path_resolver

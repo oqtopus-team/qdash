@@ -25,7 +25,7 @@ from tests.qdash.workflow.calibration_session_fake import install_fake_session
 
 if TYPE_CHECKING:
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 # Names used before the rename; they are no longer accepted anywhere.
 REMOVED = ["synchronized", "scheduled", "serial"]

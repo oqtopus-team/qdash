@@ -233,13 +233,13 @@ class _RecordingStageSession:
     def worker_spec(self) -> Any:
         from qdash.common.mux_mapping import MuxMappingSnapshot
         from qdash.workflow.service._internal.settings import (
-            SessionSettings,
+            RuntimeSettings,
             WorkerLease,
             WorkerSpec,
         )
 
         return WorkerSpec(
-            settings=SessionSettings(
+            settings=RuntimeSettings(
                 username=USERNAME, chip_id=CHIP_ID, project_id=PROJECT_ID, backend_name="fake"
             ).for_worker(),
             lease=WorkerLease(execution_id=self.execution_id),

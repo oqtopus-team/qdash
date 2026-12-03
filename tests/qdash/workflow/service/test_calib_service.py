@@ -206,9 +206,9 @@ def test_deployment_policy_defaults_to_enabled_on_main(monkeypatch) -> None:
 
 
 def test_raw_session_settings_never_sync_github() -> None:
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="alice", chip_id="chip-1", project_id="project-1", backend_name="qubex"
     )
 
