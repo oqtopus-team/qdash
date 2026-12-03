@@ -18,7 +18,7 @@ from qdash.api.services.agent_intervention import (
 )
 from qdash.api.services.agent_intervention import forum as intervention_forum
 from qdash.api.services.agent_intervention.forum import MAX_CONTENT_CHARS
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.api.services.forum import ForumService
 from qdash.client.services.models import (
     AgentInterventionForumThreadResponse as ClientForumThread,

@@ -737,7 +737,7 @@ def _close_directly(session_id: str, *, acknowledge: bool = False):
 
 def _create_agent_directly(session_id: str):
     from qdash.api.schemas.agent_session import CreateAgentSessionRequest
-    from qdash.api.services.agent_session_service import AgentSessionService
+    from qdash.api.services.agent_session import AgentSessionService
 
     return AgentSessionService().create_session(
         project_id="lab-a",
@@ -1322,7 +1322,7 @@ class TestAgentAdmission:
         session_id = _create_session(test_client)
         with (
             patch(
-                "qdash.api.services.agent_session_service.admit_calibration_child",
+                "qdash.api.services.agent_session.lifecycle.admit_calibration_child",
                 side_effect=RuntimeError("crash after finalize"),
             ),
             pytest.raises(RuntimeError),

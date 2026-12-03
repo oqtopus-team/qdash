@@ -26,8 +26,7 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService, records
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionType,
@@ -1809,7 +1808,7 @@ def _untimed_verdicts(monkeypatch: pytest.MonkeyPatch, key: str, verdicts: dict[
     The stored model requires ``updated_at``, so a verdict without a provable time is built
     without validation, as a lenient read of an old document would return it.
     """
-    original = AgentSessionService._evaluations_of
+    original = records.evaluations_of
 
     def read(action: Any) -> list[EvaluationDocument]:
         return [
@@ -1817,7 +1816,7 @@ def _untimed_verdicts(monkeypatch: pytest.MonkeyPatch, key: str, verdicts: dict[
             for item in original(action)
         ]
 
-    monkeypatch.setattr(AgentSessionService, "_evaluations_of", staticmethod(read))
+    monkeypatch.setattr(records, "evaluations_of", read)
 
 
 def _verdict(updated_at: Any) -> EvaluationVerdictModel:

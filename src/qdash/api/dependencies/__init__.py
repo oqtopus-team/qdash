@@ -29,8 +29,7 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionService,
 )
 from qdash.api.services.agent_investigation_service import AgentInvestigationService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.calibration_service import CalibrationService
 from qdash.api.services.chip import ChipConfigScaffolder, ChipService
