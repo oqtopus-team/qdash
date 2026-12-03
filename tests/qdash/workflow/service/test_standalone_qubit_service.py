@@ -85,7 +85,7 @@ def test_worker_spec_rejects_owner_mapping_failure_before_worker_creation() -> N
     session.execution_id = "owner-execution"
     with (
         patch(
-            "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
             side_effect=[MuxMappingError("Topology unavailable"), _no_mux_mapping()],
         ) as resolve_mapping,
         patch("qdash.workflow.service._internal.session.WorkerSpec") as worker_spec,
@@ -105,7 +105,7 @@ def test_owner_mapping_failure_is_final_for_late_worker_specs() -> None:
     session.execution_id = "owner-execution"
     with (
         patch(
-            "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
             side_effect=[MuxMappingError("Topology unavailable"), _mapping()],
         ) as resolve_mapping,
         patch("qdash.workflow.service._internal.session.WorkerSpec") as worker_spec,
@@ -127,7 +127,7 @@ def test_worker_spec_pins_the_owner_mapping() -> None:
     session = _session(_mapping())
     session.execution_id = "owner-execution"
     with patch(
-        "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+        "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
         side_effect=AssertionError("the owner's mapping is already resolved"),
     ):
         spec = session.worker_spec()

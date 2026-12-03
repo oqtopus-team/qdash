@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
 
+    from qdash.common.execution_resources import ExecutionResourceScope
+    from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.repository import MongoExecutionRepository
     from qdash.repository.protocols import (
@@ -54,19 +56,7 @@ if TYPE_CHECKING:
 
 from prefect import get_run_logger
 
-from qdash.common.execution_resources import (
-    ExecutionResourceScope,
-    merge_resource_scopes,
-    resolve_execution_resource_scope,
-    scope_contains,
-)
-from qdash.common.mux_mapping import (
-    MuxMapping,
-    MuxMappingError,
-    MuxMappingSnapshot,
-    check_qubex_mux_mapping,
-    resolve_chip_mux_mapping,
-)
+from qdash.common.mux_mapping import MuxMappingSnapshot
 from qdash.common.utils.datetime import now
 from qdash.datamodel.step_record import (
     NOTE_STEP_KEY,
@@ -93,17 +83,18 @@ from qdash.workflow.service._internal.runtime.publication import (
     push_to_github_if_configured,
     sync_backend_params_before_push,
 )
+from qdash.workflow.service._internal.runtime.reservation import RuntimeReservation
 from qdash.workflow.service._internal.runtime.task_finalization import (
     finalize_stale_running_tasks,
     finalize_tasks_on_cancel,
 )
+from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
 from qdash.workflow.service._internal.settings import (
     ReservationScope,
     SessionSettings,
     WorkerLease,
     WorkerSpec,
 )
-from qdash.workflow.service.execution_id import generate_execution_id
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 logger = logging.getLogger(__name__)
@@ -191,9 +182,19 @@ class ExecutionRuntime:
         self.settings = settings
         self.role = SessionRole.WORKER if lease is not None else SessionRole.OWNER
         repositories = repositories or SessionRepositories()
-        self._lock_repo = repositories.lock_repo
-        self._counter_repo = repositories.counter_repo
-        self._execution_repo = repositories.execution_repo
+        self._reservation = RuntimeReservation(
+            lock_repo=repositories.lock_repo,
+            counter_repo=repositories.counter_repo,
+            execution_repo=repositories.execution_repo,
+            borrowed_scope=(
+                lease.reservation.to_scope()
+                if lease is not None and lease.reservation is not None
+                else None
+            ),
+        )
+        self._topology = RuntimeTopology(
+            project_id=settings.project_id, chip_id=settings.chip_id, mux_mapping=mux_mapping
+        )
 
         self.qids: list[str] | None = None
         self.execution_id: str | None = lease.execution_id if lease is not None else None
@@ -201,15 +202,7 @@ class ExecutionRuntime:
         # Executions it opened, oldest first; read by CalibrationSession.run's result.
         self.run_identity: dict[str, str] = {}
         self.run_execution_ids: list[str] = []
-        self._reserved_scope: ExecutionResourceScope | None = (
-            lease.reservation.to_scope()
-            if lease is not None and lease.reservation is not None
-            else None
-        )
-        self._lock_acquired = False
-        self._lock_execution_id: str | None = None
         self._initialized = False
-        self._pipeline_active = False
         # The open Execution of a transform step, which has no orchestrator.
         self._transform_service: ExecutionService | None = None
         # Version of the plan being run, recorded on each task's invocation.
@@ -217,10 +210,6 @@ class ExecutionRuntime:
         self._configuration_mode = settings.configuration_mode
         self._orchestrator: CalibOrchestrator | None = None
         self.github_integration: GitHubIntegration | None = None
-        self._mux_mapping: MuxMapping | None = mux_mapping
-        # A failed resolution is final for the session, so a later caller
-        # (such as worker_spec) cannot pick up a topology edited since.
-        self._mux_mapping_error: MuxMappingError | None = None
 
     # -- Settings views ------------------------------------------------------
 
@@ -274,6 +263,8 @@ class ExecutionRuntime:
     def github_push_config(self) -> GitHubPushConfig:
         return self.settings.github.push
 
+    # -- MUX topology and target admission (see :mod:`.runtime.topology`) ------
+
     @property
     def mux_mapping(self) -> MuxMapping:
         """MUX membership from the chip topology, resolved once per session.
@@ -288,44 +279,39 @@ class ExecutionRuntime:
         Raises:
             MuxMappingError: If the chip's configured topology cannot be used.
         """
-        if self._mux_mapping is None:
-            if self._mux_mapping_error is not None:
-                raise self._mux_mapping_error
-            try:
-                self._mux_mapping = resolve_chip_mux_mapping(self.project_id, self.chip_id)
-            except MuxMappingError as exc:
-                self._mux_mapping_error = exc
-                raise
-        return self._mux_mapping
+        return self._topology.mux_mapping
+
+    @property
+    def _mux_mapping(self) -> MuxMapping | None:
+        return self._topology.resolved
+
+    @_mux_mapping.setter
+    def _mux_mapping(self, value: MuxMapping | None) -> None:
+        self._topology.resolved = value
 
     def _qubex_mux_mapping(self) -> MuxMapping:
-        """:attr:`mux_mapping`, checked against the layout Qubex drives.
-
-        This is the same mapping the schedulers and execution locks use, so
-        the backend checks exactly the membership QDash schedules.
-
-        Raises:
-            MuxMappingError: If the mapping cannot be resolved, or Qubex would
-                drive different MUXes or slots than QDash schedules.
-        """
-        mapping = self.mux_mapping
-        check_qubex_mux_mapping(mapping)
-        return mapping
+        """:attr:`mux_mapping`, checked against the layout Qubex drives."""
+        return self._topology.qubex_mux_mapping()
 
     def _usable_mux_mapping(self) -> MuxMapping | None:
         """:attr:`mux_mapping`, or ``None`` when the chip topology is unusable."""
-        try:
-            return self.mux_mapping
-        except MuxMappingError:
-            return None
+        return self._topology.usable_mux_mapping()
 
     def resource_scope(self, parameters: dict[str, Any]) -> ExecutionResourceScope:
         """Hardware scope of ``parameters``; the whole chip if the MUX mapping is unusable."""
-        try:
-            mapping = self.mux_mapping
-        except MuxMappingError:
-            return ExecutionResourceScope(self.chip_id.strip(), exclusive=True)
-        return resolve_execution_resource_scope(self.chip_id, parameters, mux_mapping=mapping)
+        return self._topology.resource_scope(parameters)
+
+    def _reject_unknown_targets(self, task_name: str, targets: list[str]) -> None:
+        """Refuse targets a bounded chip topology does not define."""
+        self._topology.reject_unknown_targets(task_name, targets, self.backend_name)
+
+    def _reject_unknown_mux_ids(self, task_name: str, mux_ids: Any) -> None:
+        """Refuse a MUX selection outside the chip topology."""
+        self._topology.reject_unknown_mux_ids(task_name, mux_ids)
+
+    def _reject_mux_task_on_standalone(self, task_name: str, qids: list[str]) -> None:
+        """Refuse a MUX-level task on qubits the chip topology lists in no MUX."""
+        self._topology.reject_mux_task_on_standalone(task_name, qids, self.backend_name)
 
     def worker_spec(self) -> WorkerSpec:
         """What isolated workers of the current Execution inherit; the only such builder."""
@@ -348,49 +334,58 @@ class ExecutionRuntime:
             ),
         )
 
-    # -- Reservation and Execution identity ----------------------------------
+    # -- Reservation and Execution identity (see :mod:`.runtime.reservation`) --
+
+    @property
+    def _lock_repo(self) -> ExecutionLockRepository | None:
+        return self._reservation.lock_repo
+
+    @_lock_repo.setter
+    def _lock_repo(self, value: ExecutionLockRepository | None) -> None:
+        self._reservation.lock_repo = value
+
+    @property
+    def _reserved_scope(self) -> ExecutionResourceScope | None:
+        return self._reservation.reserved_scope
+
+    @_reserved_scope.setter
+    def _reserved_scope(self, value: ExecutionResourceScope | None) -> None:
+        self._reservation.reserved_scope = value
+
+    @property
+    def _lock_acquired(self) -> bool:
+        return self._reservation.lock_acquired
+
+    @_lock_acquired.setter
+    def _lock_acquired(self, value: bool) -> None:
+        self._reservation.lock_acquired = value
+
+    @property
+    def _lock_execution_id(self) -> str | None:
+        return self._reservation.lock_execution_id
+
+    @_lock_execution_id.setter
+    def _lock_execution_id(self, value: str | None) -> None:
+        self._reservation.lock_execution_id = value
+
+    @property
+    def _pipeline_active(self) -> bool:
+        return self._reservation.pipeline_active
+
+    @_pipeline_active.setter
+    def _pipeline_active(self, value: bool) -> None:
+        self._reservation.pipeline_active = value
 
     def _ensure_execution_id(self) -> str:
         """Adopt the API reservation or mint a history ID, retaining the lock owner."""
-        flow_run_id = read_flow_run_id_from_context()
-        claimed_execution_id: str | None = None
-        supplied_execution_id = self.execution_id is not None
-        if self.execution_id is None:
-            # Owners adopt the API's pre-created execution: minting another ID
-            # would collide with the lock the API pre-acquired for it. Workers
-            # always arrive with their owner's execution_id and never claim.
-            if flow_run_id is not None and not self.is_worker:
-                if self._execution_repo is None:
-                    from qdash.repository import MongoExecutionRepository
-
-                    self._execution_repo = MongoExecutionRepository()
-                claimed_execution_id = self._execution_repo.claim_scheduled_execution(
-                    project_id=self.project_id, flow_run_id=flow_run_id
-                )
-                if claimed_execution_id is not None:
-                    logger.info(
-                        "Adopted pre-created execution_id=%s for flow_run_id=%s",
-                        claimed_execution_id,
-                        flow_run_id,
-                    )
-
-            self.execution_id = claimed_execution_id or generate_execution_id(
-                self.username,
-                self.chip_id,
-                project_id=self.project_id,
-                counter_repo=self._counter_repo,
-            )
-
-        if self._lock_execution_id is None:
-            self._lock_execution_id = (
-                f"flow:{flow_run_id}"
-                if self._pipeline_active
-                and flow_run_id is not None
-                and flow_run_id != ""
-                and claimed_execution_id is None
-                and not supplied_execution_id
-                else self.execution_id
-            )
+        self.execution_id = self._reservation.ensure_execution_id(
+            self.execution_id,
+            flow_run_id=read_flow_run_id_from_context(),
+            may_claim=not self.is_worker,
+            project_id=self.project_id,
+            chip_id=self.chip_id,
+            username=self.username,
+        )
         return self.execution_id
 
     def _acquire_resource_scope(self, scope: ExecutionResourceScope) -> None:
@@ -398,32 +393,15 @@ class ExecutionRuntime:
         if self.is_worker:
             return
         self._ensure_execution_id()
-        if self._lock_repo is None:
-            from qdash.repository import MongoExecutionLockRepository
-
-            self._lock_repo = MongoExecutionLockRepository()
-        if self._reserved_scope is not None:
-            scope = merge_resource_scopes(self._reserved_scope, scope)
-        if not self._lock_repo.try_lock(
-            project_id=self.project_id,
-            execution_id=self._lock_execution_id,
-            chip_id=scope.chip_id,
-            resources=scope.resources,
-            exclusive=scope.exclusive,
-        ):
-            raise RuntimeError("Calibration is already running. Cannot start a new session.")
-        self._reserved_scope = scope
-        self._lock_acquired = True
+        self._reservation.acquire(scope, project_id=self.project_id)
 
     def _validate_resource_scope(self, parameters: dict[str, Any]) -> None:
         """Reject operations beyond the plan, including operations in borrowed workers."""
-        if self._reserved_scope is None:
-            return
-        if parameters.get("qids") == []:
-            return
-        requested = self.resource_scope(parameters)
-        if not scope_contains(self._reserved_scope, requested):
-            raise RuntimeError("Requested hardware is outside the workflow's reserved resources")
+        self._reservation.validate(parameters, self.resource_scope)
+
+    def _release_lock_if_acquired(self) -> None:
+        """Release the execution lock if it was acquired by this session."""
+        self._reservation.release_if_acquired(project_id=self.project_id)
 
     def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
         """Create this session's Execution state and backend for ``qids``.
@@ -518,13 +496,7 @@ class ExecutionRuntime:
 
             self._initialized = True
         except BaseException:
-            if self._lock_acquired and self._lock_repo is not None and not self._pipeline_active:
-                self._lock_repo.unlock(
-                    project_id=self.project_id,
-                    execution_id=self._lock_execution_id,
-                )
-                self._lock_acquired = False
-                self._lock_execution_id = None
+            self._release_lock_if_acquired()
             raise
 
     def _execution_note(self, flow_run_id: str | None) -> dict[str, Any]:
@@ -688,63 +660,6 @@ class ExecutionRuntime:
             upstream_id,
             invocation=_with_settings(invocation, effective_settings),
         )
-
-    def _reject_unknown_targets(self, task_name: str, targets: list[str]) -> None:
-        """Refuse qubit or coupling targets that a bounded chip topology does not define.
-
-        A whole-chip reservation covers any qubit ID, so membership is checked
-        here before any hardware work. System and global tasks address no qubit
-        and may pass a placeholder target. Legacy chips without a topology keep
-        the unbounded ``qid // 4`` convention and are not checked.
-        """
-        from qdash.workflow.calibtasks.base import BaseTask
-
-        task_class = BaseTask.registry.get(self.backend_name, {}).get(task_name)
-        if getattr(task_class, "task_type", None) in ("system", "global"):
-            return
-        mapping = self.mux_mapping
-        if mapping.unbounded:
-            return
-        unknown = [
-            str(target)
-            for target in targets
-            if not all(mapping.is_known(part.strip()) for part in str(target).split("-"))
-        ]
-        if unknown:
-            raise MuxMappingError(
-                f"{task_name} targets {unknown} are not defined in the chip topology"
-            )
-
-    def _reject_unknown_mux_ids(self, task_name: str, mux_ids: Any) -> None:
-        """Refuse a MUX selection outside the chip topology before it reaches hardware.
-
-        ``None`` or an empty list keeps the task's own default selection, which
-        reserves the whole chip. Any other value must list MUX IDs of the
-        session's mapping; a whole-chip reservation alone does not stop an
-        undefined MUX from being configured.
-        """
-        if mux_ids is None or mux_ids == []:
-            return
-        if not isinstance(mux_ids, list):
-            raise MuxMappingError(f"{task_name} mux_ids must be a list, got {mux_ids!r}")
-        self.mux_mapping.check_mux_ids(mux_ids)
-
-    def _reject_mux_task_on_standalone(self, task_name: str, qids: list[str]) -> None:
-        """Refuse a MUX-level task on qubits that the chip topology lists in no MUX.
-
-        A MUX task drives and fans out to a whole MUX; a standalone qubit has
-        none, and QDash must not pick an arbitrary one for it.
-        """
-        from qdash.workflow.calibtasks.active_protocols import is_mux_task
-
-        if not is_mux_task(task_name, self.backend_name):
-            return
-        standalone = [qid for qid in qids if self.mux_mapping.is_standalone(qid)]
-        if standalone:
-            raise MuxMappingError(
-                f"{task_name} is a MUX-level task and cannot run on standalone qubits "
-                f"{standalone}; they are in no MUX of the chip topology"
-            )
 
     def get_parameter(self, qid: str, param_name: str) -> Any:
         """Get a calibration parameter value for a qubit.
@@ -1030,18 +945,6 @@ class ExecutionRuntime:
         """Push results to GitHub if configured."""
         return push_to_github_if_configured(self._publication_context(), logger, push_to_github)
 
-    def _release_lock_if_acquired(self) -> None:
-        """Release the execution lock if it was acquired by this session."""
-        if getattr(self, "_pipeline_active", False):
-            return
-        if self._lock_acquired and self._lock_repo is not None:
-            self._lock_repo.unlock(
-                project_id=self.project_id,
-                execution_id=self._lock_execution_id,
-            )
-            self._lock_acquired = False
-            self._lock_execution_id = None
-
     def fail_calibration(self, error_message: str = "") -> None:
         """Mark the calibration as failed and cleanup.
 
@@ -1310,10 +1213,10 @@ class ExecutionRuntime:
 
         try:
             # An unusable configured topology stops here: no hardware from a guess.
-            mux_mapping = self.mux_mapping
-            if self.backend_name == "qubex":
-                # Reject a layout Qubex cannot drive before reserving hardware.
-                check_qubex_mux_mapping(mux_mapping)
+            # A qubex layout Qubex cannot drive is rejected before reserving hardware.
+            mux_mapping = (
+                self._qubex_mux_mapping() if self.backend_name == "qubex" else self.mux_mapping
+            )
             qids = targets.to_qids(self.chip_id, mux_mapping=mux_mapping)
             # Validate pipeline dependencies, step ids and filter references
             pipeline = StepSequence(steps)

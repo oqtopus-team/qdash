@@ -157,7 +157,7 @@ def test_calib_session_scope_claims_chip_when_topology_is_unusable() -> None:
     session = _session()
 
     with patch(
-        "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+        "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
         side_effect=MuxMappingError("Topology 'gone' not found"),
     ):
         assert session.resource_scope({"qid": "0"}).exclusive
@@ -171,11 +171,11 @@ def test_calib_session_scope_uses_the_resolved_mapping() -> None:
 
     with (
         patch(
-            "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
             return_value=mapping,
         ) as resolve,
         patch(
-            "qdash.workflow.service._internal.session.resolve_execution_resource_scope",
+            "qdash.workflow.service._internal.runtime.topology.resolve_execution_resource_scope",
             return_value=ExecutionResourceScope("chip-x", ("mux:9",)),
         ) as scope,
     ):

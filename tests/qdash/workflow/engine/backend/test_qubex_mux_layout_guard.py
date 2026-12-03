@@ -393,6 +393,7 @@ def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
 # ------------------------------------------------------------- ExecutionRuntime
 
 SESSION = "qdash.workflow.service._internal.session"
+TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 
 def _calib_session(
@@ -411,7 +412,7 @@ def _calib_session(
         lock_repo.try_lock.return_value = True
     monkeypatch.setattr(f"{SESSION}.CalibOrchestrator", orchestrator)
     monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
-    monkeypatch.setattr(f"{SESSION}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
+    monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
     session = ExecutionRuntime(
         SessionSettings(
             username="alice",

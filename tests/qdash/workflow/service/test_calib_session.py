@@ -2152,7 +2152,7 @@ def public_run_env(pipeline_execution_env, monkeypatch):
         "qdash.repository.MongoExecutionLockRepository", lambda: pipeline_execution_env.lock
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.generate_execution_id",
+        "qdash.workflow.service._internal.runtime.reservation.generate_execution_id",
         lambda *args, **kwargs: f"exec-generated-{next(ids)}",
     )
     monkeypatch.setattr(
