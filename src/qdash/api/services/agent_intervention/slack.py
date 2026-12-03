@@ -15,7 +15,7 @@ cancelled, or expired). Its values come from QDash's records and are sent as Sla
 from __future__ import annotations
 
 from html import escape
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
 from urllib.parse import quote
 
 from slack_sdk import WebClient
@@ -61,6 +61,21 @@ SESSION_EVENT_STYLES: dict[str, tuple[str, str]] = {
 MAX_FIELD_CHARS = 200
 
 
+class SlackMarkdownText(TypedDict):
+    """A Slack Block Kit ``mrkdwn`` text object."""
+
+    type: Literal["mrkdwn"]
+    text: str
+
+
+class SlackPlainText(TypedDict):
+    """A Slack Block Kit ``plain_text`` object."""
+
+    type: Literal["plain_text"]
+    text: str
+    emoji: bool
+
+
 class SlackPoster(Protocol):
     """The part of ``slack_sdk.WebClient`` the notifier uses."""
 
@@ -75,7 +90,7 @@ def _excerpt(value: str, limit: int = MAX_QUESTION_CHARS) -> str:
     return f"{text[: limit - 3].rstrip()}..."
 
 
-def _field(label: str, value: str | None) -> dict[str, str]:
+def _field(label: str, value: str | None) -> SlackMarkdownText:
     return {"type": "mrkdwn", "text": f"*{label}:*\n{escape(value or '-', quote=False)}"}
 
 
@@ -166,7 +181,7 @@ class AgentInterventionSlackNotifier:
         )
 
 
-def _plain(label: str, value: str | None) -> dict[str, Any]:
+def _plain(label: str, value: str | None) -> SlackPlainText:
     text = _excerpt(f"{label}: {value or '-'}", MAX_FIELD_CHARS)
     return {"type": "plain_text", "text": text, "emoji": False}
 

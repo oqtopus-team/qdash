@@ -46,12 +46,13 @@ from bunnet import SortDirection
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from qdash.api.services.agent_intervention_service import (
+from qdash.api.services.agent_intervention.notifications import (
     DELIVERY_LEASE,
-    _delivery_backoff,
-    _short_error,
+    delivery_backoff,
+    short_error,
 )
-from qdash.api.services.agent_intervention_slack import REASON_LABELS
+from qdash.api.services.agent_intervention.records import intervention_collection
+from qdash.api.services.agent_intervention.slack import REASON_LABELS
 from qdash.api.services.forum_service import (
     LIVE_LABEL_FILTER,
     ForumService,
@@ -182,10 +183,6 @@ class AgentInterventionForumService:
         """Initialize with the Forum service whose category, label, and number rules apply."""
         self._forum = forum or ForumService()
 
-    @staticmethod
-    def _collection() -> Any:
-        return AgentInterventionDocument.get_motor_collection()
-
     # ------------------------------------------------------------------ delivery
 
     def ensure_thread(self, intervention_id: str) -> None:
@@ -199,7 +196,7 @@ class AgentInterventionForumService:
 
     def _ensure(self, intervention_id: str) -> None:
         timestamp = now()
-        leased = self._collection().find_one_and_update(
+        leased = intervention_collection().find_one_and_update(
             {"intervention_id": intervention_id, **self._due_filter(timestamp)},
             {
                 "$set": {
@@ -235,15 +232,15 @@ class AgentInterventionForumService:
                 attempts,
                 {
                     "forum_thread.status": AgentForumThreadStatus.PENDING.value,
-                    "forum_thread.last_error": _short_error(exc),
-                    "forum_thread.next_attempt_at": now() + _delivery_backoff(attempts),
+                    "forum_thread.last_error": short_error(exc),
+                    "forum_thread.next_attempt_at": now() + delivery_backoff(attempts),
                 },
             )
             logger.warning(
                 "Agent intervention %s: Forum thread attempt %d failed: %s",
                 intervention_id,
                 attempts,
-                _short_error(exc),
+                short_error(exc),
             )
             return
         self._finish(
@@ -285,7 +282,7 @@ class AgentInterventionForumService:
         cannot replace a newer result or release a newer lease. A thread this attempt
         inserted is not lost: the next attempt finds it by its intervention id.
         """
-        result = self._collection().update_one(
+        result = intervention_collection().update_one(
             {
                 "intervention_id": intervention_id,
                 "forum_thread.status": AgentForumThreadStatus.CREATING.value,

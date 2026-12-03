@@ -41,7 +41,7 @@ from qdash.api.schemas.agent_session import (
 )
 from qdash.api.services.agent_apply_reconciliation import settle_failed_apply_dispatch
 from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
-from qdash.api.services.agent_intervention_service import AgentInterventionService
+from qdash.api.services.agent_intervention import AgentInterventionService
 from qdash.api.services.agent_parameter_update import (
     BASELINE_METADATA_KEY,
     check_apply,
