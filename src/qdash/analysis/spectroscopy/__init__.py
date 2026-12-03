@@ -80,8 +80,10 @@ from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
     ResonatorCandidate,
     ResonatorQubitMappingResult,
     create_mapping_grid_figure,
+    detect_telegraph_columns,
     score_1d_spectroscopy_trace,
     score_mapping_grid,
+    score_mapping_grid_multi_power,
     solve_resonator_qubit_mapping,
     withheld_mapped_qids,
 )
@@ -129,6 +131,7 @@ __all__ = [
     "create_marked_figure",
     "create_qubit_frequency_window_figure",
     "create_qubit_marked_figure",
+    "detect_telegraph_columns",
     "estimate_and_mark_figure",
     "estimate_and_mark_qubit_figure",
     "estimate_local_bare_shift_boundary",
@@ -150,6 +153,7 @@ __all__ = [
     "resonator_assignment_order_from_pattern",
     "score_1d_spectroscopy_trace",
     "score_mapping_grid",
+    "score_mapping_grid_multi_power",
     "solve_resonator_qubit_mapping",
     "withheld_mapped_qids",
 ]

@@ -9,12 +9,15 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from typing_extensions import override
 
 import qdash.workflow.calibtasks.qubex as qubex_tasks
+from qdash.analysis.spectroscopy import QubitFrequencyWindowResult
 from qdash.common.config.backend import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )
@@ -37,6 +40,7 @@ STORED: dict[str, StoredReadout] = {
 # True owner of each stored resonator: the stored order is wrong for Q00 and Q01.
 TRUE_RESONATOR = {"Q00": 10.20, "Q01": 10.10, "Q02": 10.30, "Q03": 10.40}
 F01 = {"Q00": 4.0, "Q01": 4.3, "Q02": 4.6, "Q03": 5.0}
+WINDOW_KEYS = {"qubit_frequency_window_min", "qubit_frequency_window_max"}
 
 
 class FakeExperiment:
@@ -119,18 +123,18 @@ def _empty_backend() -> QubexBackend:
     )
 
 
-def test_measures_every_pair_one_at_a_time_at_high_power(monkeypatch) -> None:
+def test_measures_every_pair_one_at_a_time_at_default_powers(monkeypatch) -> None:
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
 
-    task.run(backend, "0")
+    run_result = task.run(backend, "0")
 
     assert len(exp.calls) == 16
     pairs = {(target, kwargs["readout_frequency"]) for target, kwargs in exp.calls}
     assert len(pairs) == 16
     for target, kwargs in exp.calls:
         assert isinstance(target, str)  # one qubit per call: no multiplexing
-        np.testing.assert_array_equal(kwargs["power_range"], [0.0])
+        np.testing.assert_array_equal(kwargs["power_range"], [-15.0, 0.0])
         assert np.diff(kwargs["frequency_range"]) == pytest.approx(0.02)
         assert kwargs["plot"] is False
         assert kwargs["save_image"] is False
@@ -140,6 +144,7 @@ def test_measures_every_pair_one_at_a_time_at_high_power(monkeypatch) -> None:
         stored = {values[0]: values[1] for values in STORED.values()}
         assert kwargs["readout_amplitude"] == stored[kwargs["readout_frequency"]]
     exp.calib_note.save.assert_called_once()
+    np.testing.assert_array_equal(run_result.raw_result["power_range"], [-15.0, 0.0])
 
 
 def test_postprocess_publishes_swapped_readout_parameters(monkeypatch) -> None:
@@ -155,12 +160,13 @@ def test_postprocess_publishes_swapped_readout_parameters(monkeypatch) -> None:
         published[qid] = {name: param.value for name, param in result.output_parameters.items()}
         assert all(p.execution_id == "exec-1" for p in result.output_parameters.values())
 
-    assert published["0"] == {
+    readout_keys = ("resonator_frequency", "readout_amplitude", "optimal_power")
+    assert {key: published["0"][key] for key in readout_keys} == {
         "resonator_frequency": 10.20,
         "readout_amplitude": 0.11,
         "optimal_power": -19.0,
     }
-    assert published["1"] == {
+    assert {key: published["1"][key] for key in readout_keys} == {
         "resonator_frequency": 10.10,
         "readout_amplitude": 0.10,
         "optimal_power": -20.0,
@@ -208,7 +214,9 @@ def test_candidate_without_optimal_power_publishes_frequency_and_amplitude(monke
 
     result = task.postprocess(backend, "exec-1", task.run(backend, "0"), "0")
 
-    assert set(result.output_parameters) == {"resonator_frequency", "readout_amplitude"}
+    assert (
+        set(result.output_parameters) == {"resonator_frequency", "readout_amplitude"} | WINDOW_KEYS
+    )
 
 
 def test_complex_trace_is_converted_to_phase() -> None:
@@ -291,14 +299,209 @@ def test_unloaded_qubit_is_not_measured_and_fails_postprocess(monkeypatch) -> No
     assert result.validation_error == "Resonator mapping did not measure qid=3"
 
 
-def test_positive_drive_power_is_rejected_before_measuring(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("name", "value", "match"),
+    [
+        ("drive_power", 3.0, "drive_power must be finite and at most 0 dB"),
+        ("power_range", (-10, 15, 10), "power_range must be finite and at most 0 dB"),
+        ("power_range", (0, -10, 5), "power_range must contain at least one drive power"),
+        ("window_width", 0.0, "window_width must be finite and positive"),
+    ],
+)
+def test_invalid_power_or_window_settings_fail_before_measuring(
+    monkeypatch, name: str, value: Any, match: str
+) -> None:
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
-    task.run_parameters["drive_power"].value = 3.0
+    task.run_parameters[name].value = value
 
-    with pytest.raises(ValueError, match="drive_power"):
+    with pytest.raises(ValueError, match=match):
         task.run(backend, "0")
     assert exp.calls == []
+
+
+def test_explicit_drive_power_measures_that_single_power(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["drive_power"].value = -3.0
+
+    run_result = task.run(backend, "0")
+
+    assert len(exp.calls) == 16
+    for _target, kwargs in exp.calls:
+        np.testing.assert_array_equal(kwargs["power_range"], [-3.0])
+    assert run_result.raw_result["mapping"].mapped_qids == ("0", "1", "2", "3")
+    assert task.postprocess(backend, "exec-1", run_result, "0").validation_error is None
+
+
+def test_power_range_is_measured_in_ascending_order(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["power_range"].value = (0, -30, -10)
+
+    task.run(backend, "0")
+
+    np.testing.assert_array_equal(exp.calls[0][1]["power_range"], [-20.0, -10.0, 0.0])
+
+
+def test_snapshot_without_new_parameters_replays_single_drive_power(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    del task.run_parameters["power_range"]
+    del task.run_parameters["window_width"]
+    task.run_parameters["drive_power"].value = 0.0
+
+    run_result = task.run(backend, "0")
+
+    np.testing.assert_array_equal(exp.calls[0][1]["power_range"], [0.0])
+    assert set(run_result.raw_result["windows"]) == {"0", "1", "2", "3"}
+
+
+def _published_window(outputs: dict[str, Any]) -> tuple[float, float]:
+    window_min = outputs["qubit_frequency_window_min"].value
+    window_max = outputs["qubit_frequency_window_max"].value
+    assert isinstance(window_min, float)
+    assert isinstance(window_max, float)
+    return window_min, window_max
+
+
+def test_mapped_qubits_publish_frequency_window_around_their_response(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+
+    for qid, label in zip(("0", "1", "2", "3"), F01, strict=True):
+        outputs = task.postprocess(backend, "exec-1", run_result, qid).output_parameters
+        window_min, window_max = _published_window(outputs)
+        assert window_min < F01[label] < window_max
+        assert window_max - window_min == pytest.approx(1.2, abs=0.03)
+        assert outputs["qubit_frequency_window_min"].execution_id == "exec-1"
+    shaded = [
+        shape
+        for shape in run_result.raw_result["fig"].layout.shapes
+        if shape.fillcolor == "rgba(12, 93, 165, 0.12)"
+    ]
+    assert len(shaded) == 4
+
+
+def test_window_width_sets_published_window_width(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["window_width"].value = 0.6
+
+    outputs = task.postprocess(backend, "exec-1", task.run(backend, "0"), "2").output_parameters
+
+    window_min, window_max = _published_window(outputs)
+    assert window_max - window_min == pytest.approx(0.6, abs=0.03)
+
+
+class TelegraphLowPowerExperiment(FakeExperiment):
+    """Candidate C0 (10.10 GHz) telegraphs at -15 dB; at 0 dB Q01 responds there at 5.2 GHz."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        if kwargs["readout_frequency"] != 10.10:
+            return result
+        frequencies = result["frequency_range"]
+        rows = []
+        for power in result["power_range"]:
+            phases = self._rng.normal(0.0, 0.02, frequencies.size)
+            if power < 0.0:
+                high = np.resize([True, False, True, False, False], frequencies.size)
+                phases += np.where(high, self._rng.uniform(2.0, 3.0, frequencies.size), 0.0)
+            elif target == "Q01":
+                phases += 0.5 / (1.0 + ((frequencies - 5.2) / 0.05) ** 2)
+            rows.append(phases)
+        return {**result, "data": np.vstack(rows)}
+
+
+def test_window_skips_powers_where_mapped_column_is_telegraph_noise(monkeypatch) -> None:
+    exp = TelegraphLowPowerExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+
+    mapping = run_result.raw_result["mapping"]
+    assert mapping.outcomes["1"].status == "mapped"
+    assert mapping.candidates[mapping.outcomes["1"].candidate_position].frequency == 10.10
+    window = run_result.raw_result["windows"]["1"]
+    assert window.selected_power == 0.0
+    assert set(window.row_scores) == {0.0}
+    outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    window_min, window_max = _published_window(outputs)
+    assert window_min < 5.2 < window_max
+
+
+def test_window_is_omitted_when_mapped_column_is_telegraph_at_every_power(monkeypatch) -> None:
+    exp = TelegraphLowPowerExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["drive_power"].value = 0.0
+    monkeypatch.setattr(
+        check_resonator_qubit_mapping,
+        "detect_telegraph_columns",
+        lambda _frequencies, grid: [True] * len(grid[0]),
+    )
+    run_result = task.run(backend, "0")
+
+    assert run_result.raw_result["windows"] == {}
+    result = task.postprocess(backend, "exec-1", run_result, "1")
+    assert result.validation_error is None
+    assert WINDOW_KEYS.isdisjoint(result.output_parameters)
+
+
+def test_failed_window_omits_window_outputs_but_publishes_mapping(monkeypatch) -> None:
+    failed = QubitFrequencyWindowResult(
+        window_min=None,
+        window_max=None,
+        center_frequency=None,
+        selected_power=None,
+        selected_score=0.0,
+        row_scores={},
+        reason="no significant response",
+    )
+    monkeypatch.setattr(
+        check_resonator_qubit_mapping,
+        "estimate_qubit_frequency_window",
+        lambda *_args, **_kwargs: failed,
+    )
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    assert run_result.raw_result["windows"] == {}
+    assert result.validation_error is None
+    assert set(result.output_parameters) == {
+        "resonator_frequency",
+        "readout_amplitude",
+        "optimal_power",
+    }
+
+
+def test_extract_traces_reads_every_power_row() -> None:
+    rows = np.array([[0.1, 0.2, 0.3], [1.1, 1.2, 1.3]])
+    result = {"frequency_range": [4.0, 4.02, 4.04], "data": np.exp(1j * rows)}
+
+    frequencies, phases = CheckResonatorQubitMapping._extract_traces(result, 2)
+
+    np.testing.assert_allclose(frequencies, [4.0, 4.02, 4.04])
+    np.testing.assert_allclose(phases, rows)
+
+
+def test_extract_traces_reads_1d_phases_as_one_power() -> None:
+    result = {"frequency_range": [4.0, 4.02], "phases": [0.5, -0.5]}
+
+    _frequencies, phases = CheckResonatorQubitMapping._extract_traces(result, 1)
+
+    np.testing.assert_allclose(phases, [[0.5, -0.5]])
+
+
+def test_extract_traces_rejects_unexpected_power_count() -> None:
+    result = {"frequency_range": [4.0, 4.02], "data": [[0.5, -0.5]]}
+
+    with pytest.raises(ValueError, match=r"expected \(2, 2\)"):
+        CheckResonatorQubitMapping._extract_traces(result, 2)
 
 
 def test_frequency_range_is_resolved_from_control_box_with_coarse_step(monkeypatch) -> None:
@@ -485,6 +688,7 @@ def test_mapping_onto_a_resonator_kept_by_a_failed_qubit_is_withheld(monkeypatch
     failed = task.postprocess(backend, "exec-1", run_result, "1")
 
     assert withheld.output_parameters == {}
+    assert set(run_result.raw_result["windows"]) == {"2", "3"}
     assert withheld.validation_error is not None
     assert "withheld" in withheld.validation_error
     assert "qid=1" in withheld.validation_error
