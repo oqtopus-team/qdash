@@ -30,8 +30,9 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResonatorSpectroscopyRequest,
     ReanalyzeResponse,
 )
-from qdash.api.services import reanalysis_service as module
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.reanalysis import inline_figure, resonator_assignment
+from qdash.api.services.reanalysis import service as module
+from qdash.api.services.reanalysis.service import ReanalysisService
 from qdash.common.visualization.figure_metadata import set_figure_role
 
 if TYPE_CHECKING:
@@ -334,7 +335,9 @@ def _resonator_service(
         return resonances, [], frequencies
 
     monkeypatch.setattr(module, "estimate_resonator_frequency_from_figure", fake_estimate)
-    monkeypatch.setattr(module, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0)
+    monkeypatch.setattr(
+        resonator_assignment, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0
+    )
     return service
 
 
@@ -390,7 +393,7 @@ def test_resonator_reanalysis_keeps_frequency_when_power_analysis_fails(
     def broken(*_a: Any, **_k: Any) -> float:
         raise ValueError("no correlated rows")
 
-    monkeypatch.setattr(module, "estimate_minimum_usable_power", broken)
+    monkeypatch.setattr(resonator_assignment, "estimate_minimum_usable_power", broken)
 
     response = service.reanalyze_resonator_spectroscopy(
         project_id="p",
@@ -840,7 +843,9 @@ def test_descending_inline_sweep_assigns_resonators_as_the_ascending_sweep(
         return resonances, [], xs
 
     monkeypatch.setattr(module, "estimate_resonator_frequency_from_figure", column_peaks)
-    monkeypatch.setattr(module, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0)
+    monkeypatch.setattr(
+        resonator_assignment, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0
+    )
 
     def outputs(figure: dict[str, Any]) -> dict[str, tuple[float, str]]:
         return _outputs(
@@ -1029,7 +1034,7 @@ def test_qubit_frequency_window_on_an_inline_figure(descending: bool) -> None:
 def test_frequency_window_keeps_edges_despite_float_rounding() -> None:
     fig = go.Figure(go.Heatmap(x=[7.0, 7.1, 7.2, 7.3], y=[-20.0, -10.0], z=[[0.0] * 4] * 2))
 
-    windowed = module._apply_frequency_window(fig, 0.1 + 7.0, 7.2)
+    windowed = inline_figure.apply_frequency_window(fig, 0.1 + 7.0, 7.2)
 
     assert list(windowed.data[0].x) == [7.1, 7.2]
 
@@ -1038,7 +1043,7 @@ def test_frequency_window_resets_a_fixed_x_range() -> None:
     fig = go.Figure(go.Heatmap(x=[7.0, 7.1, 7.2, 7.3], y=[-20.0, -10.0], z=[[0.0] * 4] * 2))
     fig.update_xaxes(range=[7.0, 7.3])
 
-    windowed = module._apply_frequency_window(fig, 7.1, None)
+    windowed = inline_figure.apply_frequency_window(fig, 7.1, None)
 
     assert list(windowed.layout.xaxis.range) == [7.1, 7.3]
     # The source figure is left as it was.
@@ -1084,7 +1089,9 @@ def test_resonator_frequency_window_excludes_a_spur(
     service = ReanalysisService()
     monkeypatch.setattr(service, "_load_source_doc", lambda **_: doc)
     monkeypatch.setattr(module, "estimate_resonator_frequency_from_figure", _strongest_columns)
-    monkeypatch.setattr(module, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0)
+    monkeypatch.setattr(
+        resonator_assignment, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0
+    )
 
     def reanalyze(
         *, frequency_min: float | None = None, frequency_max: float | None = None
@@ -1273,7 +1280,9 @@ def _mux_service(
     service = ReanalysisService()
     monkeypatch.setattr(service, "_load_source_doc", lambda **_: doc)
     monkeypatch.setattr(module, "estimate_resonator_frequency_from_figure", _nonzero_columns)
-    monkeypatch.setattr(module, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0)
+    monkeypatch.setattr(
+        resonator_assignment, "estimate_minimum_usable_power", lambda *_a, **_k: -60.0
+    )
     modes: list[str] = []
     original_guess = guess_sorted_slots_for_partial_mux
 
@@ -1282,7 +1291,7 @@ def _mux_service(
         modes.append(mode)
         return slots, mode
 
-    monkeypatch.setattr(module, "guess_sorted_slots_for_partial_mux", record_guess)
+    monkeypatch.setattr(resonator_assignment, "guess_sorted_slots_for_partial_mux", record_guess)
 
     def reanalyze(
         qid: str, *, frequency_min: float | None = None, frequency_max: float | None = None
@@ -1333,7 +1342,7 @@ def test_frequency_window_that_drops_a_resonance_leaves_the_mux_unassigned(
         # No qubit takes a resonance: the window may have dropped any slot's.
         assert _outputs(cropped) == {"readout_frequency": (0.0, "GHz")}, qid
         assert not any(label.startswith("Q") for label in _labels(cropped)), qid
-        assert module.WINDOWED_PARTIAL_MUX_MODE in _labels(cropped)
+        assert resonator_assignment.WINDOWED_PARTIAL_MUX_MODE in _labels(cropped)
         # The detected resonances are still marked for inspection.
         assert _stars(cropped) == 3
     assert modes == []
@@ -1374,7 +1383,7 @@ def test_frequency_window_on_a_partial_mux_leaves_it_unassigned(
 
         assert cropped.figure["data"][0]["x"] == [6.0, 6.1, 6.2]
         assert _outputs(cropped) == {"readout_frequency": (0.0, "GHz")}, qid
-        assert module.WINDOWED_PARTIAL_MUX_MODE in _labels(cropped)
+        assert resonator_assignment.WINDOWED_PARTIAL_MUX_MODE in _labels(cropped)
 
 
 @pytest.mark.parametrize("inline", [False, True])

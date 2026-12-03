@@ -17,7 +17,7 @@ from qdash.api.schemas.provenance import (
     RecalibrationRecommendationResponse,
     RecentChangesResponse,
 )
-from qdash.api.services.provenance_service import ProvenanceService
+from qdash.api.services.provenance import ProvenanceService
 
 
 class TestProvenanceService:
@@ -663,7 +663,7 @@ class TestGetDegradationTrends:
             coupling_metrics: ClassVar = {}
 
         monkeypatch.setattr(
-            "qdash.api.services.provenance_service.load_metrics_config",
+            "qdash.api.services.provenance.trends.load_metrics_config",
             _Config,
         )
 

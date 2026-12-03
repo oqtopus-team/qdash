@@ -50,8 +50,8 @@ from qdash.api.services.metrics_service import MetricsService
 from qdash.api.services.note_service import NoteService
 from qdash.api.services.notification_service import NotificationService
 from qdash.api.services.project_service import ProjectService
-from qdash.api.services.provenance_service import ProvenanceService
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.provenance import ProvenanceService
+from qdash.api.services.reanalysis import ReanalysisService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.api.services.slack_notification_service import SlackNotificationService
 from qdash.api.services.source_access_service import SourceAccessService
