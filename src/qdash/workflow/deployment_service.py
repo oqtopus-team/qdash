@@ -7,8 +7,12 @@ Compatible with Prefect 3.x.
 """
 
 import asyncio
+import importlib.util
 import os
+import sys
 import uuid as uuid_module
+from collections.abc import Generator
+from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
 from typing import Any
@@ -134,23 +138,34 @@ async def _require_flow_file(file_path: Path) -> None:
         raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
 
 
-def _load_flow_function(file_path: Path, flow_function_name: str) -> Any:
-    """Import the flow module and return its flow function, validating that it exists."""
-    import importlib.util
+@contextmanager
+def _load_flow_function(file_path: Path, flow_function_name: str) -> Generator[Any]:
+    """Import a flow file and yield its flow function while the module is in ``sys.modules``.
 
-    spec = importlib.util.spec_from_file_location("temp_module", file_path)
+    The module stays registered for the whole ``with`` block, not only during import:
+    ``dataclasses`` looks the defining module up in ``sys.modules`` while processing a class
+    under postponed annotations, and pydantic does the same to resolve forward references
+    when Prefect builds the parameter schema (without it the schema silently loses the
+    referenced models). Each load uses a unique module name so concurrent registrations
+    do not see each other's module.
+    """
+    module_name = f"qdash_deployment_flow_{uuid_module.uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(module_name, file_path)
     if spec is None or spec.loader is None:
         raise HTTPException(status_code=400, detail=f"Could not load module from {file_path}")
 
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    if not hasattr(module, flow_function_name):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Flow function '{flow_function_name}' not found in {file_path}",
-        )
-    return getattr(module, flow_function_name)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+        if not hasattr(module, flow_function_name):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Flow function '{flow_function_name}' not found in {file_path}",
+            )
+        yield getattr(module, flow_function_name)
+    finally:
+        sys.modules.pop(module_name, None)
 
 
 @app.post("/register-deployment")
@@ -188,7 +203,12 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
 
         logger.info("Using entrypoint: %s", entrypoint)
 
-        flow_obj = _load_flow_function(file_path, request.flow_function_name)
+        # Record the flow's parameter schema on the deployment, so the API can see which
+        # parameters this registered code accepts (a stored pipeline plan is only dispatched to
+        # a deployment that advertises the approved-plan contract). It is recorded, not
+        # enforced: Prefect does not validate run parameters against it, as before.
+        with _load_flow_function(file_path, request.flow_function_name) as flow_obj:
+            openapi_schema = _parameter_openapi_schema(flow_obj, deployment_name)
 
         # Preserve existing cron schedules and parameters before replacing the deployment.
         # In Prefect 3, schedules and parameters live on the deployment object, so
@@ -236,12 +256,6 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
                     e,
                 )
 
-        # Record the flow's parameter schema on the deployment, so the API can see which
-        # parameters this registered code accepts (a stored pipeline plan is only dispatched to
-        # a deployment that advertises the approved-plan contract). It is recorded, not
-        # enforced: Prefect does not validate run parameters against it, as before.
-        openapi_schema = _parameter_openapi_schema(flow_obj, deployment_name)
-
         # Register flow and create deployment using Prefect 3 client API
         logger.info("Creating deployment with work pool: %s", WORK_POOL_NAME)
         async with get_client() as client:
@@ -275,11 +289,6 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
     except FileNotFoundError as e:
         logger.exception("File not found")
         raise HTTPException(status_code=404, detail=str(e)) from e
-    except AttributeError as e:
-        logger.exception("Flow function not found")
-        raise HTTPException(
-            status_code=400, detail=f"Flow function '{request.flow_function_name}' not found"
-        ) from e
     except HTTPException:
         raise
     except Exception as e:
