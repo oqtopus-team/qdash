@@ -9,11 +9,14 @@ Tasks:
     calibrate_round_qubits_parallel: Execute the qubits of a parallel_by_round round in parallel
     execute_coupling_pair: Execute tasks for a single coupling pair
     calibrate_parallel_group: Execute coupling tasks for a parallel group
+    calibrate_qubit_batch: Execute batch-capable tasks for qubits in one session
 
 Multiprocess Parallel Execution (using Dask):
     For parallel execution with isolated sessions, use the multiprocess versions:
     - run_mux_calibrations_parallel: Run multiple MUX groups in parallel processes
     - run_qubit_calibrations_parallel: Run multiple qubits in parallel processes
+    - run_coupling_calibrations_parallel: Run multiple coupling pairs in parallel processes
+    - run_qubit_batch_calibration_isolated: Run one qubit batch in an isolated process
 
     These use DaskTaskRunner with processes=True to spawn separate Python processes,
     each with its own memory space. This avoids qubex's global state issues
@@ -27,17 +30,13 @@ from __future__ import annotations
 
 import logging
 from importlib import import_module
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from prefect import flow, get_run_logger, task
 
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls, TaskCall  # noqa: TC001
-from qdash.workflow.service._internal.call_runner import (
-    format_exception_details,
-    run_batch_calls,
-    run_target_calls,
-)
+from qdash.workflow.service._internal.call_runner import run_batch_calls, run_target_calls
 from qdash.workflow.service._internal.session import borrowed_session
 from qdash.workflow.service._internal.settings import WorkerSpec  # noqa: TC001
 from qdash.workflow.service._internal.types import (  # noqa: TC001
@@ -65,21 +64,12 @@ except Exception as exc:
     DaskTaskRunner = None
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.service._internal.session import ExecutionRuntime
 
-
-def _get_session() -> ExecutionRuntime:
-    """Get the current session from global context (internal use)."""
-    from qdash.workflow.service.session_context import get_current_session
-
-    session = get_current_session()
-    if session is None:
-        msg = "No active calibration session."
-        raise RuntimeError(msg)
-    return session
+_T = TypeVar("_T")
 
 
 def _ensure_prefect_logging() -> None:
@@ -96,24 +86,20 @@ def _ensure_prefect_logging() -> None:
         from prefect.logging.configuration import setup_logging
         from prefect.logging.handlers import APILogHandler
 
-        # First try the standard setup
         setup_logging()
 
-        # Check if APILogHandler is attached to the task_runs logger
-        # If not, manually add it (workaround for Dask worker processes)
+        # Dask worker processes may miss the APILogHandler; attach it manually.
         task_logger = logging.getLogger("prefect.task_runs")
         has_api_handler = any(isinstance(h, APILogHandler) for h in task_logger.handlers)
 
         if not has_api_handler:
-            handler = APILogHandler()
-            task_logger.addHandler(handler)
-            # Also add to root prefect logger
+            task_logger.addHandler(APILogHandler())
             prefect_logger = logging.getLogger("prefect")
             if not any(isinstance(h, APILogHandler) for h in prefect_logger.handlers):
                 prefect_logger.addHandler(APILogHandler())
 
     except Exception:  # noqa: S110
-        # Silently ignore if setup fails - logging is best-effort
+        # Logging is best-effort; never fail a calibration because of it.
         pass
 
 
@@ -128,25 +114,18 @@ def _flush_prefect_logs() -> None:
     try:
         from prefect.logging.handlers import APILogHandler
 
-        # Flush all APILogHandler instances
         for handler in logging.root.handlers:
             if isinstance(handler, APILogHandler):
                 handler.flush()
 
-        # Also check prefect loggers
         for name in ["prefect", "prefect.task_runs", "prefect.flow_runs"]:
             logger = logging.getLogger(name)
             for handler in logger.handlers:
                 if isinstance(handler, APILogHandler):
                     handler.flush()
     except Exception:  # noqa: S110
-        # Silently ignore flush errors
+        # Flushing is best-effort, like the handler setup above.
         pass
-
-
-def _format_exception_details(e: Exception) -> str:
-    """Format exception details, including sub-exceptions for ExceptionGroup."""
-    return format_exception_details(e)
 
 
 def _is_mux_representative(qid: str, mux_mapping: MuxMapping | None = None) -> bool:
@@ -230,39 +209,38 @@ def _mux_skip(session: ExecutionRuntime) -> Callable[[TaskCall, str], bool]:
     return skip
 
 
-# =============================================================================
-# Task Run Name Generators (for Prefect UI visibility)
-# =============================================================================
+def _get_session() -> ExecutionRuntime:
+    """Get the current session from global context (internal use)."""
+    from qdash.workflow.service.session_context import get_current_session
+
+    session = get_current_session()
+    if session is None:
+        msg = "No active calibration session."
+        raise RuntimeError(msg)
+    return session
 
 
-def _mux_task_run_name() -> str:
-    """Generate dynamic task name for MUX calibration tasks."""
-    from prefect.runtime import task_run
+def _run_in_task_session(
+    worker: WorkerSpec | None,
+    qids: list[str],
+    body: Callable[[ExecutionRuntime, Any], _T],
+) -> _T:
+    """Run ``body(session, logger)`` inside a Prefect task.
 
-    params = task_run.parameters
-    qids = params.get("qids", [])
-    if qids:
-        # MUX membership lives in the chip topology, so label by qubit range.
-        return f"mux-Q{qids[0]}-{qids[-1]}"
-    return "mux-calibration"
-
-
-def _single_qubit_task_run_name() -> str:
-    """Generate dynamic task name for single qubit calibration tasks."""
-    from prefect.runtime import task_run
-
-    params = task_run.parameters
-    qid = params.get("qid", "?")
-    return f"qubit-{qid}"
-
-
-def _coupling_task_run_name() -> str:
-    """Generate dynamic task name for coupling pair calibration tasks."""
-    from prefect.runtime import task_run
-
-    params = task_run.parameters
-    coupling_qid = params.get("coupling_qid", "?-?")
-    return f"coupling-{coupling_qid}"
+    With a ``worker``, the body runs in a worker session borrowed for ``qids``;
+    without one, it uses the owner session of this process. Prefect logging is
+    set up first and flushed last because Dask worker processes may otherwise
+    exit before their task logs reach the API.
+    """
+    _ensure_prefect_logging()
+    logger = get_run_logger()
+    try:
+        if worker is None:
+            return body(_get_session(), logger)
+        with borrowed_session(worker, qids) as session:
+            return body(session, logger)
+    finally:
+        _flush_prefect_logs()
 
 
 def _execute_mux_qubits_with_session(
@@ -274,6 +252,61 @@ def _execute_mux_qubits_with_session(
     """Run the step's calls for each qubit of a MUX group, one qubit after another."""
     skip = _mux_skip(session)
     return {qid: run_target_calls(session, qid, plan, logger, skip_call=skip) for qid in qids}
+
+
+def _execute_single_qubit_with_session(
+    session: ExecutionRuntime,
+    qid: str,
+    plan: StepCalls,
+    logger: Any,
+) -> TargetCallSummaryDict:
+    """Run the step's calls for a single qubit using the provided session."""
+    return run_target_calls(session, qid, plan, logger, skip_call=_mux_skip(session))
+
+
+def _execute_coupling_pair_with_session(
+    session: ExecutionRuntime,
+    coupling_qid: str,
+    plan: StepCalls,
+    logger: Any,
+) -> TargetCallSummaryDict:
+    """Run the step's calls for a coupling pair using the provided session."""
+    return run_target_calls(session, coupling_qid, plan, logger)
+
+
+def _mux_task_run_name() -> str:
+    """Generate dynamic task name for MUX calibration tasks."""
+    from prefect.runtime import task_run
+
+    qids = task_run.parameters.get("qids", [])
+    if qids:
+        # MUX membership lives in the chip topology, so label by qubit range.
+        return f"mux-Q{qids[0]}-{qids[-1]}"
+    return "mux-calibration"
+
+
+def _single_qubit_task_run_name() -> str:
+    """Generate dynamic task name for single qubit calibration tasks."""
+    from prefect.runtime import task_run
+
+    qid = task_run.parameters.get("qid", "?")
+    return f"qubit-{qid}"
+
+
+def _coupling_task_run_name() -> str:
+    """Generate dynamic task name for coupling pair calibration tasks."""
+    from prefect.runtime import task_run
+
+    coupling_qid = task_run.parameters.get("coupling_qid", "?-?")
+    return f"coupling-{coupling_qid}"
+
+
+def _qubit_batch_task_run_name() -> str:
+    """Generate dynamic task name for simultaneous qubit batch tasks."""
+    from prefect.runtime import task_run
+
+    qids = task_run.parameters.get("qids", [])
+    return f"simultaneous-Q{'-'.join(map(str, qids))}"
 
 
 @task(task_run_name=_mux_task_run_name, log_prints=True)
@@ -300,30 +333,11 @@ def calibrate_mux_qubits(
     Returns:
         Dictionary mapping qid to its ordered call results
     """
-    # Ensure Prefect logging is configured in Dask worker processes
-    _ensure_prefect_logging()
-
-    logger = get_run_logger()
-
-    if worker is not None:
-        with borrowed_session(worker, qids) as session:
-            results = _execute_mux_qubits_with_session(session, qids, plan, logger)
-    else:
-        results = _execute_mux_qubits_with_session(_get_session(), qids, plan, logger)
-
-    # Flush logs before returning (critical for Dask worker processes)
-    _flush_prefect_logs()
-    return results
-
-
-def _execute_single_qubit_with_session(
-    session: ExecutionRuntime,
-    qid: str,
-    plan: StepCalls,
-    logger: Any,
-) -> TargetCallSummaryDict:
-    """Run the step's calls for a single qubit using the provided session."""
-    return run_target_calls(session, qid, plan, logger, skip_call=_mux_skip(session))
+    return _run_in_task_session(
+        worker,
+        qids,
+        lambda session, logger: _execute_mux_qubits_with_session(session, qids, plan, logger),
+    )
 
 
 @task(task_run_name=_single_qubit_task_run_name, log_prints=True)
@@ -346,19 +360,11 @@ def calibrate_single_qubit(
     Returns:
         Tuple of (qid, ordered call results)
     """
-    # Ensure Prefect logging is configured in Dask worker processes
-    _ensure_prefect_logging()
-
-    logger = get_run_logger()
-
-    if worker is not None:
-        with borrowed_session(worker, [qid]) as session:
-            result = _execute_single_qubit_with_session(session, qid, plan, logger)
-    else:
-        result = _execute_single_qubit_with_session(_get_session(), qid, plan, logger)
-
-    # Flush logs before returning (critical for Dask worker processes)
-    _flush_prefect_logs()
+    result = _run_in_task_session(
+        worker,
+        [qid],
+        lambda session, logger: _execute_single_qubit_with_session(session, qid, plan, logger),
+    )
     return qid, result
 
 
@@ -386,25 +392,8 @@ def calibrate_round_qubits_parallel(
     Returns:
         Dictionary mapping qid to results
     """
-    # Submit all qubits in parallel
     futures = [calibrate_single_qubit.submit(qid, plan, worker) for qid in parallel_qids]
-    pair_results = [f.result() for f in futures]
-    return dict(pair_results)
-
-
-# =============================================================================
-# Coupling Tasks (for 2-qubit calibration)
-# =============================================================================
-
-
-def _execute_coupling_pair_with_session(
-    session: ExecutionRuntime,
-    coupling_qid: str,
-    plan: StepCalls,
-    logger: Any,
-) -> TargetCallSummaryDict:
-    """Run the step's calls for a coupling pair using the provided session."""
-    return run_target_calls(session, coupling_qid, plan, logger)
+    return dict(f.result() for f in futures)
 
 
 @task(task_run_name=_coupling_task_run_name, log_prints=True)
@@ -424,22 +413,13 @@ def execute_coupling_pair(
     Returns:
         Tuple of (coupling_qid, ordered call results)
     """
-    # Ensure Prefect logging is configured in Dask worker processes
-    _ensure_prefect_logging()
-
-    logger = get_run_logger()
-
-    # Parse coupling_qid to get involved qubit IDs
-    qids = coupling_qid.split("-")
-
-    if worker is not None:
-        with borrowed_session(worker, qids) as session:
-            result = _execute_coupling_pair_with_session(session, coupling_qid, plan, logger)
-    else:
-        result = _execute_coupling_pair_with_session(_get_session(), coupling_qid, plan, logger)
-
-    # Flush logs before returning (critical for Dask worker processes)
-    _flush_prefect_logs()
+    result = _run_in_task_session(
+        worker,
+        coupling_qid.split("-"),
+        lambda session, logger: _execute_coupling_pair_with_session(
+            session, coupling_qid, plan, logger
+        ),
+    )
     return coupling_qid, result
 
 
@@ -465,16 +445,21 @@ def calibrate_parallel_group(
         Dictionary mapping coupling_qid to results
     """
     futures = [execute_coupling_pair.submit(cqid, plan, worker) for cqid in coupling_qids]
-    pair_results = [f.result() for f in futures]
-    return dict(pair_results)
+    return dict(f.result() for f in futures)
 
 
-# =============================================================================
-# Multiprocess Parallel Execution (using Dask)
-# =============================================================================
-# These functions use DaskTaskRunner with processes=True for true parallel
-# execution in separate Python processes. This avoids qubex's global state
-# issues (boxpool, device_controller) that occur with threaded execution.
+@task(task_run_name=_qubit_batch_task_run_name, log_prints=True)
+def calibrate_qubit_batch(
+    qids: list[str],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
+    """Execute batch-capable calls for qids in one isolated session."""
+    return _run_in_task_session(
+        worker,
+        qids,
+        lambda session, logger: run_batch_calls(session, qids, plan, logger),
+    )
 
 
 _DEFAULT_DASK_WORKERS = 16
@@ -500,28 +485,82 @@ def _get_dask_task_runner(n_workers: int = _DEFAULT_DASK_WORKERS) -> Any:
     )
 
 
-def _qubit_batch_task_run_name() -> str:
-    """Generate dynamic task name for simultaneous qubit batch tasks."""
-    from prefect.runtime import task_run
+def _run_dask_flow(flow_fn: Callable[..., TargetResultsMap], *args: Any) -> TargetResultsMap:
+    """Run ``flow_fn`` as a Prefect flow on a multiprocess Dask task runner.
 
-    qids = task_run.parameters.get("qids", [])
-    return f"simultaneous-Q{'-'.join(map(str, qids))}"
+    The runner is built at call time so importing this module does not need
+    prefect-dask. Prefect names the flow after ``flow_fn``.
+    """
+    return flow(task_runner=_get_dask_task_runner())(flow_fn)(*args)
 
 
-@task(task_run_name=_qubit_batch_task_run_name, log_prints=True)
-def calibrate_qubit_batch(
+def _log_subprocess_failures(logger: Any, kind: str, results: TargetResultsMap) -> None:
+    """Log error details from subprocesses, whose own logs do not propagate."""
+    for target, target_result in results.items():
+        if target_result.get("status") == "failed" and "error_details" in target_result:
+            logger.error(
+                "[From subprocess] Failed to calibrate %s %s:\n%s",
+                kind,
+                target,
+                target_result["error_details"],
+            )
+
+
+def _gather_subprocess_results(
+    logger: Any, kind: str, results: Iterable[TargetResultsMap]
+) -> TargetResultsMap:
+    """Merge per-process results, logging each failure the subprocess reported."""
+    merged: TargetResultsMap = {}
+    for result in results:
+        _log_subprocess_failures(logger, kind, result)
+        merged.update(result)
+    return merged
+
+
+def _run_qubit_batch_flow(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
 ) -> TargetResultsMap:
-    """Execute batch-capable calls for qids in one isolated session."""
-    _ensure_prefect_logging()
+    return calibrate_qubit_batch.submit(qids=qids, plan=plan, worker=worker).result()
+
+
+def _run_mux_parallel_flow(
+    mux_groups: list[list[str]],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
     logger = get_run_logger()
-    try:
-        with borrowed_session(worker, qids) as session:
-            return run_batch_calls(session, qids, plan, logger)
-    finally:
-        _flush_prefect_logs()
+    logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
+    futures = [
+        calibrate_mux_qubits.submit(qids=group, plan=plan, worker=worker) for group in mux_groups
+    ]
+    return _gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
+
+
+def _run_qubit_parallel_flow(
+    qids: list[str],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
+    logger = get_run_logger()
+    logger.info("Running %s qubits in parallel processes", len(qids))
+    futures = [calibrate_single_qubit.submit(qid=qid, plan=plan, worker=worker) for qid in qids]
+    return _gather_subprocess_results(logger, "qubit", (dict([f.result()]) for f in futures))
+
+
+def _run_coupling_parallel_flow(
+    coupling_qids: list[str],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
+    logger = get_run_logger()
+    logger.info("Running %s coupling pairs in parallel processes", len(coupling_qids))
+    futures = [
+        execute_coupling_pair.submit(coupling_qid=cqid, plan=plan, worker=worker)
+        for cqid in coupling_qids
+    ]
+    return _gather_subprocess_results(logger, "coupling", (dict([f.result()]) for f in futures))
 
 
 def run_qubit_batch_calibration_isolated(
@@ -535,33 +574,7 @@ def run_qubit_batch_calibration_isolated(
     ``execute_task_batch`` call, while still avoiding qubex global state in the
     parent flow process.
     """
-
-    @flow(task_runner=_get_dask_task_runner())
-    def _run_qubit_batch_flow(
-        qids: list[str],
-        plan: StepCalls,
-        worker: WorkerSpec,
-    ) -> TargetResultsMap:
-        future = calibrate_qubit_batch.submit(
-            qids=qids,
-            plan=plan,
-            worker=worker,
-        )
-        return future.result()
-
-    return _run_qubit_batch_flow(qids, plan, worker)
-
-
-def _log_subprocess_failures(logger: Any, kind: str, results: TargetResultsMap) -> None:
-    """Log error details from subprocesses, whose own logs do not propagate."""
-    for target, target_result in results.items():
-        if target_result.get("status") == "failed" and "error_details" in target_result:
-            logger.error(
-                "[From subprocess] Failed to calibrate %s %s:\n%s",
-                kind,
-                target,
-                target_result["error_details"],
-            )
+    return _run_dask_flow(_run_qubit_batch_flow, qids, plan, worker)
 
 
 def run_mux_calibrations_parallel(
@@ -583,30 +596,7 @@ def run_mux_calibrations_parallel(
     Returns:
         Dictionary mapping qid to results (combined from all MUX groups)
     """
-
-    # Define flow dynamically to avoid import errors when prefect-dask not installed
-    @flow(task_runner=_get_dask_task_runner())
-    def _run_mux_parallel_flow(
-        mux_groups: list[list[str]],
-        plan: StepCalls,
-        worker: WorkerSpec,
-    ) -> TargetResultsMap:
-        logger = get_run_logger()
-        logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
-
-        futures = [
-            calibrate_mux_qubits.submit(qids=group, plan=plan, worker=worker)
-            for group in mux_groups
-        ]
-
-        all_results: TargetResultsMap = {}
-        for future in futures:
-            mux_result = future.result()
-            _log_subprocess_failures(logger, "qubit", mux_result)
-            all_results.update(mux_result)
-        return all_results
-
-    return _run_mux_parallel_flow(mux_groups, plan, worker)
+    return _run_dask_flow(_run_mux_parallel_flow, mux_groups, plan, worker)
 
 
 def run_qubit_calibrations_parallel(
@@ -627,23 +617,7 @@ def run_qubit_calibrations_parallel(
     Returns:
         Dictionary mapping qid to results
     """
-
-    # Define flow dynamically to avoid import errors when prefect-dask not installed
-    @flow(task_runner=_get_dask_task_runner())
-    def _run_qubit_parallel_flow(
-        qids: list[str],
-        plan: StepCalls,
-        worker: WorkerSpec,
-    ) -> TargetResultsMap:
-        logger = get_run_logger()
-        logger.info("Running %s qubits in parallel processes", len(qids))
-
-        futures = [calibrate_single_qubit.submit(qid=qid, plan=plan, worker=worker) for qid in qids]
-        results = dict(f.result() for f in futures)
-        _log_subprocess_failures(logger, "qubit", results)
-        return results
-
-    return _run_qubit_parallel_flow(qids, plan, worker)
+    return _run_dask_flow(_run_qubit_parallel_flow, qids, plan, worker)
 
 
 def run_coupling_calibrations_parallel(
@@ -664,23 +638,4 @@ def run_coupling_calibrations_parallel(
     Returns:
         Dictionary mapping coupling_qid to results
     """
-
-    # Define flow dynamically to avoid import errors when prefect-dask not installed
-    @flow(task_runner=_get_dask_task_runner())
-    def _run_coupling_parallel_flow(
-        coupling_qids: list[str],
-        plan: StepCalls,
-        worker: WorkerSpec,
-    ) -> TargetResultsMap:
-        logger = get_run_logger()
-        logger.info("Running %s coupling pairs in parallel processes", len(coupling_qids))
-
-        futures = [
-            execute_coupling_pair.submit(coupling_qid=cqid, plan=plan, worker=worker)
-            for cqid in coupling_qids
-        ]
-        results = dict(f.result() for f in futures)
-        _log_subprocess_failures(logger, "coupling", results)
-        return results
-
-    return _run_coupling_parallel_flow(coupling_qids, plan, worker)
+    return _run_dask_flow(_run_coupling_parallel_flow, coupling_qids, plan, worker)
