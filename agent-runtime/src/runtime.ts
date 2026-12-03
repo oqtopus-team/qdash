@@ -20,7 +20,7 @@ import {
   type ModelRef,
 } from "@earendil-works/pi-durable";
 import { fitImages } from "@earendil-works/pi-durable/images/fit";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
@@ -294,7 +294,7 @@ export class SharedRuntime {
     private readonly skills: readonly SkillSummary[] = [],
     /** The chat.yaml the models were built from, for the chat model menus. */
     private readonly chatYaml: string = "",
-    /** Shared Photon image processor for tool outputs and user-attached images. */
+    /** Shared pi-images processor for tool outputs and user-attached images. */
     private readonly imageProcessor?: ImageProcessor,
   ) {}
 
@@ -439,7 +439,7 @@ export class SharedRuntime {
       askUserTool,
       ...(skills.length ? [buildSkillTool(skills)] : []),
     ]);
-    const imageProcessor = createBoundedImageProcessor(await createNodePhotonImages());
+    const imageProcessor = createBoundedImageProcessor(await createNodePiImages());
     const chatParts: ChatRegistryParts = {
       extensions,
       modelRuntime,
