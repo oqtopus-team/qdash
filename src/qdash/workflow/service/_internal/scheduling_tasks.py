@@ -37,7 +37,7 @@ from prefect import flow, get_run_logger, task
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls, TaskCall  # noqa: TC001
 from qdash.workflow.service._internal.call_runner import run_batch_calls, run_target_calls
-from qdash.workflow.service._internal.session import borrowed_session
+from qdash.workflow.service._internal.runtime import borrowed_session
 from qdash.workflow.service._internal.settings import WorkerSpec  # noqa: TC001
 from qdash.workflow.service._internal.types import (  # noqa: TC001
     TargetCallSummaryDict,
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 _T = TypeVar("_T")
 

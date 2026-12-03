@@ -117,7 +117,7 @@ def _run_as_worker(
 ) -> Any:
     """Run the saved entrypoint as the worker runs the flow run QDash or Prefect created."""
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow_run = SimpleNamespace(
         id=flow_run_id,

@@ -1,25 +1,29 @@
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from typing_extensions import override
 
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.engine.backend.base import BaseBackend
-from qdash.workflow.engine.backend.fake_faults import raise_validation_fault
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.fake.faults import raise_validation_fault
+from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 
 
 class FakeBackend(BaseBackend):
     """Backend management for QUBEX-compatible fake experiments."""
 
     name: str = "fake"
+    # Qubex tasks routed to the fake backend persist their outputs like fake tasks.
+    supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "fake")
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: Mapping[str, Any]) -> None:
         """Initialize the Fake backend with a configuration dictionary."""
         self._config = config
         self._exp: Any | None = None
 
     @property
-    def config(self) -> dict[str, Any]:
+    def config(self) -> Mapping[str, Any]:
         """Return the configuration dictionary for the Fake backend."""
         return self._config
 
@@ -33,7 +37,7 @@ class FakeBackend(BaseBackend):
         if self._exp is not None:
             return
 
-        from qdash.workflow.engine.backend.fake_qubex import FakeExperiment
+        from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
 
         if self._config.get("task_type") == TaskTypes.QUBIT:
             qubits = [int(qid) for qid in self._config.get("qids", [])]
@@ -73,6 +77,11 @@ class FakeBackend(BaseBackend):
             task_name=task_name,
             qid=qid,
         )
+
+    @override
+    def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
+        """Write calibrated values to the Qubex-compatible params files the simulator reads."""
+        return QubexParamsUpdater(self, chip_id)
 
     @override
     def disconnect(self) -> None:

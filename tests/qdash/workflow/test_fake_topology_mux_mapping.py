@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_TOPOLOGIES = REPO_ROOT / "config" / "domain" / "topologies"
@@ -129,11 +129,11 @@ def _fake_chip(client: TestClient, topology_id: str, *, size: int = 64) -> None:
 
 
 def _session() -> ExecutionRuntime:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     return ExecutionRuntime(
-        SessionSettings(
+        RuntimeSettings(
             username=USERNAME,
             chip_id=CHIP,
             project_id=PROJECT_ID,
@@ -159,7 +159,7 @@ def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:
 
 def _record_fake_connects(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """The qubit labels of every ``FakeExperiment`` connected from now on."""
-    from qdash.workflow.engine.backend.fake_qubex import FakeExperiment
+    from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
 
     connected: list[Any] = []
     connect = FakeExperiment.connect
@@ -191,7 +191,7 @@ def test_unknown_targets_are_rejected_before_the_fake_backend_runs(
     target: str,
     batch: bool,
 ) -> None:
-    """Qubits the topology does not define never reach the orchestrator or the simulator.
+    """Qubits the topology does not define never reach the runner or the simulator.
 
     The fake chip's wiring and the legacy layout both cover qubits 40 and 62, so only the
     topology check can stop them.
@@ -202,16 +202,16 @@ def test_unknown_targets_are_rejected_before_the_fake_backend_runs(
     with session.owned_execution(["36"]):
         connected = _record_fake_connects(monkeypatch)
         executed: list[Any] = []
-        orchestrator = session._orchestrator
-        assert orchestrator is not None
+        runner = session._runner
+        assert runner is not None
         for method in ("run_task", "run_task_batch"):
-            original = getattr(orchestrator, method)
+            original = getattr(runner, method)
 
             def recording(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
                 executed.append(args)
                 return _original(*args, **kwargs)
 
-            monkeypatch.setattr(orchestrator, method, recording)
+            monkeypatch.setattr(runner, method, recording)
 
         def execute() -> None:
             if batch:

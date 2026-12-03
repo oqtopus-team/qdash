@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 
 
 def load_wiring_config(chip_id: str, wiring_config_path: str | Path | None) -> list[dict[str, Any]]:

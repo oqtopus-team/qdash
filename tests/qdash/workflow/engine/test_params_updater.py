@@ -9,13 +9,12 @@ import pytest
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
-from qdash.workflow.engine.params_updater import (
+from qdash.common.config.params_updater import (
     _load_extra_file_map,
     _load_param_file_map,
-    _QubexParamsUpdater,
-    get_params_updater,
     resolve_param_yaml_file_names,
 )
+from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
 
 
 class TestParamsUpdaterNoneHandling:
@@ -25,7 +24,7 @@ class TestParamsUpdaterNoneHandling:
         """Verify that None values are written as explicit 'null' in YAML."""
         from qdash.workflow.worker.flows.push_props.formatter import represent_none
 
-        # Setup YAML the same way as _QubexParamsUpdater
+        # Setup YAML the same way as QubexParamsUpdater
         yaml_obj = YAML(typ="rt")
         yaml_obj.preserve_quotes = True
         yaml_obj.width = None
@@ -113,10 +112,10 @@ class TestUpdateYaml:
 
     @pytest.fixture
     def updater(self):
-        """Create a _QubexParamsUpdater instance with mocked backend."""
+        """Create a QubexParamsUpdater instance with mocked backend."""
         backend = MagicMock()
         backend.config = {}
-        return _QubexParamsUpdater(backend, chip_id=None)
+        return QubexParamsUpdater(backend, chip_id=None)
 
     @pytest.fixture
     def yaml_file(self, tmp_path):
@@ -223,7 +222,7 @@ data:
             "params_dir": str(params_dir),
         }
         backend.get_instance.side_effect = AssertionError("should not connect")
-        updater = _QubexParamsUpdater(backend, chip_id="144Qv1")
+        updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
         with patch(
             "qdash.common.domain.qubit._get_chip_size",
@@ -239,7 +238,7 @@ data:
         backend = MagicMock()
         backend.is_connected = False
         backend.config = {"project_id": "project-1", "chip_id": "chip-1"}
-        updater = _QubexParamsUpdater(backend, chip_id="chip-1")
+        updater = QubexParamsUpdater(backend, chip_id="chip-1")
 
         with patch(
             "qdash.common.domain.qubit.qid_to_label_from_chip",
@@ -264,7 +263,7 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
 
         with patch(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+            "qdash.common.config.params_updater.ConfigLoader.load_workflow",
             return_value={
                 "params_updater": {
                     "parameter_file_map": {
@@ -276,7 +275,7 @@ data:
                 }
             },
         ):
-            updater = _QubexParamsUpdater(backend, chip_id="144Qv1")
+            updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
         with patch("qdash.common.domain.qubit._get_chip_size", return_value=144):
             verified = updater.verify("47", {"control_amplitude": {"value": 0.25}})
@@ -305,7 +304,7 @@ data:
             "params_dir": str(params_dir),
         }
         backend.get_instance.side_effect = AssertionError("should not connect")
-        updater = _QubexParamsUpdater(backend, chip_id="144Qv1")
+        updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
         with patch("qdash.common.domain.qubit._get_chip_size", return_value=144):
             updated_files = updater.update(
@@ -321,7 +320,7 @@ data:
     def test_resolve_param_yaml_file_names_includes_mapped_and_extra_files(self):
         """Push candidates should be resolved even before checking file diffs."""
         with patch(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+            "qdash.common.config.params_updater.ConfigLoader.load_workflow",
             return_value={
                 "params_updater": {
                     "parameter_file_map": {
@@ -364,7 +363,7 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
 
         with patch(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+            "qdash.common.config.params_updater.ConfigLoader.load_workflow",
             return_value={
                 "params_updater": {
                     "parameter_file_map": {
@@ -376,7 +375,7 @@ data:
                 }
             },
         ):
-            updater = _QubexParamsUpdater(backend, chip_id="144Qv1")
+            updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
         with patch("qdash.common.domain.qubit._get_chip_size", return_value=144):
             updated_files = updater.update("47", {"control_amplitude": {"value": 0.25}})
@@ -401,10 +400,10 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
 
         with patch(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+            "qdash.common.config.params_updater.ConfigLoader.load_workflow",
             return_value={},
         ):
-            updater = _QubexParamsUpdater(backend, chip_id="144Qv1")
+            updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
         with patch("qdash.common.domain.qubit._get_chip_size", return_value=144):
             updated_files = updater.update("47", {"control_amplitude": {"value": 0.25}})
@@ -416,7 +415,7 @@ data:
         """Configured mapping should reject paths outside params/*.yaml filenames."""
         with (
             patch(
-                "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+                "qdash.common.config.params_updater.ConfigLoader.load_workflow",
                 return_value={
                     "params_updater": {
                         "parameter_file_map": {
@@ -433,7 +432,7 @@ data:
         """Extra file mapping values must be YAML filename lists."""
         with (
             patch(
-                "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+                "qdash.common.config.params_updater.ConfigLoader.load_workflow",
                 return_value={
                     "params_updater": {
                         "extra_file_map": {
@@ -462,7 +461,7 @@ data:
             }
         )
 
-        updater = get_params_updater(backend, chip_id="144Qv1")
+        updater = backend.create_params_updater(chip_id="144Qv1")
         assert updater is not None
 
         with patch("qdash.common.domain.qubit._get_chip_size", return_value=144):

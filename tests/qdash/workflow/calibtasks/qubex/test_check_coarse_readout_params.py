@@ -19,11 +19,11 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_coarse_readout_param
     CheckCoarseReadoutParams,
 )
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi import CheckRabi
-from qdash.workflow.engine.backend.plugins.qubex_progress import (
+from qdash.workflow.engine.backend.qubex.progress import (
     ReportingTqdm,
     capture_qubex_progress,
 )
-from qdash.workflow.engine.progress import ProgressPlan, TaskProgress
+from qdash.workflow.engine.progress import ProgressPlan, TaskProgress, resolve_progress_plan
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
@@ -77,7 +77,10 @@ def coarse_readout(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         modified_frequencies=modified_frequencies,
         rabi_experiment=MagicMock(),
     )
-    backend = cast("Any", SimpleNamespace(name="qubex", update_note=MagicMock()))
+    backend = cast(
+        "Any",
+        SimpleNamespace(name="qubex", accepts_task=lambda _task: True, update_note=MagicMock()),
+    )
     save_calibration = MagicMock()
     characterize = MagicMock(return_value=result)
     monkeypatch.setattr(task, "get_experiment", lambda _backend: experiment)
@@ -135,7 +138,7 @@ def test_progress_plan_counts_the_effective_scan_grid(
     task.run_parameters["detuning_range"].value = frequency_range
     task.run_parameters["readout_amplitude_ratio_range"].value = ratio_range
 
-    assert TaskExecutor._progress_plan(task) == ProgressPlan(n_sweeps, n_sweeps)
+    assert resolve_progress_plan(task) == ProgressPlan(n_sweeps, n_sweeps)
     coarse_readout.characterize.assert_not_called()
 
 
@@ -176,7 +179,7 @@ def test_real_readout_search_reports_all_sweeps_from_the_first_measurement(
     monkeypatch.setattr(exp, "rabi_experiment", rabi_experiment)
     monkeypatch.setattr(qubex.contrib, "characterize_coarse_readout_parameters", characterize)
     with capture_qubex_progress(
-        events.append, task_name=task.name, plan=TaskExecutor._progress_plan(task)
+        events.append, task_name=task.name, plan=resolve_progress_plan(task)
     ):
         task.run(coarse_readout.backend, "0")
 

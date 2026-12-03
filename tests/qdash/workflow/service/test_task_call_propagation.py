@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 
 def _one_qubit(ctx: StepContext, step_id: str) -> OneQubitResult:
@@ -107,13 +107,13 @@ class RecordingSession:
 
 def _worker_spec() -> Any:
     from qdash.workflow.service._internal.settings import (
-        SessionSettings,
+        RuntimeSettings,
         WorkerLease,
         WorkerSpec,
     )
 
     return WorkerSpec(
-        settings=SessionSettings(
+        settings=RuntimeSettings(
             username="alice", chip_id="64Q", project_id="project-1", backend_name="qubex"
         ).for_worker(),
         lease=WorkerLease(execution_id="exec-1"),

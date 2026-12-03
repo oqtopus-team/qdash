@@ -5,8 +5,8 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.session import ExecutionRuntime
-from qdash.workflow.service._internal.settings import SessionSettings, WorkerLease, WorkerSpec
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.settings import RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.service.one_qubit_stage_runner import OneQubitStageRunner
 
 
@@ -32,7 +32,7 @@ def _session() -> ExecutionRuntime:
 
 def _worker_spec() -> WorkerSpec:
     return WorkerSpec(
-        settings=SessionSettings(
+        settings=RuntimeSettings(
             username="alice",
             chip_id="144Q-test",
             project_id="project-1",

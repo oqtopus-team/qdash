@@ -116,7 +116,7 @@ def _explicit_calls(spec: CalibrationPipelineSpec) -> list[tuple[str, TaskCall]]
 def _persists_outputs(effective: Mapping[str, Any]) -> bool:
     """Whether a call publishes its outputs to the calibration data.
 
-    Mirrors ``CalibOrchestrator._should_update_calibration_parameters`` for a
+    Mirrors ``task_parameters.should_update_calibration_parameters`` for a
     pipeline, whose workflow policy persists outputs: the call's own setting,
     then ``task_parameters``, then True.
     """

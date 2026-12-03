@@ -8,7 +8,7 @@ Workflow tests use fake backends, in-memory repositories, and mocks instead of l
 | --- | --- |
 | Calibration task | `calibtasks/` |
 | Backend, executor, scheduler | `engine/` |
-| Pipeline, session, service | `service/` |
+| Pipeline, runtime, service | `service/` |
 | Deployment and workers | Top-level tests and `worker/` |
 | Template | Matching `test_*_template.py` |
 

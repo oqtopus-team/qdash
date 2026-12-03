@@ -237,7 +237,7 @@ def test_python_steps_share_the_configure_call_policy(step_class: Any) -> None:
 
 def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> None:
     """A spec ConfigureAll call runs with its settings; the targets' MUXes replace run.mux_ids."""
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps import StepContext
 
     call = {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr", "mux_ids": [9]}}

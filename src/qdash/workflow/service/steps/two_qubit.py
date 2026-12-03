@@ -31,7 +31,7 @@ from qdash.datamodel.two_qubit_execution_mode import (
     TwoQubitExecutionMode,
     validate_two_qubit_execution_mode,
 )
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.service._internal.call_runner import latest_call_output
 from qdash.workflow.service.results import (
     TwoQubitResult,
@@ -45,7 +45,7 @@ from qdash.workflow.service.tasks import FULL_2Q_TASKS
 if TYPE_CHECKING:
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.engine import CRScheduler
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 

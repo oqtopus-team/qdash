@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from qdash.workflow.engine.backend.fake_qubex.results import _FallbackResult
+from qdash.workflow.engine.backend.fake.fake_qubex.results import _FallbackResult
 
 
 def _identical_pair() -> tuple[_FallbackResult, _FallbackResult]:

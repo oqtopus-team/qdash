@@ -7,7 +7,7 @@ import pytest
 
 from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
 from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.params_updater import get_params_updater
+from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
 from qdash.workflow.service import agent_candidate_apply_flow
 
 
@@ -57,7 +57,7 @@ def test_agent_candidate_apply_uses_audited_snapshot_and_verifies(
     monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
     monkeypatch.setattr(
-        "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -211,22 +211,18 @@ def test_agent_candidate_apply_restores_yaml_when_verification_fails(
         }
     )
     monkeypatch.setattr(
-        "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {"parameter_file_map": {"drive_amplitude": "drive_amplitude.yaml"}}
         },
     )
-    updater = get_params_updater(backend, "chip-1")
+    updater = backend.create_params_updater("chip-1")
     assert updater is not None
     wrapped_updater = MagicMock(wraps=updater)
     wrapped_updater.verify.return_value = set()
     monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
-    monkeypatch.setattr(
-        agent_candidate_apply_flow,
-        "get_params_updater",
-        lambda _backend, _chip_id: wrapped_updater,
-    )
+    monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: wrapped_updater)
     monkeypatch.setattr(agent_candidate_apply_flow, "get_run_logger", MagicMock)
 
     with pytest.raises(RuntimeError, match="did not cover all target files"):
@@ -301,7 +297,7 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
         }
     )
     monkeypatch.setattr(
-        "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
+        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {"parameter_file_map": {"drive_amplitude": "drive_amplitude.yaml"}}
         },
@@ -362,7 +358,7 @@ def test_a_granted_apply_of_a_value_no_longer_stored_writes_nothing(
 
 def _interleave_after_apply(monkeypatch, backend, write_between) -> None:
     """Run ``write_between`` right after the apply's YAML write lands."""
-    updater = get_params_updater(backend, "chip-1")
+    updater = backend.create_params_updater("chip-1")
     assert updater is not None
     original_apply = updater.apply
 
@@ -372,14 +368,13 @@ def _interleave_after_apply(monkeypatch, backend, write_between) -> None:
         return changed
 
     monkeypatch.setattr(updater, "apply", apply_then_someone_writes)
-    monkeypatch.setattr(
-        agent_candidate_apply_flow, "get_params_updater", lambda _backend, _chip: updater
-    )
+    monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: updater)
 
 
 def _ordinary_yaml_write(backend, qid: str, value: float) -> None:
     """An ordinary workflow task's params write, through its own updater instance."""
-    updater = get_params_updater(backend, "chip-1")
+    # Construct directly: the apply under test patches backend.create_params_updater.
+    updater = QubexParamsUpdater(backend, "chip-1")
     assert updater is not None
     updater.update(qid, {"drive_amplitude": {"value": value}})
 
@@ -459,7 +454,7 @@ def test_rollback_after_verification_failure_keeps_an_unrelated_write(
 
     backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
     params_file.unlink()
-    updater = get_params_updater(backend, "chip-1")
+    updater = backend.create_params_updater("chip-1")
     assert updater is not None
 
     def verify_fails_after_unrelated_write(qid, parameters):
@@ -467,9 +462,7 @@ def test_rollback_after_verification_failure_keeps_an_unrelated_write(
         return set()
 
     monkeypatch.setattr(updater, "verify", verify_fails_after_unrelated_write)
-    monkeypatch.setattr(
-        agent_candidate_apply_flow, "get_params_updater", lambda _backend, _chip: updater
-    )
+    monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: updater)
     with pytest.raises(RuntimeError, match="did not cover all target files"):
         _run_granted()
     # The apply created the file; rollback removes only its key and keeps the other value.
@@ -572,15 +565,11 @@ def test_an_interrupted_apply_restores_the_files_fails_and_releases_the_lease(
 ) -> None:
     """A cancellation or signal mid-write undoes the write like any other failure."""
     backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
-    updater = get_params_updater(backend, "chip-1")
+    updater = backend.create_params_updater("chip-1")
     assert updater is not None
     wrapped_updater = MagicMock(wraps=updater)
     wrapped_updater.verify.side_effect = KeyboardInterrupt
-    monkeypatch.setattr(
-        agent_candidate_apply_flow,
-        "get_params_updater",
-        lambda _backend, _chip_id: wrapped_updater,
-    )
+    monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: wrapped_updater)
 
     with pytest.raises(KeyboardInterrupt):
         agent_candidate_apply_flow.agent_candidate_apply(
@@ -694,7 +683,7 @@ def test_an_apply_settled_by_reconciliation_mid_write_undoes_its_write(
     monkeypatch.setattr(
         agent_candidate_apply_flow, "read_flow_run_id_from_context", lambda: flow_run_id
     )
-    updater = get_params_updater(backend, "chip-1")
+    updater = backend.create_params_updater("chip-1")
     assert updater is not None
     wrapped_updater = MagicMock(wraps=updater)
 
@@ -708,11 +697,7 @@ def test_an_apply_settled_by_reconciliation_mid_write_undoes_its_write(
         return updater.verify(*args)
 
     wrapped_updater.verify.side_effect = verify_after_reconciliation
-    monkeypatch.setattr(
-        agent_candidate_apply_flow,
-        "get_params_updater",
-        lambda _backend, _chip_id: wrapped_updater,
-    )
+    monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: wrapped_updater)
 
     with pytest.raises(RuntimeError, match="settled by another process"):
         _run_granted()

@@ -17,7 +17,8 @@ from prefect import get_run_logger
 from pydantic import BaseModel, Field
 
 from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 
 class ConfigFileType(Enum):
@@ -189,7 +190,7 @@ class GitHubIntegration:
             self.logger.warning("Failed to pull from GitHub: %s", e)
             return None
 
-    def push_files(self, push_config: GitHubPushConfig) -> dict[str, Any]:
+    def push_files(self, push_config: GitHubPushConfig) -> GitHubPushResultsDict:
         """Push calibration results to GitHub repository.
 
         This method handles different file types with appropriate strategies:
@@ -214,7 +215,7 @@ class GitHubIntegration:
             # {"calib_note": "abc123def", "props": "def456ghi"}
             ```
         """
-        results: dict[str, Any] = {}
+        results: GitHubPushResultsDict = {}
         pushed_any = False
         had_error = False
 

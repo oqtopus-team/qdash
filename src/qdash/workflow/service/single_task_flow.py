@@ -36,7 +36,7 @@ from qdash.workflow.engine.task_parameters import (
 from qdash.workflow.service._internal.runs import run_single_task
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
-    SessionSettings,
+    RuntimeSettings,
     SnapshotSource,
 )
 from qdash.workflow.service.calib_service import (
@@ -264,7 +264,7 @@ def single_task_executor(
         update_calibration_parameters=writeback,
     )
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username=context.username,
         chip_id=context.chip_id,
         project_id=context.project_id,

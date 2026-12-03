@@ -9,8 +9,8 @@ from pydantic import ValidationError
 
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 from qdash.workflow import TaskCall
-from qdash.workflow.service._internal.session import ExecutionRuntime
-from qdash.workflow.service._internal.settings import SessionSettings
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.settings import RuntimeSettings
 from qdash.workflow.service.flow_targets import (
     override_pipeline,
     override_target,
@@ -78,7 +78,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     )
     run_pipeline = MagicMock(return_value={})
     monkeypatch.setattr(ExecutionRuntime, "run_pipeline", run_pipeline)
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="fake"
     )
     with patch.dict(
@@ -94,7 +94,7 @@ def test_workers_never_read_the_override():
     """Workers keep their scheduled subset: borrowing never consults the run context."""
     import inspect
 
-    from qdash.workflow.service._internal import session
+    from qdash.workflow.service._internal.runtime import runtime as session
 
     assert "read_target_override" not in inspect.getsource(session)
 
@@ -174,7 +174,7 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
     )
     created = MagicMock()
     monkeypatch.setattr(runs, "ExecutionRuntime", created)
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="fake"
     )
     with (
@@ -201,7 +201,7 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     )
     run_pipeline = MagicMock(return_value={})
     monkeypatch.setattr(ExecutionRuntime, "run_pipeline", run_pipeline)
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="fake"
     )
     steps = [TwoQubitCalibration()]

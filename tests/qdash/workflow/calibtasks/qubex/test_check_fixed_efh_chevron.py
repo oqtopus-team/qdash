@@ -275,7 +275,7 @@ def test_accepted_results_support_optional_calibration_writeback(
     )
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as repository,
-        patch("qdash.workflow.engine.task.backend_saver.get_params_updater") as updater,
+        patch.object(backend, "create_params_updater") as updater,
     ):
         repository.return_value.get_calibration_data_for_update.return_value = {}
         saver.save(task, execution, "0", backend, success=True)

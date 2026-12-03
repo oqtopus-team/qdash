@@ -19,7 +19,7 @@ import yaml
 from qdash.common.config.params_updater import YamlParamsUpdater
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.engine.backend.qubex import QubexBackend
-from qdash.workflow.engine.backend.qubex_params_overlay import prepare_qubex_params_overlay
+from qdash.workflow.engine.backend.qubex.params_overlay import prepare_qubex_params_overlay
 
 CHIP_ID = "64Qv4"
 MUX09 = ["Q36", "Q37", "Q38", "Q39"]
@@ -328,8 +328,7 @@ def test_params_updater_writes_to_the_real_dir_when_config_omits_it(
     chip: tuple[Path, Path], experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The production config resolves params_dir from QubexPaths, not the config."""
-    from qdash.workflow.engine.backend import qubex as qubex_module
-    from qdash.workflow.engine.params_updater import get_params_updater
+    from qdash.workflow.engine.backend.qubex import backend as qubex_module
 
     config_dir, params_dir = chip
     paths = MagicMock()
@@ -345,7 +344,7 @@ def test_params_updater_writes_to_the_real_dir_when_config_omits_it(
     experiment.return_value.params_path = str(overlay_path)
     assert overlay_path != params_dir
 
-    updater = get_params_updater(backend, CHIP_ID)
+    updater = backend.create_params_updater(CHIP_ID)
 
     assert isinstance(updater, YamlParamsUpdater)
     assert updater._resolve_params_dir() == params_dir

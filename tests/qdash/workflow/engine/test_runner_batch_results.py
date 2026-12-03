@@ -1,4 +1,4 @@
-"""Tests for CalibOrchestrator batch result extraction."""
+"""Tests for ExecutionRunner batch result extraction."""
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.datamodel.task import CalibDataModel, ParameterModel, TaskStatusModel
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
 if TYPE_CHECKING:
@@ -14,12 +14,12 @@ if TYPE_CHECKING:
 
 
 def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
-    orchestrator = object.__new__(CalibOrchestrator)
-    orchestrator._last_executed_task_id_by_qid = {}
-    orchestrator._published_names_by_task = {}
-    orchestrator._published_name_owner = {}
-    orchestrator._execution_service = None
-    orchestrator._task_context = cast(
+    runner = object.__new__(ExecutionRunner)
+    runner._last_executed_task_id_by_qid = {}
+    runner._published_names_by_task = {}
+    runner._published_name_owner = {}
+    runner._execution_record = None
+    runner._task_context = cast(
         "TaskContext",
         SimpleNamespace(state=SimpleNamespace(calib_data=CalibDataModel(qubit={}, coupling={}))),
     )
@@ -58,7 +58,7 @@ def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
         ),
     )
 
-    results = orchestrator._merge_and_extract_batch_results(
+    results = runner._merge_and_extract_batch_results(
         cast("TaskContext", executed_context),
         "CheckSimultaneousQubitSpectroscopy",
         "qubit",
@@ -78,13 +78,13 @@ def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
 
 
 def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> None:
-    orchestrator = object.__new__(CalibOrchestrator)
-    orchestrator._last_executed_task_id_by_qid = {}
-    orchestrator._published_names_by_task = {}
-    orchestrator._published_name_owner = {}
-    orchestrator._execution_service = None
+    runner = object.__new__(ExecutionRunner)
+    runner._last_executed_task_id_by_qid = {}
+    runner._published_names_by_task = {}
+    runner._published_name_owner = {}
+    runner._execution_record = None
     original = {"qubit_frequency": ParameterModel(value=5.0)}
-    orchestrator._task_context = cast(
+    runner._task_context = cast(
         "TaskContext",
         SimpleNamespace(
             state=SimpleNamespace(
@@ -107,7 +107,7 @@ def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> 
         ),
     )
 
-    results = orchestrator._merge_and_extract_batch_results(
+    results = runner._merge_and_extract_batch_results(
         cast("TaskContext", executed_context),
         "CheckChevron",
         "qubit",
@@ -115,21 +115,21 @@ def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> 
         update_calibration_parameters=False,
     )
 
-    assert orchestrator.task_context.state.calib_data.qubit["0"]["qubit_frequency"].value == 5.0
+    assert runner.task_context.state.calib_data.qubit["0"]["qubit_frequency"].value == 5.0
     assert results["0"]["qubit_frequency"] == {"value": 5.1}
 
 
 @pytest.mark.parametrize("batch", [False, True])
 def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) -> None:
     """A replacement output drops old aliases without deleting another task's value."""
-    orchestrator = object.__new__(CalibOrchestrator)
-    orchestrator._last_executed_task_id_by_qid = {}
-    orchestrator._published_names_by_task = {}
-    orchestrator._published_name_owner = {}
+    runner = object.__new__(ExecutionRunner)
+    runner._last_executed_task_id_by_qid = {}
+    runner._published_names_by_task = {}
+    runner._published_name_owner = {}
     parent_state = TaskStateManager(qids=["0"])
-    orchestrator._task_context = cast("TaskContext", SimpleNamespace(state=parent_state))
+    runner._task_context = cast("TaskContext", SimpleNamespace(state=parent_state))
     execution_data = CalibDataModel(qubit={"0": {}}, coupling={})
-    orchestrator._execution_service = cast("Any", SimpleNamespace(calib_data=execution_data))
+    runner._execution_record = cast("Any", SimpleNamespace(calib_data=execution_data))
 
     def run(task_name: str, value: float, targets: tuple[str, ...]) -> None:
         child_state = TaskStateManager(qids=["0"])
@@ -152,9 +152,9 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
             ),
         )
         if batch:
-            orchestrator._merge_and_extract_batch_results(child_context, task_name, "qubit", ["0"])
+            runner._merge_and_extract_batch_results(child_context, task_name, "qubit", ["0"])
         else:
-            orchestrator._merge_and_extract_results(child_context, task_name, "qubit", "0")
+            runner._merge_and_extract_results(child_context, task_name, "qubit", "0")
 
     run("TaskA", 4.2, ("old_alias", "shared_alias"))
     run("TaskB", 5.0, ("shared_alias", "other_alias"))

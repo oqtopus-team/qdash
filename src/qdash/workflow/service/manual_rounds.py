@@ -26,14 +26,14 @@ from qdash.common.manual_rounds import (
     qubit_candidate_issues,
     qubit_round_issues,
 )
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 MANUAL_STAGE_RESULT = "1q_manual"
 
