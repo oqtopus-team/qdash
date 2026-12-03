@@ -1313,7 +1313,7 @@ class TestSnapshotOverrides:
         executor_with_snapshot._apply_input_overrides(task, "CheckControlAmplitude", "qubit", "0")
         executor_with_snapshot._validate_effective_inputs(task)
         session = MagicMock()
-        executor_with_snapshot._prepare_run(task, session, "0")
+        task.prepare_run(session, "0")
 
         value = task.input_parameters["control_amplitude"].value
         assert value == pytest.approx(0.002479649788714785)
