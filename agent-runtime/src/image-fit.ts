@@ -1,7 +1,7 @@
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 
 /**
- * Maximum declared pixel count (`width * height`) allowed before Photon decodes
+ * Maximum declared pixel count (`width * height`) allowed before the image processor decodes
  * an image into an RGBA buffer (~100 MiB RGBA at 4 bytes/pixel).
  */
 export const MAX_DECODED_IMAGE_PIXELS = 25_000_000;
@@ -57,7 +57,7 @@ function jpegDimensions(bytes: Uint8Array, view: DataView): ImageDimensions | un
 /**
  * Read declared image width and height directly from the file header without
  * decoding pixel data. Returns `undefined` for malformed or unrecognized inputs
- * so untrusted images never reach Photon's decoder unbounded.
+ * so untrusted images never reach the image processor's decoder unbounded.
  */
 export function declaredImageDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -114,7 +114,7 @@ export function declaredImageDimensions(bytes: Uint8Array): ImageDimensions | un
 
 /**
  * Wrap an `ImageProcessor` so malformed headers or decompression-bomb images
- * whose declared dimensions exceed `maxPixels` are omitted before Photon decodes
+ * whose declared dimensions exceed `maxPixels` are omitted before the inner processor decodes
  * pixels into RGBA memory.
  */
 export function createBoundedImageProcessor(
