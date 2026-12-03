@@ -208,7 +208,7 @@ def test_characterization_sets_the_configure_all_mode_on_its_call(
     # Every setting lives on a call; the template no longer passes per-task defaults.
     assert "task_parameters" not in result["kwargs"]
     # The pipeline runs later steps and their workers in the ConfigureAll layout.
-    from qdash.workflow.service._internal.session import configured_layout
+    from qdash.workflow.service._internal.runtime import configured_layout
 
     assert configured_layout(configure_all) == configuration_mode
     assert result["kwargs"]["default_run_parameters"] == {

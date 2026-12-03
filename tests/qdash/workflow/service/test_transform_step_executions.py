@@ -40,7 +40,7 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 
 def _check_result(statuses: dict[str, str], metrics: dict[str, dict[str, float]] | None = None):
@@ -238,8 +238,8 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     assert results["transforms"]["filter_by_t1"] == by_metric
     assert results["candidate_couplings"] == ["0-4"]
     # The transforms ran no hardware: only the calibration step closed with publication.
-    assert env.runtime["_update_chip_history"].call_count == 1
-    assert env.runtime["_push_to_github_if_configured"].call_count == 1
+    assert env.runtime["publish_chip_history"].call_count == 1
+    assert env.runtime["push_to_github_if_configured"].call_count == 1
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -332,8 +332,8 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     assert outcome["groups"] == [] and outcome["output_couplings"] == []
     assert outcome["message"] == "Fewer than 2 candidate qubits (1)"
     assert results["candidate_couplings"] == []
-    env.runtime["_update_chip_history"].assert_not_called()
-    env.runtime["_push_to_github_if_configured"].assert_not_called()
+    env.runtime["publish_chip_history"].assert_not_called()
+    env.runtime["push_to_github_if_configured"].assert_not_called()
     env.runtime["record_stage_result"].assert_not_called()
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False

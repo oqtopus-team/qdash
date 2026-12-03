@@ -15,7 +15,7 @@ from qdash.workflow.service.steps import CustomTwoQubit, StepContext
 from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.types import CallResultDict, TargetCallSummaryDict
 
 

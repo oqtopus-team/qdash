@@ -15,7 +15,7 @@ from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 CR = [TaskCall(name="CheckCrossResonance")]
 PAIRS = [("0", "1"), ("1", "0"), ("4", "5")]
