@@ -266,9 +266,15 @@ def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int
         for a, b in zip(
             np.flatnonzero(boundaries == 1), np.flatnonzero(boundaries == -1), strict=True
         )
-        if b - a >= guard
+        # A transient lobe ahead of a dip can shrink below ``guard`` once the
+        # full plateau raises the threshold, so keep short runs until merging.
+        if b - a >= min(guard, 2)
     ]
-    pulses = _merge_transient_dips(runs, waveform)
+    pulses = [
+        pulse
+        for pulse in _merge_transient_dips(runs, waveform)
+        if pulse[-1][1] - pulse[0][0] >= guard
+    ]
     if len(pulses) != 1:
         reason = "multiple_pulses" if len(pulses) > 1 else "no_pulse"
         return EdgeResult(waveform, reason=reason)
@@ -422,6 +428,45 @@ def _as_float(value: float | None) -> float:
     return math.nan if value is None else float(value)
 
 
+Observation = dict[str, float | str]
+
+
+def _edge_clear_of_window(result: EdgeResult, edge: float) -> bool:
+    """Return whether ``edge`` is detected and keeps a margin from both window ends."""
+    margin = max(MARGIN_NS, 3 * result.waveform.sampling_period_ns)
+    return (
+        math.isfinite(edge)
+        and edge - result.time_start_ns >= margin
+        and result.time_stop_ns - edge >= margin
+    )
+
+
+def _valid_clusters(rows: list[Observation], key: str) -> list[list[Observation]]:
+    """Group observations within ``CLUSTER_TOLERANCE_NS`` seen at two or more delays."""
+    clusters: list[list[Observation]] = []
+    for row in sorted(rows, key=lambda row: float(row[key])):
+        if not clusters or float(row[key]) - float(clusters[-1][0][key]) > CLUSTER_TOLERANCE_NS:
+            clusters.append([])
+        clusters[-1].append(row)
+    # A single capture can alias by whole windows; require two distinct delays.
+    return [cluster for cluster in clusters if len({row["offset"] for row in cluster}) >= 2]
+
+
+def _support(target: str, rows: list[Observation], rise: float, fall: float) -> Observation:
+    return {
+        "target": target,
+        "points": len({row["offset"] for row in rows}),
+        "rise": rise,
+        "fall": fall,
+        "start": max(float(row["start"]) for row in rows),
+        "stop": min(float(row["stop"]) for row in rows),
+    }
+
+
+def _median(rows: list[Observation], key: str) -> float:
+    return float(np.median([float(row[key]) for row in rows]))
+
+
 def select_delay(
     results: Sequence[EdgeResult],
     *,
@@ -429,11 +474,20 @@ def select_delay(
     center: float,
     resolution_ns: float = QUEL1_RESOLUTION_NS,
 ) -> SelectionReport:
-    """Center the pulse envelope using two consistent observations per target."""
+    """Center the pulse envelope using two consistent observations per target.
+
+    Arrivals (delay + rise) and departures (delay + fall) are clustered
+    separately, so ring-down that broadens the pulse beyond its nominal
+    duration does not split one pulse into conflicting midpoint estimates.
+    """
     group = [result for result in results if result.mux == mux]
     targets = list(dict.fromkeys(result.target for result in group))
     observed_durations: dict[str, float] = {}
+    nominal_durations: dict[str, float] = {}
     for target in targets:
+        nominal_durations[target] = next(
+            result.waveform.pulse_duration_ns for result in group if result.target == target
+        )
         measured = [
             float(result.fall_ns) - float(result.rise_ns)
             for result in group
@@ -447,77 +501,83 @@ def select_delay(
         ]
         if measured:
             observed_durations[target] = float(np.median(measured))
-    estimates: list[dict[str, float | str]] = []
+
+    arrivals: list[Observation] = []
+    departures: list[Observation] = []
     for result in group:
         if not result.success:
             continue
-        rise, fall = _as_float(result.rise_ns), _as_float(result.fall_ns)
-        has_rise, has_fall = math.isfinite(rise), math.isfinite(fall)
-        if not has_rise and not has_fall:
-            continue
-        margin = max(MARGIN_NS, 3 * result.waveform.sampling_period_ns)
-        observed = [edge for edge in (rise, fall) if math.isfinite(edge)]
-        if any(
-            edge - result.time_start_ns < margin or result.time_stop_ns - edge < margin
-            for edge in observed
-        ):
-            continue
-        duration = observed_durations.get(result.target, result.waveform.pulse_duration_ns)
-        if not (has_rise and has_fall):
-            # One clipped edge is inferred from the recorded readout duration.
-            if not math.isfinite(duration) or duration <= 0:
-                continue
-            if has_rise:
-                fall = rise + duration
-            else:
-                rise = fall - duration
-        if fall <= rise:
-            continue
         offset = result.waveform.total_delay_ns
-        estimates.append(
-            {
-                "target": result.target,
-                "offset": offset,
-                "rise": offset + rise,
-                "fall": offset + fall,
-                "midpoint": offset + (rise + fall) / 2,
-                "start": result.time_start_ns,
-                "stop": result.time_stop_ns,
-            }
-        )
+        base: Observation = {
+            "target": result.target,
+            "offset": offset,
+            "start": result.time_start_ns,
+            "stop": result.time_stop_ns,
+        }
+        rise, fall = _as_float(result.rise_ns), _as_float(result.fall_ns)
+        # Each edge is judged on its own so a clipped fall does not discard a clean rise.
+        if _edge_clear_of_window(result, rise):
+            arrivals.append({**base, "edge": offset + rise})
+        if _edge_clear_of_window(result, fall):
+            departures.append({**base, "edge": offset + fall})
 
-    supported: list[dict[str, float | str | int]] = []
+    supported: list[Observation] = []
     ambiguous = False
     for target in targets:
-        rows = sorted(
-            (row for row in estimates if row["target"] == target),
-            key=lambda row: float(row["midpoint"]),
-        )
-        clusters: list[list[dict[str, float | str]]] = []
-        for row in rows:
-            if (
-                not clusters
-                or float(row["midpoint"]) - float(clusters[-1][0]["midpoint"])
-                > CLUSTER_TOLERANCE_NS
-            ):
-                clusters.append([])
-            clusters[-1].append(row)
-        # A single capture can alias by whole windows; require two distinct delays.
-        valid = [cluster for cluster in clusters if len({row["offset"] for row in cluster}) >= 2]
-        if len(valid) > 1:
+        target_arrivals = [row for row in arrivals if row["target"] == target]
+        target_departures = [row for row in departures if row["target"] == target]
+        arrival_clusters = _valid_clusters(target_arrivals, "edge")
+        departure_clusters = _valid_clusters(target_departures, "edge")
+        nominal = nominal_durations[target]
+        duration = observed_durations.get(target, nominal)
+        inferable = math.isfinite(duration) and duration > 0
+        if len(arrival_clusters) > 1 or len(departure_clusters) > 1:
             ambiguous = True
-        if len(valid) == 1:
-            cluster = valid[0]
-            supported.append(
-                {
-                    "target": target,
-                    "points": len({row["offset"] for row in cluster}),
-                    "rise": float(np.median([float(row["rise"]) for row in cluster])),
-                    "fall": float(np.median([float(row["fall"]) for row in cluster])),
-                    "start": max(float(row["start"]) for row in cluster),
-                    "stop": min(float(row["stop"]) for row in cluster),
-                }
+        elif arrival_clusters and departure_clusters:
+            rows = arrival_clusters[0] + departure_clusters[0]
+            rise = _median(arrival_clusters[0], "edge")
+            fall = _median(departure_clusters[0], "edge")
+            width = fall - rise
+            # A capture holding both edges ties the clusters to one pulse.
+            # Otherwise ring-down broadens a pulse by tens of ns, not by half
+            # its length, so edges further apart belong to different (aliased)
+            # pulses.
+            corroborated = bool(
+                {row["offset"] for row in arrival_clusters[0]}
+                & {row["offset"] for row in departure_clusters[0]}
             )
+            if width <= 0 or (
+                not corroborated
+                and math.isfinite(nominal)
+                and nominal > 0
+                and not 0.5 * nominal <= width <= 1.5 * nominal
+            ):
+                ambiguous = True
+            else:
+                supported.append(_support(target, rows, rise, fall))
+        elif arrival_clusters and inferable:
+            rise = _median(arrival_clusters[0], "edge")
+            supported.append(_support(target, arrival_clusters[0], rise, rise + duration))
+        elif departure_clusters and inferable:
+            fall = _median(departure_clusters[0], "edge")
+            supported.append(_support(target, departure_clusters[0], fall - duration, fall))
+        elif not arrival_clusters and not departure_clusters and inferable:
+            # Sparse sweeps may see each edge at only one delay; pair them by
+            # the midpoint implied by the expected duration instead.
+            estimates = [
+                {**row, "midpoint": float(row["edge"]) + duration / 2} for row in target_arrivals
+            ]
+            estimates += [
+                {**row, "midpoint": float(row["edge"]) - duration / 2} for row in target_departures
+            ]
+            clusters = _valid_clusters(estimates, "midpoint")
+            if len(clusters) > 1:
+                ambiguous = True
+            elif clusters:
+                midpoint = _median(clusters[0], "midpoint")
+                supported.append(
+                    _support(target, clusters[0], midpoint - duration / 2, midpoint + duration / 2)
+                )
 
     supporting_targets = tuple(sorted(str(row["target"]) for row in supported))
     support_points = sum(int(row["points"]) for row in supported)

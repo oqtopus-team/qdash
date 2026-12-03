@@ -504,3 +504,165 @@ def test_analyze_waveform_ignores_recovery_when_window_opens_inside_dip():
     assert result.edge_kind == "falling_only"
     assert result.rise_ns is None
     assert result.fall_ns == pytest.approx(1132.0 - total + DURATION_NS + 45, abs=8)
+
+
+def _lobed_capture(total_ns: float, *, arrival_ns: float) -> Waveform:
+    """Return a pulse whose leading lobe stays below the settled plateau.
+
+    The lobe peaks at ~0.26, dips to ~0.04 about 60 ns after arrival, then
+    settles slowly to 0.31. Once the plateau is in view, the 50% threshold
+    rises enough that the lobe spans fewer than ``guard`` smoothed samples.
+    """
+    rng = np.random.default_rng(round(total_ns * 10))
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    x = time - (arrival_ns - total_ns)
+    lobe = 0.26 * np.exp(-(((x - 24) / 20) ** 2))
+    settle = 0.31 * (1 - np.exp(-np.maximum(x - 52, 0) / 70))
+    fall = 0.5 * (1 - np.tanh((x - DURATION_NS - 40) / 8))
+    amplitude = np.where(x < -40, 0.0, lobe + settle) * fall
+    noise = rng.normal(size=QUEL1_SAMPLES) + 1j * rng.normal(size=QUEL1_SAMPLES)
+    return Waveform(8, "Q32", total_ns, time, amplitude * np.exp(1j) + 0.002 * noise, DURATION_NS)
+
+
+def test_coarse_sweep_keeps_leading_lobe_narrower_than_guard():
+    arrival_ns = 1120.0
+    coarse = analyze_waveforms(
+        [_lobed_capture(total_delay_ns(d, 0), arrival_ns=arrival_ns) for d in range(19)]
+    )
+
+    arrivals = [
+        result.waveform.total_delay_ns + result.rise_ns
+        for result in coarse[1:9]
+        if result.rise_ns is not None
+    ]
+    assert len(arrivals) == 8
+    # The dip recovery would read ~80 ns late; every capture keeps the lobe edge.
+    assert arrivals == pytest.approx([arrival_ns] * 8, abs=8)
+    selection = select_delay(coarse, mux=8, center=QUEL1_CENTER_NS)
+    assert selection.reason == "selected"
+    assert selection.selected_total_ns == total_delay_ns(8, 8)
+
+
+def test_analyze_waveform_ignores_isolated_short_glitch():
+    waveform = _capture(9, 0, arrival_ns=1200.0)
+    iq = waveform.iq.copy()
+    # The 5-sample average keeps this above half height for 4 samples (< guard),
+    # ~300 ns past the falling edge.
+    iq[171:173] += np.array([0.6, 0.7])
+    glitched = Waveform(0, "Q00", waveform.total_delay_ns, waveform.time_ns, iq, DURATION_NS)
+
+    result = analyze_waveform(glitched, snr_threshold=5.0, smoothing=5)
+
+    assert result.reason == "ok"
+    assert result.edge_kind == "both"
+    assert result.rise_ns == pytest.approx(1200.0 - 9 * 128, abs=2)
+    assert result.fall_ns == pytest.approx(1200.0 - 9 * 128 + DURATION_NS, abs=2)
+
+
+@pytest.mark.parametrize("glitch_samples", [[0], [-1], [0, -1]])
+def test_analyze_waveform_ignores_single_sample_glitch_at_window_edge(glitch_samples):
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    iq = (0.5 * (np.tanh((time - 64) / 6) - np.tanh((time - 1088) / 6))).astype(complex)
+    iq[glitch_samples] = 0.9
+    waveform = Waveform(0, "Q00", 0.0, time, iq, DURATION_NS)
+
+    result = analyze_waveform(waveform, snr_threshold=5.0, smoothing=5)
+
+    assert result.edge_kind == "both"
+    assert result.rise_ns == pytest.approx(64.0, abs=2)
+    assert result.fall_ns == pytest.approx(1088.0, abs=2)
+
+
+def test_select_delay_pairs_edges_of_pulse_broadened_beyond_cluster_tolerance():
+    """Rise- and fall-implied midpoints differ by 80 ns, beyond CLUSTER_TOLERANCE_NS.
+
+    At 1104 ns no capture holds both edges clear of the window ends, yet the
+    pulse still fits the 1144 ns window with the relaxed 16 ns margin.
+    """
+    arrival_ns, width_ns = 1108.0, DURATION_NS + 80
+
+    def capture(total_ns: float) -> Waveform:
+        rng = np.random.default_rng(round(total_ns * 10))
+        time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+        start = arrival_ns - total_ns
+        envelope = 0.5 * (np.tanh((time - start) / 6) - np.tanh((time - start - width_ns) / 6))
+        noise = rng.normal(size=QUEL1_SAMPLES) + 1j * rng.normal(size=QUEL1_SAMPLES)
+        return Waveform(0, "Q00", total_ns, time, envelope * 0.3 + 0.002 * noise, DURATION_NS)
+
+    coarse = analyze_waveforms([capture(total_delay_ns(d, 0)) for d in range(19)])
+    assert not any(result.edge_kind == "both" for result in coarse)
+
+    selection = select_delay(coarse, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "selected"
+    assert selection.estimated_midpoint_ns == pytest.approx(arrival_ns + width_ns / 2, abs=4)
+    assert selection.selected_total_ns is not None
+    midpoint = arrival_ns + width_ns / 2 - selection.selected_total_ns
+    assert midpoint == pytest.approx(QUEL1_CENTER_NS, abs=16)
+
+
+def _edge_only(total_ns: float, *, rise_ns: float | None, fall_ns: float | None) -> EdgeResult:
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    waveform = Waveform(0, "Q00", total_ns, time, np.zeros(QUEL1_SAMPLES, complex), DURATION_NS)
+    return EdgeResult(waveform, success=True, rise_ns=rise_ns, fall_ns=fall_ns, reason="ok")
+
+
+@pytest.mark.parametrize("departure_ns", [1000.0 + 400.0, 1000.0 + 1700.0])
+def test_select_delay_rejects_arrival_and_departure_from_unrelated_pulses(departure_ns):
+    # Arrival at 1000 ns pairs with a departure 400 ns or 1700 ns later, outside
+    # [0.5, 1.5] x the 1024 ns readout, so the two clusters are different pulses.
+    results = [_edge_only(total, rise_ns=1000.0 - total, fall_ns=None) for total in (128.0, 256.0)]
+    results += [
+        _edge_only(total, rise_ns=None, fall_ns=departure_ns - total)
+        for total in (departure_ns - 600.0, departure_ns - 472.0)
+    ]
+
+    selection = select_delay(results, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "conflicting_candidates"
+    assert selection.selected_total_ns is None
+
+
+def test_select_delay_pairs_single_rise_and_fall_by_midpoint():
+    # Each edge is seen at only one delay, so neither forms a cluster on its own.
+    arrival_ns = 1100.0
+    results = [
+        _edge_only(1024.0, rise_ns=arrival_ns - 1024.0, fall_ns=None),
+        _edge_only(1152.0, rise_ns=None, fall_ns=arrival_ns + DURATION_NS - 1152.0),
+    ]
+
+    selection = select_delay(results, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "selected"
+    assert selection.support_points == 2
+    assert selection.estimated_midpoint_ns == pytest.approx(arrival_ns + DURATION_NS / 2)
+
+
+def test_select_delay_accepts_short_pulse_broadened_beyond_nominal_ratio():
+    # 128 ns readout broadened to 208 ns (> 1.5x nominal); both captures hold
+    # both edges, so the arrival and departure clusters are the same pulse.
+    arrival_ns, width_ns, nominal_ns = 800.0, 208.0, 128.0
+    results = [
+        EdgeResult(
+            Waveform(
+                0,
+                "Q00",
+                total,
+                np.arange(QUEL1_SAMPLES) * SAMPLING_NS,
+                np.zeros(QUEL1_SAMPLES, complex),
+                nominal_ns,
+            ),
+            success=True,
+            rise_ns=arrival_ns - total,
+            fall_ns=arrival_ns + width_ns - total,
+            edge_kind="both",
+            reason="ok",
+        )
+        for total in (0.0, 128.0)
+    ]
+
+    selection = select_delay(results, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "selected"
+    assert selection.selected_total_ns == 320.0
+    assert selection.estimated_midpoint_ns == pytest.approx(arrival_ns + width_ns / 2)
