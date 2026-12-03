@@ -31,16 +31,15 @@ import contextlib
 import enum
 import json
 import logging
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.repository import MongoExecutionRepository, MongoTaskResultHistoryRepository
+    from qdash.repository import MongoExecutionRepository
     from qdash.repository.protocols import (
         ExecutionCounterRepository,
         ExecutionLockRepository,
@@ -77,7 +76,6 @@ from qdash.datamodel.step_record import (
 )
 from qdash.workflow.engine import CalibConfig, CalibOrchestrator
 from qdash.workflow.engine.execution.service import ExecutionService
-from qdash.workflow.engine.params_updater import get_params_updater
 from qdash.workflow.engine.task_parameters import (
     INPUT,
     RUN,
@@ -89,6 +87,16 @@ from qdash.workflow.service._internal.lifecycle import (
     is_cancellation,
     is_external_termination,
 )
+from qdash.workflow.service._internal.runtime.publication import (
+    PublicationContext,
+    merge_task_result_calib_data_before_push,
+    push_to_github_if_configured,
+    sync_backend_params_before_push,
+)
+from qdash.workflow.service._internal.runtime.task_finalization import (
+    finalize_stale_running_tasks,
+    finalize_tasks_on_cancel,
+)
 from qdash.workflow.service._internal.settings import (
     ReservationScope,
     SessionSettings,
@@ -99,10 +107,6 @@ from qdash.workflow.service.execution_id import generate_execution_id
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 logger = logging.getLogger(__name__)
-
-# Progressive backoff (seconds) between passes that finalize tasks Dask workers
-# may still be writing.
-_FINALIZE_RETRY_DELAYS = (0.5, 1, 2, 3, 5)
 
 
 def _with_settings(
@@ -857,284 +861,36 @@ class ExecutionRuntime:
         logger: Any,
         message: str = "Task was still running when execution completed",
     ) -> None:
-        """Finalize any tasks still in RUNNING status for this execution.
-
-        During Dask parallel execution, tasks may remain in RUNNING status if:
-        - The MongoDB write for final status fails
-        - Prefect task timeout prevents the finally block from completing
-        - A Dask worker process crashes
-        - There is latency between Dask future resolution and MongoDB write completion
-
-        This method retries several times with progressive backoff delays to handle
-        the latency case, then marks any remaining running tasks as FAILED before
-        the execution status is updated, ensuring data consistency.
-
-        Args:
-            logger: Logger instance for output
-            message: Failure message to set on stale tasks
-
-        """
-        self._finalize_tasks_with_retry(
-            logger,
-            lambda repo, project_id, execution_id: repo.finalize_running_tasks(
-                project_id=project_id, execution_id=execution_id, message=message
-            ),
-            finalized="Finalized {count} stale task(s) still in RUNNING status",
-            failure="Failed to finalize stale running tasks",
-        )
+        """Mark tasks still RUNNING as failed; see :func:`finalize_stale_running_tasks`."""
+        finalize_stale_running_tasks(self.execution_service, self.execution_id, logger, message)
 
     def _finalize_tasks_on_cancel(
         self,
         logger: Any,
         message: str = "Execution was cancelled",
     ) -> None:
-        """Mark non-terminal tasks as cancelled for this execution.
+        """Mark non-terminal tasks as cancelled; see :func:`finalize_tasks_on_cancel`."""
+        finalize_tasks_on_cancel(self.execution_service, self.execution_id, logger, message)
 
-        Unlike _finalize_stale_running_tasks which only targets RUNNING tasks,
-        this method also marks SCHEDULED and PENDING tasks as cancelled.
-
-        Args:
-            logger: Logger instance for output
-            message: Cancellation message to set on tasks
-
-        """
-        self._finalize_tasks_with_retry(
-            logger,
-            lambda repo, project_id, execution_id: repo.finalize_tasks_on_cancel(
-                project_id=project_id, execution_id=execution_id, message=message
-            ),
-            finalized="Cancelled {count} non-terminal task(s)",
-            failure="Failed to finalize tasks on cancel",
+    def _publication_context(self) -> PublicationContext:
+        """Snapshot what publishing this runtime's owned Execution reads."""
+        return PublicationContext(
+            service=self._service,
+            backend=self.backend,
+            chip_id=self.chip_id,
+            project_id=self.project_id,
+            execution_id=self.execution_id,
+            push_config=self.github_push_config,
+            github_integration=self.github_integration,
         )
-
-    def _finalize_tasks_with_retry(
-        self,
-        logger: Any,
-        finalize: Callable[[MongoTaskResultHistoryRepository, str, str], int],
-        *,
-        finalized: str,
-        failure: str,
-    ) -> None:
-        """Run a task finalization until it finds no task left to finalize.
-
-        Dask workers may still be writing a task's final status, so each pass
-        that finalizes tasks waits with progressive backoff and checks again.
-        Delays start short to minimize latency in the common case, then
-        increase to handle slower edge cases. Errors are logged, not raised.
-
-        Args:
-            logger: Logger instance for output
-            finalize: Marks this execution's matching tasks and returns their count
-            finalized: Log message for a pass that finalized ``{count}`` tasks
-            failure: Log message prefix when finalization raises
-
-        """
-        if self.execution_service is None or self.execution_id is None:
-            return
-
-        project_id = self.execution_service.project_id
-        if project_id is None:
-            return
-
-        try:
-            from qdash.repository import MongoTaskResultHistoryRepository
-
-            repo = MongoTaskResultHistoryRepository()
-            retry_delays = _FINALIZE_RETRY_DELAYS
-
-            for attempt, delay in enumerate(retry_delays):
-                count = finalize(repo, project_id, self.execution_id)
-                if count > 0:
-                    logger.warning(
-                        "[attempt %s/%s] %s for execution %s",
-                        attempt + 1,
-                        len(retry_delays),
-                        finalized.format(count=count),
-                        self.execution_id,
-                    )
-                    if attempt < len(retry_delays) - 1:
-                        # Wait before re-checking in case more tasks
-                        # are still being written by Dask workers
-                        time.sleep(delay)
-                else:
-                    if attempt == 0:
-                        logger.info(
-                            "All tasks in terminal state for execution %s", self.execution_id
-                        )
-                    break
-        except Exception as e:
-            logger.warning("%s: %s", failure, e)
 
     def _sync_backend_params_before_push(self, logger: Any) -> GitHubPushConfig:
-        """Sync recent calibration results into backend YAML params prior to GitHub push.
-
-        Returns the push configuration for this execution. ``params_file_names`` is
-        narrowed to the files this execution touched on a copy, because pipeline
-        steps share ``self.github_push_config``: narrowing it in place would leave
-        later steps with only the files an earlier step touched.
-        """
-        service = self._service
-        self._merge_task_result_calib_data_before_push(logger)
-        updater_instance = get_params_updater(self.backend, self.chip_id)
-        if updater_instance is None:
-            return self.github_push_config
-
-        from qdash.workflow.engine.params_updater import resolve_param_yaml_file_names
-
-        push_candidate_files: set[str] = set()
-        for qid, params in service.calib_data.qubit.items():
-            if "-" in qid or not params:
-                continue
-            push_candidate_files.update(resolve_param_yaml_file_names(params))
-            try:
-                push_candidate_files.update(updater_instance.update(qid, params))
-            except Exception as exc:
-                logger.warning("Failed to sync params for qid=%s: %s", qid, exc)
-
-        configured_param_files = self.github_push_config.params_file_names
-        if configured_param_files is None:
-            return self.github_push_config
-        skipped_files = sorted(set(configured_param_files) - push_candidate_files)
-        if skipped_files:
-            logger.info(
-                "Skipping params files not touched by this calibration: %s",
-                ", ".join(skipped_files),
-            )
-        return self.github_push_config.model_copy(
-            update={
-                "params_file_names": [
-                    file_name
-                    for file_name in configured_param_files
-                    if file_name in push_candidate_files
-                ]
-            }
-        )
+        """Sync params YAML and narrow the push config; see :mod:`.runtime.publication`."""
+        return sync_backend_params_before_push(self._publication_context(), logger)
 
     def _merge_task_result_calib_data_before_push(self, logger: Any) -> None:
-        """Reload completed task outputs into parent calib_data before GitHub push.
-
-        Parallel strategies run isolated child sessions. Those sessions persist
-        TaskResultHistoryDocument rows, but their in-memory calib_data does not
-        flow back to the parent process. Rebuild the parent in-memory calib_data
-        from completed task results before deciding which params YAML files changed.
-        """
-        service = self._service
-        execution_id = getattr(self, "execution_id", None)
-        if not execution_id:
-            return
-
-        try:
-            from bunnet import SortDirection
-
-            from qdash.datamodel.task import (
-                CalibDataModel,
-                ParameterModel,
-                TaskResultOutputParameterModel,
-                TaskTypes,
-            )
-            from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
-            docs = (
-                TaskResultHistoryDocument.find(
-                    {
-                        "project_id": self.project_id,
-                        "execution_id": execution_id,
-                        "status": "completed",
-                    }
-                )
-                .sort([("end_at", SortDirection.ASCENDING)])
-                .run()
-            )
-
-            calib_data = CalibDataModel()
-            names_by_task: dict[tuple[str, str, str], set[str]] = {}
-            name_owner: dict[tuple[str, str, str], tuple[str, str, str]] = {}
-            stale_names: set[tuple[str, str, str]] = set()
-            for doc in docs:
-                if not doc.qid or not doc.output_parameters:
-                    continue
-
-                published_by_doc: dict[str, ParameterModel] = {}
-                for name, value in doc.output_parameters.items():
-                    try:
-                        output_parameter = (
-                            value
-                            if isinstance(value, TaskResultOutputParameterModel)
-                            else TaskResultOutputParameterModel.model_validate(value)
-                        )
-                        if not output_parameter.database_updated:
-                            continue
-                        parameter = ParameterModel.model_validate(
-                            output_parameter.model_dump(exclude_none=True)
-                        )
-                    except Exception:
-                        logger.debug(
-                            "Skipping invalid output parameter %s from task_id=%s",
-                            name,
-                            doc.task_id,
-                            exc_info=True,
-                        )
-                        continue
-
-                    # Key by the published calibration parameter names recorded at
-                    # save time, matching the in-memory calib_data of the task run.
-                    # Results persisted before per-destination metadata existed only
-                    # carry the output name.
-                    if output_parameter.database_updates:
-                        published_targets = [
-                            (
-                                str(update["parameter_name"]),
-                                update.get("updated_value", parameter.value),
-                            )
-                            for update in output_parameter.database_updates
-                            if update.get("updated") is True
-                        ]
-                    else:
-                        published_targets = [(name, parameter.value)]
-                    for published_name, published_value in published_targets:
-                        published_by_doc[published_name] = parameter.model_copy(
-                            update={"parameter_name": published_name, "value": published_value}
-                        )
-
-                if not published_by_doc:
-                    continue
-                task_key = (doc.name, doc.task_type, doc.qid)
-                previous_names = names_by_task.get(task_key, set())
-                is_coupling = doc.task_type == TaskTypes.COUPLING or "-" in doc.qid
-                target_data = calib_data.coupling if is_coupling else calib_data.qubit
-                for old_name in previous_names - published_by_doc.keys():
-                    owner_key = (doc.task_type, doc.qid, old_name)
-                    if name_owner.get(owner_key) == task_key:
-                        target_data.get(doc.qid, {}).pop(old_name, None)
-                        stale_names.add(owner_key)
-                        del name_owner[owner_key]
-                for published_name, published in published_by_doc.items():
-                    owner_key = (doc.task_type, doc.qid, published_name)
-                    if is_coupling:
-                        calib_data.put_coupling_data(doc.qid, published_name, published)
-                    else:
-                        calib_data.put_qubit_data(doc.qid, published_name, published)
-                    name_owner[owner_key] = task_key
-                    stale_names.discard(owner_key)
-                names_by_task[task_key] = set(published_by_doc)
-
-            if calib_data.qubit or calib_data.coupling:
-                service.merge_calib_data(calib_data)
-                logger.info(
-                    "Merged task result calib_data before GitHub push: %d qubit(s), %d coupling(s)",
-                    len(calib_data.qubit),
-                    len(calib_data.coupling),
-                )
-            current_data = service.calib_data
-            for task_type, qid, stale_name in stale_names:
-                target_data = (
-                    current_data.coupling
-                    if task_type == TaskTypes.COUPLING or "-" in qid
-                    else current_data.qubit
-                )
-                target_data.get(qid, {}).pop(stale_name, None)
-        except Exception as exc:
-            logger.warning("Failed to merge task result calib_data before push: %s", exc)
+        """Rebuild calib_data from completed task results before pushing."""
+        merge_task_result_calib_data_before_push(self._publication_context(), logger)
 
     def finish_calibration(
         self,
@@ -1272,27 +1028,7 @@ class ExecutionRuntime:
         self, logger: Any, push_to_github: bool | None
     ) -> dict[str, Any] | None:
         """Push results to GitHub if configured."""
-        service = self._service
-        should_push = (
-            push_to_github if push_to_github is not None else self.github_push_config.enabled
-        )
-        if not should_push:
-            return None
-
-        push_config = self._sync_backend_params_before_push(logger)
-        if GitHubIntegration.check_credentials() and self.github_integration is not None:
-            try:
-                push_results = self.github_integration.push_files(push_config)
-                if push_results:
-                    service.note.github_push_results = push_results
-                    service.save()
-                    logger.info("GitHub push completed: %s", push_results)
-            except Exception as e:
-                logger.exception("Failed to push to GitHub")
-                return {"error": str(e)}
-            return push_results
-        logger.warning("GitHub credentials not configured, skipping push")
-        return None
+        return push_to_github_if_configured(self._publication_context(), logger, push_to_github)
 
     def _release_lock_if_acquired(self) -> None:
         """Release the execution lock if it was acquired by this session."""

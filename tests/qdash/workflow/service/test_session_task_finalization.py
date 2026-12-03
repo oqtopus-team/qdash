@@ -38,9 +38,6 @@ def _runtime(project_id: str | None = "proj-1") -> Any:
     )
     for name in ("_finalize_stale_running_tasks", "_finalize_tasks_on_cancel"):
         setattr(runtime, name, MethodType(getattr(ExecutionRuntime, name), runtime))
-    runtime._finalize_tasks_with_retry = MethodType(
-        ExecutionRuntime._finalize_tasks_with_retry, runtime
-    )
     return runtime
 
 
@@ -54,7 +51,9 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     slept: list[float] = []
-    monkeypatch.setattr("qdash.workflow.service._internal.session.time.sleep", slept.append)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.runtime.task_finalization.time.sleep", slept.append
+    )
     return slept
 
 

@@ -88,7 +88,7 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "src/qdash/workflow/engine/backend/fake_qubex/simulation.py": 1116,
     "src/qdash/workflow/engine/backend/fake_qubex/two_qubit.py": 1112,
     "src/qdash/workflow/engine/scheduler/one_qubit_scheduler.py": 1202,
-    "src/qdash/workflow/service/_internal/session.py": 1765,
+    "src/qdash/workflow/service/_internal/session.py": 1507,
     "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
     "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1061,
     "ui/src/components/features/dashboards/DashboardPageContent.tsx": 1131,

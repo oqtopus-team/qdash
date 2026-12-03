@@ -394,6 +394,10 @@ def mock_flow_session_deps(monkeypatch):
         "qdash.workflow.service._internal.session.GitHubIntegration",
         MockGitHubIntegration,
     )
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.runtime.publication.GitHubIntegration",
+        MockGitHubIntegration,
+    )
     # Patch the repository imports where they are lazily imported in ExecutionRuntime
     monkeypatch.setattr(
         "qdash.repository.MongoExecutionLockRepository",
@@ -638,13 +642,12 @@ class TestCalibSessionInitialization:
             "qdash.common.config.loader.ConfigLoader.load_workflow", lambda: {"github": github}
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.GitHubIntegration.check_credentials",
+            "qdash.workflow.service._internal.runtime.publication.GitHubIntegration.check_credentials",
             staticmethod(lambda: True),
         )
         monkeypatch.setattr(
-            ExecutionRuntime,
-            "_sync_backend_params_before_push",
-            lambda self, logger: self.github_push_config,
+            "qdash.workflow.service._internal.runtime.publication.sync_backend_params_before_push",
+            lambda context, logger: context.push_config,
         )
 
         session = _session(
@@ -794,7 +797,7 @@ class TestCalibSessionParameterManagement:
         session._orchestrator = orchestrator
 
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
+            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
             lambda backend, chip_id: FakeUpdater(),
         )
         logger = MagicMock()
@@ -827,7 +830,7 @@ class TestCalibSessionParameterManagement:
         )
         session._orchestrator = orchestrator
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
+            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
             lambda backend, chip_id: FakeUpdater(),
         )
 
@@ -871,7 +874,7 @@ class TestCalibSessionParameterManagement:
         session._orchestrator = orchestrator
 
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
+            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
             lambda backend, chip_id: FakeUpdater(),
         )
         monkeypatch.setattr(
@@ -930,7 +933,7 @@ class TestCalibSessionParameterManagement:
         )
         session._orchestrator = orchestrator
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
+            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
             lambda backend, chip_id: FakeUpdater(),
         )
         monkeypatch.setattr(
@@ -1039,6 +1042,26 @@ class TestCalibSessionParameterManagement:
         assert "not_written" not in qubit_data
         assert "not_written_only" not in qubit_data
         assert "measurement_only" not in qubit_data
+
+    @pytest.mark.parametrize("execution_id", [None, ""])
+    def test_merge_task_result_calib_data_skips_without_execution_id(
+        self, monkeypatch, execution_id
+    ):
+        """An unset or empty execution id must never query task result history."""
+        find = MagicMock()
+        monkeypatch.setattr(
+            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find", find
+        )
+
+        session = ExecutionRuntime(_settings())
+        session.execution_id = execution_id
+        orchestrator = MagicMock()
+        orchestrator._execution_service = MockExecutionService()
+        session._orchestrator = orchestrator
+
+        session._merge_task_result_calib_data_before_push(MagicMock())
+
+        find.assert_not_called()
 
     def test_merge_task_result_calib_data_drops_replaced_publish_targets(self, monkeypatch):
         """History reconstruction keeps the latest owner of each published name."""
