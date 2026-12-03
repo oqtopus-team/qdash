@@ -39,7 +39,7 @@ from qdash.api.schemas.forum import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services import pi_chat_service
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator

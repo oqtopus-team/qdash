@@ -44,12 +44,12 @@ from qdash.api.services.evaluation_service import EvaluationService
 from qdash.api.services.execution_group_service import ExecutionGroupService
 from qdash.api.services.execution_service import ExecutionService
 from qdash.api.services.file_service import FileService
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.api.services.metrics_service import MetricsService
-from qdash.api.services.note_service import NoteService
+from qdash.api.services.note import NoteService
 from qdash.api.services.notification_service import NotificationService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService

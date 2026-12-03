@@ -53,10 +53,12 @@ from qdash.api.services.agent_intervention.notifications import (
 )
 from qdash.api.services.agent_intervention.records import intervention_collection
 from qdash.api.services.agent_intervention.slack import REASON_LABELS
-from qdash.api.services.forum_service import (
+from qdash.api.services.forum import (
     LIVE_LABEL_FILTER,
-    ForumService,
-    _normalize_forum_target,
+    ensure_default_categories,
+    ensure_default_labels,
+    next_thread_number,
+    normalize_forum_target,
 )
 from qdash.common.utils.datetime import ensure_timezone, now
 from qdash.datamodel.agent_session import (
@@ -178,10 +180,6 @@ def _iso(value: datetime | None) -> str:
 
 class AgentInterventionForumService:
     """Open and record the Forum thread of each agent intervention."""
-
-    def __init__(self, forum: ForumService | None = None) -> None:
-        """Initialize with the Forum service whose category, label, and number rules apply."""
-        self._forum = forum or ForumService()
 
     # ------------------------------------------------------------------ delivery
 
@@ -309,7 +307,7 @@ class AgentInterventionForumService:
         )
 
     def _insert_thread(self, doc: AgentInterventionDocument) -> ForumPostDocument:
-        chip_id, target_type, target_id = _normalize_forum_target(
+        chip_id, target_type, target_id = normalize_forum_target(
             chip_id=doc.chip_id,
             target_type=self._target_type(doc.qids[0]) if len(doc.qids) == 1 else None,
             target_id=doc.qids[0] if len(doc.qids) == 1 else None,
@@ -318,7 +316,7 @@ class AgentInterventionForumService:
         evidence = self._evidence(doc)
         post = ForumPostDocument(
             project_id=doc.project_id,
-            number=self._forum._next_thread_number(doc.project_id),
+            number=next_thread_number(doc.project_id),
             category=category,
             user_id=None,
             username=AGENT_THREAD_AUTHOR,
@@ -373,7 +371,7 @@ class AgentInterventionForumService:
         Categories are the project's to edit, so none is created or unarchived here, except
         the defaults of a project that has no category at all, as the Forum itself does.
         """
-        self._forum._ensure_default_categories(project_id)
+        ensure_default_categories(project_id)
         active: list[str] = [
             str(category.key)
             for category in ForumCategoryDocument.find(
@@ -401,7 +399,7 @@ class AgentInterventionForumService:
     def _labels(project_id: str) -> list[str]:
         """The agent labels that are live in the project; a deleted one is left off."""
         # Insert-only, so a deleted or renamed default stays as the project left it.
-        ForumService._ensure_default_labels(project_id)
+        ensure_default_labels(project_id)
         live = {
             label.key
             for label in ForumLabelDocument.find(
