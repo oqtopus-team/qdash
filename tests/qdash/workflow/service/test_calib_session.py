@@ -106,7 +106,7 @@ class MockBackend:
 class MockCalibOrchestrator:
     """Mock CalibOrchestrator for testing."""
 
-    def __init__(self, config, github_integration=None, snapshot_loader=None):
+    def __init__(self, config, github_integration=None, snapshot_loader=None, github_pull_fn=None):
         self.config = config
         self._initialized = False
         self._execution_service = MockExecutionService(tags=config.tags or [])
@@ -663,6 +663,36 @@ class TestCalibSessionInitialization:
         assert session._orchestrator.config.enable_github_pull is github["enabled"]
         assert integration.push_files.called is github["enabled"]
         assert (pushed is None) is not github["enabled"]
+
+    @pytest.mark.parametrize("has_credentials", [True, False])
+    def test_github_pull_warns_in_run_log_without_credentials(
+        self, mock_flow_session_deps, mock_lock_repo, monkeypatch, has_credentials
+    ):
+        """The orchestrator's pull callback reports skipped pulls in the Prefect run log."""
+        run_logger = MagicMock()
+        monkeypatch.setattr(
+            "qdash.workflow.service._internal.session.get_run_logger", lambda: run_logger
+        )
+        monkeypatch.setattr(
+            "qdash.workflow.service._internal.session.GitHubIntegration.check_credentials",
+            staticmethod(lambda: has_credentials),
+        )
+        session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
+        integration = MagicMock()
+        integration.pull_config.return_value = "abc123"
+        session.github_integration = integration
+
+        commit_id = session._pull_github_config()
+
+        if has_credentials:
+            assert commit_id == "abc123"
+            run_logger.warning.assert_not_called()
+        else:
+            assert commit_id is None
+            integration.pull_config.assert_not_called()
+            run_logger.warning.assert_called_once_with(
+                "GitHub credentials not configured, skipping pull"
+            )
 
     def test_borrowed_session_only_releases_its_backend(self, mock_flow_session_deps):
         settings = _settings(github=GitHubPolicy.pull_and_push())

@@ -12,7 +12,7 @@ import contextlib
 import logging
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from prefect import get_run_logger
 
@@ -22,24 +22,36 @@ from qdash.workflow.engine.execution.service import ExecutionService
 from qdash.workflow.engine.task.context import TaskContext
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task_parameters import (
-    INPUT,
-    RUN,
-    UPDATE_CALIBRATION_PARAMETERS,
-    normalize_task_settings,
-    validate_sweep_type,
-    validate_task_settings,
+    resolve_task_instance_params,
+    should_update_calibration_parameters,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+    from prefect import Task
 
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.config import CalibConfig
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
-    from qdash.workflow.service.github import GitHubIntegration
 
 logger = logging.getLogger(__name__)
+
+
+class GitHubConfigSource(Protocol):
+    """The part of a GitHub integration the orchestrator uses to pull config.
+
+    Declared here so the engine does not import the service layer.
+    """
+
+    def check_credentials(self) -> bool:
+        """Return whether GitHub credentials are configured."""
+        ...
+
+    def pull_config(self) -> str | None:
+        """Pull the configuration and return the commit id, if any."""
+        ...
 
 
 def _attach_task_ids(exc: Exception, task_ids: Mapping[str, str]) -> None:
@@ -87,18 +99,25 @@ class CalibOrchestrator:
     def __init__(
         self,
         config: CalibConfig,
-        github_integration: GitHubIntegration | None = None,
+        github_integration: GitHubConfigSource | None = None,
         snapshot_loader: SnapshotParameterLoader | None = None,
+        *,
+        github_pull_fn: Callable[[], str | None] | None = None,
     ) -> None:
         """Initialize the session manager.
 
         Args:
             config: Session configuration
-            github_integration: Optional GitHub integration for config pull
+            github_integration: Optional GitHub integration for config pull.
+                Used only when ``github_pull_fn`` is not given.
             snapshot_loader: Optional snapshot parameter loader for re-execution
+            github_pull_fn: Optional callback that pulls the configuration and
+                returns its commit id, or None when nothing was pulled. It owns
+                the credential check.
         """
         self.config = config
         self.github_integration = github_integration
+        self._github_pull_fn = github_pull_fn
         self._snapshot_loader = snapshot_loader
         self._source_task_id: str | None = None
 
@@ -238,15 +257,16 @@ class CalibOrchestrator:
         Path(f"{config.calib_data_path}/calib_note").mkdir(exist_ok=True)
 
     def _pull_github_config(self, logger: Any) -> None:
-        """Pull configuration from GitHub."""
-        from qdash.workflow.service.github import GitHubIntegration
-
-        if GitHubIntegration.check_credentials() and self.github_integration is not None:
+        """Pull configuration from GitHub and record its commit id on the note."""
+        if self._github_pull_fn is not None:
+            commit_id = self._github_pull_fn()
+        elif self.github_integration is not None and self.github_integration.check_credentials():
             commit_id = self.github_integration.pull_config()
-            if commit_id is not None and commit_id != "" and self.config.note is not None:
-                self.config.note["config_commit_id"] = commit_id
         else:
             logger.warning("GitHub credentials not configured, skipping pull")
+            return
+        if commit_id is not None and commit_id != "" and self.config.note is not None:
+            self.config.note["config_commit_id"] = commit_id
 
     def _create_backend(self) -> BaseBackend:
         """Create the session backend; requires an initialized TaskContext."""
@@ -289,27 +309,21 @@ class CalibOrchestrator:
             Task output parameters including task_id. When the task fails, the
             raised exception carries the failed run's id as ``qdash_task_id``.
         """
-        task_instance = self._create_task_instance(task_name, parameters)
-        task_type = task_instance.get_task_type()
-
-        self._ensure_task_in_workflow(task_name, task_type, qid, invocation)
-
-        update_calibration_parameters = self._should_update_calibration_parameters(
-            task_name, parameters
+        task_instance, task_type, update_calibration_parameters = self._plan_task_run(
+            task_name, [qid], parameters, invocation
         )
         exec_context = self._prepare_execution_context(
             qid,
             upstream_id,
             update_calibration_parameters=update_calibration_parameters,
         )
-
-        planned = exec_context.state.ensure_task_exists(task_name, task_type, qid)
-        planned.invocation = invocation
-
+        planned_ids = self._register_planned_runs(
+            exec_context, task_name, task_type, [qid], invocation
+        )
         try:
             executed_context = self._run_prefect_task(task_instance, exec_context, qid)
         except Exception as exc:
-            _attach_task_ids(exc, {qid: planned.task_id})
+            _attach_task_ids(exc, planned_ids)
             raise
 
         return self._merge_and_extract_results(
@@ -332,30 +346,23 @@ class CalibOrchestrator:
 
         ``update_calibration_parameters`` in the service's task settings controls whether
         validated outputs replace current calibration parameters. A call-level value in
-        ``parameters`` takes precedence.
+        ``parameters`` takes precedence. Unlike :meth:`run_task`, each result also
+        carries the run's ``status`` and, when set, its ``error`` or ``message``.
         """
         if not qids:
             return {}
 
-        task_instance = self._create_task_instance(task_name, parameters)
-        task_type = task_instance.get_task_type()
-
-        for qid in qids:
-            self._ensure_task_in_workflow(task_name, task_type, qid, invocation)
-
-        update_calibration_parameters = self._should_update_calibration_parameters(
-            task_name, parameters
+        task_instance, task_type, update_calibration_parameters = self._plan_task_run(
+            task_name, qids, parameters, invocation
         )
         exec_context = self._prepare_batch_execution_context(
             qids,
             upstream_id,
             update_calibration_parameters=update_calibration_parameters,
         )
-        planned_ids: dict[str, str] = {}
-        for qid in qids:
-            planned = exec_context.state.ensure_task_exists(task_name, task_type, qid)
-            planned.invocation = invocation
-            planned_ids[qid] = planned.task_id
+        planned_ids = self._register_planned_runs(
+            exec_context, task_name, task_type, qids, invocation
+        )
         try:
             executed_context = self._run_prefect_batch_task(task_instance, exec_context, qids)
         except Exception as exc:
@@ -370,6 +377,44 @@ class CalibOrchestrator:
             update_calibration_parameters=update_calibration_parameters,
         )
 
+    def _plan_task_run(
+        self,
+        task_name: str,
+        qids: list[str],
+        parameters: Mapping[str, Any] | None,
+        invocation: TaskInvocation | None,
+    ) -> tuple[Any, str, bool]:
+        """Build the task instance and register the call in the session workflow.
+
+        Returns:
+            The task instance, its task type, and whether its outputs update the
+            current calibration parameters.
+        """
+        task_instance = self._create_task_instance(task_name, parameters)
+        task_type = task_instance.get_task_type()
+        for qid in qids:
+            self._ensure_task_in_workflow(task_name, task_type, qid, invocation)
+        update_calibration_parameters = self._should_update_calibration_parameters(
+            task_name, parameters
+        )
+        return task_instance, task_type, update_calibration_parameters
+
+    @staticmethod
+    def _register_planned_runs(
+        exec_context: TaskContext,
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+        invocation: TaskInvocation | None,
+    ) -> dict[str, str]:
+        """Plan one run per qid on the execution context and return their task ids."""
+        planned_ids: dict[str, str] = {}
+        for qid in qids:
+            planned = exec_context.state.ensure_task_exists(task_name, task_type, qid)
+            planned.invocation = invocation
+            planned_ids[qid] = planned.task_id
+        return planned_ids
+
     def _create_task_instance(
         self,
         task_name: str,
@@ -377,79 +422,18 @@ class CalibOrchestrator:
     ) -> Any:
         """Create a task instance from task name.
 
-        Run parameter precedence: call-level ``parameters`` > ``task_parameters``
-        > legacy nested defaults > shared defaults > ``run_spec``. Input overrides
-        follow the same order between ``parameters`` and ``task_parameters``.
+        See :func:`~qdash.workflow.engine.task_parameters.resolve_task_instance_params`
+        for the parameter precedence.
         """
         from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-        from qdash.workflow.calibtasks.base import BaseTask
 
-        explicit = normalize_task_settings(task_name, parameters)
-        configured = normalize_task_settings(task_name, self.config.task_parameters.get(task_name))
-        task_class = BaseTask.registry.get(self.config.backend_name, {}).get(task_name)
-        if task_class is not None:
-            validate_task_settings(
-                task_class, task_name, configured, source=f"task_parameters[{task_name!r}]"
-            )
-            validate_task_settings(
-                task_class, task_name, explicit, source=f"parameters for {task_name}"
-            )
-
-        logger.debug(
-            "_create_task_instance(%s) default_run_parameters=%s task_parameters=%s",
+        params = resolve_task_instance_params(
             task_name,
-            self.config.default_run_parameters,
-            configured,
+            self.config.backend_name,
+            default_run_parameters=self.config.default_run_parameters,
+            task_parameters=self.config.task_parameters,
+            parameters=parameters,
         )
-        # Shared fallbacks. Nested defaults are retained for compatibility with
-        # existing flow documents and take precedence over flat ones.
-        default_run_parameters: dict[str, Any] = {}
-        flat_defaults: dict[str, dict[str, Any]] = {}
-        for key, data in self.config.default_run_parameters.items():
-            if not isinstance(data, dict):
-                logger.warning(
-                    "Skipping invalid default_run_parameter %r: expected dict, got %s",
-                    key,
-                    type(data).__name__,
-                )
-                continue
-            if "value" in data or "value_type" in data:
-                flat_defaults[key] = data
-            elif key == task_name:
-                for param_name, param_data in data.items():
-                    if param_name == UPDATE_CALIBRATION_PARAMETERS:
-                        continue
-                    if not isinstance(param_data, dict):
-                        logger.warning(
-                            "Skipping invalid task run parameter %r.%r: expected dict, got %s",
-                            task_name,
-                            param_name,
-                            type(param_data).__name__,
-                        )
-                        continue
-                    default_run_parameters[param_name] = param_data
-        for param_name, param_data in flat_defaults.items():
-            default_run_parameters.setdefault(param_name, param_data)
-        if task_class is not None:
-            # A shared value must fit the declared type of every task it reaches
-            # (any sweep form for a sweep parameter, never a sweep for a scalar);
-            # a task-scoped value for the same name replaces it for this task.
-            for param_name, param_data in default_run_parameters.items():
-                overridden = param_name in configured[RUN] or param_name in explicit[RUN]
-                if param_name in task_class.run_spec and not overridden:
-                    validate_sweep_type(
-                        task_class,
-                        task_name,
-                        param_name,
-                        param_data,
-                        source="default_run_parameters",
-                    )
-
-        params = {
-            "run_parameters": default_run_parameters,
-            "run": {**configured[RUN], **explicit[RUN]},
-            "input": {**configured[INPUT], **explicit[INPUT]},
-        }
         task_instances = generate_task_instances(
             task_names=[task_name],
             task_details={task_name: params},
@@ -464,21 +448,13 @@ class CalibOrchestrator:
     ) -> bool:
         """Return whether one task should update the current calibration parameters.
 
-        The call's own setting wins, then the task's entry in ``task_parameters``
-        (the per-task defaults isolated workers inherit), then ``True``. There is
-        no session-wide fallback, so a worker resolves the same value as its parent.
+        See :func:`~qdash.workflow.engine.task_parameters.should_update_calibration_parameters`.
         """
-        explicit = normalize_task_settings(task_name, parameters)
-        configured = normalize_task_settings(task_name, self.config.task_parameters.get(task_name))
-        value = explicit.get(
-            UPDATE_CALIBRATION_PARAMETERS,
-            configured.get(UPDATE_CALIBRATION_PARAMETERS, True),
+        return should_update_calibration_parameters(
+            task_name,
+            task_parameters=self.config.task_parameters,
+            parameters=parameters,
         )
-        if not isinstance(value, bool):
-            raise ValueError(  # noqa: TRY004  # invalid task setting; callers and tests expect ValueError
-                f"update_calibration_parameters for {task_name} must be a boolean"
-            )
-        return value
 
     def _prepare_execution_context(
         self,
@@ -559,22 +535,9 @@ class CalibOrchestrator:
         """Execute task via Prefect and return executed context."""
         from qdash.workflow.engine.task_runner import execute_dynamic_task_by_qid_service
 
-        # Run Prefect task
-        result = execute_dynamic_task_by_qid_service.with_options(
-            timeout_seconds=task_instance.timeout,
-            task_run_name=task_instance.name,
-            log_prints=True,
-        )(
-            backend=self.backend,
-            execution_service=self.execution_service,
-            task_context=exec_context,
-            task_instance=task_instance,
-            qid=qid,
+        return self._invoke_prefect_task(
+            execute_dynamic_task_by_qid_service, task_instance, exec_context, qid=qid
         )
-        execution_service, executed_context = result
-        self._execution_service = execution_service
-
-        return executed_context
 
     def _run_prefect_batch_task(
         self,
@@ -585,7 +548,19 @@ class CalibOrchestrator:
         """Execute a batch task via Prefect and return executed context."""
         from qdash.workflow.engine.task_runner import execute_dynamic_task_batch_service
 
-        result = execute_dynamic_task_batch_service.with_options(
+        return self._invoke_prefect_task(
+            execute_dynamic_task_batch_service, task_instance, exec_context, qids=qids
+        )
+
+    def _invoke_prefect_task(
+        self,
+        prefect_task: Task[..., tuple[ExecutionService, TaskContext]],
+        task_instance: Any,
+        exec_context: TaskContext,
+        **targets: Any,
+    ) -> TaskContext:
+        """Run a Prefect task runner and adopt the execution service it returns."""
+        execution_service, executed_context = prefect_task.with_options(
             timeout_seconds=task_instance.timeout,
             task_run_name=task_instance.name,
             log_prints=True,
@@ -594,11 +569,9 @@ class CalibOrchestrator:
             execution_service=self.execution_service,
             task_context=exec_context,
             task_instance=task_instance,
-            qids=qids,
+            **targets,
         )
-        execution_service, executed_context = result
         self._execution_service = execution_service
-
         return executed_context
 
     def _merge_and_extract_results(
@@ -611,22 +584,11 @@ class CalibOrchestrator:
         update_calibration_parameters: bool = True,
     ) -> dict[str, Any]:
         """Merge execution results back to main context and extract output."""
-        if update_calibration_parameters:
-            self.task_context.state.calib_data.qubit.update(executed_context.calib_data.qubit)
-            self.task_context.state.calib_data.coupling.update(executed_context.calib_data.coupling)
-        # Track task_id for upstream dependency
-        executed_task = executed_context.get_task(task_name=task_name, task_type=task_type, qid=qid)
-        if update_calibration_parameters and executed_task.status.value == "completed":
-            self._reconcile_published_parameters(executed_context, task_name, task_type, qid)
-        self._last_executed_task_id_by_qid[qid] = executed_task.task_id
-
-        # Extract and return output parameters
-        result = executed_context.state.get_output_parameter_by_task_name(
-            task_name, task_type=task_type, qid=qid
+        self._merge_calib_data(executed_context, update_calibration_parameters)
+        _, result = self._track_and_extract(
+            executed_context, task_name, task_type, qid, update_calibration_parameters
         )
-        result["task_id"] = executed_task.task_id
-
-        return dict(result)
+        return result
 
     def _merge_and_extract_batch_results(
         self,
@@ -638,35 +600,60 @@ class CalibOrchestrator:
         update_calibration_parameters: bool = True,
     ) -> dict[str, dict[str, Any]]:
         """Merge batch execution results back to main context and extract outputs."""
-        if update_calibration_parameters:
-            self.task_context.state.calib_data.qubit.update(executed_context.calib_data.qubit)
-            self.task_context.state.calib_data.coupling.update(executed_context.calib_data.coupling)
+        self._merge_calib_data(executed_context, update_calibration_parameters)
 
         results: dict[str, dict[str, Any]] = {}
         for qid in qids:
-            executed_task = executed_context.get_task(
-                task_name=task_name, task_type=task_type, qid=qid
+            executed_task, result = self._track_and_extract(
+                executed_context, task_name, task_type, qid, update_calibration_parameters
             )
-            if update_calibration_parameters and executed_task.status.value == "completed":
-                self._reconcile_published_parameters(executed_context, task_name, task_type, qid)
-            self._last_executed_task_id_by_qid[qid] = executed_task.task_id
-            result = executed_context.state.get_output_parameter_by_task_name(
-                task_name, task_type=task_type, qid=qid
-            )
-            result["task_id"] = executed_task.task_id
-            if executed_task.status.value == "failed":
+            status = executed_task.status.value
+            if status == "failed":
                 result["status"] = "failed"
                 if executed_task.message:
                     result["error"] = executed_task.message
-            elif executed_task.status.value == "completed":
+            elif status == "completed":
                 result["status"] = "success"
             else:
-                result["status"] = executed_task.status.value
+                result["status"] = status
                 if executed_task.message:
                     result["message"] = executed_task.message
-            results[qid] = dict(result)
+            results[qid] = result
 
         return results
+
+    def _merge_calib_data(
+        self, executed_context: TaskContext, update_calibration_parameters: bool
+    ) -> None:
+        """Copy the executed context's calibration data into the session context."""
+        if not update_calibration_parameters:
+            return
+        self.task_context.state.calib_data.qubit.update(executed_context.calib_data.qubit)
+        self.task_context.state.calib_data.coupling.update(executed_context.calib_data.coupling)
+
+    def _track_and_extract(
+        self,
+        executed_context: TaskContext,
+        task_name: str,
+        task_type: str,
+        qid: str,
+        update_calibration_parameters: bool,
+    ) -> tuple[Any, dict[str, Any]]:
+        """Track one executed run for upstream dependency and extract its outputs.
+
+        Returns:
+            The executed task and its output parameters with ``task_id``.
+        """
+        executed_task = executed_context.get_task(task_name=task_name, task_type=task_type, qid=qid)
+        if update_calibration_parameters and executed_task.status.value == "completed":
+            self._reconcile_published_parameters(executed_context, task_name, task_type, qid)
+        self._last_executed_task_id_by_qid[qid] = executed_task.task_id
+
+        result = executed_context.state.get_output_parameter_by_task_name(
+            task_name, task_type=task_type, qid=qid
+        )
+        result["task_id"] = executed_task.task_id
+        return executed_task, dict(result)
 
     def _reconcile_published_parameters(
         self, executed_context: TaskContext, task_name: str, task_type: str, qid: str

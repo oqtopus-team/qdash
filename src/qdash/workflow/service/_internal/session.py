@@ -506,8 +506,8 @@ class ExecutionRuntime:
 
             self._orchestrator = CalibOrchestrator(
                 config=config,
-                github_integration=self.github_integration,
                 snapshot_loader=snapshot_loader,
+                github_pull_fn=self._pull_github_config,
             )
             self._orchestrator._source_task_id = snapshot.task_id
             self._orchestrator.initialize()
@@ -1260,6 +1260,13 @@ class ExecutionRuntime:
                 logger.warning("No calibration note found for task_id=%s", self.task_context.id)
         except Exception:
             logger.exception("Failed to export calibration note")
+
+    def _pull_github_config(self) -> str | None:
+        """Pull the GitHub configuration for the orchestrator and return its commit id."""
+        if not GitHubIntegration.check_credentials() or self.github_integration is None:
+            get_run_logger().warning("GitHub credentials not configured, skipping pull")
+            return None
+        return self.github_integration.pull_config()
 
     def _push_to_github_if_configured(
         self, logger: Any, push_to_github: bool | None
