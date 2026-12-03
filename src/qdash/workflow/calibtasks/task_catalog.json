@@ -6825,13 +6825,13 @@
       },
       {
         "class_name": "CheckResonatorQubitMapping",
-        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D high-power qubit spectroscopy for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power. It does not estimate qubit frequencies.",
+        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
         "documentation": {
-          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D high-power qubit spectroscopy for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power. It does not estimate qubit frequencies.",
+          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
-          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. A qubit with no response or an ambiguous response fails and keeps its stored values."
+          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. It replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response or an ambiguous response fails and keeps its stored values."
         },
         "file_path": "cw/check_resonator_qubit_mapping.py",
         "input_parameters": {
@@ -6857,13 +6857,15 @@
         "output_parameters": [
           "resonator_frequency",
           "readout_amplitude",
-          "optimal_power"
+          "optimal_power",
+          "qubit_frequency_window_min",
+          "qubit_frequency_window_max"
         ],
         "run_parameters": {
           "drive_power": {
-            "description": "Drive power in dB, at most 0 dB. The default 0 dB is control amplitude 1.0.",
+            "description": "Single drive power in dB, at most 0 dB. When set, only this power is measured instead of power_range. Leave blank to use power_range.",
             "unit": "dB",
-            "value": 0.0,
+            "value": null,
             "value_type": "float"
           },
           "frequency_range": {
@@ -6896,6 +6898,16 @@
             "value": 5.0,
             "value_type": "float"
           },
+          "power_range": {
+            "description": "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures -15 and 0 dB; the mapping uses scores averaged over powers.",
+            "unit": "dB",
+            "value": [
+              -15,
+              5,
+              15
+            ],
+            "value_type": "np.arange"
+          },
           "resonator_candidates": {
             "description": "Readout settings of the MUX qubits as a JSON array of objects with qid, readout_frequency (GHz), readout_amplitude (a.u.) and optional optimal_power (dB). Leave blank to read them from the stored calibration before the run; the resolved list is recorded, so a re-execution measures the same candidates.",
             "unit": "",
@@ -6913,6 +6925,12 @@
             "unit": "a.u.",
             "value": true,
             "value_type": "bool"
+          },
+          "window_width": {
+            "description": "Minimum width in GHz of the qubit frequency window published for each mapped qubit, centered on its response (default 1.2 GHz, as in CheckQubitFrequencyWindow).",
+            "unit": "GHz",
+            "value": 1.2,
+            "value_type": "float"
           }
         },
         "task_type": "qubit"

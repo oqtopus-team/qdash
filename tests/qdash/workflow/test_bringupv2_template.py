@@ -6,6 +6,7 @@ import importlib
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from qdash.api.services.flow_service.flow_metadata import declared_session_name
@@ -35,7 +36,6 @@ def test_bringupv2_runs_mapping_between_resonator_and_qubit_spectroscopy(monkeyp
     assert names(result["steps"][0].tasks) == [
         "CheckResonatorSpectroscopy",
         "CheckResonatorQubitMapping",
-        "CheckQubitFrequencyWindow",
         "CheckQubitSpectroscopy",
         "CheckControlAmplitude",
         "CheckAdaptiveChevron",
@@ -58,19 +58,8 @@ def test_bringupv2_keeps_bringup_settings_and_adds_mapping_settings(monkeypatch)
             "CheckResonatorQubitMapping",
             settings(
                 run={
-                    "drive_power": 0.0,
+                    "power_range": {"value": (-15, 5, 15), "value_type": "np.arange"},
                     "frequency_step": 0.020,
-                    "shots": 512,
-                    "interval": 1024,
-                }
-            ),
-        ),
-        (
-            "CheckQubitFrequencyWindow",
-            settings(
-                run={
-                    "frequency_step": 0.010,
-                    "power_range": {"value": (-25, 0, 10), "value_type": "np.arange"},
                     "shots": 512,
                     "interval": 1024,
                 }
@@ -86,7 +75,7 @@ def test_bringupv2_shares_every_other_call_with_bringup() -> None:
     v2_calls = [
         call
         for call in bringupv2_module.BRINGUPV2_TASKS
-        if call.name not in {"CheckResonatorQubitMapping", "CheckQubitFrequencyWindow"}
+        if call.name != "CheckResonatorQubitMapping"
     ]
 
     assert [call.model_dump() for call in v2_calls] == [
@@ -122,7 +111,8 @@ def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
         )
 
     mapping = instances["CheckResonatorQubitMapping"]
-    assert mapping.run_parameters["drive_power"].get_value() == 0.0
+    np.testing.assert_array_equal(mapping.run_parameters["power_range"].get_value(), [-15, 0])
+    assert mapping.run_parameters["drive_power"].value is None
     assert mapping.run_parameters["frequency_step"].get_value() == pytest.approx(0.020)
     assert mapping.run_parameters["shots"].get_value() == 512
     assert mapping.run_parameters["interval"].get_value() == 1024.0
@@ -157,11 +147,7 @@ def test_bringupv2_documents_that_batch_mode_cannot_run_its_tasks() -> None:
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]
 
-    assert unsupported == [
-        "CheckResonatorQubitMapping",
-        "CheckQubitFrequencyWindow",
-        "CheckControlAmplitude",
-    ]
+    assert unsupported == ["CheckResonatorQubitMapping", "CheckControlAmplitude"]
     docstring = bringupv2_module.bringupv2.__doc__ or ""
     batch_note = docstring.split('"simultaneous_spectroscopy"', 1)[1]
     assert all(name in batch_note for name in unsupported)

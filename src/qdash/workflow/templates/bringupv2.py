@@ -6,9 +6,10 @@ production calibrations.
 This template runs the Bring-up tasks with CheckResonatorQubitMapping after
 resonator spectroscopy. Resonator spectroscopy assigns resonators to qubits from
 an assumed frequency order; the mapping task then drives every qubit of the MUX
-at high power while reading out at every resonator candidate, one pair at a
-time, and writes only the readout settings it verifies. MUX-level tasks run once
-per MUX, not per qubit.
+at a few drive powers while reading out at every resonator candidate, one pair
+at a time, and writes only the readout settings it verifies, together with the
+qubit frequency window that narrows CheckQubitSpectroscopy. MUX-level tasks run
+once per MUX, not per qubit.
 
 Example:
     bringupv2(
@@ -25,7 +26,7 @@ from qdash.calibration import (
     MuxTargets,
     OneQubitExecutionMode,
     TaskCall,
-    sweep,  # used by commented range overrides below
+    sweep,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -52,14 +53,16 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # "frequency_range": sweep.arange(5.75, 6.75, 0.002),
         },
     ),
-    # MUX-level 1D high-power mapping: each qubit x resonator candidate pair is
+    # MUX-level few-power 1D mapping: each qubit x resonator candidate pair is
     # measured on its own, without multiplexing. A qubit whose response is
-    # missing or ambiguous fails and keeps its provisional readout settings.
+    # missing or ambiguous fails and keeps its provisional readout settings. A
+    # mapped qubit also gets qubit_frequency_window_min/max from the same traces,
+    # which narrows the CheckQubitSpectroscopy sweep.
     TaskCall(
         name="CheckResonatorQubitMapping",
         run={
-            # 0 dB is control amplitude 1.0.
-            "drive_power": 0.0,
+            # -15 and 0 dB (stop is exclusive); 0 dB is control amplitude 1.0.
+            "power_range": sweep.arange(-15, 5, 15),
             # Coarse step for the broad high-power response. The drive range
             # defaults to the connected control box's qubex default band with this
             # step; uncomment to override it.
@@ -70,18 +73,7 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # Decision thresholds; see the task's run parameter descriptions.
             # "min_response_score": 5.0,
             # "min_margin_ratio": 2.0,
-        },
-    ),
-    # Fast coarse few-power sweep on each mapped (qubit, resonator) pair to
-    # narrow the downstream 2D CheckQubitSpectroscopy frequency window.
-    TaskCall(
-        name="CheckQubitFrequencyWindow",
-        run={
-            "frequency_step": 0.010,
-            # "frequency_range": sweep.arange(3.0, 5.75, 0.010),
-            "power_range": sweep.arange(-25, 0, 10),
-            "shots": 512,
-            "interval": 1024,
+            # "window_width": 1.2,
         },
     ),
     TaskCall(
@@ -150,9 +142,9 @@ def bringupv2(
               all of its tasks
             - "sequential": one MUX and one qubit at a time
             "simultaneous_spectroscopy" is accepted by the type but cannot run this
-            task list: CheckResonatorQubitMapping, CheckQubitFrequencyWindow and
-            CheckControlAmplitude do not support batch execution, so the step is
-            rejected before any hardware work.
+            task list: CheckResonatorQubitMapping and CheckControlAmplitude do not
+            support batch execution, so the step is rejected before any hardware
+            work.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
