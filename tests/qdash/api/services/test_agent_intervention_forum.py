@@ -16,9 +16,10 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionService,
     run_notification_sweeper,
 )
+from qdash.api.services.agent_intervention import forum as intervention_forum
 from qdash.api.services.agent_intervention.forum import MAX_CONTENT_CHARS
 from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 from qdash.client.services.models import (
     AgentInterventionForumThreadResponse as ClientForumThread,
 )
@@ -344,7 +345,7 @@ def test_a_forum_failure_keeps_the_pause_and_is_retried(
     def broken(_: str) -> int:
         raise RuntimeError("forum counter unavailable: mongodb://user:secret@host")
 
-    monkeypatch.setattr(ForumService, "_next_thread_number", staticmethod(broken))
+    monkeypatch.setattr(intervention_forum, "next_thread_number", broken)
     forum_threads.ensure_thread(opened.intervention_id)
 
     state = _record(opened.intervention_id).forum_thread

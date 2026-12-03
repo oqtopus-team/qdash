@@ -24,6 +24,7 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
+from qdash.api.services.note.scope import apply_scope, resolve_metric_note_scope, scope_fields
 from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
 from qdash.common.units.metrics import resolve_metric_storage_unit
@@ -407,10 +408,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        from qdash.api.services.note_service import NoteService
-
         doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -436,10 +435,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        from qdash.api.services.note_service import NoteService
-
         doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -459,12 +456,12 @@ class ChipService:
                 project_id=project_id,
                 chip_id=chip_id,
                 note=note,
-                **NoteService._scope_fields(scope),
+                **scope_fields(scope),
             )
             scoped_doc.insert()
         else:
             scoped_doc.note = note
-            NoteService._apply_scope(scoped_doc, scope)
+            apply_scope(scoped_doc, scope)
             scoped_doc.system_info.update_time()
             scoped_doc.save()
         return note
@@ -478,10 +475,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> SuccessResponse:
-        from qdash.api.services.note_service import NoteService
-
         doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
