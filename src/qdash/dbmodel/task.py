@@ -81,7 +81,7 @@ class TaskDocument(Document):
     def insert_tasks(cls, tasks: list[TaskModel]) -> list["TaskDocument"]:
         inserted_documents = []
         for task in tasks:
-            logger.debug(f"Inserting task: {task}")
+            logger.debug("Inserting task: %s", task)
             doc = cast(
                 "TaskDocument | None",
                 cls.find_one(
@@ -89,12 +89,12 @@ class TaskDocument(Document):
                 ).run(),
             )
             if doc is None:
-                logger.debug(f"Task {task.name} not found. Inserting new task.")
+                logger.debug("Task %s not found. Inserting new task.", task.name)
                 doc = cls.from_task_model(task)
                 doc.save()
-                logger.debug(f"Task {task.name} inserted.")
+                logger.debug("Task %s inserted.", task.name)
             else:
-                logger.debug(f"Task {task.name} found. Updating task.")
+                logger.debug("Task %s found. Updating task.", task.name)
                 doc.project_id = task.project_id
                 doc.user_id = user_id_for_username(task.username)
                 doc.username = task.username
@@ -104,6 +104,6 @@ class TaskDocument(Document):
                 doc.input_parameters = task.input_parameters
                 doc.output_parameters = task.output_parameters
                 doc.save()
-                logger.debug(f"Task {task.name} updated with new values.")
+                logger.debug("Task %s updated with new values.", task.name)
             inserted_documents.append(doc)
         return inserted_documents

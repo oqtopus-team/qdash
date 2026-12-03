@@ -39,7 +39,7 @@ class DeploymentServiceClient:
         old_deployment_id: str | None = None,
     ) -> str:
         """Register one flow file and return its Prefect deployment ID."""
-        logger.info(f"Registering deployment '{deployment_name}' at {self._base_url}")
+        logger.info("Registering deployment '%s' at %s", deployment_name, self._base_url)
         try:
             async with httpx.AsyncClient(
                 transport=self._transport,
@@ -57,17 +57,18 @@ class DeploymentServiceClient:
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as exc:
-            logger.error(
-                f"HTTP error during deployment registration: "
-                f"{exc.response.status_code} - {exc.response.text}"
+            logger.exception(
+                "HTTP error during deployment registration: %s - %s",
+                exc.response.status_code,
+                exc.response.text,
             )
             raise DeploymentRegistrationError(
                 f"{exc.response.status_code}: {exc.response.text}"
             ) from exc
         except httpx.HTTPError as exc:
-            logger.error(f"Failed to register deployment: {type(exc).__name__}: {exc}")
+            logger.exception("Failed to register deployment")
             raise DeploymentRegistrationError(str(exc)) from exc
 
         deployment_id = str(data["deployment_id"])
-        logger.info(f"Successfully registered deployment: {deployment_id}")
+        logger.info("Successfully registered deployment: %s", deployment_id)
         return deployment_id

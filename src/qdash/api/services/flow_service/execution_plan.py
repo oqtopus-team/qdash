@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeGuard
 
 from pydantic import ValidationError
 from typing_extensions import override
@@ -124,7 +124,6 @@ _KNOWN_METHODS = frozenset(
 )
 
 
-_EXITS = (ast.Return, ast.Raise, ast.Assert)
 _CATCHES = (ast.With, ast.AsyncWith)
 
 _CONDITIONAL_EXPRESSIONS = (
@@ -220,7 +219,6 @@ class _PlanResolver(_Resolver):
             ):
                 self.step_lists[name] = _static_steps(value, self)
             elif _is_step_call(value):
-                assert isinstance(value, ast.Call)
                 self.step_values[name] = _static_step(value, self)
             elif isinstance(value, ast.Call) and _call_name(value) in _OVERRIDABLE_TARGETS:
                 self.target_types[name] = _call_name(value)
@@ -229,7 +227,7 @@ class _PlanResolver(_Resolver):
             self.unresolved[name] = str(exc)
 
 
-def _is_step_call(node: ast.AST) -> bool:
+def _is_step_call(node: ast.AST) -> TypeGuard[ast.Call]:
     return isinstance(node, ast.Call) and _call_name(node) in STEP_TYPES
 
 

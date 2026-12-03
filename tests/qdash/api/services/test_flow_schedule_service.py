@@ -1,7 +1,7 @@
 """Tests for FlowScheduleService per-schedule cron resolution and mutation (#795)."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock
@@ -398,7 +398,7 @@ async def test_list_all_schedules_returns_upcoming_runs_with_target_chip(
     flow = SimpleNamespace(
         name="myflow", deployment_id=str(deployment_id), project_id="proj-1", chip_id="chip-default"
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     later_run = SimpleNamespace(
         id=uuid.uuid4(),
         next_scheduled_start_time=now + timedelta(hours=2),
@@ -440,7 +440,7 @@ async def test_upcoming_runs_are_filtered_before_prefect_limit(
     monkeypatch: pytest.MonkeyPatch, all_flows: bool
 ) -> None:
     """Overdue scheduled runs must not consume the upcoming query's limit."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     flow = SimpleNamespace(
         name="myflow", deployment_id=str(uuid.uuid4()), project_id="proj-1", chip_id=None
     )
@@ -463,7 +463,7 @@ async def test_upcoming_runs_are_filtered_before_prefect_limit(
     async def read_runs(**kwargs):
         query = kwargs["flow_run_filter"]
         cutoff = query.next_scheduled_start_time.after_
-        assert now <= cutoff <= datetime.now(timezone.utc)
+        assert now <= cutoff <= datetime.now(UTC)
         matching = [run for run in runs if run.next_scheduled_start_time >= cutoff]
         return matching[: kwargs["limit"]]
 

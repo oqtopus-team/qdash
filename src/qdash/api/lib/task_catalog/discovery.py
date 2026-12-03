@@ -115,10 +115,11 @@ def open_task_tree(base_path: Path, directory: Path) -> ConfinedTree:
 
     """
     trusted_base = Path(os.path.realpath(base_path))
-    target = Path(os.path.abspath(directory))
+    # abspath() is lexical on purpose; Path.resolve() would follow links.
+    target = Path(os.path.abspath(directory))  # noqa: PTH100
     # Preserve the checked directory name: resolving it again could turn a
     # replaced backend into a new, outside trusted root.
-    lexical_base = Path(os.path.abspath(base_path))
+    lexical_base = Path(os.path.abspath(base_path))  # noqa: PTH100
     for base in (lexical_base, trusted_base):
         if target.is_relative_to(base):
             return ConfinedTree(trusted_base, target.relative_to(base).parts)
@@ -137,15 +138,15 @@ def read_task_source(entry: TreeEntry, relative_path: str) -> str | None:
     if entry.fd is None:
         return None
     if entry.stat.st_size > MAX_TASK_SOURCE_BYTES:
-        logger.warning(f"Skipping large file: {relative_path}")
+        logger.warning("Skipping large file: %s", relative_path)
         return None
     try:
         with open(entry.fd, "rb", closefd=False) as source:
             data = source.read(MAX_TASK_SOURCE_BYTES + 1)
         if len(data) > MAX_TASK_SOURCE_BYTES:
-            logger.warning(f"Skipping large file: {relative_path}")
+            logger.warning("Skipping large file: %s", relative_path)
             return None
         return data.decode("utf-8")
     except (OSError, UnicodeDecodeError):
-        logger.warning(f"Failed to read file: {relative_path}")
+        logger.warning("Failed to read file: %s", relative_path)
         return None

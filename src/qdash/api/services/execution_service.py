@@ -64,6 +64,8 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_finalizer import mark_executions_cancelling_by_flow_run_id
 
 if TYPE_CHECKING:
+    from prefect.client.schemas.objects import FlowRun
+
     from qdash.dbmodel.execution_history import ExecutionHistoryDocument
     from qdash.repository.execution_history import MongoExecutionHistoryRepository
     from qdash.repository.execution_lock import LockClaimInfo, MongoExecutionLockRepository
@@ -135,7 +137,7 @@ def _resolve_zone(timezone: str) -> ZoneInfo:
 def _day_window(date: str, zone: ZoneInfo) -> tuple[datetime, datetime]:
     """UTC bounds ``[start, end)`` of the calendar day ``date`` (YYYYMMDD) in ``zone``."""
     try:
-        day = datetime.strptime(date, "%Y%m%d").date()
+        day = datetime.strptime(date, "%Y%m%d").date()  # noqa: DTZ007 - date only
     except ValueError as exc:
         raise HTTPException(
             status_code=400, detail=f"Invalid date: {date}; expected YYYYMMDD"
@@ -168,6 +170,29 @@ def _read_flow_run_states(flow_run_ids: list[str]) -> dict[str, str | None]:
             limit=len(uuids),
         )
     return {str(run.id): (run.state.type.value.upper() if run.state else None) for run in runs}
+
+
+_CANCELLABLE_STATES = frozenset({"SCHEDULED", "PENDING", "RUNNING", "PAUSED"})
+
+
+def _cancellable_state(flow_run: FlowRun, project_id: str) -> str:
+    """Return the run's state name, or raise 403/409 when the project cannot cancel it."""
+    run_project_id = (flow_run.parameters or {}).get("project_id")
+    if run_project_id and run_project_id != project_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to cancel this execution.",
+        )
+    current_state = flow_run.state.type.value.upper() if flow_run.state else "UNKNOWN"
+    if current_state not in _CANCELLABLE_STATES:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Execution cannot be cancelled: current state is '{current_state}'. "
+                f"Only executions in {', '.join(sorted(_CANCELLABLE_STATES))} state can be cancelled."
+            ),
+        )
+    return current_state
 
 
 def by_index_ids(by_index: dict[int, ExecutionHistoryDocument]) -> set[str]:
@@ -759,31 +784,12 @@ class ExecutionService:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid flow run ID format: {flow_run_id}. Must be a valid UUID.",
-            )
+            ) from None
 
         try:
             async with get_client() as client:
                 flow_run = await client.read_flow_run(parsed_flow_run_id)
-
-                # Verify the flow run belongs to the requesting project
-                run_project_id = (flow_run.parameters or {}).get("project_id")
-                if run_project_id and run_project_id != project_id:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You do not have permission to cancel this execution.",
-                    )
-
-                cancellable_states = {"SCHEDULED", "PENDING", "RUNNING", "PAUSED"}
-                current_state = flow_run.state.type.value.upper() if flow_run.state else "UNKNOWN"
-
-                if current_state not in cancellable_states:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Execution cannot be cancelled: current state is '{current_state}'. "
-                            f"Only executions in {', '.join(sorted(cancellable_states))} state can be cancelled."
-                        ),
-                    )
+                current_state = _cancellable_state(flow_run, project_id)
 
                 await client.set_flow_run_state(
                     flow_run_id=parsed_flow_run_id,
@@ -792,8 +798,9 @@ class ExecutionService:
                 )
 
                 logger.info(
-                    f"Cancellation requested for flow run {flow_run_id} "
-                    f"(was in state: {current_state})"
+                    "Cancellation requested for flow run %s (was in state: %s)",
+                    flow_run_id,
+                    current_state,
                 )
 
                 try:
@@ -817,11 +824,11 @@ class ExecutionService:
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"Failed to cancel flow run {flow_run_id}: {e}")
+            logger.exception("Failed to cancel flow run %s", flow_run_id)
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to cancel execution: {e}",
-            )
+            ) from e
 
     def _reconcile_with_prefect(self, executions: list[ExecutionHistoryDocument]) -> None:
         """Close executions whose Prefect flow run has already finished.

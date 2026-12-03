@@ -349,15 +349,17 @@ class ManualUpdateService:
                 output_parameters=parameters,
                 project_id=project_id,
             )
-        except Exception:
+        except Exception as exc:
             current = collection.find_one({"_id": before["_id"]})
             if current is None:
-                raise RuntimeError("Calibration rollback failed: target was removed")
+                raise RuntimeError("Calibration rollback failed: target was removed") from exc
             data = current.get("data", {})
             if all(data.get(key) == previous.get(key) for key in parameters):
                 raise
             if any(data.get(key) != expected.get(key) for key in parameters):
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
+                raise RuntimeError(
+                    "Calibration rollback failed: values changed concurrently"
+                ) from exc
             restored = deepcopy(data)
             for key in parameters:
                 if key in previous:
@@ -368,7 +370,9 @@ class ManualUpdateService:
                 {"_id": before["_id"], "data": data}, {"$set": {"data": restored}}
             )
             if result.matched_count != 1:
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
+                raise RuntimeError(
+                    "Calibration rollback failed: values changed concurrently"
+                ) from exc
             raise
 
     def _validate_source_task(

@@ -45,6 +45,15 @@
     "function_name": "coherence_check"
   },
   {
+    "id": "qubit_health_check",
+    "name": "Qubit Health Check",
+    "description": "Run Rabi, T1, T2Echo, and two Ramsey measurements for selected MUXes or qubits, then configure and check the EF transition. The GE and EF chevrons record measurements without updating calibration values. Requires a calibrated GE half-pi pulse.",
+    "category": "production",
+    "backend": "qubex",
+    "filename": "qubit_health_check.py",
+    "function_name": "qubit_health_check"
+  },
+  {
     "id": "simple",
     "name": "Simple Calibration",
     "description": "Basic calibration for learning and simple tasks. Requires explicit mux_ids or qids, with customizable tasks and execution modes.",

@@ -218,7 +218,7 @@ class MongoCalibrationNoteRepository:
                 # Convert raw document to CalibrationNoteDocument then to model
                 doc = CalibrationNoteDocument.model_validate(result)
                 return self._to_model(doc)
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on upsert attempt %d/%d for %s, retrying...",
@@ -289,7 +289,7 @@ class MongoCalibrationNoteRepository:
                 )
                 doc = CalibrationNoteDocument.model_validate(result)
                 return self._to_model(doc)
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on upsert_on_insert attempt %d/%d for %s, retrying...",
@@ -357,8 +357,7 @@ class MongoCalibrationNoteRepository:
                     },
                     upsert=True,
                 )
-                return
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on merge_note_fields attempt %d/%d for %s, retrying...",
@@ -367,6 +366,8 @@ class MongoCalibrationNoteRepository:
                     query_filter,
                 )
                 time.sleep(0.1 * (2**attempt))
+            else:
+                return
 
         logger.error(
             "Failed to merge_note_fields after %d attempts: %s",

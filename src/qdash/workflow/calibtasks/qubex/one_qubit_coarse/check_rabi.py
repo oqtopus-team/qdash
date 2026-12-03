@@ -9,6 +9,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -19,12 +20,14 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
 )
 from qdash.workflow.calibtasks.qubex.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
 
 DEFAULT_READOUT_AMPLITUDE = 0.2
 DEFAULT_CONTROL_AMPLITUDE = 0.0125
@@ -96,7 +99,8 @@ def _rabi_validation_error(result: Any, label: str) -> str | None:
     error = _finite_rabi_validation_error(frequency, "frequency", label)
     if error is not None:
         return error
-    assert frequency is not None
+    if frequency is None:
+        raise RuntimeError("frequency is not set")
     if float(frequency) <= 0:
         return f"CheckRabi produced non-positive frequency for {label}: {frequency}"
 
@@ -111,7 +115,8 @@ def _rabi_validation_error(result: Any, label: str) -> str | None:
     error = _finite_rabi_validation_error(r2, "r2", label)
     if error is not None:
         return error
-    assert r2 is not None
+    if r2 is None:
+        raise RuntimeError("r2 is not set")
     if float(r2) < DEFAULT_RABI_R2_THRESHOLD:
         return f"CheckRabi produced rabi_r2 below {DEFAULT_RABI_R2_THRESHOLD} for {label}: {r2}"
     return None
@@ -146,26 +151,18 @@ class CheckRabi(QubexTask):
         ),
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "control_amplitude": InputParameterSpec.database_or_default(
-            default=DEFAULT_CONTROL_AMPLITUDE,
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_amplitude.or_default(
+            DEFAULT_CONTROL_AMPLITUDE,
             greater_than=CONTROL_AMPLITUDE_MIN,
             less_than=CONTROL_AMPLITUDE_MAX,
-            unit=Unit.au,
-            description="Control pulse amplitude",
         ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude.or_default(DEFAULT_READOUT_AMPLITUDE).with_description(
+            "Readout amplitude"
         ),
-        "readout_amplitude": InputParameterSpec.database_or_default(
-            default=DEFAULT_READOUT_AMPLITUDE,
-            unit=Unit.au,
-            description="Readout amplitude",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -187,29 +184,19 @@ class CheckRabi(QubexTask):
             description="Time interval for Rabi oscillation",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "rabi_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Rabi oscillation amplitude"
-        ),
-        "rabi_frequency": OutputParameterSpec(
-            unit=Unit.MHz, description="Rabi oscillation frequency"
-        ),
-        "rabi_phase": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation phase"),
-        "rabi_offset": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation offset"),
-        "rabi_angle": OutputParameterSpec(unit=Unit.rad, description="Rabi angle (in radians)"),
-        "rabi_noise": OutputParameterSpec(unit=Unit.au, description="Rabi oscillation noise"),
-        "rabi_distance": OutputParameterSpec(unit=Unit.au, description="Rabi distance"),
-        "rabi_reference_phase": OutputParameterSpec(
-            unit=Unit.au, description="Rabi reference phase"
-        ),
-        "rabi_r2": OutputParameterSpec(unit=Unit.none, description="Rabi fit R²"),
-        "control_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Control pulse amplitude"
-        ),
-        "maximum_rabi_frequency": OutputParameterSpec(
-            unit=Unit.MHz_per_au, description="Maximum Rabi frequency per unit control amplitude"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.rabi_amplitude,
+        params.rabi_frequency,
+        params.rabi_phase,
+        params.rabi_offset,
+        params.rabi_angle,
+        params.rabi_noise,
+        params.rabi_distance,
+        params.rabi_reference_phase,
+        params.rabi_r2,
+        params.control_amplitude,
+        params.maximum_rabi_frequency,
+    )
 
     @override
     def postprocess(
@@ -238,13 +225,15 @@ class CheckRabi(QubexTask):
         ].reference_phase
         self.output_parameters["rabi_r2"].value = result.rabi_params[label].r2
         control_amplitude_param = self.input_parameters["control_amplitude"]
-        assert control_amplitude_param is not None
+        if control_amplitude_param is None:
+            raise RuntimeError("control_amplitude_param is not set")
         default_amp = control_amplitude_param.value
         rabi_frequency = self.output_parameters["rabi_frequency"].value
         if default_amp is None or rabi_frequency is None:
             raise ValueError("Rabi parameters were not resolved during preprocessing")
-        print("rabi frequency (MHz): ", self.output_parameters["rabi_frequency"].value)
-        print("default amplitude (a.u.): ", control_amplitude_param.value)
+        task_logger = run_logger(logger)
+        task_logger.info("rabi frequency (MHz): %s", self.output_parameters["rabi_frequency"].value)
+        task_logger.info("default amplitude (a.u.): %s", control_amplitude_param.value)
         maximum_rabi_frequency = rabi_frequency / default_amp
         ratio = maximum_rabi_frequency / 1000
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
@@ -270,15 +259,18 @@ class CheckRabi(QubexTask):
         control_amplitude_param = self.input_parameters["control_amplitude"]
         control_frequency_param = self.input_parameters["control_frequency"]
         readout_amplitude_param = self.input_parameters["readout_amplitude"]
-        assert control_amplitude_param is not None
-        assert control_frequency_param is not None
-        assert readout_amplitude_param is not None
+        if control_amplitude_param is None:
+            raise RuntimeError("control_amplitude_param is not set")
+        if control_frequency_param is None:
+            raise RuntimeError("control_frequency_param is not set")
+        if readout_amplitude_param is None:
+            raise RuntimeError("readout_amplitude_param is not set")
 
         # Get readout_amplitude from input_parameters (loaded from DB)
         readout_amp = readout_amplitude_param.value
         exp.params.readout_amplitude[label] = readout_amp
 
-        print(
+        run_logger(logger).info(
             f"[run] CheckRabi params for {label}: "
             f"control_amplitude={control_amplitude_param.value}, "
             f"control_frequency={control_frequency_param.value}, "

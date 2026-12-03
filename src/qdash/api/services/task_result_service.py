@@ -25,10 +25,12 @@ from qdash.api.schemas.task_result import (
     TimeSeriesData,
     TimeSeriesProjection,
 )
+from qdash.common.config.metrics import get_metric_storage_unit
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
 )
+from qdash.common.units.metrics import can_convert_metric_unit, convert_metric_value
 from qdash.common.utils.datetime import (
     end_of_day,
     now,
@@ -39,10 +41,27 @@ from qdash.common.utils.datetime import (
 from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
+    from qdash.common.units import Unit
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> ParameterModel:
+    """Return ``param`` with value and error in ``target_unit``, leaving the input unchanged."""
+    if target_unit is None or param.value is None or param.unit == target_unit:
+        return param
+    if not can_convert_metric_unit(param.unit, target_unit):
+        # Unlabeled, unknown, or incompatible units: keep the record as stored.
+        return param
+    return param.model_copy(
+        update={
+            "value": convert_metric_value(param.value, param.unit, target_unit),
+            "error": convert_metric_value(param.error, param.unit, target_unit),
+            "unit": target_unit.value,
+        }
+    )
 
 
 def _document_to_task_result(doc: TaskResultHistoryDocument) -> TaskResult:
@@ -408,6 +427,7 @@ class TaskResultService:
         )
 
         timeseries_by_qid: dict[str, list[ParameterModel]] = {}
+        target_unit = get_metric_storage_unit(parameter)
 
         for task_result in task_results:
             qid = task_result.qid
@@ -417,15 +437,15 @@ class TaskResultService:
                 timeseries_by_qid[qid] = []
             if parameter not in task_result.output_parameters:
                 logger.warning(
-                    f"Parameter '{parameter}' not found in output_parameters for task_result "
-                    f"(qid={qid}, start_at={task_result.start_at}), skipping"
+                    "Parameter '%s' not found in output_parameters for task_result (qid=%s, start_at=%s), skipping",
+                    parameter,
+                    qid,
+                    task_result.start_at,
                 )
                 continue
             param_data = task_result.output_parameters[parameter]
-            if isinstance(param_data, dict):
-                timeseries_by_qid[qid].append(ParameterModel(**param_data))
-            else:
-                timeseries_by_qid[qid].append(param_data)
+            param = ParameterModel(**param_data) if isinstance(param_data, dict) else param_data
+            timeseries_by_qid[qid].append(_to_metric_unit(param, target_unit))
 
         return TimeSeriesData(data=timeseries_by_qid)
 
@@ -513,6 +533,7 @@ class TaskResultService:
             if len(missing) > 5:
                 detail += "..."
             raise HTTPException(status_code=400, detail=detail)
+        files = [resolved for _, resolved in resolved_paths if resolved is not None]
 
         safe_filename = (
             "".join(c for c in filename if c.isalnum() or c in "._-").strip() or "figures.zip"
@@ -524,8 +545,7 @@ class TaskResultService:
             archive_path = Path(temporary_file.name)
         try:
             with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for _, path in resolved_paths:
-                    assert path is not None  # missing paths were rejected above
+                for path in files:
                     zf.write(path, path.name)
         except Exception:
             archive_path.unlink(missing_ok=True)

@@ -560,11 +560,8 @@ class TestIntegration:
         schedule = scheduler_64qv3.generate(qids=qids)
 
         # Verify we can iterate through stages
-        all_executed = []
-        for stage in schedule.stages:
-            # Within a stage, qubits execute sequentially
-            for qid in stage.qids:
-                all_executed.append(qid)
+        # Within a stage, qubits execute sequentially
+        all_executed = [qid for stage in schedule.stages for qid in stage.qids]
 
         # All qubits should be executed exactly once
         assert set(all_executed) == set(qids)
@@ -906,10 +903,7 @@ class TestBoxBModuleSharing:
     def test_mixed_8_rounds(self, scheduler_64qv3):
         """Test that MIXED scheduling generates 8 rounds (4 rounds × 2 groups)."""
         # Use all MIXED MUXes from mock config (0, 3, 4, 7)
-        mixed_qids = []
-        for mux_id in [0, 3, 4, 7]:
-            for offset in range(4):
-                mixed_qids.append(str(mux_id * 4 + offset))
+        mixed_qids = [str(mux_id * 4 + offset) for mux_id in [0, 3, 4, 7] for offset in range(4)]
 
         schedule = scheduler_64qv3.generate_rounds(
             qids=mixed_qids,

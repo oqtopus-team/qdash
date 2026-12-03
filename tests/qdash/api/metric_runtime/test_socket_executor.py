@@ -33,6 +33,8 @@ from qdash.api.metric_runtime.executor import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from qdash.api.metric_runtime.types import BrokerAnswerDict
+
 ACCEPTED = {
     "type": "accepted",
     "v": 2,
@@ -101,7 +103,9 @@ class FakeRunner:
                 runner = Runner(conn)
                 self.request = runner.read()
                 self.play(runner)
-        except BaseException as exc:  # surfaced by join()
+        except BaseException as exc:
+            # pytest.fail() raises a BaseException subclass; join() re-raises it
+            # in the test thread instead of letting it die with this thread.
             self.error = exc
 
     def join(self) -> None:
@@ -569,7 +573,7 @@ def test_answer_encoded_after_the_time_limit_is_not_sent(serve, clock, monkeypat
     answers: list[dict[str, Any] | None] = []
     encode = executor._encode_answer
 
-    def slow_encode(answer: dict[str, Any], envelope: dict[str, Any]) -> bytes:
+    def slow_encode(answer: BrokerAnswerDict, envelope: dict[str, str]) -> bytes:
         if answer.get("ok"):
             clock.now += 10  # a huge answer takes past the limit to encode
         return encode(answer, envelope)
@@ -747,7 +751,7 @@ def test_old_acceptance_without_limits_fails_closed(serve):
     runner.join()
 
 
-@pytest.mark.parametrize("queue,delay,expected", [(0, 0.4, 0.6), (2, 2.4, 0.6)])
+@pytest.mark.parametrize(("queue", "delay", "expected"), [(0, 0.4, 0.6), (2, 2.4, 0.6)])
 def test_adopted_budget_deducts_transport_but_not_queue(serve, clock, queue, delay, expected):
     def play(runner):
         clock.now += delay

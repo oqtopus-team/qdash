@@ -9,7 +9,7 @@ own and drops it afterwards. Never point it at a server holding real data.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -49,7 +49,7 @@ def db() -> Generator[Database[Any], None, None]:
 
 
 def _ago(**delta: float) -> datetime:
-    return datetime.now(timezone.utc) - timedelta(**delta)
+    return datetime.now(UTC) - timedelta(**delta)
 
 
 def _legacy_index(db: Database[Any], **options: Any) -> None:

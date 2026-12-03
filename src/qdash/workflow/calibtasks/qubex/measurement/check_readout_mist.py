@@ -14,6 +14,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -21,6 +22,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.validation import require_ef_configuration
 from qdash.workflow.engine.progress import ProgressPlan
@@ -84,53 +86,32 @@ class CheckReadoutMIST(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated GE control frequency",
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
         ),
-        "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated EF control frequency",
+        params.control_frequency_ef.required(
+            fallback_parameter_names=("ef_frequency",), greater_than=0
         ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit=Unit.GHz,
-            greater_than=0,
-            description="Calibrated readout frequency",
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Calibrated readout frequency"),
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Calibrated readout amplitude"
         ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Calibrated readout amplitude",
+        params.pi_amplitude.required(greater_than=0).with_description(
+            "Calibrated GE pi-pulse amplitude"
         ),
-        "pi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            description="Calibrated GE pi-pulse amplitude",
+        params.pi_duration.required(
+            parameter_aliases=("pi_length",), greater_than=0
+        ).with_description("Calibrated GE pi-pulse duration"),
+        params.ef_pi_amplitude.required(greater_than=0).with_description(
+            "Calibrated EF pi-pulse amplitude"
         ),
-        "pi_duration": InputParameterSpec.required_database(
-            parameter_aliases=("pi_length",),
-            unit=Unit.ns,
-            greater_than=0,
-            description="Calibrated GE pi-pulse duration",
+        params.ef_pi_duration.required(greater_than=0).with_description(
+            "Calibrated EF pi-pulse duration"
         ),
-        "ef_pi_amplitude": InputParameterSpec.required_database(
-            unit=Unit.au,
-            greater_than=0,
-            description="Calibrated EF pi-pulse amplitude",
-        ),
-        "ef_pi_duration": InputParameterSpec.required_database(
-            unit=Unit.ns,
-            greater_than=0,
-            description="Calibrated EF pi-pulse duration",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "cycle_gap": RunParameterSpec(
             unit=Unit.ns,

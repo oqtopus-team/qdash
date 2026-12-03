@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from qdash.api.services.pi_chat_service import approval_payload, translate
 from qdash.api.services.pi_runtime_legacy import build_blocks_result, tool_label, ui_block
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeChatPayload
 
 
 async def _lines(*events: dict[str, Any]):
@@ -478,12 +481,11 @@ def test_user_attachments_are_forwarded_as_turn_images(monkeypatch: pytest.Monke
 
 
 def test_attachments_are_limited_to_supported_image_types() -> None:
-    import pytest as _pytest
     from pydantic import ValidationError
 
     from qdash.agent.contracts.models import ChatRequest
 
-    with _pytest.raises(ValidationError):
+    with pytest.raises(ValidationError):
         ChatRequest.model_validate(
             {
                 "message": "x",
@@ -491,7 +493,7 @@ def test_attachments_are_limited_to_supported_image_types() -> None:
                 "images": [{"data": "YQ==", "mimeType": "image/gif"}],
             }
         )
-    with _pytest.raises(ValidationError):
+    with pytest.raises(ValidationError):
         ChatRequest.model_validate(
             {
                 "message": "x",
@@ -778,7 +780,6 @@ class TestCompleteOnce:
 def test_a_turns_thinking_level_overrides_the_models_configured_effort(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import pytest as _pytest
     from pydantic import ValidationError
 
     from qdash.agent.config import AgentConfig, ModelConfig
@@ -795,7 +796,7 @@ def test_a_turns_thinking_level_overrides_the_models_configured_effort(
     assert pi_chat_service._request_payload(chosen, config, "alice")["thinking_level"] == "off"
     # Unset ("Auto" in the UI) keeps the model's configured reasoning effort.
     assert pi_chat_service._request_payload(auto, config, "alice")["thinking_level"] == "high"
-    with _pytest.raises(ValidationError):
+    with pytest.raises(ValidationError):
         ChatRequest.model_validate({"message": "hi", "session_id": "s1", "thinking_level": "max"})
 
 
@@ -867,7 +868,7 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
         "code": '{"panels": []}',
         "dirty": False,
     }
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"page\.dashboard\.visibility"):
         ChatRequest.model_validate(
             {
                 "message": "share it",
@@ -1525,7 +1526,18 @@ def _mock_runtime(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "runtime-token")
 
 
-async def _stream_payload(payload: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+_REATTACH: RuntimeChatPayload = {
+    "owner_id": "alice",
+    "conversation_id": "s1",
+    "request_id": "r1",
+    "message": "",
+    "model": {"provider": "openai", "name": "gpt-test"},
+    "thinking_level": None,
+    "reattach": True,
+}
+
+
+async def _stream_payload(payload: RuntimeChatPayload) -> list[tuple[str, dict[str, Any]]]:
     from qdash.api.services.pi_chat_service import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
@@ -1546,7 +1558,7 @@ async def test_a_dropped_runtime_connection_is_reported_as_stream_lost(
         raise httpx.RemoteProtocolError("peer closed connection", request=request)
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
     assert events[-1][0] == "error"
     assert events[-1][1]["code"] == "stream_lost"
@@ -1567,9 +1579,9 @@ async def test_a_reattach_to_an_unknown_turn_is_turn_not_found(
         )
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
-    assert sent == [{"request_id": "r1", "reattach": True}]
+    assert sent == [_REATTACH]
     assert events == [
         (
             "error",
@@ -1594,7 +1606,7 @@ async def test_a_reattach_whose_turn_end_is_unsettled_is_retryable(
         )
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
     assert events == [
         (
@@ -1623,7 +1635,7 @@ async def test_a_reattached_stream_replays_the_resumed_turn_to_its_result(
         return httpx.Response(200, text=body, headers={"Content-Type": "application/x-ndjson"})
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
     names = [name for name, _ in events]
     assert names == ["tool_start", "status", "tool_end", "status", "delta", "status", "result"]

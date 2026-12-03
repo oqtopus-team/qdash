@@ -456,9 +456,9 @@ class ForumService:
             import json
 
             raw_json = json.dumps(result, indent=2, ensure_ascii=False)
-            return f"```json\n{raw_json}\n```"
         except (TypeError, ValueError):
             return None
+        return f"```json\n{raw_json}\n```"
 
     @staticmethod
     def _make_category_key(name: str) -> str:
@@ -914,7 +914,7 @@ class ForumService:
                 {"category": regex},
                 {"labels": regex},
             ]
-            number_text = term[1:] if term.startswith("#") else term
+            number_text = term.removeprefix("#")
             if number_text.isdigit():
                 search_clauses.append({"number": int(number_text)})
             query["$or"] = search_clauses

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
@@ -15,7 +15,7 @@ from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 CR = [TaskCall(name="CheckCrossResonance")]
 PAIRS = [("0", "1"), ("1", "0"), ("4", "5")]
@@ -25,7 +25,7 @@ QUBITS = ["0", "1", "4", "5"]
 class Scheduler:
     """Records the CRScheduler calls; each pair gets its own group."""
 
-    calls: list[tuple[str, Any, int, bool]] = []
+    calls: ClassVar[list[tuple[str, Any, int, bool]]] = []
 
     def __init__(self, *args: Any, mux_mapping: Any = None, **kwargs: Any) -> None:
         self.mux_mapping = mux_mapping

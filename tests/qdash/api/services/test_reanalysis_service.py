@@ -816,7 +816,7 @@ def _resonator_sweep(*, descending: bool) -> dict[str, Any]:
     peak_rows = [2, 3, 4, 6]
     zs = [[1.0 if peak_rows[column] == row else 0.0 for column in range(4)] for row in range(8)]
     if descending:
-        xs = xs[::-1]
+        xs.reverse()
         zs = [row[::-1] for row in zs]
     return {"data": [{"type": "heatmap", "x": xs, "y": ys, "z": zs}], "layout": {}}
 
@@ -872,21 +872,25 @@ _F01_X = 7.6
 def _qubit_sweep(
     *, ys: list[float] | None = None, spur: bool = False, descending: bool = False
 ) -> dict[str, Any]:
-    """A qubit sweep with an f01 line at 7.6 GHz in the six highest-power rows.
+    """A qubit sweep with a three-column f01 line from 7.6 GHz in the six highest-power rows.
 
-    With ``spur``, a taller line at 7.1 GHz spans every row, so the estimator picks
-    it as f01 unless a frequency window excludes it.
+    With ``spur``, a taller two-column line from 7.1 GHz spans every row, so the
+    estimator picks it as f01 unless a frequency window excludes it. The lines are
+    wide enough to clear the estimator's f01 support minimum even when ``top_power``
+    trims the sweep to four rows.
     """
     ys = ys or [-40.0, -35.0, -30.0, -25.0, -20.0, -15.0, -10.0, -5.0]
     xs = list(_QUBIT_XS)
     rng = np.random.default_rng(7)
     zs = rng.normal(0.0, 0.02, (len(ys), len(xs)))
-    zs[len(ys) - 6 :, xs.index(_F01_X)] = 1.0
+    f01_col = xs.index(_F01_X)
+    zs[len(ys) - 6 :, f01_col : f01_col + 3] = 1.0
     if spur:
-        zs[:, xs.index(_SPUR_X)] = 1.5
+        spur_col = xs.index(_SPUR_X)
+        zs[:, spur_col : spur_col + 2] = 1.5
     rows = zs.tolist()
     if descending:
-        xs = xs[::-1]
+        xs.reverse()
         rows = [row[::-1] for row in rows]
     return {"data": [{"type": "heatmap", "x": xs, "y": ys, "z": rows}], "layout": {}}
 

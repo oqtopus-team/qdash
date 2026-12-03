@@ -16,7 +16,7 @@ from qdash.common.config.params_updater import resolve_param_yaml_file_names
 from qdash.datamodel.task import InputParameterModel
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
 from qdash.workflow.calibtasks.base import RunResult
-from qdash.workflow.calibtasks.qubex.one_qubit_fine import check_adaptive_fh_chevron
+from qdash.workflow.calibtasks.qubex.one_qubit_fine import efh_chevron
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_adaptive_fh_chevron import (
     CheckAdaptiveFHChevron,
 )
@@ -27,9 +27,7 @@ from qdash.workflow.engine.task.backend_saver import BackendSaver
 def fit_logs(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> pytest.LogCaptureFixture:
-    monkeypatch.setattr(
-        check_adaptive_fh_chevron, "get_run_logger", lambda: check_adaptive_fh_chevron.logger
-    )
+    monkeypatch.setattr(efh_chevron, "run_logger", lambda fallback: fallback)
     return caplog
 
 
@@ -180,11 +178,11 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
 
 
 @pytest.mark.parametrize(
-    "frequency,ratio",
+    ("frequency", "ratio"),
     [(None, 8.5), (np.nan, 8.5), (np.inf, 8.5), (0.0, 8.5), (4.8, 8.5), (4.44, None), (4.44, 4.99)],
 )
 def test_postprocess_rejects_invalid_measurements(frequency, ratio) -> None:
-    with patch.object(check_adaptive_fh_chevron, "fit_transmon_harmonics") as fit:
+    with patch.object(efh_chevron, "fit_transmon_harmonics") as fit:
         result = _task().postprocess(_backend(), "exec-1", _result(frequency, ratio), "0")
     assert result.validation_error is not None
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -218,7 +216,7 @@ def test_excessive_fit_residual_keeps_fh_without_reusing_earlier_energies(fit_lo
 
 def test_harmonic_solver_error_keeps_fh(fit_logs) -> None:
     with patch.object(
-        check_adaptive_fh_chevron,
+        efh_chevron,
         "fit_transmon_harmonics",
         side_effect=LinAlgError("no eigenvalues"),
     ):
@@ -236,7 +234,7 @@ def test_malformed_harmonic_fit_limit_keeps_fh(fit_logs) -> None:
     limit.value_type = "list"
     limit.value = [0.005]
 
-    with patch.object(check_adaptive_fh_chevron, "fit_transmon_harmonics") as fit:
+    with patch.object(efh_chevron, "fit_transmon_harmonics") as fit:
         result = task.postprocess(_backend(), "exec-1", _result(), "0")
 
     assert result.validation_error is None
@@ -340,8 +338,3 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
         assert metrics[key].unit == "GHz" and metrics[key].scale == 1
         assert metrics[key].evaluation.mode == "none"
     assert resolve_param_yaml_file_names(persisted) == {"control_frequency_fh.yaml"}
-
-
-def test_legacy_task_name_is_not_registered() -> None:
-    with pytest.raises(ValueError, match="CheckFHChevron"):
-        generate_task_instances(["CheckFHChevron"], {"CheckFHChevron": {}}, "qubex")

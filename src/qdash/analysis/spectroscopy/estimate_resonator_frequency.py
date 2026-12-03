@@ -38,7 +38,7 @@ class Peak(NamedTuple):
 class PeakGroup:
     """A group of related peaks in the high-power region."""
 
-    def __init__(self, peaks: Sequence[Peak]):
+    def __init__(self, peaks: Sequence[Peak]) -> None:
         self.peaks = list(peaks)
 
     @functools.cached_property
@@ -66,7 +66,7 @@ class Resonance:
         low_power_peak: Peak | None,
         complementary_peaks: list[Peak] | None = None,
         representative_x: int | None = None,
-    ):
+    ) -> None:
         self.high_power_peaks = high_power_peaks
         self.low_power_peak = low_power_peak
         self.complementary_peaks = complementary_peaks or []
@@ -723,13 +723,12 @@ def _select_resonances(
         refill_candidates = sorted(rejected, key=_refill_resonance_score, reverse=True)
         selected_ids = {id(resonance) for resonance in selected}
         selected_next = selected[:]
-        rejected_next: list[Resonance] = []
 
         for resonance in refill_candidates:
             if id(resonance) in selected_ids:
                 continue
 
-            trial_selected, trial_rejected = _deduplicate_nearby_resonances(
+            trial_selected, _ = _deduplicate_nearby_resonances(
                 [*selected_next, resonance],
                 config.group_resonances_conf.x_distance_max,
             )
@@ -739,12 +738,8 @@ def _select_resonances(
             ):
                 selected_next = trial_selected
                 selected_ids = {id(item) for item in selected_next}
-                rejected_next.extend(trial_rejected)
-            else:
-                rejected_next.append(resonance)
 
         selected = selected_next
-        rejected = rejected_next
 
     selected = sorted(selected, key=attrgetter("score"), reverse=True)[: config.num_resonators]
     selected_ids = {id(resonance) for resonance in selected}

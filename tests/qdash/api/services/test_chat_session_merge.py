@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import json
 import random
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -22,7 +22,7 @@ from qdash.dbmodel.agent_chat_session import (
 # Documents are built in memory; bunnet needs its collection set up for that.
 pytestmark = pytest.mark.usefixtures("init_db")
 
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _m(content: str, role: str = "user", rid: str | None = None) -> AgentChatMessage:

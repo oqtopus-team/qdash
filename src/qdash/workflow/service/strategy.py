@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 from typing_extensions import override
@@ -21,7 +21,7 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_execution_mode,
 )
 from qdash.workflow.engine import OneQubitScheduler
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.service._internal.scheduling_tasks import (
     calibrate_mux_qubits as _calibrate_mux_qubits,
 )
@@ -32,12 +32,8 @@ from qdash.workflow.service._internal.scheduling_tasks import (
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-
-
-# =============================================================================
-# Strategy Data Classes
-# =============================================================================
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 
 @dataclass
@@ -64,11 +60,6 @@ class OneQubitConfig:
         return self.plan.task_names()
 
 
-# =============================================================================
-# Strategy Base Class
-# =============================================================================
-
-
 class OneQubitStrategy(ABC):
     """Abstract base class for 1-qubit calibration strategies."""
 
@@ -77,7 +68,7 @@ class OneQubitStrategy(ABC):
         self,
         session: ExecutionRuntime,
         config: OneQubitConfig,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Execute the 1-qubit calibration strategy.
 
         Args:
@@ -85,7 +76,7 @@ class OneQubitStrategy(ABC):
             config: Configuration for the calibration
 
         Returns:
-            Dictionary of results organized by stage
+            Target results by stage key
         """
         ...
 
@@ -117,11 +108,6 @@ class OneQubitStrategy(ABC):
         return [qid for qid in qids if qid in allowed_set]
 
 
-# =============================================================================
-# Concrete Strategies
-# =============================================================================
-
-
 class OneQubitParallelByMuxStrategy(OneQubitStrategy):
     """``parallel_by_mux``: MUXes in parallel, the qubits of each MUX in turn.
 
@@ -143,7 +129,7 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
         self,
         session: ExecutionRuntime,
         config: OneQubitConfig,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Run the MUX groups of each stage in parallel, stages one after another."""
         scheduler = self._scheduler(session)
         schedule = scheduler.generate_from_mux(
@@ -152,62 +138,41 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             standalone_qids=config.standalone_qids,
         )
 
-        all_results = {}
-
-        # Group stages by box_type to execute same-type stages in one session
-        # This handles MIXED stages that are split by Box B module sharing
-        stages_by_box: dict[str, list[Any]] = {}
-        for stage_info in schedule.stages:
-            box_type = stage_info.box_type
-            if box_type not in stages_by_box:
-                stages_by_box[box_type] = []
-            stages_by_box[box_type].append(stage_info)
-
-        # Collect ALL qids across all box types for a single execution
-        all_qids: list[str] = []
+        # Stages of one box type run back to back under one stage key; this also
+        # joins MIXED stages that the scheduler split by Box B module sharing.
+        # Box types keep the order of their first stage in the schedule.
         box_sequential_groups: dict[str, list[list[list[str]]]] = {}
+        for stage_info in schedule.stages:
+            sequential_groups = box_sequential_groups.setdefault(stage_info.box_type, [])
+            filtered_groups = [
+                self._filter_qids(group, config.qids) for group in stage_info.parallel_groups
+            ]
+            if parallel_groups := [group for group in filtered_groups if group]:
+                sequential_groups.append(parallel_groups)
+        box_sequential_groups = {
+            box_type: sequential_groups
+            for box_type, sequential_groups in box_sequential_groups.items()
+            if sequential_groups
+        }
 
-        for box_type, stages in stages_by_box.items():
-            sequential_groups: list[list[list[str]]] = []
-
-            for stage_info in stages:
-                filtered_groups = [
-                    self._filter_qids(group, config.qids) for group in stage_info.parallel_groups
-                ]
-                parallel_groups = [g for g in filtered_groups if g]
-
-                if parallel_groups:
-                    sequential_groups.append(parallel_groups)
-                    for group in parallel_groups:
-                        all_qids.extend(group)
-
-            if sequential_groups:
-                box_sequential_groups[box_type] = sequential_groups
-
-        # Skip if no qubits remain after filtering
-        if not all_qids:
+        if not box_sequential_groups:
             return {}
-
-        # Deduplicate while preserving order
-        all_qids = list(dict.fromkeys(all_qids))
 
         # Workers borrow the Execution owned by the pipeline step.
         worker = session.worker_spec()
 
-        # Execute stages grouped by box type (sequentially between box types)
+        all_results: StageResultsMap = {}
         for box_type, sequential_groups in box_sequential_groups.items():
-            stage_name = f"Box_{box_type}"
-            stage_results = {}
-
+            stage_results: TargetResultsMap = {}
             for parallel_groups in sequential_groups:
-                mux_results = run_mux_calibrations_parallel(
-                    mux_groups=parallel_groups,
-                    plan=config.plan,
-                    worker=worker,
+                stage_results.update(
+                    run_mux_calibrations_parallel(
+                        mux_groups=parallel_groups,
+                        plan=config.plan,
+                        worker=worker,
+                    )
                 )
-                stage_results.update(mux_results)
-
-            all_results[stage_name] = stage_results
+            all_results[f"Box_{box_type}"] = stage_results
 
         # Record all box results within the current step Execution
         session.record_stage_result("1q_parallel_by_mux", all_results)
@@ -239,7 +204,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
         self,
         session: ExecutionRuntime,
         config: OneQubitConfig,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Execute the rounds one after another, the qubits of a round in parallel."""
         logger = get_run_logger()
 
@@ -251,40 +216,28 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
             standalone_qids=config.standalone_qids,
         )
 
-        logger.info(f"parallel_by_round schedule: {schedule.total_rounds} rounds")
+        logger.info("parallel_by_round schedule: %s rounds", schedule.total_rounds)
 
-        # Collect ALL qids across all rounds for a single execution
-        all_qids: list[str] = []
-        for round_ in schedule.rounds:
-            filtered_qids = self._filter_qids(round_.parallel_qids, config.qids)
-            all_qids.extend(filtered_qids)
-
-        # Deduplicate while preserving order
-        all_qids = list(dict.fromkeys(all_qids))
-
-        if not all_qids:
+        rounds = [
+            (round_.box_type, filtered_qids)
+            for round_ in schedule.rounds
+            if (filtered_qids := self._filter_qids(round_.parallel_qids, config.qids))
+        ]
+        if not rounds:
             return {}
 
         # Workers borrow the Execution owned by the pipeline step.
         worker = session.worker_spec()
 
-        all_results: dict[str, Any] = {}
-
-        for round_ in schedule.rounds:
-            filtered_qids = self._filter_qids(round_.parallel_qids, config.qids)
-            if not filtered_qids:
-                continue
-
+        all_results: StageResultsMap = {}
+        for box_type, qids in rounds:
             round_results = run_qubit_calibrations_parallel(
-                qids=filtered_qids,
+                qids=qids,
                 plan=config.plan,
                 worker=worker,
             )
-            # Group results by box type for organized output
-            box_key = f"Box_{round_.box_type}"
-            if box_key not in all_results:
-                all_results[box_key] = {}
-            all_results[box_key].update(round_results)
+            # Rounds of one box type share its stage key.
+            all_results.setdefault(f"Box_{box_type}", {}).update(round_results)
 
         # Record all rounds within the current step Execution
         session.record_stage_result("1q_parallel_by_round", all_results)
@@ -300,7 +253,7 @@ class OneQubitSimultaneousSpectroscopyStrategy(OneQubitStrategy):
         self,
         session: ExecutionRuntime,
         config: OneQubitConfig,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Execute local-index spectroscopy steps as hardware-aware batches."""
         from qdash.workflow.service.one_qubit_stage_runner import OneQubitStageRunner
 
@@ -344,7 +297,7 @@ class OneQubitSequentialStrategy(OneQubitStrategy):
         self,
         session: ExecutionRuntime,
         config: OneQubitConfig,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Run the MUX groups one after another in the parent session."""
         scheduler = self._scheduler(session)
         schedule = scheduler.generate_from_mux(
@@ -353,33 +306,24 @@ class OneQubitSequentialStrategy(OneQubitStrategy):
             standalone_qids=config.standalone_qids,
         )
 
-        # Collect all qids from all stages
-        all_qids = []
-        all_mux_groups = []  # Each element is a list of qids for one MUX
-
-        for stage_info in schedule.stages:
-            for group in stage_info.parallel_groups:
-                filtered_group = self._filter_qids(group, config.qids)
-                if filtered_group:
-                    all_mux_groups.append(filtered_group)
-                    all_qids.extend(filtered_group)
-
-        if not all_qids:
+        # Each element is the qids of one MUX, in schedule order
+        all_mux_groups = [
+            filtered_group
+            for stage_info in schedule.stages
+            for group in stage_info.parallel_groups
+            if (filtered_group := self._filter_qids(group, config.qids))
+        ]
+        if not all_mux_groups:
             return {}
 
         # Execute MUX groups one by one in the parent session
-        all_results = {}
+        all_results: TargetResultsMap = {}
         for mux_group in all_mux_groups:
             all_results.update(_calibrate_mux_qubits(qids=mux_group, plan=config.plan))
 
         session.record_stage_result("1q_sequential", all_results)
 
         return {"sequential": all_results}
-
-
-# =============================================================================
-# Strategy Registry
-# =============================================================================
 
 
 ONE_QUBIT_STRATEGIES: dict[OneQubitExecutionMode, type[OneQubitStrategy]] = {

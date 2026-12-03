@@ -50,7 +50,7 @@ async def register_system_flows() -> None:
     async with httpx.AsyncClient() as client:
         for deployment in get_system_flows():
             name = deployment["deployment_name"]
-            logger.info(f"Registering system deployment '{name}' via {DEPLOYMENT_SERVICE_URL}")
+            logger.info("Registering system deployment '%s' via %s", name, DEPLOYMENT_SERVICE_URL)
             response = await client.post(
                 f"{DEPLOYMENT_SERVICE_URL}/register-deployment",
                 json=deployment,
@@ -59,7 +59,7 @@ async def register_system_flows() -> None:
             response.raise_for_status()
             data = response.json()
             logger.info(
-                f"System deployment '{name}' registered: deployment_id={data['deployment_id']}"
+                "System deployment '%s' registered: deployment_id=%s", name, data["deployment_id"]
             )
 
 

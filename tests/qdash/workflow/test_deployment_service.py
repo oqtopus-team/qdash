@@ -26,7 +26,7 @@ class ObjectAlreadyExists(Exception):
 class FakeWorkPoolCreate:
     """Test stand-in for Prefect's WorkPoolCreate model."""
 
-    def __init__(self, name: str, type: str, description: str) -> None:
+    def __init__(self, name: str, type: str, description: str) -> None:  # noqa: A002
         self.name = name
         self.type = type
         self.description = description

@@ -77,7 +77,7 @@ qubit_metrics:
   qubit_anharmonicity:
     title: Qubit Anharmonicity
     unit: MHz
-    scale: 1000 # Convert GHz to MHz
+    scale: 1
     description: Anharmonicity of the qubit energy levels
     evaluation:
       mode: minimize
@@ -252,6 +252,20 @@ qubit_metrics:
       max: 0.1
       step: 0.001
 
+  x90_gate_fidelity_v2:
+    title: X90 Gate Fidelity (V2)
+    unit: "%"
+    scale: 100
+    description: Fidelity of the X90 gate measured by paired IRB
+    evaluation:
+      mode: maximize
+    threshold:
+      value: 0.999
+      range:
+        min: 0.9
+        max: 1.0
+        step: 0.0001
+
   x180_gate_fidelity:
     title: X180 Gate Fidelity
     unit: "%"
@@ -269,6 +283,20 @@ qubit_metrics:
       min: 0.001
       max: 0.1
       step: 0.001
+
+  x180_gate_fidelity_v2:
+    title: X180 Gate Fidelity (V2)
+    unit: "%"
+    scale: 100
+    description: Fidelity of the X180 gate measured by paired IRB
+    evaluation:
+      mode: maximize
+    threshold:
+      value: 0.999
+      range:
+        min: 0.9
+        max: 1.0
+        step: 0.0001
 
   maximum_rabi_frequency:
     title: Maximum Rabi Frequency
@@ -377,6 +405,20 @@ coupling_metrics:
       max: 0.1
       step: 0.001
 
+  zx90_gate_fidelity_v2:
+    title: ZX90 Gate Fidelity (V2)
+    unit: "%"
+    scale: 100
+    description: Fidelity of the two-qubit ZX90 gate measured by paired IRB
+    evaluation:
+      mode: maximize
+    threshold:
+      value: 0.99
+      range:
+        min: 0.9
+        max: 1.0
+        step: 0.001
+
   bell_state_fidelity:
     title: Bell State Fidelity
     unit: "%"
@@ -414,7 +456,7 @@ coupling_metrics:
   static_zz_interaction:
     title: Static ZZ Interaction
     unit: kHz
-    scale: 1000000 # Convert GHz to kHz
+    scale: 1
     description: Static ZZ coupling strength between qubits
     evaluation:
       mode: minimize
@@ -422,10 +464,20 @@ coupling_metrics:
   qubit_qubit_coupling_strength:
     title: Coupling Strength
     unit: MHz
-    scale: 1000 # Convert GHz to MHz
+    scale: 1
     description: Qubit coupling strength estimated from JAZZ and qubit anharmonicities
     evaluation:
       mode: none
+
+  classical_xt_leakage_db:
+    title: CR Classical Crosstalk
+    unit: dB
+    scale: 1
+    description: >-
+      Classical crosstalk relative to the CR drive before applying the cancel tone.
+      Requires a measured control-qubit anharmonicity in the calibration database.
+    evaluation:
+      mode: minimize
 
 # CDF chart grouping configuration
 # Metrics in the same group will be displayed together in a single CDF chart
@@ -458,7 +510,9 @@ cdf_groups:
       metrics:
         - average_gate_fidelity
         - x90_gate_fidelity
+        - x90_gate_fidelity_v2
         - x180_gate_fidelity
+        - x180_gate_fidelity_v2
         - one_qubit_gate_coherence_limit
     - id: readout
       title: Readout Fidelity
@@ -471,6 +525,7 @@ cdf_groups:
       unit: "%"
       metrics:
         - zx90_gate_fidelity
+        - zx90_gate_fidelity_v2
         - bell_state_fidelity
 
 # Color scale configuration (Viridis palette with very smooth gradations)

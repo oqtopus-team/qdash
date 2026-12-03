@@ -15,7 +15,7 @@ TEMPLATES = Path(qdash.workflow.__file__).parent / "templates"
 
 
 @pytest.mark.parametrize(
-    "expression, expected",
+    ("expression", "expected"),
     [
         (
             'MuxTargets(mux_ids=[0, 2], exclude_qids=["1"])',

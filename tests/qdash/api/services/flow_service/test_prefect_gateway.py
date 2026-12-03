@@ -142,7 +142,6 @@ async def test_delete_deployment_tolerates_a_missing_deployment() -> None:
 async def test_create_flow_run_forwards_context_separately_from_parameters():
     from unittest.mock import AsyncMock
 
-    client = _FakeClient()
     client = AsyncMock(spec=_FakeClient)
     client.create_flow_run_from_deployment = AsyncMock(
         return_value=type("Run", (), {"id": "run-1"})()
@@ -184,11 +183,11 @@ async def test_read_deployment_reports_a_missing_deployment() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("timeout", "expected"),
+    ("dispatch_timeout", "expected"),
     [(None, DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS), (4.0, 4.0)],
 )
 async def test_the_default_client_bounds_every_prefect_request(
-    monkeypatch: pytest.MonkeyPatch, timeout: float | None, expected: float
+    monkeypatch: pytest.MonkeyPatch, dispatch_timeout: float | None, expected: float
 ) -> None:
     """Without an injected factory, the Prefect client is built with an explicit timeout."""
     client = _FakeClient(flow_run_id="flow-run-3")
@@ -200,7 +199,9 @@ async def test_the_default_client_bounds_every_prefect_request(
 
     monkeypatch.setattr(prefect_gateway, "get_client", fake_get_client)
 
-    gateway = PrefectGateway() if timeout is None else PrefectGateway(timeout=timeout)
+    gateway = (
+        PrefectGateway() if dispatch_timeout is None else PrefectGateway(timeout=dispatch_timeout)
+    )
     flow_run_id = await gateway.create_flow_run(deployment_id="deployment-1", parameters={})
 
     assert flow_run_id == "flow-run-3"

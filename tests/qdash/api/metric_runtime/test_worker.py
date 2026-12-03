@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from typing_extensions import override
@@ -21,6 +21,9 @@ from qdash.api.metric_runtime.executor import (
 )
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import TopologyPayloadDict
 
 END = datetime(2026, 11, 20, tzinfo=UTC)
 START = END - timedelta(days=14)
@@ -36,6 +39,7 @@ def run(source: str, metric_id: str, broker: FakeBroker, **kwargs: Any) -> execu
         start=START.isoformat(),
         end=END.isoformat(),
         params=kwargs.pop("params", {}),
+        targets=kwargs.pop("targets", None),
         broker=broker,
         settings=settings,
     )
@@ -45,7 +49,7 @@ def cells(outcome: executor.WorkerOutcome) -> dict[str, dict[str, Any]]:
     return {cell["key"]: cell for cell in outcome.result["cells"]}
 
 
-def line_topology() -> dict[str, Any]:
+def line_topology() -> TopologyPayloadDict:
     return grid_topology([0, 1, 2, 3], [[0, 1], [1, 2], [2, 3]])
 
 
@@ -124,7 +128,7 @@ def test_zx90_median_over_raw_history():
     broker = FakeBroker(topology=line_topology(), history=zx90_history())
     outcome = run(TEMPLATES["zx90_median"].source, "zx90_median", broker)
     result = outcome.result
-    assert result["params"] == {"min_samples": 3}
+    assert result["params"] == {"fidelity_metric": "zx90_gate_fidelity", "min_samples": 3}
     assert result["legend"]["kind"] == "continuous"
     assert [stop["value"] for stop in result["legend"]["stops"]] == [90.0, 97.0, 99.0]
     by_key = cells(outcome)
@@ -161,6 +165,23 @@ def test_zx90_median_over_raw_history():
 
     relaxed = run(TEMPLATES["zx90_median"].source, "zx90_median", broker, params={"min_samples": 2})
     assert cells(relaxed)["1>0"]["value"] == pytest.approx(97.5)
+
+
+@pytest.mark.parametrize("metric_id", ["zx90_median", "zx90_daily_trend"])
+def test_zx90_history_templates_read_the_selected_benchmark(metric_id: str) -> None:
+    broker = FakeBroker(topology=line_topology(), history=zx90_history())
+
+    run(
+        TEMPLATES[metric_id].source,
+        metric_id,
+        broker,
+        params={"fidelity_metric": "zx90_gate_fidelity_v2"},
+        targets=["0>1"] if metric_id == "zx90_daily_trend" else None,
+    )
+
+    requests = broker.ops("history")
+    assert requests
+    assert {request["metric"] for request in requests} == {"zx90_gate_fidelity_v2"}
 
 
 def test_getting_started_qubit_metric():

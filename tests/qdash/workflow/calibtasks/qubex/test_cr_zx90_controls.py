@@ -18,9 +18,11 @@ import plotly.graph_objects as go
 import pytest
 from qubex.experiment.models import calibration_note
 from qubex.experiment.models.calibration_note import CalibrationNote
+from qubex.experiment.models.result import Result
 from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterModel
+from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
     CheckCrossResonance,
 )
@@ -37,7 +39,8 @@ LABEL = "Q00-Q01"
 
 
 def _note_time(delta: timedelta) -> str:
-    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)
+    # Qubex note timestamps are naive local time.
+    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ005
 
 
 # calc_control_amplitude(rabi_rate) = 10 * rabi_rate and |f_c - f_t| = 0.1 GHz, so the
@@ -377,7 +380,7 @@ def test_zx90_fails_when_qubex_drops_the_update(
 ) -> None:
     # A same-second or future-dated entry makes the Qubex merge drop the new result. The note's
     # clock is held at one second, or a slow run could stamp the new result a second later.
-    now = datetime.now().replace(microsecond=0)
+    now = datetime.now().replace(microsecond=0)  # noqa: DTZ005 - Qubex note time is naive local
 
     class FrozenClock(datetime):
         @classmethod
@@ -399,13 +402,26 @@ def test_zx90_fails_when_qubex_drops_the_update(
 # ---------------------------------------------------------------------------
 
 
-class _CRRaw(dict[str, Any]):
-    data: dict[str, Any]
-
-
-def _cr_exp(note: Any, *, fail: bool = False, cr_amplitude: float = 0.4) -> SimpleNamespace:
-    raw = _CRRaw(coeffs_history={"IX": np.array([0.001])})
-    raw.data = {"figs_history": [{"fig_c": go.Figure(), "fig_t": go.Figure()}]}
+def _cr_exp(
+    note: Any,
+    *,
+    fail: bool = False,
+    cr_amplitude: float = 0.4,
+    result_data: dict[str, Any] | None = None,
+) -> SimpleNamespace:
+    raw = Result(
+        data={
+            "coeffs_history": {
+                "IX": np.array([0.001, 0.0]),
+                "IY": np.array([0.0004, 0.0]),
+                "ZX": np.array([0.001, 0.001]),
+                "ZY": np.array([0.001, 0.0]),
+            },
+            "params_history": [{"cancel_amplitude": 0.0}, {"cancel_amplitude": 0.03}],
+            "figs_history": [{"fig_c": go.Figure(), "fig_t": go.Figure()}],
+            **(result_data or {}),
+        }
+    )
 
     def obtain(control: str, target: str, **kwargs: Any) -> Any:
         note.update_cr_param(
@@ -434,6 +450,11 @@ def _cr_exp(note: Any, *, fail: bool = False, cr_amplitude: float = 0.4) -> Simp
         get_qubit_label=lambda qid: f"Q0{qid}",
         obtain_cr_params=MagicMock(side_effect=obtain),
         calib_note=note,
+        qubits={
+            label: SimpleNamespace(frequency=frequency, anharmonicity=-0.1)
+            for label, frequency in FREQUENCIES.items()
+        },
+        calc_rabi_rate=MagicMock(return_value=0.06),
     )
 
 
@@ -444,6 +465,91 @@ def _cr_task(run: dict[str, Any] | None = None) -> CheckCrossResonance:
     for name, value in (run or {}).items():
         task.run_parameters[name].value = value
     return task
+
+
+def test_check_cr_publishes_classical_xt_from_first_tomography_and_db_anharmonicity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exp = _cr_exp(_note(tmp_path))
+    task = _cr_task()
+    # Resolved inputs arrive in the declared unit; anharmonicity is stored in MHz.
+    task.input_parameters["control_qubit_anharmonicity"].value = -250.0
+
+    post, save = _run_task(task, exp, monkeypatch)
+
+    assert post.validation_error is None
+    # The signed detuning over the DB anharmonicity is 0.4, leaving a 0.6 MHz classical rate.
+    metric = post.output_parameters["classical_xt_leakage_db"]
+    assert metric.value == pytest.approx(-40.0)
+    assert metric.qid_role == "coupling"
+    assert metric.unit == "dB"
+    assert list(post.figures[0].layout.xaxis.tickvals) == [1, 2]
+    exp.calc_rabi_rate.assert_called_once_with("Q00", 0.4)
+    save.assert_called_once()
+
+
+@pytest.mark.parametrize("alpha", [None, 0.0, 250.0, math.nan, True])
+def test_check_cr_omits_classical_xt_without_valid_db_anharmonicity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alpha: float | None
+) -> None:
+    exp = _cr_exp(_note(tmp_path))
+    task = _cr_task()
+    task.input_parameters["control_qubit_anharmonicity"].value = alpha
+
+    post, save = _run_task(task, exp, monkeypatch)
+
+    assert post.validation_error is None
+    assert "classical_xt_leakage_db" not in post.output_parameters
+    exp.calc_rabi_rate.assert_not_called()
+    save.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("result_data", "rabi_rate"),
+    [
+        ({"coeffs_history": {}}, 0.06),
+        ({"coeffs_history": {"IX": np.array([0.001])}}, 0.06),
+        ({"params_history": [{"cancel_amplitude": 0.03}]}, 0.06),
+        ({}, 0.0),
+    ],
+    ids=["empty-history", "missing-coefficients", "cancel-tone-present", "zero-rabi-rate"],
+)
+def test_check_cr_omits_classical_xt_when_tomography_cannot_be_used(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    result_data: dict[str, Any],
+    rabi_rate: float,
+) -> None:
+    exp = _cr_exp(_note(tmp_path), result_data=result_data)
+    exp.calc_rabi_rate.return_value = rabi_rate
+    task = _cr_task()
+    task.input_parameters["control_qubit_anharmonicity"].value = -250.0
+
+    post, save = _run_task(task, exp, monkeypatch)
+
+    assert post.validation_error is None
+    assert "classical_xt_leakage_db" not in post.output_parameters
+    save.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "stored", [{"value": -0.25, "unit": "GHz"}, {"value": -250.0, "unit": "MHz"}]
+)
+def test_check_cr_resolves_legacy_ghz_and_mhz_anharmonicity_to_mhz(stored: dict[str, Any]) -> None:
+    declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
+    value, _error, unit = stored_input_in_declared_unit(
+        "control_qubit_anharmonicity", declaration, stored
+    )
+    assert value == pytest.approx(-250.0)
+    assert unit == "MHz"
+
+
+def test_check_cr_rejects_anharmonicity_stored_in_a_non_frequency_unit() -> None:
+    declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
+    with pytest.raises(ValueError, match="cannot be converted"):
+        stored_input_in_declared_unit(
+            "control_qubit_anharmonicity", declaration, {"value": -0.25, "unit": "ns"}
+        )
 
 
 @pytest.mark.parametrize("ramptime", [None, 24.0])
@@ -479,7 +585,7 @@ def test_check_cr_validates_controls_before_acquisition(
 ) -> None:
     note = _note(tmp_path)
     exp = _cr_exp(note)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"^{next(iter(run))} must be"):
         _run_task(_cr_task(run), exp, monkeypatch)
     exp.obtain_cr_params.assert_not_called()
 

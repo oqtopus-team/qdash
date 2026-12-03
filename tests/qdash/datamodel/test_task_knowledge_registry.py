@@ -301,5 +301,5 @@ def test_tasks_without_common_failures_offer_only_success() -> None:
     ],
 )
 def test_malformed_next_actions_are_rejected(data: dict[str, object]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="validation error for NextAction"):
         tk.NextAction.model_validate(data)

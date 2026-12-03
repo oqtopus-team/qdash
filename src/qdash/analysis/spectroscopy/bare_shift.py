@@ -189,7 +189,7 @@ _BARE_SHIFT_ESTIMATORS: dict[str, type[BareShiftBoundaryEstimator]] = {
 
 
 def create_bare_shift_boundary_estimator(
-    type: str,
+    type: str,  # noqa: A002 - matches the ``type`` tag in estimator configs
     args: dict[str, Any] | None = None,
 ) -> BareShiftBoundaryEstimator:
     """Build a bare-shift boundary estimator from a type tag and kwargs.

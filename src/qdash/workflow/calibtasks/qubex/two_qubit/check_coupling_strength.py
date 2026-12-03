@@ -9,6 +9,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -16,11 +17,13 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+from qdash.workflow.calibtasks.qubex.output_units import from_ghz, to_ghz
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 from qdash.workflow.engine.backend.qubex import QubexBackend
 
@@ -39,9 +42,8 @@ class CheckCouplingStrength(QubexTask):
         description=(
             "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the "
             "control with simultaneous pi pulses on both qubits) and writes "
-            "static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are "
-            "stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative "
-            "ZZ formula."
+            "static_zz_interaction in kHz. When both anharmonicities are stored it also writes "
+            "qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula."
         ),
         when_to_use=(
             "Run it during coupling characterization to quantify residual ZZ crosstalk on a "
@@ -82,109 +84,43 @@ class CheckCouplingStrength(QubexTask):
     }
 
     # Input parameters from control and target qubits
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
-        "control_qubit_frequency": InputParameterSpec.required_database(
-            parameter_name="control_frequency",
-            qid_role="control",
-            unit=Unit.GHz,
-            fallback_parameter_names=("qubit_frequency",),
-            greater_than=0,
-            description="Calibrated GE frequency of the measured/control qubit",
+        control_qubit_frequency=params.control_frequency.role("control")
+        .required(fallback_parameter_names=("qubit_frequency",), greater_than=0)
+        .with_description("Calibrated GE frequency of the measured/control qubit"),
+        control_qubit_anharmonicity=params.qubit_anharmonicity.role("control")
+        .optional(parameter_aliases=("anharmonicity",), less_than=0, user_override="forbidden")
+        .with_description("Optional calibrated anharmonicity of the measured/control qubit"),
+        control_hpi_amplitude=params.hpi_amplitude.role("control").required(greater_than=0),
+        control_hpi_duration=params.hpi_duration.role("control").required(greater_than=0),
+        control_readout_frequency=params.readout_frequency.role("control").required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
         ),
-        "control_qubit_anharmonicity": InputParameterSpec.database_optional(
-            parameter_name="qubit_anharmonicity",
-            parameter_aliases=("anharmonicity",),
-            qid_role="control",
-            unit=Unit.GHz,
-            less_than=0,
-            user_override="forbidden",
-            description="Optional calibrated anharmonicity of the measured/control qubit",
-        ),
-        "control_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="hpi_amplitude",
-            qid_role="control",
-            unit=Unit.au,
-            greater_than=0,
-        ),
-        "control_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="hpi_duration",
-            qid_role="control",
-            unit=Unit.ns,
-            greater_than=0,
-        ),
-        "control_readout_frequency": InputParameterSpec.required_database(
-            parameter_name="readout_frequency",
-            qid_role="control",
-            unit=Unit.GHz,
-            fallback_parameter_names=("resonator_frequency",),
-            greater_than=0,
-        ),
-        "control_readout_amplitude": InputParameterSpec.required_database(
-            parameter_name="readout_amplitude",
-            qid_role="control",
-            unit=Unit.au,
-            greater_than=0,
-            less_than_or_equal=1,
+        control_readout_amplitude=params.readout_amplitude.role("control").required(
+            greater_than=0, less_than_or_equal=1
         ),
         **required_rabi_normalization_inputs(prefix="target_", qid_role="target"),
-        "target_qubit_frequency": InputParameterSpec.required_database(
-            parameter_name="control_frequency",
-            qid_role="target",
-            unit=Unit.GHz,
-            fallback_parameter_names=("qubit_frequency",),
-            greater_than=0,
-            description="Calibrated GE frequency of the spectator/target qubit",
+        target_qubit_frequency=params.control_frequency.role("target")
+        .required(fallback_parameter_names=("qubit_frequency",), greater_than=0)
+        .with_description("Calibrated GE frequency of the spectator/target qubit"),
+        target_qubit_anharmonicity=params.qubit_anharmonicity.role("target")
+        .optional(parameter_aliases=("anharmonicity",), less_than=0, user_override="forbidden")
+        .with_description("Optional calibrated anharmonicity of the spectator/target qubit"),
+        target_hpi_amplitude=params.hpi_amplitude.role("target").required(greater_than=0),
+        target_hpi_duration=params.hpi_duration.role("target").required(greater_than=0),
+        target_readout_frequency=params.readout_frequency.role("target").required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
         ),
-        "target_qubit_anharmonicity": InputParameterSpec.database_optional(
-            parameter_name="qubit_anharmonicity",
-            parameter_aliases=("anharmonicity",),
-            qid_role="target",
-            unit=Unit.GHz,
-            less_than=0,
-            user_override="forbidden",
-            description="Optional calibrated anharmonicity of the spectator/target qubit",
+        target_readout_amplitude=params.readout_amplitude.role("target").required(
+            greater_than=0, less_than_or_equal=1
         ),
-        "target_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="hpi_amplitude",
-            qid_role="target",
-            unit=Unit.au,
-            greater_than=0,
-        ),
-        "target_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="hpi_duration",
-            qid_role="target",
-            unit=Unit.ns,
-            greater_than=0,
-        ),
-        "target_readout_frequency": InputParameterSpec.required_database(
-            parameter_name="readout_frequency",
-            qid_role="target",
-            unit=Unit.GHz,
-            fallback_parameter_names=("resonator_frequency",),
-            greater_than=0,
-        ),
-        "target_readout_amplitude": InputParameterSpec.required_database(
-            parameter_name="readout_amplitude",
-            qid_role="target",
-            unit=Unit.au,
-            greater_than=0,
-            less_than_or_equal=1,
-        ),
-    }
+    )
 
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "static_zz_interaction": OutputParameterSpec(
-            qid_role="coupling",
-            unit=Unit.GHz,
-            description="Signed static ZZ interaction (Qubex zeta = 2 * xi)",
-        ),
-        "qubit_qubit_coupling_strength": OutputParameterSpec(
-            qid_role="coupling",
-            unit=Unit.GHz,
-            description="Coupling strength estimated from JAZZ and QDash qubit frequencies and anharmonicities",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.static_zz_interaction.role("coupling"),
+        params.qubit_qubit_coupling_strength.role("coupling"),
+    )
 
     @staticmethod
     def _calculate_coupling_strength(
@@ -210,12 +146,13 @@ class CheckCouplingStrength(QubexTask):
         )
 
     def _optional_anharmonicities(self) -> tuple[float, float] | None:
-        """Return both resolved DB anharmonicities, or ``None`` when either is absent."""
+        """Return both resolved DB anharmonicities in GHz, or ``None`` when either is absent."""
         control = self.input_parameters["control_qubit_anharmonicity"].value
         target = self.input_parameters["target_qubit_anharmonicity"].value
         if control is None or target is None:
             return None
-        return float(control), float(target)
+        unit = params.qubit_anharmonicity.unit
+        return to_ghz(float(control), unit), to_ghz(float(target), unit)
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed to Qubex JAZZ."""
@@ -247,8 +184,8 @@ class CheckCouplingStrength(QubexTask):
         data = run_result.raw_result.data
         zeta = data.get("zeta")
         zeta_error = finite_value_error(zeta, "static_zz_interaction")
-        # Qubex reports zeta in GHz and reads it back from props.yaml in GHz.
-        self.output_parameters["static_zz_interaction"].value = zeta
+        # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
+        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
 
         strength = None
         anharmonicities = self._optional_anharmonicities()
@@ -261,7 +198,7 @@ class CheckCouplingStrength(QubexTask):
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
-        self.output_parameters["qubit_qubit_coupling_strength"].value = strength
+        self.output_parameters["qubit_qubit_coupling_strength"].value = from_ghz(strength, Unit.MHz)
 
         figure = data.get("fig")
         output_parameters = dict(self.attach_execution_id(execution_id))

@@ -12,8 +12,8 @@ from qdash.datamodel.task import InputParameterSpec
 from qdash.datamodel.task import ParameterModel as BaseParameterModel
 from qdash.workflow.calibtasks.base import RunResult
 from qdash.workflow.calibtasks.qubex.base import (
-    EF_RABI_CONTEXT_PARAMETER_UNITS,
-    RABI_CONTEXT_PARAMETER_UNITS,
+    EF_RABI_CONTEXT_PARAMETERS,
+    RABI_CONTEXT_PARAMETERS,
     QubexTask,
     readout_duration_run_parameter,
 )
@@ -36,7 +36,7 @@ class ConcreteQubexTask(QubexTask):
 
 class ReadoutDurationTask(ConcreteQubexTask):
     name: str = "ReadoutDurationTask"
-    run_spec = {"readout_duration": readout_duration_run_parameter()}
+    run_spec: ClassVar = {"readout_duration": readout_duration_run_parameter()}
 
 
 def test_all_qubex_tasks_use_two_hour_timeout() -> None:
@@ -84,11 +84,11 @@ def test_rabi_dependent_tasks_declare_normalization_context(
     assert "readout_duration" in task_class.run_spec
 
     for prefix, role in role_prefixes.items():
-        for parameter_name, unit in RABI_CONTEXT_PARAMETER_UNITS.items():
-            spec = task_class.input_spec[f"{prefix}{parameter_name}"]
-            assert spec.parameter_name == parameter_name
+        for parameter in RABI_CONTEXT_PARAMETERS:
+            spec = task_class.input_spec[f"{prefix}{parameter.name}"]
+            assert spec.parameter_name == parameter.name
             assert spec.qid_role == role
-            assert spec.unit == unit
+            assert spec.unit == parameter.unit
             assert spec.resolution == "database_required"
 
 
@@ -161,7 +161,7 @@ def test_restore_ef_context_uses_transition_label(monkeypatch: pytest.MonkeyPatc
 
 
 def test_ef_rabi_context_units_are_transition_specific() -> None:
-    assert EF_RABI_CONTEXT_PARAMETER_UNITS == {
+    assert {parameter.name: parameter.unit for parameter in EF_RABI_CONTEXT_PARAMETERS} == {
         "ef_rabi_amplitude": "a.u.",
         "ef_rabi_frequency": "MHz",
         "ef_rabi_phase": "a.u.",

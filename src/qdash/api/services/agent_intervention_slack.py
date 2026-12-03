@@ -64,7 +64,7 @@ MAX_FIELD_CHARS = 200
 class SlackPoster(Protocol):
     """The part of ``slack_sdk.WebClient`` the notifier uses."""
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> Any:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> Any:  # noqa: N802 - slack_sdk WebClient API
         """Post a message."""
 
 

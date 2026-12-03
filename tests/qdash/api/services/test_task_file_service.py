@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -200,7 +199,6 @@ def test_cpmg_noise_spectroscopy_is_enabled_in_one_qubit_group() -> None:
 
 def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
     clear_backend_config_cache()
-    all_task_names = {task.name for task in TaskFileService().list_task_info("qubex").tasks}
     tasks = (
         TaskFileService().list_task_info("qubex", sort_order="category", enabled_only=True).tasks
     )
@@ -209,8 +207,6 @@ def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
 
     assert task.enabled
     assert task.category == "One Qubit"
-    assert "CheckEFChevron" not in all_task_names
-    assert "CheckFHChevron" not in all_task_names
     assert task_names.index("CheckAdaptiveFHChevron") > task_names.index("CreateEFPIPulse")
     assert task.input_parameters["control_frequency_ef"]["fallback_parameter_names"] == [
         "ef_frequency"
@@ -226,6 +222,24 @@ def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
     assert task.run_parameters["detuning_range"]["value"] == [-0.05, 0.05, 41]
     assert task.run_parameters["maximum_harmonic_fit_residual"]["value"] == 0.005
     assert task.run_parameters["shots"]["value"] == 256
+
+
+def test_fixed_chevrons_are_enabled_with_drive_overrides() -> None:
+    clear_backend_config_cache()
+    tasks = (
+        TaskFileService().list_task_info("qubex", sort_order="category", enabled_only=True).tasks
+    )
+    task_names = [task.name for task in tasks]
+    assert task_names.index("CheckEFChevron") > task_names.index("CreateHPIPulse")
+    assert task_names.index("CheckFHChevron") > task_names.index("CreateEFPIPulse")
+    for name in ("CheckEFChevron", "CheckFHChevron"):
+        task = next(task for task in tasks if task.name == name)
+        assert task.category == "One Qubit"
+        assert task.run_parameters["center_frequency"]["value"] is None
+        assert task.run_parameters["center_frequency"]["unit"] == "GHz"
+        assert task.run_parameters["drive_amplitude"]["value"] is None
+        assert task.run_parameters["detuning_range"]["value"] == [-0.05, 0.05, 41]
+        assert task.run_parameters["time_range"]["value"] == [0, 257, 8]
 
 
 def test_ef_configure_is_enabled_with_mode_metadata() -> None:
@@ -430,6 +444,8 @@ def test_list_task_info_includes_database_input_parameter_dependencies() -> None
         "resolution": "database_required",
         "user_override": "allowed",
         "default_value": None,
+        "unit": "GHz",
+        "description": "Calibrated GE control frequency",
         "fallback_parameter_names": ["qubit_frequency"],
     }
     assert task.input_parameters["readout_frequency"]["fallback_parameter_names"] == [
@@ -775,10 +791,10 @@ def test_task_discovery_closes_descriptors_when_stopped_early(
     swap_backend: tuple[Path, Path],
 ) -> None:
     backend, _ = swap_backend
-    baseline = len(os.listdir("/dev/fd"))
+    baseline = len(list(Path("/dev/fd").iterdir()))
 
     files = iter_python_files(backend.parent, backend)
     assert next(files).parts == ("a", "task.py")
     files.close()
 
-    assert len(os.listdir("/dev/fd")) == baseline
+    assert len(list(Path("/dev/fd").iterdir())) == baseline

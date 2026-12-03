@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from qdash.api.services.agent_session_service import AgentSessionService
 
 CommitT = TypeVar("CommitT", AgentCandidateCommitDocument, AgentCandidateSetCommitDocument)
+_T = TypeVar("_T")
 
 
 def _hash(payload: Any) -> str:
@@ -130,6 +131,13 @@ def _parameter_snapshot(candidate: AgentCandidateResponse, timestamp: datetime) 
         "task_id": candidate.task_id,
         "calibrated_at": timestamp,
     }
+
+
+def _require_qubit(value: _T | None, qid: str, chip_id: str) -> _T:
+    """Return ``value``, raising ``ValueError`` when the qubit lookup found nothing."""
+    if value is None:
+        raise ValueError(f"Qubit '{qid}' not found in chip '{chip_id}'")
+    return value
 
 
 def _record_failure(
@@ -342,11 +350,13 @@ class AgentCandidateCommitService:
 
         stale_detail: str | None = None
         try:
-            stored = read_parameter(
-                project_id, session.chip_id, candidate.qid, candidate.parameter_name
+            stored = _require_qubit(
+                read_parameter(
+                    project_id, session.chip_id, candidate.qid, candidate.parameter_name
+                ),
+                candidate.qid,
+                session.chip_id,
             )
-            if stored is None:
-                raise ValueError(f"Qubit '{candidate.qid}' not found in chip '{session.chip_id}'")
             # An autonomous commit writes over the value its measurement started from; a
             # reviewed one over the value read here. Either way the write below is a
             # compare-and-set, so a write by anyone else in between is never overwritten.
@@ -370,7 +380,8 @@ class AgentCandidateCommitService:
                     "the commit could write it; nothing was written. Read the session again "
                     "and measure again if the result may be stale."
                 )
-                raise ValueError(stale_detail)
+                # Settle the audit record in the shared failure handler below.
+                raise ValueError(stale_detail)  # noqa: TRY301
             commit.after_snapshot = deepcopy(after)
             commit.status = "committed"
             commit.reason = "Candidate committed to authoritative QDash calibration state"
@@ -488,11 +499,13 @@ class AgentCandidateCommitService:
         commit.reason = "Candidate set passed deterministic gates; persistence reserved"
 
         try:
-            qubit = QubitDocument.find_one(
-                {"project_id": project_id, "chip_id": session.chip_id, "qid": qid}
-            ).run()
-            if qubit is None:
-                raise ValueError(f"Qubit '{qid}' not found in chip '{session.chip_id}'")
+            qubit = _require_qubit(
+                QubitDocument.find_one(
+                    {"project_id": project_id, "chip_id": session.chip_id, "qid": qid}
+                ).run(),
+                qid,
+                session.chip_id,
+            )
             commit.before_snapshot = {
                 candidate.parameter_name: deepcopy(qubit.data.get(candidate.parameter_name))
                 for candidate in resolved

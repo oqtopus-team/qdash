@@ -99,9 +99,20 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Literal
+from typing import IO, TYPE_CHECKING, Any, Generic, Literal, overload
 
-from typing_extensions import override
+from typing_extensions import TypeIs, TypeVar, override
+
+from qdash.api.metric_runtime.types import (
+    BrokerAnswerDict,
+    BrokerErrorAnswerDict,
+    CatalogRequestDict,
+    CatalogResultDict,
+    DiagnosticDict,
+    EvaluateRequestDict,
+    EvaluationResultDict,
+    WorkerRequestDict,
+)
 
 if TYPE_CHECKING:
     from qdash.api.metric_runtime.broker import BrokerHandler
@@ -121,8 +132,8 @@ BROKER_WAIT_SECONDS = 5.0
 """Longest wait for a free data request slot (shortened to the time left in the run)."""
 EXPIRED_SEND_SECONDS = 1.0
 """How long sending the ``Time limit exceeded`` answer may take."""
-TIME_LIMIT_ANSWER: dict[str, Any] = {"ok": False, "error": "Time limit exceeded"}
-BUSY_ANSWER: dict[str, Any] = {
+TIME_LIMIT_ANSWER: BrokerErrorAnswerDict = {"ok": False, "error": "Time limit exceeded"}
+BUSY_ANSWER: BrokerErrorAnswerDict = {
     "ok": False,
     "error": "Metric data access is busy; try again shortly",
 }
@@ -156,7 +167,7 @@ class MetricRuntimeError(Exception):
         self,
         message: str,
         *,
-        diagnostics: list[dict[str, Any]] | None = None,
+        diagnostics: list[DiagnosticDict] | None = None,
         log: str = "",
     ) -> None:
         super().__init__(message)
@@ -236,14 +247,21 @@ def load_settings() -> RuntimeSettings:
     )
 
 
-@dataclass
-class WorkerOutcome:
-    """A successful worker run."""
+ResultT = TypeVar("ResultT", default=Any)
 
-    result: dict[str, Any]
+
+@dataclass
+class WorkerOutcome(Generic[ResultT]):
+    """A successful worker run; ``result`` is the worker's JSON for the request's mode."""
+
+    result: ResultT
     log: str = ""
     log_truncated: bool = False
     skipped_limits: list[str] = field(default_factory=list)
+
+
+CatalogOutcome = WorkerOutcome[CatalogResultDict]
+EvaluateOutcome = WorkerOutcome[EvaluationResultDict]
 
 
 _broker_slots_lock = threading.Lock()
@@ -264,7 +282,7 @@ def _answer(
     *,
     deadline: float,
     concurrency: int = DEFAULT_BROKER_CONCURRENCY,
-) -> dict[str, Any]:
+) -> BrokerAnswerDict:
     """Serve one data request, giving the broker the time left before ``deadline``.
 
     ``deadline`` is a :func:`time.monotonic` value. The caller must still check it after
@@ -276,15 +294,15 @@ def _answer(
     args = payload.get("args")
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        return dict(TIME_LIMIT_ANSWER)
+        return TIME_LIMIT_ANSWER.copy()
     slots = _broker_semaphore(concurrency)
     if not slots.acquire(timeout=min(remaining, BROKER_WAIT_SECONDS)):
         logger.info("Metric data request %s found every broker slot busy; refusing it", op)
-        return dict(BUSY_ANSWER)
+        return BUSY_ANSWER.copy()
     try:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return dict(TIME_LIMIT_ANSWER)
+            return TIME_LIMIT_ANSWER.copy()
         data = broker.handle(op, args if isinstance(args, dict) else {}, timeout=remaining)
     except Exception as exc:
         detail = getattr(exc, "detail", None)
@@ -296,7 +314,7 @@ def _answer(
     return {"ok": True, "data": data}
 
 
-def _encode_answer(answer: dict[str, Any], envelope: dict[str, Any]) -> bytes:
+def _encode_answer(answer: BrokerAnswerDict, envelope: dict[str, str]) -> bytes:
     """``answer`` as one JSON line body, replaced by an error when it cannot be sent."""
     try:
         encoded = json.dumps({**envelope, **answer}, allow_nan=False).encode()
@@ -314,7 +332,7 @@ def _serve_call(
     payload: dict[str, Any],
     deadline: float,
     concurrency: int,
-    envelope: dict[str, Any],
+    envelope: dict[str, str],
 ) -> bytes | None:
     """The encoded answer to one call, or ``None`` once ``deadline`` has passed.
 
@@ -344,13 +362,22 @@ def _output_limit_message(settings: RuntimeSettings) -> str:
     )
 
 
-def _outcome(final: dict[str, Any]) -> WorkerOutcome:
-    """Turn the worker's ``RESULT`` object into an outcome or a :class:`ScriptFailure`."""
+def _is_diagnostic(value: object) -> TypeIs[DiagnosticDict]:
+    """Whether a reported diagnostic is an object; the worker builds each with ``diagnostic``."""
+    return isinstance(value, dict)
+
+
+def _outcome(final: dict[str, Any]) -> WorkerOutcome[Any]:
+    """Turn the worker's ``RESULT`` object into an outcome or a :class:`ScriptFailure`.
+
+    ``final`` is a :class:`~qdash.api.metric_runtime.types.WorkerReplyDict` as sent, not
+    validated; :func:`run_worker` types the result by the request's mode.
+    """
     log = str(final.get("log") or "")
     if not final.get("ok"):
         raise ScriptFailure(
             str(final.get("error") or "Metric script failed"),
-            diagnostics=[d for d in final.get("diagnostics") or [] if isinstance(d, dict)],
+            diagnostics=[d for d in final.get("diagnostics") or [] if _is_diagnostic(d)],
             log=log,
         )
     return WorkerOutcome(
@@ -361,11 +388,23 @@ def _outcome(final: dict[str, Any]) -> WorkerOutcome:
     )
 
 
+@overload
 def run_worker(
-    request: dict[str, Any],
+    request: CatalogRequestDict,
     broker: BrokerHandler | None = None,
     settings: RuntimeSettings | None = None,
-) -> WorkerOutcome:
+) -> CatalogOutcome: ...
+@overload
+def run_worker(
+    request: EvaluateRequestDict,
+    broker: BrokerHandler | None = None,
+    settings: RuntimeSettings | None = None,
+) -> EvaluateOutcome: ...
+def run_worker(
+    request: WorkerRequestDict,
+    broker: BrokerHandler | None = None,
+    settings: RuntimeSettings | None = None,
+) -> WorkerOutcome[Any]:
     """Run one worker request to completion, in the runner or locally per ``settings.mode``.
 
     Raises:
@@ -544,8 +583,8 @@ def _relay_call(
 
 
 def _run_socket(
-    request: dict[str, Any], broker: BrokerHandler | None, settings: RuntimeSettings
-) -> WorkerOutcome:
+    request: WorkerRequestDict, broker: BrokerHandler | None, settings: RuntimeSettings
+) -> WorkerOutcome[Any]:
     try:
         line = json.dumps(
             {
@@ -571,7 +610,7 @@ def _converse(
     request_line: bytes,
     broker: BrokerHandler | None,
     settings: RuntimeSettings,
-) -> WorkerOutcome:
+) -> WorkerOutcome[Any]:
     sent_at = time.monotonic()
     admission = sent_at + ADMISSION_TIMEOUT_SECONDS
     unavailable = (
@@ -620,7 +659,8 @@ def _converse(
         while True:
             message = connection.read_message(limit, deadline)
             if time.monotonic() >= deadline:
-                raise _Expired
+                # Share the time-limit handler below with expiries raised by read_message.
+                raise _Expired  # noqa: TRY301
             if message is None:
                 # The runner ends every job it accepted with `result` or `failed`; a bare
                 # close means it stopped (crash or shutdown), not that the script failed.
@@ -713,8 +753,8 @@ class _StderrCollector(threading.Thread):
 
 
 def _run_local_bounded(
-    request: dict[str, Any], broker: BrokerHandler | None, settings: RuntimeSettings
-) -> WorkerOutcome:
+    request: WorkerRequestDict, broker: BrokerHandler | None, settings: RuntimeSettings
+) -> WorkerOutcome[Any]:
     if not _local_mode_warned.is_set():
         _local_mode_warned.set()
         logger.warning(
@@ -749,8 +789,8 @@ def _local_reply(
 
 
 def _run_local(
-    request: dict[str, Any], broker: BrokerHandler | None, settings: RuntimeSettings
-) -> WorkerOutcome:
+    request: WorkerRequestDict, broker: BrokerHandler | None, settings: RuntimeSettings
+) -> WorkerOutcome[Any]:
     payload = {
         **request,
         "memory_mb": settings.memory_mb,
@@ -766,7 +806,8 @@ def _run_local(
             cwd=workdir,
             start_new_session=True,
         )
-        assert process.stdin and process.stdout and process.stderr
+        if not (process.stdin and process.stdout and process.stderr):
+            raise RuntimeError("Metric script subprocess was started without standard pipes")
         stderr = _StderrCollector(process.stderr)
         stderr.start()
         timed_out = threading.Event()
@@ -834,7 +875,7 @@ def _run_local(
     return _outcome(final)
 
 
-def catalog(source: str, settings: RuntimeSettings | None = None) -> WorkerOutcome:
+def catalog(source: str, settings: RuntimeSettings | None = None) -> CatalogOutcome:
     """Compile ``source`` in a worker and return its metric metadata (no data access)."""
     return run_worker({"mode": "catalog", "source": source}, None, settings)
 
@@ -850,13 +891,13 @@ def evaluate(
     broker: BrokerHandler,
     settings: RuntimeSettings | None = None,
     targets: list[str] | None = None,
-) -> WorkerOutcome:
+) -> EvaluateOutcome:
     """Evaluate one metric of ``source`` over the chip, reading data through ``broker``.
 
     ``targets`` selects the qubits or directed pairs (``"0>1"``) a series metric is evaluated
     for; scalar metrics take none and are evaluated for the whole chip.
     """
-    request: dict[str, Any] = {
+    request: EvaluateRequestDict = {
         "mode": "evaluate",
         "source": source,
         "metric_id": metric_id,

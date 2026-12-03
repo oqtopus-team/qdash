@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -17,6 +18,7 @@ from qdash.analysis.spectroscopy import (
 )
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -24,10 +26,14 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.qubex import QubexBackend
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_WINDOW_FREQUENCY_STEP = 0.010
 DEFAULT_WINDOW_POWER_RANGE = (-25, 0, 10)
@@ -63,12 +69,10 @@ class CheckQubitFrequencyWindow(QubexTask):
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored.",
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude,
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
@@ -121,24 +125,16 @@ class CheckQubitFrequencyWindow(QubexTask):
             default=DEFAULT_MIN_WINDOW_GHZ,
             description=(
                 "Width of the narrowed frequency window in GHz centered on the detected "
-                "qubit response (default 0.6 GHz, covering both f01 and f02/2)."
+                "qubit response (default 1.2 GHz, covering f01 and f02/2 with enough "
+                "off-resonant background for robust peak detection)."
             ),
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "qubit_frequency_window_min": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Lower bound of the narrowed search range for CheckQubitSpectroscopy",
-        ),
-        "qubit_frequency_window_max": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Upper bound of the narrowed search range for CheckQubitSpectroscopy",
-        ),
-        "window_center_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Peak drive frequency of the dominant response cluster in the coarse sweep",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.qubit_frequency_window_min,
+        params.qubit_frequency_window_max,
+        params.window_center_frequency,
+    )
 
     def _frequency_range(self) -> Any:
         parameter = self.run_parameters["frequency_range"]
@@ -185,7 +181,7 @@ class CheckQubitFrequencyWindow(QubexTask):
         """Return ``(frequencies, powers, phase_rows)`` from ``qubit_spectroscopy``."""
         data = getattr(result, "data", result)
         if not isinstance(data, Mapping):
-            raise ValueError("qubit_spectroscopy returned no data mapping")
+            raise TypeError("qubit_spectroscopy returned no data mapping")
         frequencies = np.asarray(data["frequency_range"], dtype=float).ravel()
         powers = (
             np.asarray(data["power_range"], dtype=float).ravel()
@@ -282,7 +278,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             or window.center_frequency is None
         ):
             error_msg = f"Failed to locate qubit frequency window for qid={qid}: {window.reason}"
-            print(f"[ERROR] {error_msg}")
+            run_logger(logger).error(error_msg)
             return PostProcessResult(
                 output_parameters={},
                 figures=[figure],
@@ -296,5 +292,5 @@ class CheckQubitFrequencyWindow(QubexTask):
         for parameter in output_parameters.values():
             parameter.execution_id = execution_id
 
-        print(f"[{self.name}] qid={qid} {window.reason}")
+        run_logger(logger).info(f"[{self.name}] qid={qid} {window.reason}")
         return PostProcessResult(output_parameters=output_parameters, figures=[figure])

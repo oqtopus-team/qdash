@@ -292,14 +292,13 @@ class ProvenanceService:
 
         """
         # Collect (parameter_name, qid) pairs for entity nodes
-        entity_nodes = [n for n in nodes if n.node_type == "entity" and n.entity]
+        entity_nodes = [
+            (n, n.entity) for n in nodes if n.node_type == "entity" and n.entity is not None
+        ]
         if not entity_nodes:
             return
 
-        keys: set[tuple[str, str]] = set()
-        for node in entity_nodes:
-            assert node.entity is not None
-            keys.add((node.entity.parameter_name, node.entity.qid))
+        keys = {(entity.parameter_name, entity.qid) for _, entity in entity_nodes}
 
         if not keys:
             return
@@ -316,11 +315,10 @@ class ProvenanceService:
             current_version_map[(doc.parameter_name, doc.qid)] = doc.version
 
         # Annotate nodes where a newer version exists
-        for node in entity_nodes:
-            assert node.entity is not None
-            key = (node.entity.parameter_name, node.entity.qid)
+        for node, entity in entity_nodes:
+            key = (entity.parameter_name, entity.qid)
             current_ver = current_version_map.get(key)
-            if current_ver is not None and current_ver > node.entity.version:
+            if current_ver is not None and current_ver > entity.version:
                 node.latest_version = current_ver
 
     def compare_executions(
@@ -495,7 +493,7 @@ class ProvenanceService:
             recent_docs = self.parameter_version_repo.get_recent(project_id, limit=100)
             recent_entities = [self._build_version_response(doc) for doc in recent_docs]
         except Exception as e:
-            logger.warning(f"Failed to get provenance stats: {e}")
+            logger.warning("Failed to get provenance stats: %s", e)
             # Return empty stats if queries fail (e.g., collections don't exist)
             return ProvenanceStatsResponse(
                 total_entities=0,
@@ -549,7 +547,7 @@ class ProvenanceService:
                 if item.get("execution_id")
             ]
         except Exception as e:
-            logger.warning(f"Failed to get recent executions: {e}")
+            logger.warning("Failed to get recent executions: %s", e)
             executions = []
 
         return RecentExecutionsResponse(executions=executions)
@@ -598,7 +596,7 @@ class ProvenanceService:
                 total_count=len(changes),
             )
         except Exception as e:
-            logger.warning(f"Failed to get recent changes: {e}")
+            logger.warning("Failed to get recent changes: %s", e)
             return RecentChangesResponse(changes=[], total_count=0)
 
     def _load_recent_change_candidates(
@@ -905,10 +903,7 @@ class ProvenanceService:
             prev_val = versions[i + 1].get("value")
             if not isinstance(current_val, (int, float)) or not isinstance(prev_val, (int, float)):
                 break
-            if mode == "maximize":
-                is_worse = current_val < prev_val
-            else:
-                is_worse = current_val > prev_val
+            is_worse = current_val < prev_val if mode == "maximize" else current_val > prev_val
             if is_worse:
                 streak += 1
             else:

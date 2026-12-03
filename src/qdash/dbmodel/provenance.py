@@ -14,7 +14,7 @@ Related modules:
 """
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, cast
 
 from bunnet import Document
@@ -24,7 +24,7 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 from qdash.common.utils.datetime import now
 
 
-class ProvenanceRelationType(str, Enum):
+class ProvenanceRelationType(StrEnum):
     """W3C PROV-DM relation types.
 
     These relation types follow the W3C PROV-DM standard for representing

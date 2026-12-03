@@ -21,7 +21,7 @@ if __name__ == "__main__":
     os.environ.setdefault("PREFECT_LOGGING_SETTINGS_PATH", str(prefect_logging_yaml))
 
     # Ensure the log directory exists for Prefect's file handler
-    os.makedirs("/app/logs", exist_ok=True)
+    Path("/app/logs").mkdir(parents=True, exist_ok=True)
 
     # Run setup scripts then start the worker (all arguments are hardcoded)
     subprocess.run([sys.executable, "setup_work_pool.py"], check=True)

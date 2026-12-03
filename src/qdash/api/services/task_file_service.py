@@ -6,7 +6,7 @@ import contextlib
 import json
 import logging
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from fastapi import HTTPException
 
@@ -41,6 +41,19 @@ TASK_METADATA_CACHE_VERSION: Final = 5
 
 class CatalogUnavailableError(ValueError):
     """The generated catalog is missing, unreadable, or lacks the requested backend."""
+
+
+def _catalog_backend_tasks(catalog: Any, backend: str) -> Any:
+    """Return the raw task entries ``catalog`` lists for ``backend``.
+
+    Raises ``CatalogUnavailableError`` for another schema version or an unlisted backend.
+    """
+    if catalog.get("version") != TASK_CATALOG_VERSION:
+        raise CatalogUnavailableError(f"unsupported catalog version {catalog.get('version')!r}")
+    backend_tasks = catalog["backends"].get(backend)
+    if backend_tasks is None:
+        raise CatalogUnavailableError(f"catalog does not list backend {backend!r}")
+    return backend_tasks
 
 
 class TaskFileService:
@@ -85,7 +98,7 @@ class TaskFileService:
                 sort_order=task_files_settings.get("sort_order"),
             )
         except Exception as e:
-            logger.warning(f"Failed to load task file settings: {e}")
+            logger.warning("Failed to load task file settings: %s", e)
 
         return TaskFileSettings()
 
@@ -115,7 +128,7 @@ class TaskFileService:
                     continue
                 backends.append(TaskFileBackend(name=item.name, path=item.name))
         except PermissionError:
-            logger.warning(f"Permission denied accessing directory: {self._base_path}")
+            logger.warning("Permission denied accessing directory: %s", self._base_path)
 
         return ListTaskFileBackendsResponse(backends=backends)
 
@@ -140,7 +153,7 @@ class TaskFileService:
                 categories=get_task_groups(default_backend),
             )
         except Exception as e:
-            logger.warning(f"Failed to load backend config: {e}")
+            logger.warning("Failed to load backend config: %s", e)
             return BackendConfigResponse()
 
     def list_task_info(
@@ -178,7 +191,7 @@ class TaskFileService:
         if cached is not None:
             cached_mtime, cached_tasks = cached
             if cached_mtime == current_mtime:
-                logger.debug(f"Using cached task list for backend: {backend}")
+                logger.debug("Using cached task list for backend: %s", backend)
                 return ListTaskInfoResponse(tasks=cached_tasks)
 
         try:
@@ -285,19 +298,15 @@ class TaskFileService:
             raise CatalogUnavailableError(f"{catalog_path} does not exist")
         try:
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-            if catalog.get("version") != TASK_CATALOG_VERSION:
-                raise CatalogUnavailableError(
-                    f"unsupported catalog version {catalog.get('version')!r}"
-                )
-            backend_tasks = catalog["backends"].get(backend)
-            if backend_tasks is None:
-                raise CatalogUnavailableError(f"catalog does not list backend {backend!r}")
-            return [TaskInfo.model_validate(task) for task in backend_tasks]
+            tasks = [
+                TaskInfo.model_validate(task) for task in _catalog_backend_tasks(catalog, backend)
+            ]
         except CatalogUnavailableError:
             raise
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             logger.warning("Failed to load task catalog %s: %s", catalog_path, exc)
             raise CatalogUnavailableError(str(exc)) from exc
+        return tasks
 
     def _get_directory_mtime_sum(self, directory: Path) -> float:
         """Calculate sum of modification times for all Python files in directory."""

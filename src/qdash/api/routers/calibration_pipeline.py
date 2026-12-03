@@ -141,7 +141,8 @@ async def execute_pipeline(
     async def dispatch(
         result: ValidatePipelineResponse, identity: RunIdentity | None
     ) -> ExecuteFlowResponse:
-        assert result.spec is not None  # validate() refused a spec without one
+        if result.spec is None:
+            raise RuntimeError("validate() accepted a calibration pipeline without a spec")
         dispatched = await flows.execute_calibration_pipeline(
             spec=result.spec,
             chip_id=request.chip_id,

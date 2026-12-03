@@ -52,9 +52,10 @@ Example:
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.manual_rounds import channel_box_type, channel_module_id
+from qdash.common.manual_rounds import channel_box_type
 from qdash.common.mux_mapping import (
     MuxMapping,
     MuxMappingError,
@@ -62,6 +63,14 @@ from qdash.common.mux_mapping import (
     normalize_qid,
 )
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
+from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+    build_box_b_module_map,
+    build_mux_box_map,
+    classify_qubits,
+    group_by_local_slot,
+    group_mixed_muxes_by_box_b,
+    mux_ids_of,
+)
 from qdash.workflow.engine.scheduler.one_qubit_types import (
     BOX_A,
     BOX_B,
@@ -81,9 +90,35 @@ if TYPE_CHECKING:
 
     from qdash.workflow.engine.scheduler.one_qubit_plugins import (
         MuxOrderingStrategy,
+        OrderingContext,
     )
 
 logger = logging.getLogger(__name__)
+
+# (box type, sorted MUX IDs, qubit IDs) of one box-conflict-free partition.
+BoxPartition = tuple[str, list[int], list[str]]
+
+
+@dataclass(frozen=True)
+class _Targets:
+    """Target qubits split by box type, with the wiring maps they were classified by."""
+
+    wiring_config: list[dict[str, Any]]
+    mux_box_map: dict[int, set[str]]
+    qid_to_mux: dict[str, int]
+    box_a: list[str]
+    box_b: list[str]
+    mixed: list[str]
+    standalone: list[str]
+
+    def count_metadata(self, total_qubits: int) -> dict[str, Any]:
+        return {
+            "total_qubits": total_qubits,
+            "box_a_count": len(self.box_a),
+            "box_b_count": len(self.box_b),
+            "mixed_count": len(self.mixed),
+            "standalone_count": len(self.standalone),
+        }
 
 
 class OneQubitScheduler:
@@ -143,85 +178,21 @@ class OneQubitScheduler:
 
     @staticmethod
     def _extract_box_type(module_name: str) -> str | None:
-        """Extract box type from module name.
-
-        Module naming convention:
-        - Names ending with 'A' followed by optional suffix → Box A (e.g., "Q73A", "R20A-5")
-        - Names ending with 'B' followed by optional suffix → Box B (e.g., "R21B", "U10B-0")
-
-        Args:
-            module_name: Module name from wiring config (e.g., "R21B-5", "Q73A-1")
-
-        Returns:
-            "A" for Box A, "B" for Box B, or None if unrecognized
-        """
-        # One copy of the model, shared with the manual-round checks.
+        """``"A"`` or ``"B"`` from a module name such as ``"Q73A-1"``, else None."""
         return channel_box_type(module_name)
 
     def _build_mux_box_map(self, wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
-        """Build mapping from MUX ID to box types used.
-
-        A MUX may use modules from one or both box types.
-
-        Args:
-            wiring_config: List of MUX configurations from wiring.yaml
-
-        Returns:
-            Mapping from MUX ID to set of box types ("A", "B", or both)
-        """
-        if self._mux_box_map is not None:
-            return self._mux_box_map
-
-        mux_box_map: dict[int, set[str]] = {}
-
-        for mux_entry in wiring_config:
-            mux_id = mux_entry["mux"]
-            box_types: set[str] = set()
-
-            # Check ctrl modules
-            for ctrl in mux_entry.get("ctrl", []):
-                box = self._extract_box_type(ctrl)
-                if box is not None:
-                    box_types.add(box)
-
-            # Check read_out module
-            read_out = mux_entry.get("read_out")
-            if read_out:
-                box = self._extract_box_type(read_out)
-                if box is not None:
-                    box_types.add(box)
-
-            # Check read_in module
-            read_in = mux_entry.get("read_in")
-            if read_in:
-                box = self._extract_box_type(read_in)
-                if box is not None:
-                    box_types.add(box)
-
-            # Check pump module
-            pump = mux_entry.get("pump")
-            if pump:
-                box = self._extract_box_type(pump)
-                if box is not None:
-                    box_types.add(box)
-
-            mux_box_map[mux_id] = box_types
-
-        self._mux_box_map = mux_box_map
-        return mux_box_map
+        """MUX ID -> box types it uses (cached per instance)."""
+        if self._mux_box_map is None:
+            self._mux_box_map = build_mux_box_map(wiring_config)
+        return self._mux_box_map
 
     def _build_qubit_to_mux_map(self, wiring_config: list[dict[str, Any]]) -> dict[str, int]:
-        """Build mapping from qubit ID to MUX ID for the wired MUXes.
+        """Qubit ID -> MUX ID for the wired MUXes (cached per instance).
 
         Membership comes from ``mux_mapping`` (the chip topology); wiring rows
         are joined by MUX ID. Wired MUXes the topology does not define have no
         qubits.
-
-        Args:
-            wiring_config: List of MUX configurations from wiring.yaml
-
-        Returns:
-            Mapping from qubit ID (string) to MUX ID (int)
 
         Raises:
             MuxMappingError: If a member slot has no control port in the wiring
@@ -230,117 +201,31 @@ class OneQubitScheduler:
             self._qid_to_mux = build_qubit_to_mux_map(wiring_config, self.mux_mapping)
         return self._qid_to_mux
 
-    @staticmethod
-    def _extract_module_id(module_name: str) -> str | None:
-        """Extract module identifier from module name.
-
-        Args:
-            module_name: Full module name (e.g., "R21B-5", "Q73A-1")
-
-        Returns:
-            Module identifier without channel (e.g., "R21B", "Q73A")
-        """
-        return channel_module_id(module_name)
-
     def _build_box_b_module_map(self, wiring_config: list[dict[str, Any]]) -> dict[str, list[int]]:
-        """Build mapping from Box B module to MUX IDs that use it.
-
-        Box B modules control 8 qubits (2 MUXes). MUXes sharing the same
-        Box B module cannot execute in parallel.
-
-        Args:
-            wiring_config: List of MUX configurations from wiring.yaml
-
-        Returns:
-            Mapping from Box B module ID to list of MUX IDs using it
-
-        Example:
-            {"R21B": [0, 4], "U10B": [3, 7], "U13B": [10, 14]}
-        """
-        if self._box_b_module_to_muxes is not None:
-            return self._box_b_module_to_muxes
-
-        box_b_to_muxes: dict[str, list[int]] = {}
-
-        for mux_entry in wiring_config:
-            mux_id = mux_entry["mux"]
-
-            # Check ctrl modules for Box B
-            for ctrl in mux_entry.get("ctrl", []):
-                module_id = self._extract_module_id(ctrl)
-                if module_id is not None and module_id.endswith("B"):
-                    if module_id not in box_b_to_muxes:
-                        box_b_to_muxes[module_id] = []
-                    if mux_id not in box_b_to_muxes[module_id]:
-                        box_b_to_muxes[module_id].append(mux_id)
-
-        # Sort MUX IDs for deterministic ordering
-        for module_id, mux_ids in box_b_to_muxes.items():
-            mux_ids.sort()
-
-        self._box_b_module_to_muxes = box_b_to_muxes
-        return box_b_to_muxes
+        """Box B module -> MUX IDs using it (cached per instance)."""
+        if self._box_b_module_to_muxes is None:
+            self._box_b_module_to_muxes = build_box_b_module_map(wiring_config)
+        return self._box_b_module_to_muxes
 
     def _group_mixed_muxes_by_box_b(
         self,
         mixed_mux_ids: list[int],
         box_b_module_map: dict[str, list[int]],
     ) -> list[list[int]]:
-        """Group MIXED MUXes by Box B module for sequential execution.
+        """Sequential groups of MIXED MUXes; see :func:`group_mixed_muxes_by_box_b`."""
+        return group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_module_map)
 
-        MUXes sharing the same Box B module must execute in separate groups
-        (cannot run in parallel).
+    def _ordering_context(self, qid_to_mux: dict[str, int]) -> OrderingContext:
+        from qdash.workflow.engine.scheduler.one_qubit_plugins import OrderingContext
 
-        Args:
-            mixed_mux_ids: List of MIXED MUX IDs to group
-            box_b_module_map: Mapping from Box B module to MUX IDs
-
-        Returns:
-            List of MUX ID groups. Each group can run in parallel,
-            but groups must execute sequentially.
-
-        Example:
-            Input: [0, 3, 4, 7] with R21B→[0,4], U10B→[3,7]
-            Output: [[0, 3], [4, 7]]
-            - Group 0: MUX 0 (R21B first), MUX 3 (U10B first)
-            - Group 1: MUX 4 (R21B second), MUX 7 (U10B second)
-        """
-        if not mixed_mux_ids:
-            return []
-
-        mixed_set = set(mixed_mux_ids)
-
-        # Build reverse map: MUX → Box B module
-        mux_to_box_b: dict[int, str] = {}
-        for module_id, mux_ids in box_b_module_map.items():
-            for mux_id in mux_ids:
-                if mux_id in mixed_set:
-                    mux_to_box_b[mux_id] = module_id
-
-        # Find the maximum group index needed
-        max_group_idx = 0
-        for module_id, mux_ids in box_b_module_map.items():
-            count = sum(1 for m in mux_ids if m in mixed_set)
-            max_group_idx = max(max_group_idx, count)
-
-        if max_group_idx == 0:
-            # No Box B sharing, all can run in parallel
-            return [list(mixed_mux_ids)]
-
-        # Assign each MUX to a group based on its position in the Box B module
-        groups: list[list[int]] = [[] for _ in range(max_group_idx)]
-
-        for module_id, mux_ids in box_b_module_map.items():
-            relevant_muxes = [m for m in mux_ids if m in mixed_set]
-            for idx, mux_id in enumerate(relevant_muxes):
-                groups[idx].append(mux_id)
-
-        # Sort MUXes within each group
-        for group in groups:
-            group.sort()
-
-        # Filter out empty groups
-        return [g for g in groups if g]
+        grid_size = 12 if "144" in self.chip_id else 8
+        return OrderingContext(
+            chip_id=self.chip_id,
+            grid_size=grid_size,
+            mux_grid_size=grid_size // 2,
+            qid_to_mux=qid_to_mux,
+            mux_mapping=self.mux_mapping,
+        )
 
     def _group_qids_by_mux(
         self,
@@ -348,57 +233,27 @@ class OneQubitScheduler:
         qid_to_mux: dict[str, int],
         ordering_strategy: MuxOrderingStrategy | None = None,
     ) -> list[list[str]]:
-        """Group qubit IDs by their MUX for parallel execution.
+        """Group qubits by MUX, sorted by MUX ID.
 
-        Qubits on different MUXes can run in parallel, while qubits on the
-        same MUX must run sequentially.
-
-        Args:
-            qids: List of qubit IDs to group
-            qid_to_mux: Mapping from qubit ID to MUX ID
-            ordering_strategy: Optional strategy for ordering qubits within each MUX.
-                If None, uses natural qubit ID order.
-
-        Returns:
-            List of qubit groups, where each group contains qubits from the same MUX.
-            Groups are sorted by MUX ID for deterministic ordering.
+        Qubits on different MUXes run in parallel; qubits of one MUX run in
+        order, by ``ordering_strategy`` or else by local slot.
         """
-        from qdash.workflow.engine.scheduler.one_qubit_plugins import (
-            OrderingContext,
-        )
-
         mux_groups: dict[int, list[str]] = {}
         for qid in qids:
             mux_id = qid_to_mux.get(qid)
             if mux_id is None:
                 mux_id = self.mux_mapping.mux_of(qid)
-            if mux_id not in mux_groups:
-                mux_groups[mux_id] = []
-            mux_groups[mux_id].append(qid)
+            mux_groups.setdefault(mux_id, []).append(qid)
 
-        # Apply ordering strategy if provided
         if ordering_strategy is not None:
-            # Determine grid size from chip_id
-            grid_size = 12 if "144" in self.chip_id else 8
-            mux_grid_size = grid_size // 2
-
-            context = OrderingContext(
-                chip_id=self.chip_id,
-                grid_size=grid_size,
-                mux_grid_size=mux_grid_size,
-                qid_to_mux=qid_to_mux,
-                mux_mapping=self.mux_mapping,
-            )
-
+            context = self._ordering_context(qid_to_mux)
             for mux_id, mux_qids in mux_groups.items():
                 mux_groups[mux_id] = ordering_strategy.order_qids_in_mux(mux_id, mux_qids, context)
         else:
-            # Default: local slot order (qubit ID order for the legacy mapping)
             for mux_id, mux_qids in mux_groups.items():
                 mux_groups[mux_id] = sorted(mux_qids, key=self.mux_mapping.slot_of)
 
-        # Return groups sorted by MUX ID
-        return [mux_groups[mux_id] for mux_id in sorted(mux_groups.keys())]
+        return [mux_groups[mux_id] for mux_id in sorted(mux_groups)]
 
     def _split_standalone(self, qids: list[str]) -> tuple[list[str], list[str]]:
         """Split ``qids`` into multiplexed and standalone qubits.
@@ -406,8 +261,7 @@ class OneQubitScheduler:
         Accepted aliases are normalized first (``"Q07"`` becomes ``"7"``, the
         form the MUX mapping and the wiring use), and duplicates are dropped.
         Order is kept for multiplexed qubits; standalone qubits come back in
-        ascending ID order. Qubits the chip topology does not define raise
-        ``MuxMappingError``.
+        ascending ID order.
 
         Raises:
             MuxMappingError: If a qubit is not defined by the chip topology
@@ -455,65 +309,57 @@ class OneQubitScheduler:
             qid_to_mux,
         )
 
-    def _get_qubit_box_type(
-        self,
-        qid: str,
-        qid_to_mux: dict[str, int],
-        mux_box_map: dict[int, set[str]],
-    ) -> str:
-        """Get box type for a qubit.
+    def _prepare_targets(self, qids: list[str]) -> _Targets:
+        """Validate ``qids``, load the wiring they need and classify them by box.
 
-        Args:
-            qid: Qubit ID
-            qid_to_mux: Mapping from qubit ID to MUX ID
-            mux_box_map: Mapping from MUX ID to box types
-
-        Returns:
-            "A" for Box A only, "B" for Box B only, "MIXED" for both
+        Raises:
+            ValueError: If ``qids`` is empty
+            MuxMappingError: If a qubit or its MUX is unknown or unwired
         """
-        if qid not in qid_to_mux:
-            logger.warning(f"Qubit {qid} not found in MUX mapping")
-            return BOX_MIXED  # Conservative: treat as conflicting with both
+        if len(qids) == 0:
+            msg = "No qubits provided"
+            raise ValueError(msg)
+        muxed_qids, standalone_qids = self._split_standalone(qids)
+        wiring_config, mux_box_map, qid_to_mux = self._load_mux_resources(muxed_qids)
+        box_a, box_b, mixed = classify_qubits(muxed_qids, qid_to_mux, mux_box_map)
+        return _Targets(
+            wiring_config=wiring_config,
+            mux_box_map=mux_box_map,
+            qid_to_mux=qid_to_mux,
+            box_a=box_a,
+            box_b=box_b,
+            mixed=mixed,
+            standalone=standalone_qids,
+        )
 
-        mux_id = qid_to_mux[qid]
-        box_types = mux_box_map.get(mux_id, set())
+    def _box_partitions(self, targets: _Targets) -> list[BoxPartition]:
+        """MUX-qubit partitions in execution order: Box A, Box B, then MIXED groups.
 
-        if len(box_types) == 0:
-            logger.warning(f"MUX {mux_id} has no detected box types")
-            return BOX_MIXED
-        elif len(box_types) == 1:
-            return next(iter(box_types))
-        else:
-            return BOX_MIXED
-
-    def _classify_qubits(
-        self,
-        qids: list[str],
-        qid_to_mux: dict[str, int],
-        mux_box_map: dict[int, set[str]],
-    ) -> tuple[list[str], list[str], list[str]]:
-        """Classify qubits into Box A, Box B, and MIXED groups.
-
-        Args:
-            qids: List of qubit IDs to classify
-            qid_to_mux: Mapping from qubit ID to MUX ID
-            mux_box_map: Mapping from MUX ID to box types
-
-        Returns:
-            Tuple of (box_a_qids, box_b_qids, mixed_qids)
+        MIXED qubits conflict with both boxes, and MIXED MUXes sharing a Box B
+        module cannot run together, so each Box B sharing group is its own
+        partition. MIXED qubits without a wired MUX are in no partition.
         """
-        box_a_qids: list[str] = []
-        box_b_qids: list[str] = []
-        mixed_qids: list[str] = []
-        for qid in qids:
-            box_type = self._get_qubit_box_type(qid, qid_to_mux, mux_box_map)
-            if box_type == BOX_A:
-                box_a_qids.append(qid)
-            elif box_type == BOX_B:
-                box_b_qids.append(qid)
-            else:
-                mixed_qids.append(qid)
-        return box_a_qids, box_b_qids, mixed_qids
+        qid_to_mux = targets.qid_to_mux
+        partitions: list[BoxPartition] = [
+            (box_type, mux_ids_of(box_qids, qid_to_mux), box_qids)
+            for box_type, box_qids in ((BOX_A, targets.box_a), (BOX_B, targets.box_b))
+            if box_qids
+        ]
+        if targets.mixed:
+            mux_groups = self._group_mixed_muxes_by_box_b(
+                mux_ids_of(targets.mixed, qid_to_mux),
+                self._build_box_b_module_map(targets.wiring_config),
+            )
+            logger.info("  MIXED MUX groups (Box B sharing): %s", mux_groups)
+            for mux_group in mux_groups:
+                group_qids = [
+                    qid
+                    for qid in targets.mixed
+                    if qid in qid_to_mux and qid_to_mux[qid] in mux_group
+                ]
+                if group_qids:
+                    partitions.append((BOX_MIXED, mux_group, group_qids))
+        return partitions
 
     def _mux_ids_to_qids(
         self,
@@ -526,14 +372,6 @@ class OneQubitScheduler:
         Members come from ``mux_mapping`` in local slot order. A MUX the
         mapping does not define is an error, never an arithmetic guess.
         ``standalone_qids`` are appended after the MUX members.
-
-        Args:
-            mux_ids: List of MUX IDs to convert
-            exclude_qids: Optional list of qubit IDs to exclude
-            standalone_qids: Standalone (non-multiplexed) qubits to add
-
-        Returns:
-            List of qubit ID strings
 
         Raises:
             ValueError: If no MUX IDs or standalone qubits are provided, a MUX is
@@ -557,11 +395,11 @@ class OneQubitScheduler:
             qids = [qid for qid in qids if qid not in exclude_set]
             excluded_count = original_count - len(qids)
             if excluded_count > 0:
-                logger.info(f"Excluded {excluded_count} qubits from {len(mux_ids)} MUXes")
+                logger.info("Excluded %s qubits from %s MUXes", excluded_count, len(mux_ids))
             if len(qids) == 0:
                 msg = "All qubits were excluded"
                 raise ValueError(msg)
-        logger.info(f"Converting {len(mux_ids)} MUX IDs to {len(qids)} qubit IDs")
+        logger.info("Converting %s MUX IDs to %s qubit IDs", len(mux_ids), len(qids))
         return qids
 
     def generate(
@@ -571,22 +409,11 @@ class OneQubitScheduler:
     ) -> OneQubitScheduleResult:
         """Generate 1-qubit execution schedule.
 
-        Groups qubits into stages based on box constraints:
-        - Box A only qubits → Box A stage
-        - Box B only qubits → Box B stage
-        - Mixed qubits → Executed last (conflicts with both)
-
-        Within each stage, qubits are executed sequentially due to
-        same-box resource conflicts.
-
-        Args:
-            qids: List of qubit IDs to schedule
-            ordering_strategy: Optional strategy for ordering qubits within each MUX.
-                Use CheckerboardOrderingStrategy for frequency-aware ordering.
-                If None, uses natural qubit ID order.
-
-        Returns:
-            OneQubitScheduleResult containing stages and metadata
+        Stages run in order: Box A, Box B, one MIXED stage per Box B sharing
+        group, then standalone qubits. Within a stage, ``parallel_groups`` holds
+        one group per MUX; groups run in parallel and the qubits of a group run
+        in order (``ordering_strategy``, e.g. ``CheckerboardOrderingStrategy``,
+        or local slot order when None).
 
         Raises:
             FileNotFoundError: If wiring configuration not found
@@ -596,139 +423,63 @@ class OneQubitScheduler:
             ```python
             scheduler = OneQubitScheduler(chip_id="64Qv3")
             schedule = scheduler.generate(qids=["0", "1", "4", "5", "16", "17"])
-
-            # Execute stages
             for stage in schedule.stages:
                 for qid in stage.qids:
                     calibrate_qubit(qid)
-
-            # With frequency-aware ordering
-            from qdash.workflow.engine.scheduler.one_qubit_plugins import (
-                CheckerboardOrderingStrategy,
-            )
-            schedule = scheduler.generate(
-                qids=["0", "1", "4", "5"],
-                ordering_strategy=CheckerboardOrderingStrategy(),
-            )
             ```
         """
-        logger.info(f"Generating 1-qubit schedule for chip_id={self.chip_id}")
-        logger.info(f"  Input qubits: {qids}")
+        logger.info("Generating 1-qubit schedule for chip_id=%s", self.chip_id)
+        logger.info("  Input qubits: %s", qids)
 
-        if len(qids) == 0:
-            msg = "No qubits provided"
-            raise ValueError(msg)
-        muxed_qids, standalone_qids = self._split_standalone(qids)
+        targets = self._prepare_targets(qids)
+        logger.info("  Box A qubits: %s", targets.box_a)
+        logger.info("  Box B qubits: %s", targets.box_b)
+        logger.info("  Mixed qubits: %s", targets.mixed)
 
-        # Load configuration
-        wiring_config, mux_box_map, qid_to_mux = self._load_mux_resources(muxed_qids)
-
-        # Classify qubits by box type
-        box_a_qids, box_b_qids, mixed_qids = self._classify_qubits(
-            muxed_qids, qid_to_mux, mux_box_map
-        )
-
-        logger.info(f"  Box A qubits: {box_a_qids}")
-        logger.info(f"  Box B qubits: {box_b_qids}")
-        logger.info(f"  Mixed qubits: {mixed_qids}")
-
-        # Build stages with parallel groups
-        stages: list[OneQubitStageInfo] = []
-
-        if box_a_qids:
-            mux_ids = {qid_to_mux[qid] for qid in box_a_qids if qid in qid_to_mux}
-            parallel_groups = self._group_qids_by_mux(box_a_qids, qid_to_mux, ordering_strategy)
-            stages.append(
-                OneQubitStageInfo(
-                    box_type=BOX_A,
-                    qids=box_a_qids,
-                    mux_ids=mux_ids,
-                    parallel_groups=parallel_groups,
-                )
+        stages = [
+            OneQubitStageInfo(
+                box_type=box_type,
+                qids=part_qids,
+                mux_ids=set(mux_ids),
+                parallel_groups=self._group_qids_by_mux(
+                    part_qids, targets.qid_to_mux, ordering_strategy
+                ),
             )
-
-        if box_b_qids:
-            mux_ids = {qid_to_mux[qid] for qid in box_b_qids if qid in qid_to_mux}
-            parallel_groups = self._group_qids_by_mux(box_b_qids, qid_to_mux, ordering_strategy)
-            stages.append(
-                OneQubitStageInfo(
-                    box_type=BOX_B,
-                    qids=box_b_qids,
-                    mux_ids=mux_ids,
-                    parallel_groups=parallel_groups,
-                )
-            )
-
-        # Mixed qubits need to run separately (conflict with both box types)
-        # Additionally, MUXes sharing the same Box B module cannot run in parallel
-        if mixed_qids:
-            mux_ids = {qid_to_mux[qid] for qid in mixed_qids if qid in qid_to_mux}
-
-            # Build Box B module map to detect sharing
-            box_b_module_map = self._build_box_b_module_map(wiring_config)
-            mixed_mux_ids = sorted(mux_ids)
-
-            # Group MIXED MUXes by Box B module sharing
-            mux_groups = self._group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_module_map)
-
-            logger.info(f"  MIXED MUX groups (Box B sharing): {mux_groups}")
-
-            # Create separate stages for each Box B sharing group
-            for group_idx, mux_group in enumerate(mux_groups):
-                # Get qubits for this MUX group
-                group_qids = [
-                    qid for qid in mixed_qids if qid in qid_to_mux and qid_to_mux[qid] in mux_group
-                ]
-
-                if group_qids:
-                    group_mux_ids = set(mux_group)
-                    parallel_groups = self._group_qids_by_mux(
-                        group_qids, qid_to_mux, ordering_strategy
-                    )
-                    stages.append(
-                        OneQubitStageInfo(
-                            box_type=BOX_MIXED,
-                            qids=group_qids,
-                            mux_ids=group_mux_ids,
-                            parallel_groups=parallel_groups,
-                        )
-                    )
+            for box_type, mux_ids, part_qids in self._box_partitions(targets)
+        ]
 
         # Standalone qubits have no known hardware mapping: run them last, one
         # at a time (a single sequential group).
-        if standalone_qids:
-            logger.info(f"  Standalone qubits: {standalone_qids}")
+        if targets.standalone:
+            logger.info("  Standalone qubits: %s", targets.standalone)
             stages.append(
                 OneQubitStageInfo(
                     box_type=BOX_STANDALONE,
-                    qids=standalone_qids,
+                    qids=targets.standalone,
                     mux_ids=set(),
-                    parallel_groups=[list(standalone_qids)],
+                    parallel_groups=[list(targets.standalone)],
                 )
             )
 
-        logger.info(f"Generated {len(stages)} stages")
+        logger.info("Generated %s stages", len(stages))
         for i, stage in enumerate(stages, 1):
             logger.info(
-                f"  Stage {i} ({stage.box_type}): {len(stage.qids)} qubits, {len(stage.parallel_groups)} parallel groups"
+                "  Stage %s (%s): %s qubits, %s parallel groups",
+                i,
+                stage.box_type,
+                len(stage.qids),
+                len(stage.parallel_groups),
             )
 
-        # Build metadata
-        metadata = {
-            "total_qubits": len(qids),
-            "box_a_count": len(box_a_qids),
-            "box_b_count": len(box_b_qids),
-            "mixed_count": len(mixed_qids),
-            "standalone_count": len(standalone_qids),
+        metadata = targets.count_metadata(len(qids)) | {
             "num_stages": len(stages),
             "chip_id": self.chip_id,
         }
-
         return OneQubitScheduleResult(
             stages=stages,
             metadata=metadata,
-            mux_box_map=mux_box_map,
-            qid_to_mux=qid_to_mux,
+            mux_box_map=targets.mux_box_map,
+            qid_to_mux=targets.qid_to_mux,
         )
 
     def generate_from_mux(
@@ -740,19 +491,9 @@ class OneQubitScheduler:
     ) -> OneQubitScheduleResult:
         """Generate 1-qubit execution schedule from MUX IDs.
 
-        Convenience method that converts MUX IDs to qubit IDs and generates schedule.
-        Each MUX controls 4 qubits: MUX_N → qubits [4N, 4N+1, 4N+2, 4N+3].
-
-        Args:
-            mux_ids: List of MUX IDs to schedule
-            exclude_qids: Optional list of qubit IDs to exclude from scheduling
-            ordering_strategy: Optional strategy for ordering qubits within each MUX.
-                Use CheckerboardOrderingStrategy for frequency-aware ordering.
-                If None, uses natural qubit ID order.
-            standalone_qids: Standalone (non-multiplexed) qubits to schedule too
-
-        Returns:
-            OneQubitScheduleResult containing stages and metadata
+        Convenience method that converts MUX IDs to qubit IDs (members from
+        the MUX mapping, minus ``exclude_qids``, plus ``standalone_qids``) and
+        calls :meth:`generate`.
 
         Raises:
             FileNotFoundError: If wiring configuration not found
@@ -763,49 +504,25 @@ class OneQubitScheduler:
             scheduler = OneQubitScheduler(chip_id="64Qv3")
 
             # Schedule MUXes 0, 1 but exclude qubits 2 and 5
-            schedule = scheduler.generate_from_mux(
-                mux_ids=[0, 1],
-                exclude_qids=["2", "5"]
-            )
+            schedule = scheduler.generate_from_mux(mux_ids=[0, 1], exclude_qids=["2", "5"])
             # Results in qids: ["0", "1", "3", "4", "6", "7"]
-
-            for stage in schedule.stages:
-                print(f"Stage {stage.box_type}: {stage.qids}")
-
-            # With frequency-aware ordering
-            from qdash.workflow.engine.scheduler.one_qubit_plugins import (
-                CheckerboardOrderingStrategy,
-            )
-            schedule = scheduler.generate_from_mux(
-                mux_ids=[0, 1, 2, 3],
-                ordering_strategy=CheckerboardOrderingStrategy(),
-            )
             ```
         """
         qids = self._mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate(qids=qids, ordering_strategy=ordering_strategy)
 
     def get_mux_info(self) -> dict[int, dict[str, Any]]:
-        """Get detailed MUX information with box classification.
+        """MUX ID -> ``box_types``, ``qids`` (slot order) and ``box_label`` ("A", "B", "A+B").
 
         Useful for debugging and visualization.
-
-        Returns:
-            Mapping from MUX ID to info dict containing:
-            - box_types: Set of box types used
-            - qids: List of qubit IDs controlled by this MUX
-            - box_label: Human-readable label ("A", "B", or "A+B")
         """
         wiring_config = self._load_wiring_config()
         mux_box_map = self._build_mux_box_map(wiring_config)
         qid_to_mux = self._build_qubit_to_mux_map(wiring_config)
 
-        # Invert qid_to_mux to get mux_to_qids
         mux_to_qids: dict[int, list[str]] = {}
         for qid, mux_id in qid_to_mux.items():
-            if mux_id not in mux_to_qids:
-                mux_to_qids[mux_id] = []
-            mux_to_qids[mux_id].append(qid)
+            mux_to_qids.setdefault(mux_id, []).append(qid)
 
         result = {}
         for mux_id, box_types in mux_box_map.items():
@@ -815,13 +532,11 @@ class OneQubitScheduler:
                 label = "A+B"
             else:
                 label = "?"
-
             result[mux_id] = {
                 "box_types": box_types,
                 "qids": sorted(mux_to_qids.get(mux_id, []), key=self.mux_mapping.slot_of),
                 "box_label": label,
             }
-
         return result
 
     def generate_rounds(
@@ -845,8 +560,10 @@ class OneQubitScheduler:
                 Round 2: [2, 4, 10, 12, 18, 20, ...] - in parallel
                 Round 3: [3, 5, 11, 13, 19, 21, ...] - in parallel
 
-            Box Mixed (4 rounds):
+            Box Mixed (4 rounds per Box B sharing group):
                 Round 0-3: Similar pattern for MIXED MUXes
+
+            Standalone qubits follow, one round each.
 
         Args:
             qids: List of qubit IDs to schedule
@@ -863,180 +580,63 @@ class OneQubitScheduler:
         Example:
             ```python
             scheduler = OneQubitScheduler(chip_id="64Qv3")
-
-            # Generate rounds with the checkerboard pattern
-            schedule = scheduler.generate_rounds(
-                qids=[str(i) for i in range(64)],
-                use_checkerboard=True,
-            )
+            schedule = scheduler.generate_rounds(qids=[str(i) for i in range(64)])
 
             # Run the rounds one after another
             for round_ in schedule.rounds:
                 # Run all qubits of the round in parallel; wait for all of them
                 execute_parallel(round_.parallel_qids)
-
-            # Total rounds: ~12 (4 for Box A + 4 for Box B + 4 for MIXED)
-            print(f"Total rounds: {schedule.total_rounds}")
             ```
         """
         from qdash.workflow.engine.scheduler.one_qubit_plugins import (
             CheckerboardOrderingStrategy,
             DefaultOrderingStrategy,
-            OrderingContext,
         )
 
-        logger.info(f"Generating 1-qubit rounds for chip_id={self.chip_id}")
-        logger.info(f"  Input qubits: {len(qids)} qubits")
-        logger.info(f"  Checkerboard: {use_checkerboard}")
+        logger.info("Generating 1-qubit rounds for chip_id=%s", self.chip_id)
+        logger.info("  Input qubits: %s qubits", len(qids))
+        logger.info("  Checkerboard: %s", use_checkerboard)
 
-        if len(qids) == 0:
-            msg = "No qubits provided"
-            raise ValueError(msg)
-        muxed_qids, standalone_qids = self._split_standalone(qids)
-
-        # Load configuration
-        wiring_config, mux_box_map, qid_to_mux = self._load_mux_resources(muxed_qids)
-
-        # Determine grid size from chip_id
-        grid_size = 12 if "144" in self.chip_id else 8
-        mux_grid_size = grid_size // 2
-
-        # Create ordering context
-        context = OrderingContext(
-            chip_id=self.chip_id,
-            grid_size=grid_size,
-            mux_grid_size=mux_grid_size,
-            qid_to_mux=qid_to_mux,
-            mux_mapping=self.mux_mapping,
+        targets = self._prepare_targets(qids)
+        context = self._ordering_context(targets.qid_to_mux)
+        strategy: MuxOrderingStrategy = (
+            CheckerboardOrderingStrategy() if use_checkerboard else DefaultOrderingStrategy()
         )
+        logger.info("  Box A qubits: %s", len(targets.box_a))
+        logger.info("  Box B qubits: %s", len(targets.box_b))
+        logger.info("  Mixed qubits: %s", len(targets.mixed))
 
-        # Select strategy
-        strategy: MuxOrderingStrategy
-        if use_checkerboard:
-            strategy = CheckerboardOrderingStrategy()
-        else:
-            strategy = DefaultOrderingStrategy()
-
-        # Classify qubits by box type
-        box_a_qids, box_b_qids, mixed_qids = self._classify_qubits(
-            muxed_qids, qid_to_mux, mux_box_map
-        )
-
-        logger.info(f"  Box A qubits: {len(box_a_qids)}")
-        logger.info(f"  Box B qubits: {len(box_b_qids)}")
-        logger.info(f"  Mixed qubits: {len(mixed_qids)}")
-
-        # Build rounds
-        all_rounds: list[OneQubitRound] = []
-
-        # Helper function to generate rounds for a set of qubits
-        def generate_rounds_for_box(
-            box_qids: list[str],
-            box_type: str,
-            base_round_index: int,
-        ) -> list[OneQubitRound]:
-            if not box_qids:
-                return []
-
-            # Get MUX IDs for these qubits
-            mux_ids = sorted({qid_to_mux[qid] for qid in box_qids if qid in qid_to_mux})
-
-            # Generate the rounds using the ordering strategy
-            raw_rounds = strategy.generate_rounds(mux_ids, box_qids, context)
-
-            return [
-                OneQubitRound(
-                    round_index=base_round_index + idx,
-                    box_type=box_type,
-                    parallel_qids=parallel_qids,
+        rounds: list[OneQubitRound] = []
+        for box_type, mux_ids, part_qids in self._box_partitions(targets):
+            for parallel_qids in strategy.generate_rounds(mux_ids, part_qids, context):
+                rounds.append(
+                    OneQubitRound(
+                        round_index=len(rounds), box_type=box_type, parallel_qids=parallel_qids
+                    )
                 )
-                for idx, parallel_qids in enumerate(raw_rounds)
-            ]
-
-        # Generate rounds for each box type (in order: A, B, MIXED)
-        round_index = 0
-
-        if box_a_qids:
-            box_a_rounds = generate_rounds_for_box(box_a_qids, BOX_A, round_index)
-            all_rounds.extend(box_a_rounds)
-            round_index += len(box_a_rounds)
-
-        if box_b_qids:
-            box_b_rounds = generate_rounds_for_box(box_b_qids, BOX_B, round_index)
-            all_rounds.extend(box_b_rounds)
-            round_index += len(box_b_rounds)
-
-        if mixed_qids:
-            # MIXED MUXes need special handling due to Box B module sharing
-            # MUXes sharing the same Box B module cannot run in parallel
-            box_b_module_map = self._build_box_b_module_map(wiring_config)
-
-            # Get MIXED MUX IDs
-            mixed_mux_ids = sorted({qid_to_mux[qid] for qid in mixed_qids if qid in qid_to_mux})
-
-            # Group MIXED MUXes by Box B module sharing
-            mux_groups = self._group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_module_map)
-
-            logger.info(f"  MIXED MUX groups (Box B sharing): {mux_groups}")
-
-            # Generate rounds for each MIXED group sequentially
-            # Each group gets 4 rounds, so 2 groups = 8 rounds total
-            for group_idx, mux_group in enumerate(mux_groups):
-                # Get qubits for this MUX group
-                group_qids = [
-                    qid for qid in mixed_qids if qid in qid_to_mux and qid_to_mux[qid] in mux_group
-                ]
-
-                if group_qids:
-                    # Generate the rounds of this group
-                    raw_rounds = strategy.generate_rounds(mux_group, group_qids, context)
-
-                    for parallel_qids in raw_rounds:
-                        all_rounds.append(
-                            OneQubitRound(
-                                round_index=round_index,
-                                box_type=BOX_MIXED,
-                                parallel_qids=parallel_qids,
-                            )
-                        )
-                        round_index += 1
-
         # Standalone qubits have no known hardware mapping: one round each, last.
-        for qid in standalone_qids:
-            all_rounds.append(
-                OneQubitRound(
-                    round_index=round_index,
-                    box_type=BOX_STANDALONE,
-                    parallel_qids=[qid],
-                )
+        for qid in targets.standalone:
+            rounds.append(
+                OneQubitRound(round_index=len(rounds), box_type=BOX_STANDALONE, parallel_qids=[qid])
             )
-            round_index += 1
 
-        logger.info(f"Generated {len(all_rounds)} rounds")
-        for round_ in all_rounds:
+        logger.info("Generated %s rounds", len(rounds))
+        for r in rounds:
             logger.info(
-                f"  Round {round_.round_index} ({round_.box_type}): "
-                f"{len(round_.parallel_qids)} qubits"
+                "  Round %s (%s): %s qubits", r.round_index, r.box_type, len(r.parallel_qids)
             )
 
-        # Build metadata
-        metadata = {
-            "total_qubits": len(qids),
-            "box_a_count": len(box_a_qids),
-            "box_b_count": len(box_b_qids),
-            "mixed_count": len(mixed_qids),
-            "standalone_count": len(standalone_qids),
-            "num_rounds": len(all_rounds),
+        metadata = targets.count_metadata(len(qids)) | {
+            "num_rounds": len(rounds),
             "chip_id": self.chip_id,
             "use_checkerboard": use_checkerboard,
             "strategy": strategy.get_metadata()["strategy_name"],
         }
-
         return OneQubitRoundScheduleResult(
-            rounds=all_rounds,
+            rounds=rounds,
             metadata=metadata,
-            mux_box_map=mux_box_map,
-            qid_to_mux=qid_to_mux,
+            mux_box_map=targets.mux_box_map,
+            qid_to_mux=targets.qid_to_mux,
         )
 
     def generate_rounds_from_mux(
@@ -1048,36 +648,12 @@ class OneQubitScheduler:
     ) -> OneQubitRoundScheduleResult:
         """Generate the rounds of a ``parallel_by_round`` schedule from MUX IDs.
 
-        Convenience method that converts MUX IDs to qubit IDs and calls
-        :meth:`generate_rounds`.
-
-        Args:
-            mux_ids: List of MUX IDs to schedule
-            exclude_qids: Optional list of qubit IDs to exclude
-            use_checkerboard: If True, uses CheckerboardOrderingStrategy
-            standalone_qids: Standalone (non-multiplexed) qubits to schedule too
-
-        Returns:
-            OneQubitRoundScheduleResult containing rounds and metadata
+        Convenience method that converts MUX IDs to qubit IDs (see
+        :meth:`generate_from_mux`) and calls :meth:`generate_rounds`.
 
         Raises:
             FileNotFoundError: If wiring configuration not found
             ValueError: If no valid MUX IDs provided or all qubits excluded
-
-        Example:
-            ```python
-            scheduler = OneQubitScheduler(chip_id="64Qv3")
-
-            # Schedule all 16 MUXes with checkerboard pattern
-            schedule = scheduler.generate_rounds_from_mux(
-                mux_ids=list(range(16)),
-                use_checkerboard=True,
-            )
-
-            # Results in ~12 rounds (4 A + 4 B + 4 MIXED, depending on chip)
-            for round_ in schedule.rounds:
-                print(f"Round {round_.round_index}: {round_.parallel_qids}")
-            ```
         """
         qids = self._mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate_rounds(qids=qids, use_checkerboard=use_checkerboard)
@@ -1102,16 +678,9 @@ class OneQubitScheduler:
         classification is returned in metadata for observability, but this
         simple mode does not split steps by A/B resource conflicts.
 
-        Args:
-            qids: List of qubit IDs to schedule
-            mode: Scheduling mode for grouping qids
-
-        Returns:
-            MuxBatchScheduleResult containing MUX batch steps
-
         Raises:
             FileNotFoundError: If wiring configuration not found
-            ValueError: If no valid qubits provided
+            ValueError: If no valid qubits provided or ``mode`` is unsupported
         """
         logger.info("Generating %s simultaneous spectroscopy schedule for %s", mode, self.chip_id)
         logger.info("  Input qubits: %s", qids)
@@ -1120,47 +689,27 @@ class OneQubitScheduler:
             msg = f"Unsupported simultaneous spectroscopy schedule mode: {mode}"
             raise ValueError(msg)
 
-        if len(qids) == 0:
-            msg = "No qubits provided"
-            raise ValueError(msg)
-        muxed_qids, standalone_qids = self._split_standalone(qids)
-
-        _, mux_box_map, qid_to_mux = self._load_mux_resources(muxed_qids)
-        box_a_qids, box_b_qids, mixed_qids = self._classify_qubits(
-            muxed_qids, qid_to_mux, mux_box_map
-        )
-        sorted_qids = sorted(muxed_qids, key=int)
+        targets = self._prepare_targets(qids)
+        sorted_qids = sorted([*targets.box_a, *targets.box_b, *targets.mixed], key=int)
         steps: list[MuxBatchStepInfo] = []
         if not sorted_qids:
             pass
         elif mode == "all":
-            steps = [
-                MuxBatchStepInfo(
-                    step_index=0,
-                    box_type="ALL",
-                    parallel_batches=[sorted_qids],
-                )
-            ]
+            steps = [MuxBatchStepInfo(step_index=0, box_type="ALL", parallel_batches=[sorted_qids])]
         else:
             # One step per local slot: the same slot of every MUX runs together.
-            slot_qids: dict[int, list[str]] = {}
-            for qid in sorted_qids:
-                slot_qids.setdefault(self.mux_mapping.slot_of(qid), []).append(qid)
-            step_qids = [slot_qids.get(slot, []) for slot in range(max(slot_qids) + 1)]
-
-            for step_index, step in enumerate(step_qids):
-                if not step:
-                    continue
-                steps.append(
-                    MuxBatchStepInfo(
-                        step_index=step_index,
-                        box_type="LOCAL_INDEX",
-                        parallel_batches=[step],
-                    )
+            steps = [
+                MuxBatchStepInfo(
+                    step_index=step_index, box_type="LOCAL_INDEX", parallel_batches=[step]
                 )
+                for step_index, step in enumerate(
+                    group_by_local_slot(sorted_qids, self.mux_mapping.slot_of)
+                )
+                if step
+            ]
 
         next_index = steps[-1].step_index + 1 if steps else 0
-        for offset, qid in enumerate(standalone_qids):
+        for offset, qid in enumerate(targets.standalone):
             steps.append(
                 MuxBatchStepInfo(
                     step_index=next_index + offset,
@@ -1169,24 +718,18 @@ class OneQubitScheduler:
                 )
             )
 
-        metadata = {
-            "total_qubits": len(qids),
-            "box_a_count": len(box_a_qids),
-            "box_b_count": len(box_b_qids),
-            "mixed_count": len(mixed_qids),
-            "standalone_count": len(standalone_qids),
+        metadata = targets.count_metadata(len(qids)) | {
             "num_steps": len(steps),
             "num_batches": sum(len(step.parallel_batches) for step in steps),
             "chip_id": self.chip_id,
             "strategy": f"simultaneous_spectroscopy_{mode}",
             "schedule_mode": mode,
         }
-
         return MuxBatchScheduleResult(
             steps=steps,
             metadata=metadata,
-            mux_box_map=mux_box_map,
-            qid_to_mux=qid_to_mux,
+            mux_box_map=targets.mux_box_map,
+            qid_to_mux=targets.qid_to_mux,
         )
 
     def generate_simultaneous_spectroscopy_batches_from_mux(

@@ -30,6 +30,7 @@ class TestSyncLocalRepo:
         logger.info.assert_not_called()
         logger.warning.assert_not_called()
         logger.error.assert_not_called()
+        logger.exception.assert_not_called()
 
     def test_calls_fetch_and_reset(self, tmp_path: Path):
         """Should fetch and reset --hard when .git exists."""
@@ -115,8 +116,8 @@ class TestSyncLocalRepo:
         ):
             _sync_local_repo("main", logger)
 
-        logger.error.assert_called_once()
-        assert "Unexpected error" in logger.error.call_args[0][0]
+        logger.exception.assert_called_once()
+        assert "Unexpected error" in logger.exception.call_args[0][0]
 
 
 class TestGitHubPushConfigDefaults:

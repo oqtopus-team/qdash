@@ -8,6 +8,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -18,6 +19,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -56,20 +58,14 @@ class ReadoutClassification(QubexTask):
 
     # High resolution for accurate threshold detection
     GRID_RESOLUTION: int = 2001
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "drag_hpi_amplitude": InputParameterSpec.required_database(),
-        "drag_hpi_duration": InputParameterSpec.required_database(
-            parameter_aliases=("drag_hpi_length",)
-        ),
-        "drag_hpi_beta": InputParameterSpec.required_database(),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.drag_hpi_amplitude,
+        params.drag_hpi_duration.required(parameter_aliases=("drag_hpi_length",)),
+        params.drag_hpi_beta,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
@@ -85,20 +81,11 @@ class ReadoutClassification(QubexTask):
             description="Time interval",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "average_readout_fidelity": OutputParameterSpec(
-            unit=Unit.au,
-            description="Average readout fidelity",
-        ),
-        "readout_fidelity_0": OutputParameterSpec(
-            unit=Unit.au,
-            description="Readout fidelity with preparation state 0",
-        ),
-        "readout_fidelity_1": OutputParameterSpec(
-            unit=Unit.au,
-            description="Readout fidelity with preparation state 1",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.average_readout_fidelity,
+        params.readout_fidelity_0,
+        params.readout_fidelity_1,
+    )
 
     def plot_section_from_result(
         self, backend: QubexBackend, result: dict[str, Any], qid: str, bins: int = 60

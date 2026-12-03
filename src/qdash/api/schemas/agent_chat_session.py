@@ -1,7 +1,7 @@
 """Schemas for persisted agent chat sessions."""
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -148,7 +148,7 @@ class CreateAgentChatBranchRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class AgentChatShareBlockType(str, Enum):
+class AgentChatShareBlockType(StrEnum):
     """The kind of one piece of a shared answer.
 
     A named enum, so generated clients give it its own name instead of a generic

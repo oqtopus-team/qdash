@@ -556,6 +556,21 @@ tasks:
       - bash scripts/scan_local_leaks.sh
 
   # =============================================================================
+  # Code Quality (CodeQL)
+  # =============================================================================
+
+  code-quality-local:
+    desc: Run GitHub Code Quality CodeQL suites locally (nix develop .#codeql -c task code-quality-local)
+    # LANGS rather than LANG, which would clobber the locale. Example: LANGS=python
+    # EXTENDED=true switches to the *-code-quality-extended suites.
+    cmds:
+      - >-
+        python3 "{{.ROOT_DIR}}/scripts/code_quality_local.py"
+        --languages "{{.LANGS | default "python,javascript"}}"
+        {{if eq .EXTENDED "true"}}--extended{{end}}
+        {{.CLI_ARGS}}
+
+  # =============================================================================
   # Local Check (run before push)
   # =============================================================================
 

@@ -41,6 +41,8 @@ from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 - pydantic resolv
 from qdash.common.manual_rounds import (
     PairRounds,
     QubitRounds,
+    manual_pair_rounds,
+    manual_qubit_rounds,
     pair_rounds_for_mode,
     qubit_rounds_for_mode,
 )
@@ -60,7 +62,7 @@ from qdash.datamodel.task_call import (
     normalize_calls,
     plan_digest,
 )
-from qdash.datamodel.task_settings import task_parameters_from_run_parameters
+from qdash.datamodel.task_settings import TaskParametersDict, task_parameters_from_run_parameters
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,
     TwoQubitExecutionMode,
@@ -806,12 +808,8 @@ def step_manual_rounds(
         return None
     name = step_name(step)
     if isinstance(step, CustomTwoQubitStep | TwoQubitCalibrationStep):
-        pairs = pair_rounds_for_mode("manual", step.rounds, None, step=name)
-        assert pairs is not None
-        return "coupling", pairs
-    qubits = qubit_rounds_for_mode("manual", getattr(step, "rounds", None), step=name)
-    assert qubits is not None
-    return "qubit", qubits
+        return "coupling", manual_pair_rounds(step.rounds, step=name)
+    return "qubit", manual_qubit_rounds(getattr(step, "rounds", None), step=name)
 
 
 def step_continue_on_failure(step: PipelineStep) -> bool:
@@ -892,7 +890,7 @@ class CalibrationPipelineSpec(BaseModel):
         """Every task name the pipeline runs, in order, with repeats."""
         return [call.name for _, call in self.all_calls()]
 
-    def canonical_task_parameters(self) -> dict[str, dict[str, Any]]:
+    def canonical_task_parameters(self) -> TaskParametersDict:
         """``task_parameters`` in the canonical entry form the worker merges."""
         return {name: settings.settings() for name, settings in self.task_parameters.items()}
 
@@ -1021,16 +1019,17 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
             custom_since_builtin = []
         elif isinstance(step, CustomOneQubitStep | BringUpStep):
             custom_since_builtin.append(step_name(step))
-        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is None:
-            if custom_since_builtin:
-                found.append(
-                    (
-                        f"steps[{index}]",
-                        f"{step.type} has no step reference, so it reads the latest "
-                        "OneQubitFineTune/OneQubitCheck result and ignores "
-                        f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
-                    )
+        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
+            step.step is None and custom_since_builtin
+        ):
+            found.append(
+                (
+                    f"steps[{index}]",
+                    f"{step.type} has no step reference, so it reads the latest "
+                    "OneQubitFineTune/OneQubitCheck result and ignores "
+                    f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
                 )
+            )
     return found
 
 
@@ -1045,11 +1044,11 @@ def _ignored_mux_ids_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, 
     has_configure_all = any(isinstance(step, ConfigureAllStep) for step in spec.steps)
     if has_configure_all and defaults is not None and "mux_ids" in (defaults.run or {}):
         found.append((f"task_parameters.{CONFIGURE_ALL_CALL.name}.run.mux_ids", message))
-    for index, step in enumerate(spec.steps):
-        if isinstance(step, ConfigureAllStep) and step.call is not None:
-            if "mux_ids" in (step.call.run or {}):
-                found.append((f"steps[{index}].call.run.mux_ids", message))
-    return found
+    return found + [
+        (f"steps[{index}].call.run.mux_ids", message)
+        for index, step in enumerate(spec.steps)
+        if isinstance(step, ConfigureAllStep) and "mux_ids" in ((step.call and step.call.run) or {})
+    ]
 
 
 def pipeline_spec_json_schema() -> dict[str, Any]:

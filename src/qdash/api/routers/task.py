@@ -67,7 +67,9 @@ logger = logging.getLogger(__name__)
 def list_tasks(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     service: Annotated[TaskService, Depends(get_task_service)],
-    backend: str | None = Query(None, description="Optional backend name to filter tasks by"),
+    backend: Annotated[
+        str | None, Query(description="Optional backend name to filter tasks by")
+    ] = None,
 ) -> ListTaskResponse:
     """List all tasks.
 
@@ -280,12 +282,12 @@ async def get_task_evaluation_prompts(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
     drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
-    with_examples: bool = Query(
-        False, description="Lay out the task's labeled examples, as an in-context evaluation"
-    ),
-    knowledge_draft_id: str | None = Query(
-        None, description="Build the prompts from this uploaded knowledge draft"
-    ),
+    with_examples: Annotated[
+        bool, Query(description="Lay out the task's labeled examples, as an in-context evaluation")
+    ] = False,
+    knowledge_draft_id: Annotated[
+        str | None, Query(description="Build the prompts from this uploaded knowledge draft")
+    ] = None,
 ) -> EvaluationPromptPreviewResponse:
     """The prompts the evaluation model would receive for a task.
 
@@ -327,7 +329,7 @@ async def get_task_evaluation_prompts(
 def get_task_knowledge(
     task_name: str,
     service: Annotated[TaskService, Depends(get_task_service)],
-    backend: str = Query("qubex", description="Backend name"),
+    backend: Annotated[str, Query(description="Backend name")] = "qubex",
 ) -> TaskKnowledgeResponse:
     """Get structured domain knowledge for a calibration task.
 

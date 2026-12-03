@@ -311,8 +311,8 @@ class ExecutionCoordinator:
         """
         if chip_id is None or chip_id == "":
             logger.warning(
-                f"Skipping scheduled execution pre-creation for flow run "
-                f"{flow_run_id}: no chip_id could be resolved"
+                "Skipping scheduled execution pre-creation for flow run %s: no chip_id could be resolved",
+                flow_run_id,
             )
             return None
 
@@ -339,7 +339,6 @@ class ExecutionCoordinator:
                 system_info=SystemInfoModel(),
             )
             (self._executions or MongoExecutionRepository()).save(model)
-            return execution_id
         except Exception:
             logger.warning(
                 "Failed to pre-create scheduled execution for flow_run_id=%s",
@@ -347,6 +346,7 @@ class ExecutionCoordinator:
                 exc_info=True,
             )
             return None
+        return execution_id
 
 
 def _resource_scope(

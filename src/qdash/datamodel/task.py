@@ -2,7 +2,7 @@ import math
 import uuid
 from copy import deepcopy
 from datetime import datetime, timedelta
-from enum import Enum
+from enum import StrEnum
 from typing import Annotated, Any, Final, Literal, Self
 
 import numpy as np
@@ -141,28 +141,28 @@ class RunParameterModel(BaseModel):
                 )
             start, stop, num = self.value
             return np.linspace(float(start), float(stop), int(num))
-        elif self.value_type == "np.logspace":
+        if self.value_type == "np.logspace":
             if not isinstance(self.value, (list, tuple)) or len(self.value) != 3:
                 raise ValueError(
                     f"np.logspace requires a tuple/list of (start, stop, num), got {self.value!r}"
                 )
             start, stop, num = self.value
             return np.logspace(float(start), float(stop), int(num))
-        elif self.value_type == "np.arange":
+        if self.value_type == "np.arange":
             if not isinstance(self.value, (list, tuple)) or len(self.value) != 3:
                 raise ValueError(
                     f"np.arange requires a tuple/list of (start, stop, step), got {self.value!r}"
                 )
             start, stop, step = self.value
             return np.arange(float(start), float(stop), float(step))
-        elif self.value_type == "range":
+        if self.value_type == "range":
             if not isinstance(self.value, (list, tuple)) or len(self.value) != 3:
                 raise ValueError(
                     f"range requires a tuple/list of (start, stop, step), got {self.value!r}"
                 )
             start, stop, step = self.value
             return range(int(start), int(stop), int(step))
-        elif self.value_type == "int":
+        if self.value_type == "int":
             if isinstance(self.value, str) and "*" in self.value:
                 # Handle expressions like "150 * 1024"
                 parts = [int(p.strip()) for p in self.value.split("*")]
@@ -175,15 +175,15 @@ class RunParameterModel(BaseModel):
             if isinstance(self.value, (tuple, list)):
                 raise ValueError("Cannot convert tuple/list to int")
             return int(self.value)
-        elif self.value_type == "float":
+        if self.value_type == "float":
             if self.value is None:
                 raise ValueError("Cannot convert None to float")
             if isinstance(self.value, (tuple, list)):
                 raise ValueError("Cannot convert tuple/list to float")
             return float(self.value)
-        elif self.value_type == "str":
+        if self.value_type == "str":
             return str(self.value)
-        elif self.value_type == "list":
+        if self.value_type == "list":
             if not isinstance(self.value, (list, tuple)):
                 raise ValueError("Cannot convert non-iterable to list")
             return list(self.value)
@@ -337,7 +337,7 @@ class InputParameterSpec(ParameterSpec):
         ):
             return
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"Input parameter '{name}' must be numeric, got {value!r}")
+            raise ValueError(f"Input parameter '{name}' must be numeric, got {value!r}")  # noqa: TRY004 - invalid input value; callers expect ValueError
         numeric = float(value)
         if not math.isfinite(numeric):
             raise ValueError(f"Input parameter '{name}' must be finite, got {value!r}")
@@ -577,7 +577,7 @@ class OutputParameterSpec(ParameterSpec):
         )
 
 
-class TaskStatusModel(str, Enum):
+class TaskStatusModel(StrEnum):
     """Task status enum.
 
     Attributes

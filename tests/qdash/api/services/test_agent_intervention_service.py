@@ -49,7 +49,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.failures = 0
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         self.calls.append(kwargs)
         if self.failures > 0:
@@ -575,8 +575,10 @@ def test_resume_blockers_keep_policy_order_before_in_flight_operations(
     assert opened.can_resume is False
     assert opened.resume_blockers == [
         "The plan may still run 2 nodes but the session has 1 actions left",
-        "Node rabi already ran 2 times, the plan's limit; "
-        "choose another node or start a newly authorized session",
+        (
+            "Node rabi already ran 2 times, the plan's limit; "
+            "choose another node or start a newly authorized session"
+        ),
         f"A measurement is still running (action {action.action_id}); wait for it to finish",
     ]
     assert [

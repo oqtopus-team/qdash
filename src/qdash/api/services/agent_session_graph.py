@@ -65,16 +65,24 @@ MAX_SESSION_GRAPH_NODES = 1000
 MAX_TEXT = 500
 
 SESSION_GRAPH_NOTES = [
-    "A live read of the session's records, collected one after another. It is not a "
-    "snapshot: a status can change while it is read. The session audit offers a "
-    "consistency-checked read and an export.",
-    "The session's status is its own; each measurement's status is its real execution's. "
-    "A session between measurements or waiting for an expert holds no hardware.",
-    "Sequence edges are temporal: the next measurement dispatched. Evidence, next-action, "
-    "retry, escalation, and follow-up edges come from references in the records; no "
-    "scientific dependency is inferred from time.",
-    "Decision text and intervention summaries are agent statements; guidance is an expert "
-    "statement. Neither grants scope beyond the session policy.",
+    (
+        "A live read of the session's records, collected one after another. It is not a "
+        "snapshot: a status can change while it is read. The session audit offers a "
+        "consistency-checked read and an export."
+    ),
+    (
+        "The session's status is its own; each measurement's status is its real execution's. "
+        "A session between measurements or waiting for an expert holds no hardware."
+    ),
+    (
+        "Sequence edges are temporal: the next measurement dispatched. Evidence, next-action, "
+        "retry, escalation, and follow-up edges come from references in the records; no "
+        "scientific dependency is inferred from time."
+    ),
+    (
+        "Decision text and intervention summaries are agent statements; guidance is an expert "
+        "statement. Neither grants scope beyond the session policy."
+    ),
 ]
 
 

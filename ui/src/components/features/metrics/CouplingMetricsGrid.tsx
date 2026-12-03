@@ -56,6 +56,8 @@ interface CouplingMetricsGridProps {
   title: string;
   metricKey: string;
   unit: string;
+  /** Factor from the raw API value to `unit`, used by the history modal. */
+  scale?: number;
   colorScale: {
     min: number;
     max: number;
@@ -83,6 +85,7 @@ export function CouplingMetricsGrid({
   title,
   metricKey,
   unit,
+  scale,
   colorScale,
   gridSize = 8,
   chipId,
@@ -608,6 +611,7 @@ export function CouplingMetricsGrid({
                   couplingId={selectedCouplingInfo.couplingId}
                   metricName={metricKey}
                   metricUnit={unit}
+                  metricScale={scale}
                   startAt={startAt}
                   endAt={endAt}
                 />

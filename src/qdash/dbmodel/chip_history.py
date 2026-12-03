@@ -139,10 +139,11 @@ class ChipHistoryDocument(Document):
             )
             return cast("ChipHistoryDocument", history_doc.insert())
 
-        except DuplicateKeyError:
+        except DuplicateKeyError as exc:
             # If duplicate key error occurs, find and update the existing document
             logger.info(
-                f"History record already exists for chip {chip_doc.chip_id}, updating existing record"
+                "History record already exists for chip %s, updating existing record",
+                chip_doc.chip_id,
             )
             existing_doc = cls.find_one(
                 {
@@ -160,10 +161,9 @@ class ChipHistoryDocument(Document):
                 existing_doc.installed_at = chip_doc.installed_at
                 existing_doc.system_info = chip_doc.system_info
                 return cast("ChipHistoryDocument", existing_doc.save())
-            else:
-                # This shouldn't happen, but handle it gracefully
-                raise RuntimeError("Document not found after DuplicateKeyError")
+            # This shouldn't happen, but handle it gracefully
+            raise RuntimeError("Document not found after DuplicateKeyError") from exc
 
-        except Exception as e:
-            logger.error(f"Failed to create/update chip history: {e}")
+        except Exception:
+            logger.exception("Failed to create/update chip history")
             raise

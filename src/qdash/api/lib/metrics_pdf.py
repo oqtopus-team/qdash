@@ -61,7 +61,7 @@ class MetricsPDFGenerator:
         within_hours: int | None = None,
         selection_mode: Literal["latest", "best", "average"] = "latest",
         topology_id: str | None = None,
-    ):
+    ) -> None:
         """Initialize the PDF generator.
 
         Args:
@@ -82,7 +82,7 @@ class MetricsPDFGenerator:
             try:
                 self.topology = load_topology(topology_id)
             except Exception as e:
-                logger.warning(f"Failed to load topology {topology_id}: {e}")
+                logger.warning("Failed to load topology %s: %s", topology_id, e)
 
         # Build shared ChipGeometry used by chart helpers
         if self.topology:
@@ -693,12 +693,11 @@ class MetricsPDFGenerator:
             return "N/A"
         if abs(value) >= 100:
             return f"{value:.2f}"
-        elif abs(value) >= 10:
+        if abs(value) >= 10:
             return f"{value:.3f}"
-        elif abs(value) >= 1:
+        if abs(value) >= 1:
             return f"{value:.4f}"
-        else:
-            return f"{value:.5f}"
+        return f"{value:.5f}"
 
     def _filter_coupling_by_direction(
         self,
@@ -819,16 +818,16 @@ class MetricsPDFGenerator:
                     )
         else:
             # Chips without a topology keep the legacy 2x2 MUX blocks.
-            for mux_row in range(muxes_per_row):
-                for mux_col in range(muxes_per_row):
-                    boxes.append(
-                        (
-                            mux_col * mux_size - 0.5,
-                            mux_row * mux_size - 0.5,
-                            (mux_col + 1) * mux_size - 0.5,
-                            (mux_row + 1) * mux_size - 0.5,
-                        )
-                    )
+            boxes.extend(
+                (
+                    mux_col * mux_size - 0.5,
+                    mux_row * mux_size - 0.5,
+                    (mux_col + 1) * mux_size - 0.5,
+                    (mux_row + 1) * mux_size - 0.5,
+                )
+                for mux_row in range(muxes_per_row)
+                for mux_col in range(muxes_per_row)
+            )
 
         for x0, y0, x1, y1 in boxes:
             # Draw rectangle as line path

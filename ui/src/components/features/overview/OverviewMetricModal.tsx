@@ -24,6 +24,8 @@ interface OverviewMetricModalProps {
   metricKey: string;
   metricTitle: string;
   metricUnit: string;
+  /** Factor from the raw API value to `metricUnit`, the metrics config `scale`. */
+  metricScale?: number;
   startAt?: string | null;
   endAt?: string | null;
   /** Cooldown scope identifiers for metric notes. */
@@ -51,6 +53,7 @@ export function OverviewMetricModal({
   metricKey,
   metricTitle,
   metricUnit,
+  metricScale,
   startAt,
   endAt,
   cooldownId,
@@ -99,6 +102,7 @@ export function OverviewMetricModal({
                 couplingId={targetId}
                 metricName={metricKey}
                 metricUnit={metricUnit}
+                metricScale={metricScale}
                 startAt={startAt}
                 endAt={endAt}
               />
@@ -108,6 +112,7 @@ export function OverviewMetricModal({
                 qid={targetId}
                 metricName={metricKey}
                 metricUnit={metricUnit}
+                metricScale={metricScale}
                 startAt={startAt}
                 endAt={endAt}
               />

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.services.agent_execution_links import utc
@@ -124,7 +124,12 @@ def resolve_chip_calibration_groups(
             _RUN_FIELDS,
         )
     )
-    runs.sort(key=lambda run: (utc(run.get("requested_at")) or datetime.min, run["run_id"]))
+    runs.sort(
+        key=lambda run: (
+            utc(run.get("requested_at")) or datetime.min.replace(tzinfo=UTC),
+            run["run_id"],
+        )
+    )
     claims = Counter(str(run["flow_run_id"]) for run in runs if run.get("flow_run_id"))
     by_flow: dict[str, dict[str, Any]] = {}
     by_id: dict[str, dict[str, Any]] = {}

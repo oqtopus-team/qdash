@@ -102,7 +102,8 @@ class SnapshotParameterLoader:
                     self._cache[(doc.name, doc.qid)] = [self._record(doc)]
                 return
 
-            assert self._source_execution_id is not None
+            if self._source_execution_id is None:
+                return
             docs = cast(
                 "list[TaskResultHistoryDocument]",
                 TaskResultHistoryDocument.find(
@@ -164,7 +165,8 @@ class SnapshotParameterLoader:
         if task_name in self._snapshot_exempt_tasks:
             return None
         self._load()
-        assert self._cache is not None
+        if self._cache is None:
+            raise RuntimeError("self._cache is not set")
         records = self._cache.get((task_name, qid), [])
         if not records:
             return None

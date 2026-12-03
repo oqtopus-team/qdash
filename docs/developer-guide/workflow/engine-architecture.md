@@ -7,12 +7,24 @@ The engine executes and records tasks; the service layer owns pipelines and rese
 | Component | Owns |
 | --- | --- |
 | `CalibrationSession` | Checked author context and `run(targets, steps)` |
-| `ExecutionRuntime` | Pipeline lifecycle, reservations, and workers |
-| `CalibOrchestrator` | One execution's backend and context |
-| `ExecutionService` | Execution state and persistence |
+| `ExecutionRuntime` | Pipeline lifecycle, hardware reservations, worker borrowing, and GitHub publication |
+| `ExecutionRunner` | Running one Execution's tasks: backend, `TaskContext`, Prefect tasks, and result merging |
+| `ExecutionRecord` | One Execution record's state transitions and MongoDB persistence |
 | `TaskContext` | In-memory task state and artifacts |
 | `TaskExecutor` | Task lifecycle and result persistence |
 | Backend | Hardware-specific operations |
+
+Three components share the work of one Execution, from the outside in:
+
+- `ExecutionRuntime` (`service/_internal/runtime/`) runs the pipeline. It reserves hardware
+  (the lock) once, lends the Execution and reservation to workers, decides how each Execution
+  ends, and publishes chip history and GitHub results when an owned Execution completes.
+- `ExecutionRunner` (`engine/runner.py`) runs inside one Execution. The runtime creates one for
+  each calibration step, and each worker creates its own; it connects the backend, manages the
+  session `TaskContext`, runs each task as a Prefect task, and merges the results back.
+- `ExecutionRecord` (`engine/execution/record.py`) is the handle for one Execution document.
+  It applies the `start`, `complete`, `fail`, and `cancel` transitions and saves them to MongoDB.
+  The runner opens it; a transform step has no runner, so the runtime opens it directly.
 
 ## Execution Identity
 
@@ -23,15 +35,20 @@ allocators cannot safely coexist. Existing collisions are not repaired automatic
 
 ## Task Lifecycle
 
-The executor resolves inputs, validates them, preprocesses, runs hardware, saves raw data,
-postprocesses, validates outputs, and records results. Batch execution invokes one experiment
-and distributes its results to target records. See [Parameter Resolution](./parameter-resolution.md).
+The executor applies any re-execution snapshot and records the running task, preprocesses to
+load inputs from the database, applies explicit input overrides and validates the effective
+inputs, resolves and records run parameters from those inputs, syncs the inputs into the backend
+context, runs hardware, saves raw data, postprocesses, validates outputs, and records results.
+`TaskExecutor` delegates snapshot application, input overrides, input validation, and
+run-parameter recording to `TaskInputResolver`.
+Batch execution skips preprocess and input overrides, invokes one experiment, and distributes its
+results to target records. See [Parameter Resolution](./parameter-resolution.md).
 
 <Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />
 
 ## State and Persistence
 
-Execution and task states have separate managers. `ExecutionService.merge_calib_data()` changes
+Execution and task states have separate managers. `ExecutionRecord.merge_calib_data()` changes
 memory only; repositories own durable calibration. `TaskHistoryRecorder` saves history,
 `BackendSaver` publishes accepted outputs, and the filesystem saver writes scoped artifacts.
 See [Calibration Data Lifecycle](./calibration-data-lifecycle.md).
@@ -61,7 +78,7 @@ borrow the owner execution and reservation; only the owner can release them.
 
 ## Isolated Workers
 
-`SessionSettings` is the run's configuration. `worker_spec()` produces frozen worker settings:
+`RuntimeSettings` is the run's configuration. `worker_spec()` produces frozen worker settings:
 context, parameters, snapshot policy, configuration mode, and pinned MUX mapping are inherited;
 GitHub pull/push is disabled. Workers never reread topology during a run.
 MUX tasks require a valid pinned mapping and fail before measuring when it is unavailable.
@@ -90,14 +107,26 @@ coverage is tested in `tests/scripts/test_generate_task_catalog.py`.
 
 ## Add a backend
 
-Implement `BaseBackend` and construction in `engine/backend/factory.py`. Test connection and
-supported operations rather than adding backend-name branches throughout the engine.
+Add a package under `engine/backend/` that implements `BaseBackend`, and register its
+construction in `engine/backend/factory.py`. Express backend-specific behavior through the
+`BaseBackend` hooks instead of backend-name branches in the engine:
+
+| Hook | Called by | Default |
+| --- | --- | --- |
+| `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
+| `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
+| `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply | `None`, so no params files are written |
+| `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
+
+`QubexBackend` validates the MUX layout and saves the calibration note in
+`prepare_for_execution`. `QubexBackend` and `FakeBackend` both accept `qubex` and `fake` tasks and
+write Qubex params YAML through `QubexParamsUpdater`. Test connection and supported operations.
 
 ## Keep the fake backend in step with qubex
 
 The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
 fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
-in the matching `FakeExperiment` mixin under `engine/backend/fake_qubex/` (`calibration.py`,
+in the matching `FakeExperiment` mixin under `engine/backend/fake/fake_qubex/` (`calibration.py`,
 `two_qubit.py`, `measurement.py`, `benchmarking.py`, or `characterization.py`), reusing Qubex
 analysis.
 Fake fault injection is opt-in, scoped, and expires; its rules are covered by
@@ -105,8 +134,36 @@ Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 
 ## Source and Tests
 
-Runtime code lives under `src/qdash/workflow/engine/`; session policy is under
-`src/qdash/workflow/service/_internal/`. Tests mirror these boundaries under
-`tests/qdash/workflow/`. Run `task test-workflow` and, for shared persistence or HTTP changes,
-the corresponding repository or API tests. Scheduling is covered by the
-[1-qubit](../architecture/one-qubit-scheduler.md) and [CR](../architecture/cr-scheduler.md) guides.
+Runtime code lives under `src/qdash/workflow/engine/`; run policy is under
+`src/qdash/workflow/service/_internal/`. The engine never imports the service layer:
+`ExecutionRunner` takes a `GitHubConfigSource` protocol or a `github_pull_fn` callback, and
+`ExecutionRuntime` passes its own pull policy as that callback.
+
+| Path | Contents |
+| --- | --- |
+| `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
+| `engine/execution/record.py` | `ExecutionRecord` |
+| `engine/backend/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
+| `engine/backend/base.py` | `BaseBackend` contract and lifecycle hooks |
+| `engine/backend/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
+| `engine/backend/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |
+| `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
+| `engine/progress.py` | Task progress plans and backend progress capture |
+| `engine/task/executor.py`, `task/input_resolver.py` | `TaskExecutor` and `TaskInputResolver` |
+| `_internal/settings.py` | `RuntimeSettings` and `WorkerSpec` |
+| `_internal/runtime/runtime.py` | `ExecutionRuntime`, `RuntimeRole`, `RuntimeRepositories`, `borrowed_session` |
+| `_internal/runtime/pipeline.py` | Pipeline plan and one Execution per reached step |
+| `_internal/runtime/reservation.py`, `topology.py` | Hardware reservation and the pinned MUX mapping |
+| `_internal/runtime/task_finalization.py`, `publication.py` | Leftover-task finalization and post-run publication |
+| `_internal/runtime/execution_config.py`, `execution_data.py` | Execution construction and calibration-data access |
+| `_internal/types.py` | `TypedDict` shapes of call results, plans, and pipeline results |
+
+Import runtime symbols from the `_internal.runtime` package; `ExecutionRuntime` calls its sibling
+modules directly. Tests mirror these modules under `tests/qdash/workflow/`, for example
+`service/test_runtime_publication.py` and `engine/task/test_input_resolver.py`: test the modules
+directly, and test the runtime lifecycle through its public methods with the module collaborators
+or `RuntimeRepositories` replaced. `service/test_internal_types.py` checks that the `TypedDict`
+shapes resolve with the intended required and optional keys on Python 3.11. Run
+`task test-workflow` and, for shared persistence or HTTP changes, the corresponding repository or
+API tests. Scheduling is covered by the [1-qubit](../architecture/one-qubit-scheduler.md) and
+[CR](../architecture/cr-scheduler.md) guides.

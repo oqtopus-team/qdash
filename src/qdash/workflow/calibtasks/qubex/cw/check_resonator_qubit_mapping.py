@@ -24,6 +24,7 @@ from qdash.analysis.spectroscopy import (
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -31,8 +32,10 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.progress import ProgressPlan
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -75,7 +78,7 @@ def _optional_number(entry: Mapping[str, Any], key: str, index: int) -> float | 
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"resonator_candidates[{index}].{key} must be a number or null")
+        raise ValueError(f"resonator_candidates[{index}].{key} must be a number or null")  # noqa: TRY004  # malformed run parameter; parse_stored_readouts documents ValueError
     number = float(value)
     if not math.isfinite(number):
         raise ValueError(f"resonator_candidates[{index}].{key} must be finite")
@@ -97,12 +100,12 @@ def parse_stored_readouts(text: str) -> list[StoredReadout]:
     except json.JSONDecodeError as exc:
         raise ValueError(f"resonator_candidates is not valid JSON: {exc}") from exc
     if not isinstance(payload, list):
-        raise ValueError("resonator_candidates must be a JSON array of objects")
+        raise ValueError("resonator_candidates must be a JSON array of objects")  # noqa: TRY004  # malformed run parameter; parse_stored_readouts documents ValueError
     readouts: list[StoredReadout] = []
     seen: set[str] = set()
     for index, entry in enumerate(payload):
         if not isinstance(entry, Mapping):
-            raise ValueError(f"resonator_candidates[{index}] must be an object")
+            raise ValueError(f"resonator_candidates[{index}] must be an object")  # noqa: TRY004  # malformed run parameter; parse_stored_readouts documents ValueError
         qid = entry.get("qid")
         if isinstance(qid, bool) or not isinstance(qid, (str, int)) or str(qid) == "":
             raise ValueError(f"resonator_candidates[{index}].qid must be a qubit ID")
@@ -159,14 +162,12 @@ class CheckResonatorQubitMapping(QubexTask):
         ),
     )
     is_mux_level: bool = True
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         # Optional: the candidates come from every MUX qubit, so the representative
         # may have no stored resonator. An explicit override replaces its candidate.
-        "readout_frequency": InputParameterSpec.database_optional(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.database_optional(),
-    }
+        params.readout_frequency.optional(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude.optional(),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
@@ -246,27 +247,18 @@ class CheckResonatorQubitMapping(QubexTask):
             ),
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "resonator_frequency": OutputParameterSpec(
-            unit=Unit.GHz,
-            description="Resonator frequency of the candidate mapped to this qubit",
-            publish_targets=(
-                "resonator_frequency",
-                "readout_frequency",
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.resonator_frequency.publish(
+            "resonator_frequency", "readout_frequency"
+        ).with_description("Resonator frequency of the candidate mapped to this qubit"),
+        params.readout_amplitude.with_description(
+            "Readout amplitude stored with the candidate mapped to this qubit"
         ),
-        "readout_amplitude": OutputParameterSpec(
-            unit=Unit.au,
-            description="Readout amplitude stored with the candidate mapped to this qubit",
+        params.optimal_power.with_description(
+            "Optimal readout power stored with the candidate mapped to this qubit; "
+            "omitted when the candidate has none."
         ),
-        "optimal_power": OutputParameterSpec(
-            unit=Unit.dB,
-            description=(
-                "Optimal readout power stored with the candidate mapped to this qubit; "
-                "omitted when the candidate has none."
-            ),
-        ),
-    }
+    )
 
     def get_progress_plan(self) -> ProgressPlan:
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""
@@ -443,8 +435,8 @@ class CheckResonatorQubitMapping(QubexTask):
             frequency = readout.readout_frequency
             amplitude = readout.readout_amplitude
             if frequency is None or frequency <= 0.0 or amplitude is None or amplitude <= 0.0:
-                print(
-                    f"[WARNING] qid={readout.qid} has no usable readout_frequency/"
+                run_logger(logger).warning(
+                    f"qid={readout.qid} has no usable readout_frequency/"
                     "readout_amplitude; it contributes no resonator candidate"
                 )
                 continue
@@ -460,8 +452,8 @@ class CheckResonatorQubitMapping(QubexTask):
                 and abs(frequency - float(previous.readout_frequency or 0.0))
                 < DUPLICATE_CANDIDATE_TOLERANCE
             ):
-                print(
-                    f"[WARNING] qid={readout.qid} stores the same resonator as "
+                run_logger(logger).warning(
+                    f"qid={readout.qid} stores the same resonator as "
                     f"qid={previous.qid} ({frequency:.6f} GHz); keeping one candidate"
                 )
                 continue
@@ -514,7 +506,7 @@ class CheckResonatorQubitMapping(QubexTask):
         """
         data = getattr(result, "data", result)
         if not isinstance(data, Mapping):
-            raise ValueError("qubit_spectroscopy returned no data mapping")
+            raise TypeError("qubit_spectroscopy returned no data mapping")
         frequencies = np.asarray(data["frequency_range"], dtype=float).ravel()
         if "data" in data:
             phases = np.atleast_2d(cls._as_phase(data["data"]))[0]
@@ -576,14 +568,16 @@ class CheckResonatorQubitMapping(QubexTask):
         for member in mux_qids:
             label = self.get_qubit_label(backend, member)
             if loaded is not None and label not in loaded:
-                print(f"[WARNING] {label} (qid={member}) is not loaded; it is not measured")
+                run_logger(logger).warning(
+                    f"{label} (qid={member}) is not loaded; it is not measured"
+                )
                 continue
             labels[member] = label
         if not labels:
             raise ValueError(f"No qubit of MUX {mux_qids} is loaded in the experiment")
         measured_qids = list(labels)
 
-        print(
+        run_logger(logger).info(
             f"[{self.name}] MUX qubits={measured_qids} candidates="
             + ", ".join(
                 f"C{c.candidate_index}={c.frequency:.6f} GHz (from qid={c.source_qid})"
@@ -645,9 +639,11 @@ class CheckResonatorQubitMapping(QubexTask):
             outcome = mapping.outcomes[member]
             reason = withheld.get(member)
             if reason is not None:
-                print(f"[{self.name}] qid={member} withheld: {reason}")
+                run_logger(logger).info(f"[{self.name}] qid={member} withheld: {reason}")
             else:
-                print(f"[{self.name}] qid={member} {outcome.status}: {outcome.reason}")
+                run_logger(logger).info(
+                    f"[{self.name}] qid={member} {outcome.status}: {outcome.reason}"
+                )
 
         self.save_calibration(backend)
         return RunResult(
@@ -699,7 +695,7 @@ class CheckResonatorQubitMapping(QubexTask):
             error = f"Invalid mapped readout amplitude for qid={qid}: {candidate.readout_amplitude}"
         if error is not None or candidate is None:
             message = error or f"Resonator mapping failed for qid={qid}"
-            print(f"[ERROR] {message}")
+            run_logger(logger).error(message)
             return PostProcessResult(
                 output_parameters={}, figures=figures, validation_error=message
             )
@@ -717,7 +713,7 @@ class CheckResonatorQubitMapping(QubexTask):
         moved = (
             "" if candidate.source_qid == member else f" (moved from qid={candidate.source_qid})"
         )
-        print(
+        run_logger(logger).info(
             f"Mapped qid={qid} to resonator C{candidate.candidate_index} "
             f"{candidate.frequency:.6f} GHz{moved}, readout_amplitude="
             f"{candidate.readout_amplitude:.6f} a.u."

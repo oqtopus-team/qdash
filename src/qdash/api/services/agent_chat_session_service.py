@@ -52,7 +52,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import pairwise
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
@@ -80,6 +80,9 @@ from qdash.dbmodel.agent_chat_session import (
     AgentChatSteer,
     TurnStatus,
 )
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeTargetPayload
 
 logger = logging.getLogger(__name__)
 
@@ -306,17 +309,14 @@ class RuntimeTarget:
     conversation_id: str | None = None
     generation: str | None = None
 
-    def payload(self) -> dict[str, str]:
+    def payload(self) -> RuntimeTargetPayload:
         """The runtime request fields that name it."""
-        return {
-            "store_session_id": self.store_session_id,
-            **(
-                {"store_conversation_id": self.conversation_id}
-                if self.conversation_id is not None
-                else {}
-            ),
-            **({"store_generation": self.generation} if self.generation is not None else {}),
-        }
+        payload: RuntimeTargetPayload = {"store_session_id": self.store_session_id}
+        if self.conversation_id is not None:
+            payload["store_conversation_id"] = self.conversation_id
+        if self.generation is not None:
+            payload["store_generation"] = self.generation
+        return payload
 
 
 class ChatUnavailableError(Exception):
@@ -796,7 +796,8 @@ class AgentChatSessionService:
             operation_id=operation,
         )
         target = begun.doc
-        assert target.branch is not None
+        if target.branch is None:
+            raise RuntimeError(f"Branched session {target.session_id} has no branch record")
         if target.branch.status == "ready":
             return _to_response(target)
         # Read after the pending session was stored: a source deleted before that may
@@ -851,10 +852,9 @@ class AgentChatSessionService:
         same_request = existing is not None and _requested_as(
             existing, source_session_id, request.entry_id
         )
-        if same_request and existing.branch is not None:
-            if existing.branch.status == "ready":
-                # A replay: the branch is the user's own, whatever the source's history is now.
-                return _BegunBranch(existing)
+        if same_request and existing.branch is not None and existing.branch.status == "ready":
+            # A replay: the branch is the user's own, whatever the source's history is now.
+            return _BegunBranch(existing)
         source = self._find(username, source_session_id)
         if source is None:
             if same_request and existing is not None:
@@ -914,8 +914,7 @@ class AgentChatSessionService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Session {target_id} already exists",
             )
-        assert existing.branch is not None
-        if existing.branch.status == "ready":
+        if existing.branch is not None and existing.branch.status == "ready":
             return _BegunBranch(existing)
         return _BegunBranch(self._claim(existing, operation_id))
 

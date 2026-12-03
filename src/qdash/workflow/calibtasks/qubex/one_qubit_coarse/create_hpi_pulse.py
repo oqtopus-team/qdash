@@ -5,6 +5,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -16,6 +17,7 @@ from qdash.workflow.calibtasks.base import (
     PreProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -51,17 +53,13 @@ class CreateHPIPulse(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "hpi_duration": RunParameterSpec(
@@ -80,12 +78,10 @@ class CreateHPIPulse(QubexTask):
             description="Time interval for calibration",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "hpi_amplitude": OutputParameterSpec(unit=Unit.au, description="HPI pulse amplitude"),
-        "hpi_duration": OutputParameterSpec(
-            default=None, unit=Unit.ns, description="HPI pulse duration"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.hpi_amplitude,
+        params.hpi_duration.with_default(None),
+    )
 
     @override
     def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
