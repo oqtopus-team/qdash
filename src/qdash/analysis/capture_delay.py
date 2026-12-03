@@ -151,7 +151,7 @@ def _logistic(x: np.ndarray) -> np.ndarray:
     return 0.5 * (1.0 + np.tanh(0.5 * x))
 
 
-def _fit_step(time: np.ndarray, iq: np.ndarray) -> tuple[bool, float, float]:
+def _fit_step(time: np.ndarray, amp: np.ndarray) -> tuple[bool, float, float]:
     """Fit one logistic step to the amplitude envelope and return ``(ok, location_ns, snr)``.
 
     Fitting ``|iq|`` rather than complex ``iq`` makes edge detection immune to
@@ -160,7 +160,6 @@ def _fit_step(time: np.ndarray, iq: np.ndarray) -> tuple[bool, float, float]:
     linearly for each trial location and width, so only those two values are
     optimized nonlinearly.
     """
-    amp = np.abs(iq)
     dt = float(time[1] - time[0])
     head = max(2, time.size // 8)
     distance = np.abs(amp - amp[:head].mean())
@@ -193,8 +192,45 @@ def _fit_step(time: np.ndarray, iq: np.ndarray) -> tuple[bool, float, float]:
     contrast = float(abs(coefficients[1] - coefficients[0]))
     snr = contrast / max(noise, 1e-12)
     location = float(fitted.x[0])
-    ok = bool(fitted.success) and math.isfinite(location) and math.isfinite(snr)
+    # A step pinned to the window boundary has no baseline on one side, e.g. a
+    # window opening inside a transient dip, so its location is not an edge.
+    inside = bool(time[0] + dt <= location <= time[-1] - dt)
+    ok = bool(fitted.success) and inside and math.isfinite(snr)
     return ok, location, snr
+
+
+def _transient_limits(waveform: Waveform) -> tuple[float, float]:
+    """Return the longest transient dip and merged pulse span, in nanoseconds."""
+    duration = waveform.pulse_duration_ns
+    if math.isfinite(duration) and duration > 0:
+        return min(160.0, 0.25 * duration), duration + max(256.0, 0.25 * duration)
+    return 128.0, math.inf
+
+
+def _merge_transient_dips(
+    runs: list[tuple[int, int]], waveform: Waveform
+) -> list[list[tuple[int, int]]]:
+    """Group above-threshold runs separated only by a short transient dip.
+
+    An off-resonant readout tone near a resonator notch rings up with an
+    overshoot followed by an interference dip below the 50% threshold before
+    settling. Such a dip splits one pulse into several runs, so runs whose gap
+    stays short, and whose combined span still fits the readout duration plus
+    ring-down, are treated as one pulse. Wider gaps remain separate pulses.
+    """
+    dt = waveform.sampling_period_ns
+    max_dip_ns, max_span_ns = _transient_limits(waveform)
+    pulses: list[list[tuple[int, int]]] = []
+    for run in runs:
+        if pulses:
+            previous = pulses[-1]
+            gap_ns = (run[0] - previous[-1][1]) * dt
+            span_ns = (run[1] - previous[0][0]) * dt
+            if gap_ns <= max_dip_ns and span_ns <= max_span_ns:
+                previous.append(run)
+                continue
+        pulses.append([run])
+    return pulses
 
 
 def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int) -> EdgeResult:
@@ -232,16 +268,42 @@ def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int
         )
         if b - a >= guard
     ]
-    if len(runs) != 1:
-        reason = "multiple_pulses" if len(runs) > 1 else "no_pulse"
+    pulses = _merge_transient_dips(runs, waveform)
+    if len(pulses) != 1:
+        reason = "multiple_pulses" if len(pulses) > 1 else "no_pulse"
         return EdgeResult(waveform, reason=reason)
 
-    start, stop = runs[0]
+    runs = pulses[0]
+    start, stop = runs[0][0], runs[-1][1]
+    # A nearby resonator response overshoots each edge (up to ~3x the plateau);
+    # clipping those spikes to the plateau keeps them from dominating the
+    # step-fit residuals while leaving ordinary rectangular pulses untouched.
+    plateau = float(np.median(np.concatenate([smooth[a:b] for a, b in runs])))
+    cap = plateau + max(3.0 * noise, 0.1 * contrast)
+    amplitude = np.minimum(envelope, cap) if cap > low else envelope
     # Allow edge fitting whenever at least 3 samples remain outside the coarse
     # 50% crossing (24 ns at 8 ns/sample), so slow ring-down tails do not skip
     # fitting when the true fitted edge still clears MARGIN_NS (32 ns).
     edge_guard = 3
     rising, falling = start >= edge_guard, stop <= time.size - edge_guard
+    duration = waveform.pulse_duration_ns
+    # A resonator overshoot spans several samples well above the plateau, so
+    # test the smoothed envelope: single noisy samples on a slow ramp must not
+    # pass for one.
+    overshoot = bool(smooth[start:stop].max() > plateau + max(5.0 * noise, 0.15 * contrast))
+    if rising and falling and overshoot and math.isfinite(duration) and duration > 0:
+        # Ring-down only broadens a pulse, so an overshooting run clearly
+        # shorter than the readout was cut by a transient dip at the window
+        # edge: either the window closes inside the dip after the leading
+        # overshoot, or it opens inside the dip and the recovery mimics a
+        # rising edge. Without an overshoot a short run is a slow ramp instead.
+        dt = waveform.sampling_period_ns
+        max_dip_ns, _ = _transient_limits(waveform)
+        width_ns = (stop - start) * dt
+        if width_ns < duration - max_dip_ns and (time.size - stop) * dt <= max_dip_ns:
+            falling = False
+        elif width_ns < duration - MARGIN_NS and start * dt <= max_dip_ns:
+            rising = False
     edge_kind = (
         "both"
         if rising and falling
@@ -259,13 +321,14 @@ def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int
     tolerance = max(guard * waveform.sampling_period_ns, 8.0)
     rise = fall = snr = None
     if rising:
-        end = midpoint if falling else time.size
-        ok, edge, edge_snr = _fit_step(time[:end], values[:end])
+        # Keep the internal transient dip out of the step fit.
+        end = min(midpoint if falling else time.size, runs[0][1])
+        ok, edge, edge_snr = _fit_step(time[:end], amplitude[:end])
         if ok and edge_snr >= snr_threshold and abs(edge - time[start]) <= tolerance:
             rise, snr = edge, edge_snr
     if falling:
-        begin = midpoint if rising else 0
-        ok, edge, edge_snr = _fit_step(time[begin:], values[begin:])
+        begin = max(midpoint if rising else 0, runs[-1][0])
+        ok, edge, edge_snr = _fit_step(time[begin:], amplitude[begin:])
         if ok and edge_snr >= snr_threshold and abs(edge - time[stop]) <= tolerance:
             fall, snr = edge, edge_snr if snr is None else min(snr, edge_snr)
     success = rise is not None or fall is not None
@@ -294,6 +357,32 @@ def analyze_waveforms(
     ]
 
 
+def _grid_bounds(
+    rises: np.ndarray,
+    falls: np.ndarray,
+    starts: np.ndarray,
+    stops: np.ndarray,
+    margin: float,
+    resolution: float,
+) -> tuple[float, float]:
+    """Return the grid delays keeping ``margin`` before and after every pulse."""
+    lower = max(0.0, float(np.max(falls - stops + margin)))
+    upper = float(np.min(rises - starts - margin))
+    lo = math.ceil(round(lower / resolution, 9)) * resolution
+    hi = math.floor(round(upper / resolution, 9)) * resolution
+    return lo, hi
+
+
+def _min_margin(resolution: float) -> float:
+    """Return the smallest margin accepted when the grid cannot keep ``MARGIN_NS``.
+
+    A pulse that fits with ``MARGIN_NS`` on both sides in continuous time can
+    still straddle a coarse grid (QuEL-1 steps 32 ns), so half a grid step of
+    the margin may be traded for a delay that is representable.
+    """
+    return max(0.0, MARGIN_NS - resolution / 2)
+
+
 def _centered_delay(
     rises: np.ndarray,
     falls: np.ndarray,
@@ -303,18 +392,28 @@ def _centered_delay(
     resolution: float,
 ) -> tuple[float | None, str]:
     """Choose the closest feasible grid point to the envelope midpoint."""
-    lower = max(0.0, float(np.max(falls - stops + MARGIN_NS)))
-    upper = float(np.min(rises - starts - MARGIN_NS))
-    lo = math.ceil(round(lower / resolution, 9)) * resolution
-    hi = math.floor(round(upper / resolution, 9)) * resolution
+    midpoint = (float(np.min(rises)) + float(np.max(falls))) / 2
+    ideal = round((midpoint - center) / resolution) * resolution
+    lo, hi = _grid_bounds(rises, falls, starts, stops, MARGIN_NS, resolution)
+    if hi >= 0 and lo <= hi:
+        # Snap again so the float total stays an exact multiple of the grid.
+        total = round(min(max(ideal, lo), hi) / resolution) * resolution
+        return round(total, 6), "ready"
+
+    lo, hi = _grid_bounds(rises, falls, starts, stops, _min_margin(resolution), resolution)
     if hi < 0:
         return None, "insufficient_pre_margin"
     if lo > hi:
         return None, "pulse_does_not_fit"
-    midpoint = (float(np.min(rises)) + float(np.max(falls))) / 2
-    ideal = round((midpoint - center) / resolution) * resolution
-    # Snap again so the float total stays an exact multiple of the grid.
-    total = round(min(max(ideal, lo), hi) / resolution) * resolution
+    pre_limit = float(np.min(rises - starts))
+    post_limit = float(np.max(falls - stops))
+    candidates = [
+        step * resolution for step in range(round(lo / resolution), round(hi / resolution) + 1)
+    ]
+    total = max(
+        candidates,
+        key=lambda value: (min(pre_limit - value, value - post_limit), -abs(value - ideal)),
+    )
     return round(total, 6), "ready"
 
 
@@ -477,7 +576,11 @@ def finalize_delay(
     center: float,
     resolution_ns: float = QUEL1_RESOLUTION_NS,
 ) -> FinalReport:
-    """Choose a delay containing every verified pulse with 32 ns margins."""
+    """Choose a delay containing every verified pulse with 32 ns margins.
+
+    When the delay grid cannot keep 32 ns on both sides, margins down to half a
+    grid step less are accepted; see ``_min_margin``.
+    """
     mux = selection.mux
     selected = _as_float(selection.selected_total_ns)
     group = [
@@ -512,11 +615,11 @@ def finalize_delay(
     predicted_rises, predicted_falls = arrivals - total, departures - total
     pre_margin = float((predicted_rises - starts).min())
     post_margin = float((stops - predicted_falls).min())
-    # The grid bounds already keep MARGIN_NS; allow only floating-point error.
-    tolerance = 1e-6
-    if total < 0 or pre_margin < MARGIN_NS - tolerance:
+    # The grid bounds already keep the margin; allow only floating-point error.
+    min_margin = _min_margin(resolution_ns) - 1e-6
+    if total < 0 or pre_margin < min_margin:
         reason = "insufficient_pre_margin"
-    elif post_margin < MARGIN_NS - tolerance:
+    elif post_margin < min_margin:
         reason = "insufficient_post_margin"
     return FinalReport(
         mux=mux,
