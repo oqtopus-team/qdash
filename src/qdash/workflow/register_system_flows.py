@@ -56,6 +56,13 @@ async def register_system_flows() -> None:
                 json=deployment,
                 timeout=30.0,
             )
+            if response.is_error:
+                logger.error(
+                    "Failed to register system deployment '%s': HTTP %s: %s",
+                    name,
+                    response.status_code,
+                    response.text,
+                )
             response.raise_for_status()
             data = response.json()
             logger.info(
