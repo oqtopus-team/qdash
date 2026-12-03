@@ -58,7 +58,7 @@ operation exists, uncertain outcomes return to the operator rather than silently
 
 ## Implementation and tests
 
-Start with `src/qdash/api/services/agent_session_service.py` and
+Start with the `src/qdash/api/services/agent_session/` package, whose `service.py` is the facade, and
 `src/qdash/api/services/agent_session_gate.py`. Backend applies live in
 `src/qdash/workflow/service/agent_candidate_apply_flow.py`; Python runners live in
 `clients/python/src/qdash/client/services/agent_runner.py`.

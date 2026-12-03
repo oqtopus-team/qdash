@@ -32,8 +32,10 @@ from qdash.api.services.agent_parameter_update import (
     check_required_evaluation,
     update_authority,
 )
+from qdash.api.services.agent_session import records
 from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
+    load_agent_session,
     operation_refusal,
     release_abandoned_reservations,
 )
@@ -55,7 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from qdash.api.services.agent_session_service import AgentSessionService
+    from qdash.api.services.agent_session import AgentSessionService
 
 CommitT = TypeVar("CommitT", AgentCandidateCommitDocument, AgentCandidateSetCommitDocument)
 _T = TypeVar("_T")
@@ -281,7 +283,7 @@ class AgentCandidateCommitService:
                 ),
             )
 
-        session = sessions._get_session_document(project_id, session_id)
+        session = load_agent_session(project_id, session_id)
         _require_active_at_version(session, body.expected_state_version)
         updates = update_authority(session, username) if body.autonomous else None
         candidate = self._resolve_candidate(
@@ -299,21 +301,21 @@ class AgentCandidateCommitService:
             grounds = check_commit(
                 session=session,
                 updates=updates,
-                action=sessions._refresh_action_execution(
-                    sessions._get_action_document(project_id, session_id, action_id)
+                action=records.refresh_action_execution(
+                    records.get_action_document(project_id, session_id, action_id)
                 ),
                 candidate=candidate,
                 decision_id=body.decision_id,
-                session_run_tasks=sessions._session_run_tasks(project_id, session_id),
-                candidates_of=sessions._candidates_reader(project_id, session_id),
-                evaluations_of=sessions._evaluations_of,
+                session_run_tasks=records.session_run_tasks(project_id, session_id),
+                candidates_of=sessions.candidates_reader(project_id, session_id),
+                evaluations_of=records.evaluations_of,
             )
             evidence, baseline = grounds.evidence, grounds.baseline
         else:
             check_required_evaluation(
                 session,
-                sessions._get_action_document(project_id, session_id, action_id),
-                sessions._evaluations_of,
+                records.get_action_document(project_id, session_id, action_id),
+                records.evaluations_of,
             )
 
         timestamp = now()
@@ -413,7 +415,6 @@ class AgentCandidateCommitService:
         body: CommitAgentCandidateSetRequest,
     ) -> AgentCandidateSetCommitResponse:
         """Commit one revalidated same-qubit candidate set in a single Qubit save."""
-        sessions = self._sessions
         request_hash = candidate_set_commit_request_hash(body)
         release_abandoned_reservations(project_id, session_id)
         existing = _find_by_key(
@@ -437,7 +438,7 @@ class AgentCandidateCommitService:
                 detail="Candidate set commit contains duplicate parameter names",
             )
 
-        session = sessions._get_session_document(project_id, session_id)
+        session = load_agent_session(project_id, session_id)
         _require_active_at_version(session, body.expected_state_version)
 
         resolved: list[AgentCandidateResponse] = []
@@ -456,8 +457,8 @@ class AgentCandidateCommitService:
             )
             check_required_evaluation(
                 session,
-                sessions._get_action_document(project_id, session_id, reference.action_id),
-                sessions._evaluations_of,
+                records.get_action_document(project_id, session_id, reference.action_id),
+                records.evaluations_of,
             )
             resolved.append(candidate)
 

@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
+import qdash.api.services.agent_session.backend_apply as backend_apply_module
+import qdash.api.services.agent_session.dispatch as dispatch_module
 import qdash.api.services.agent_session_gate as gate
-import qdash.api.services.agent_session_service as session_service_module
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
     CommitAgentCandidateRequest,
@@ -31,7 +32,7 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionService,
     AgentInterventionSlackNotifier,
 )
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -549,7 +550,7 @@ async def test_a_pause_that_wins_before_the_dispatch_gate_stops_the_dispatch(
         assert any("being dispatched" in b for b in _blockers(interventions, sid, paused[0]))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", pause_first)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", pause_first)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -570,7 +571,7 @@ async def test_a_pause_that_wins_before_the_dispatch_gate_stops_the_dispatch(
     assert _blockers(interventions, session_id, paused[0]) == []
 
     # The resume reactivates the same grant: same budget, policy, and expiry.
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", real_gate)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", real_gate)
     _resume(interventions, session_id, paused[0])
     after = _state(session_id)
     assert after.status.value == "active"
@@ -645,7 +646,7 @@ async def test_a_slow_dispatch_whose_reservation_was_released_never_runs(
         gate.release_abandoned_reservations(project_id, sid)
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", stall)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", stall)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -832,7 +833,7 @@ async def test_a_pause_before_the_backend_apply_gate_restores_the_apply_state(
         paused.append(_pause(interventions, sid))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", pause_first)
+    monkeypatch.setattr(backend_apply_module, "pass_execution_gate", pause_first)
     flow = FakeFlowService()
     body = ApplyAgentCandidateRequest(
         idempotency_key="apply-1",
@@ -854,7 +855,7 @@ async def test_a_pause_before_the_backend_apply_gate_restores_the_apply_state(
     assert restored.backend_status == "not_started"
     assert restored.backend_apply_idempotency_key is None
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", real_gate)
+    monkeypatch.setattr(backend_apply_module, "pass_execution_gate", real_gate)
     _resume(interventions, session_id, paused[0])
     queued = await sessions.apply_candidate_to_backend(
         project_id=PROJECT,

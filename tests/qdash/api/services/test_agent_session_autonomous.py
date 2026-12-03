@@ -24,8 +24,9 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
+from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent_session.mappers import request_hash
 from qdash.api.services.agent_session_gate import raw_document
-from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentAutonomy,
@@ -263,13 +264,13 @@ def test_older_requests_hash_as_before() -> None:
     expected = hashlib.sha256(
         json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    assert AgentSessionService._request_hash(body) == expected
+    assert request_hash(body) == expected
     # The reported model is provenance: the same proposal from another model hashes the same.
     reported = body.model_copy(
         update={"model": AgentModelIdentity(provider="vllm", model_id="qwen3", host="pi")}
     )
-    assert AgentSessionService._request_hash(reported) == expected
-    assert AgentSessionService._request_hash(_step(0, key="old")) != expected
+    assert request_hash(reported) == expected
+    assert request_hash(_step(0, key="old")) != expected
 
 
 def _catalog(monkeypatch: pytest.MonkeyPatch) -> TaskFileService:

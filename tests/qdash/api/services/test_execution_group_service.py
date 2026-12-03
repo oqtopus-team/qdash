@@ -22,8 +22,7 @@ from qdash.api.schemas.agent_session import (
 )
 from qdash.api.services.agent_execution_links import link_for_execution
 from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.execution_group_service import (
     MAX_LIST_CHILDREN,
     ExecutionGroupService,
@@ -813,7 +812,10 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     assert lost.session.counts.measurements == 0
 
     # The audit must attribute scientific results to the same winning action.
-    from qdash.api.services.agent_session_audit import _measurement_facts, _Records
+    from qdash.api.services.agent_session.audit_records import (
+        SessionAuditRecords,
+        measurement_facts,
+    )
 
     for session_id, action_id, owns_result in (
         (second.session_id, late.action_id, True),
@@ -821,9 +823,9 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     ):
         session_doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
         assert session_doc is not None
-        records = _Records(session_doc)
+        records = SessionAuditRecords(session_doc)
         action_doc = next(a for a in records.actions if a.action_id == action_id)
-        facts, missing = _measurement_facts(records, action_doc)
+        facts, missing = measurement_facts(records, action_doc)
         assert (action_id in records.task_results) is owns_result
         if not owns_result:
             assert facts["execution_id"] is None

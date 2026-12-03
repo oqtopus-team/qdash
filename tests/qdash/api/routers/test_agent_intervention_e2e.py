@@ -17,7 +17,7 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionService,
     AgentInterventionSlackNotifier,
 )
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.client import QDashClient, QDashConfig
 from qdash.client.services.agent_runner import (
     PLAN_COMPLETE,

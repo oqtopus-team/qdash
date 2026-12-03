@@ -543,7 +543,7 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
     still ``dispatching`` may have passed the gate just before a pause or an end and not
     confirmed yet, so it is listed: whether it starts is not known until it settles.
     """
-    from qdash.api.services.agent_session_service import AgentSessionService
+    from qdash.api.services.agent_session.records import refresh_action_execution
 
     release_abandoned_reservations(project_id, session_id)
     scope = {"project_id": project_id, "session_id": session_id}
@@ -560,7 +560,7 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
         ).run(),
     )
     for action in actions:
-        refreshed = AgentSessionService._refresh_action_execution(action)
+        refreshed = refresh_action_execution(action)
         if refreshed.execution_status in SETTLED_EXECUTION_STATUSES:
             continue
         operations.append(

@@ -11,7 +11,7 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionService,
     AgentInterventionSlackNotifier,
 )
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel

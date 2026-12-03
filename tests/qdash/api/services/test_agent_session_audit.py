@@ -24,8 +24,7 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
@@ -1029,7 +1028,7 @@ def test_pages_of_one_snapshot_match_its_export(
 def test_foreign_tampered_and_old_cursors_are_refused(
     sessions: AgentSessionService, audit: AgentSessionAuditService
 ) -> None:
-    from qdash.api.services import agent_session_audit as module
+    from qdash.api.services import audit_timeline as cursors
 
     session = _session(sessions)
     other = _session(sessions)
@@ -1037,7 +1036,7 @@ def test_foreign_tampered_and_old_cursors_are_refused(
     _with_notes(audit, session.session_id, 4)
     first = audit.read_audit(project_id=PROJECT, session_id=session.session_id, limit=2)
     assert first.next_cursor is not None
-    position = module._decode_cursor(first.next_cursor)
+    position = cursors.decode_cursor(first.next_cursor)
 
     def read(session_id: str, cursor: str, project_id: str = PROJECT) -> int:
         with pytest.raises(HTTPException) as refused:
@@ -1048,10 +1047,10 @@ def test_foreign_tampered_and_old_cursors_are_refused(
     assert read(other.session_id, first.next_cursor) == 400
     assert read(foreign.session_id, first.next_cursor, project_id="project-2") == 400
     # A cursor whose position or snapshot was edited.
-    past_end = module._CursorPosition(PROJECT, session.session_id, position.snapshot_id, 10_000)
-    assert read(session.session_id, module._encode_cursor(past_end)) == 400
-    forged = module._CursorPosition(PROJECT, session.session_id, "0" * 32, position.offset)
-    assert read(session.session_id, module._encode_cursor(forged)) == 409
+    past_end = cursors.CursorPosition(PROJECT, session.session_id, position.snapshot_id, 10_000)
+    assert read(session.session_id, cursors.encode_cursor(past_end)) == 400
+    forged = cursors.CursorPosition(PROJECT, session.session_id, "0" * 32, position.offset)
+    assert read(session.session_id, cursors.encode_cursor(forged)) == 409
     for raw in ('["v2","project-1","x","y",0]', '["v2","project-1","x","y",true]'):
         token = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
         assert read(session.session_id, token) == 400
@@ -1118,19 +1117,19 @@ def small_quota() -> Iterator[int]:
 
     A separate MonkeyPatch keeps the limit in place when the test undoes its own patches.
     """
-    from qdash.api.services import agent_session_audit
+    from qdash.api.services.agent_session import audit
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(agent_session_audit._LEDGER, "limit", SMALL_QUOTA)
+        patch.setattr(audit.DECISION_LEDGER, "limit", SMALL_QUOTA)
         yield SMALL_QUOTA
 
 
 def test_agent_session_decisions_are_capped_at_2000_per_session() -> None:
-    from qdash.api.services import agent_session_audit
+    from qdash.api.services.agent_session import audit
 
-    assert agent_session_audit.MAX_DECISIONS_PER_SESSION == 2000
-    assert agent_session_audit._LEDGER.limit == agent_session_audit.MAX_DECISIONS_PER_SESSION
-    assert "already holds 2000 decisions" in str(agent_session_audit._LEDGER.quota_full().detail)
+    assert audit.MAX_DECISIONS_PER_SESSION == 2000
+    assert audit.DECISION_LEDGER.limit == audit.MAX_DECISIONS_PER_SESSION
+    assert "already holds 2000 decisions" in str(audit.DECISION_LEDGER.quota_full().detail)
 
 
 def _fill_decisions(session_id: str, count: int) -> None:

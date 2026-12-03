@@ -12,12 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.agent_session import AgentAuditEvent
 from qdash.api.services.agent_execution_links import OPEN_EXECUTION_STATUSES
-from qdash.api.services.agent_session_audit import (
-    KIND_RANK as AGENT_KIND_RANK,
-)
-from qdash.api.services.agent_session_audit import (
-    AgentSessionAuditService,
-)
+from qdash.api.services.agent_session.audit import AgentSessionAuditService
+from qdash.api.services.agent_session.audit_events import KIND_RANK as AGENT_KIND_RANK
 from qdash.api.services.agent_session_gate import load_agent_session
 from qdash.api.services.audit_timeline import bounded_text, number_events, utc
 from qdash.api.services.calibration_audit_records import (
