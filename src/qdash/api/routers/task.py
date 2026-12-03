@@ -41,7 +41,7 @@ from qdash.api.services.catalog_task_run import (
     run_catalog_task,
     validate_overrides,
 )
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore, task_archive
 from qdash.api.services.pi_chat_service import QDashAuth
 from qdash.api.services.pi_evaluation_service import (

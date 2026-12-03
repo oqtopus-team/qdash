@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
+from qdash.api.services.flow.deployment_client import DeploymentServiceClient
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.flow import FlowDocument
@@ -274,7 +274,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -303,7 +303,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -373,7 +373,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -434,7 +434,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="never")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -456,7 +456,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-1")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -477,7 +477,7 @@ class TestFlowExecutionRunRecording:
 
         create_flow_run = AsyncMock(return_value="flow-run-2")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -498,7 +498,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-3")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             first = test_client.post(
@@ -536,7 +536,7 @@ class TestFlowExecutionRunRecording:
 class TestFlowExecutionOnBusyHardware:
     """A saved flow whose chip is already claimed is refused before anything is recorded."""
 
-    CREATE = "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run"
+    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
 
     @staticmethod
     def _hold(chip_id: str, resources: tuple[str, ...] = (), exclusive: bool = True) -> None:
@@ -687,8 +687,8 @@ def flow_service_on_tmp(tmp_path, monkeypatch):
     """Route /flows saves to a real flow service on a temporary flow tree."""
     from qdash.api.dependencies import get_flow_repository, get_flow_service
     from qdash.api.main import app
-    from qdash.api.services.flow_service.service import FlowService
-    from qdash.api.services.flow_service.source_store import FlowSourceStore
+    from qdash.api.services.flow.service import FlowService
+    from qdash.api.services.flow.source_store import FlowSourceStore
 
     deployment = _RecordingDeploymentClient()
     store = FlowSourceStore(tmp_path / "user_flows")

@@ -51,7 +51,7 @@ from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 PROJECT = "project-1"

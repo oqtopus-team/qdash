@@ -7,7 +7,7 @@ import ast
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.validation import (
+from qdash.api.services.flow.validation import (
     _has_flow_decorator,
     normalize_folder,
     validate_flow_code,

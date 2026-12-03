@@ -117,7 +117,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qdash.api.schemas.task_file import TaskInfo
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 

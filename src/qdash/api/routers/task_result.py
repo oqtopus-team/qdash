@@ -35,7 +35,7 @@ from qdash.api.schemas.task_result import (
 from qdash.api.services.calibration_run_launch import launch_run
 from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.catalog_task_run import resolve_catalog_task, validate_overrides
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity, RunKind

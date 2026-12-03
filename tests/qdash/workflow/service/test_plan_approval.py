@@ -311,7 +311,7 @@ def test_pipeline_flow_advertises_the_approved_plan_contract() -> None:
 
     from pydantic import create_model
 
-    from qdash.api.services.flow_service.service import approved_plan_contract
+    from qdash.api.services.flow.dispatch import approved_plan_contract
     from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT
 
     hints = typing.get_type_hints(pipeline_flow.calibration_pipeline, include_extras=True)

@@ -39,7 +39,7 @@ from qdash.dbmodel.chip import ChipDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import AgentSessionResponse
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 PROJECT = "project-1"

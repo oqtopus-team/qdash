@@ -39,6 +39,10 @@ from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from qdash.api.services.calibration_audit_records import (
+        AuditExecutionProjection,
+        AuditTaskProjection,
+    )
     from qdash.dbmodel.calibration_session import (
         CalibrationDecisionDocument,
         CalibrationExperimentPlan,
@@ -70,7 +74,7 @@ class SearchView:
     latest_requested_run: CalibrationLatestRequestedRun | None
 
 
-def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasuredValue | None:
+def _measured_value(task: AuditTaskProjection, parameter: str) -> CalibrationMeasuredValue | None:
     output = (task.get("output_parameters") or {}).get(parameter)
     if not isinstance(output, dict):
         return None
@@ -89,7 +93,7 @@ def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasured
 
 
 def _evidence_status(
-    tasks: list[dict[str, Any]], executions: list[dict[str, Any]]
+    tasks: list[AuditTaskProjection], executions: list[AuditExecutionProjection]
 ) -> EvidenceStatus:
     statuses = [str(task.get("status") or "") for task in tasks]
     if any(str(e.get("status")) in OPEN_EXECUTION_STATUSES for e in executions) or any(
@@ -107,8 +111,8 @@ def _evidence_status(
 
 def measure(
     run: CalibrationPipelineRunDocument | None,
-    executions: list[dict[str, Any]],
-    tasks: list[dict[str, Any]],
+    executions: list[AuditExecutionProjection],
+    tasks: list[AuditTaskProjection],
 ) -> CalibrationExperimentMeasurement:
     """What the evidence measured, from task results only."""
     ordered = sorted(tasks, key=lambda task: (utc(task.get("start_at")) or EPOCH, task["task_id"]))
@@ -161,7 +165,7 @@ def measure(
 def _parameter_checks(
     plan: CalibrationExperimentPlan,
     run: CalibrationPipelineRunDocument | None,
-    tasks: list[dict[str, Any]],
+    tasks: list[AuditTaskProjection],
 ) -> list[CalibrationParameterCheck]:
     """Each requested change against the run's exact request and the task's executed value."""
     calls = requested_task_calls(run.spec) if run is not None else []
@@ -192,7 +196,7 @@ def _parameter_checks(
             and change.parameter in (task.get("run_parameters") or {})
         ]
         if found:
-            executed = param_value(found[-1]["run_parameters"][change.parameter])
+            executed = param_value((found[-1].get("run_parameters") or {})[change.parameter])
         elif run is not None:
             missing.append("executed_value")
         consistent = None

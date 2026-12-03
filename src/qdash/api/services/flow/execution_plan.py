@@ -34,7 +34,7 @@ from typing import Any, TypeGuard
 from pydantic import ValidationError
 from typing_extensions import override
 
-from qdash.api.services.flow_service.target_defaults import (
+from qdash.api.services.flow.target_defaults import (
     _OVERRIDABLE_TARGETS,
     _call_name,
     _candidate,

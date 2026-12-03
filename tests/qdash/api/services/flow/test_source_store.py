@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from qdash.api.lib.errors import OperationFailedError
-from qdash.api.services.flow_service.source_store import FlowSourceStore
+from qdash.api.services.flow.source_store import FlowSourceStore
 
 
 def _assert_safe_failure(error: OperationFailedError, code: str, message: str) -> None:

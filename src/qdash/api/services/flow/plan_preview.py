@@ -16,7 +16,7 @@ from qdash.api.schemas.flow import (
     ExecutionPlanStep,
     FlowExecutionPlanResponse,
 )
-from qdash.api.services.flow_service.execution_plan import (
+from qdash.api.services.flow.execution_plan import (
     ONE_QUBIT_MODE_STEPS,
     TWO_QUBIT_MODE_STEPS,
     StaticPlan,

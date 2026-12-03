@@ -14,7 +14,7 @@ from qdash.api.schemas.calibration_pipeline import (
     RequestFieldError,
 )
 from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
-from qdash.api.services.flow_service.prefect_gateway import (
+from qdash.api.services.flow.prefect_gateway import (
     SystemDeployment,
     SystemDeploymentUnavailable,
 )

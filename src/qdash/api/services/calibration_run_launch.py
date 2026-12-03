@@ -9,7 +9,7 @@ records decisions and the requested spec.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import HTTPException, status
 
@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
     from qdash.api.services.calibration_session_service import CalibrationSessionService
     from qdash.datamodel.run import RunIdentity, RunKind
+
+# The validated request of one launch, as its ``validate`` callback returns it.
+TPrepared = TypeVar("TPrepared")
 
 
 async def launch_run(
@@ -34,9 +37,9 @@ async def launch_run(
     request: dict[str, Any],
     calibration_session_id: str | None,
     idempotency_key: str | None,
-    validate: Callable[[], Any],
-    dispatch: Callable[[Any, RunIdentity | None], Awaitable[ExecuteFlowResponse]],
-    preflight: Callable[[Any], None] | None = None,
+    validate: Callable[[], TPrepared],
+    dispatch: Callable[[TPrepared, RunIdentity | None], Awaitable[ExecuteFlowResponse]],
+    preflight: Callable[[TPrepared], None] | None = None,
     session_name: str | None = None,
 ) -> ExecuteFlowResponse:
     """Record and launch one run, returning the launch response with its run and session.

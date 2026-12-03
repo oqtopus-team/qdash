@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from qdash.api.schemas.flow import FlowTemplate, FlowTemplateWithCode
-from qdash.api.services.flow_service.templates import TemplateCatalog
+from qdash.api.services.flow.templates import TemplateCatalog
 
 if TYPE_CHECKING:
     from pathlib import Path

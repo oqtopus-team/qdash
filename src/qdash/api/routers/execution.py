@@ -49,7 +49,7 @@ from qdash.api.services.execution_service import (
     MAX_SIX_HOUR_ACTIVITY_DAYS,
     ExecutionService,
 )
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,

@@ -57,7 +57,7 @@ from qdash.api.services.chip import (
     ChipService,
 )
 from qdash.api.services.chip.initializer import ChipAlreadyExistsError
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.reanalysis import ReanalysisService
 from qdash.datamodel.note import NoteModel
 
 router = APIRouter()

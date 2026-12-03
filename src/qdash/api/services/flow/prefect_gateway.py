@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 from prefect.client.orchestration import get_client
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from uuid import UUID
 
 logger = logging.getLogger("uvicorn.app")
@@ -68,8 +68,8 @@ class PrefectGateway:
         self,
         *,
         deployment_id: UUID | str,
-        parameters: dict[str, Any],
-        context: dict[str, Any] | None = None,
+        parameters: Mapping[str, Any],
+        context: Mapping[str, Any] | None = None,
         idempotency_key: str | None = None,
     ) -> str:
         """Create a flow run from a deployment and return its Prefect run ID.
@@ -80,7 +80,7 @@ class PrefectGateway:
         instead of creating another, so a retried creation never starts a second run.
         """
         context_kwargs: dict[str, Any] = (
-            {"context": context} if context is not None and len(context) > 0 else {}
+            {"context": dict(context)} if context is not None and len(context) > 0 else {}
         )
         if idempotency_key is not None:
             context_kwargs["idempotency_key"] = idempotency_key
@@ -89,7 +89,7 @@ class PrefectGateway:
             async with self._client_factory() as client:
                 flow_run = await client.create_flow_run_from_deployment(
                     deployment_id=cast("UUID", deployment_id),
-                    parameters=parameters,
+                    parameters=dict(parameters),
                     **context_kwargs,
                 )
             return str(flow_run.id)

@@ -28,7 +28,7 @@ from qdash.api.schemas.provenance import (
     RecentChangesResponse,
     RecentExecutionsResponse,
 )
-from qdash.api.services.provenance_service import ProvenanceService
+from qdash.api.services.provenance import ProvenanceService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

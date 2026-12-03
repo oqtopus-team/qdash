@@ -661,7 +661,7 @@ class TestLaunchChecks:
         coordinator: _RecordingCoordinator,  # noqa: F811
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        from qdash.api.services.flow_service.execution import FlowDispatchError
+        from qdash.api.services.flow.execution import FlowDispatchError
 
         async def lost(**_: Any) -> Any:
             raise FlowDispatchError("connection reset after the request was sent")

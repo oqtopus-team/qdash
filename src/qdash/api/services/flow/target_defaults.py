@@ -43,7 +43,7 @@ def supported_target_modes(code: str, function_name: str) -> list[TargetMode]:
     ``_runs_pair_pipelines``). A source that writes ``execution_mode="manual"``
     on a step accepts no override. User code never executes.
     """
-    from qdash.api.services.flow_service.execution_plan import uses_manual_rounds
+    from qdash.api.services.flow.execution_plan import uses_manual_rounds
 
     try:
         tree = ast.parse(code)
@@ -212,7 +212,7 @@ def _is_coupling_call(node: ast.expr) -> bool:
 
 def _is_step_call(node: ast.expr) -> bool:
     """A direct constructor call of a built-in step."""
-    from qdash.api.services.flow_service.execution_plan import STEP_TYPES
+    from qdash.api.services.flow.execution_plan import STEP_TYPES
 
     return isinstance(node, ast.Call) and _call_name(node) in STEP_TYPES
 

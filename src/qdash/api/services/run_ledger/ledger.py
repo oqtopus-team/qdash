@@ -25,17 +25,17 @@ creating a flow run (``rejected``) is launched again, in the same session it was
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
-from qdash.api.services.agent_execution_links import utc
+from qdash.api.services.run_ledger.dispatch_state import DEFINITE_REFUSALS, dispatch_status
+from qdash.api.services.run_ledger.hashing import scoped_request_hash
+from qdash.api.services.run_ledger.types import RecordedPlan, RunDispatch, run_provenance
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationChildKind
 from qdash.datamodel.run import (
@@ -46,7 +46,7 @@ from qdash.datamodel.run import (
     RunKind,
     RunTrigger,
 )
-from qdash.dbmodel.run import RUN_DISPATCH_STALE_AFTER, RunDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.repository.calibration_run import (
     automatic_objective,
     automatic_session_id_for_key,
@@ -70,122 +70,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("uvicorn.app")
 
-# A launch reports back within seconds; one still dispatching after this may have died
-# between creating the flow run and recording it, so its outcome is unknown.
-DISPATCH_STALE_AFTER = RUN_DISPATCH_STALE_AFTER
-# Launch failures raised before any flow run exists: the hardware is busy (409) or the
-# worker has not registered the deployment (503).
-DEFINITE_REFUSALS = frozenset({status.HTTP_409_CONFLICT, status.HTTP_503_SERVICE_UNAVAILABLE})
+# The validated request of one launch, as its ``validate`` callback returns it.
+TPrepared = TypeVar("TPrepared")
 
 
-@dataclass(frozen=True)
-class RunDispatch:
-    """What a run launch returned: the stored response, the run, and its session if any."""
-
-    response: dict[str, Any]
-    run_id: str
-    replayed: bool
-    calibration_session_id: str | None = None
-
-
-# Earlier name, kept for callers that still use it.
-PipelineDispatch = RunDispatch
-
-
-def run_request_hash(kind: RunKind, chip_id: str, request: dict[str, Any]) -> str:
-    """Hash of what a retry of a workflow or task run must repeat to reuse its key."""
-    payload = json.dumps(
-        {"run_kind": kind.value, "chip_id": chip_id, "request": request},
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def pipeline_request_hash(
-    chip_id: str,
-    spec: dict[str, Any],
-    backend_name: str | None,
-    decision_id: str | None = None,
-) -> str:
-    """Hash of what a retry must repeat to reuse a pipeline run's idempotency key.
-
-    ``decision_id`` enters the hash only when given, so a request without one hashes as it
-    always did.
-    """
-    fields: dict[str, Any] = {"chip_id": chip_id, "spec": spec, "backend_name": backend_name}
-    if decision_id is not None:
-        fields["decision_id"] = decision_id
-    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def _run_name(run_name: str | Callable[[Any], str], validated: Any) -> str:
+def _run_name(run_name: str | Callable[[TPrepared], str], validated: TPrepared) -> str:
     """The run's display name, derived from the validated request when given as a function."""
     return run_name if isinstance(run_name, str) else run_name(validated)
-
-
-@dataclass(frozen=True)
-class RecordedPlan:
-    """The stored plan a run carries out, recorded on the run for its audit."""
-
-    plan_id: str
-    review_digest: str
-    review: dict[str, Any]
-
-
-def plan_request_hash(
-    plan_id: str,
-    expected_review_digest: str,
-    chip_id: str,
-    backend_name: str | None,
-    decision_id: str | None = None,
-) -> str:
-    """Hash of what a retry of a stored plan's run must repeat to reuse its idempotency key.
-
-    It is derived from the request alone, never from the stored plan, so a retry of a run
-    already dispatched is answered after the plan expired or was deleted. The ``request``
-    namespace keeps it apart from every spec request's hash.
-    """
-    fields: dict[str, Any] = {
-        "request": "calibration_pipeline_plan_execute/v1",
-        "plan_id": plan_id,
-        "expected_review_digest": expected_review_digest,
-        "chip_id": chip_id,
-        "backend_name": backend_name,
-    }
-    if decision_id is not None:
-        fields["decision_id"] = decision_id
-    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def scoped_request_hash(request_hash: str, calibration_session_id: str | None) -> str:
-    """The hash a run recorded with a scope stores: the request and the session it named.
-
-    A request that names no session hashes as the request alone, so its retry matches the
-    automatic session the first attempt was given, or none for a run recorded without one. A
-    request that names one also hashes that session, so the same key with another session, or
-    without one, is a different request.
-    """
-    if calibration_session_id is None:
-        return request_hash
-    return hashlib.sha256(
-        f"{request_hash}\x1fcalibration_session:{calibration_session_id}".encode()
-    ).hexdigest()
-
-
-def _stale(doc: RunDocument) -> bool:
-    updated = utc(doc.updated_at)
-    return updated is not None and now() - updated > DISPATCH_STALE_AFTER
-
-
-def dispatch_status(doc: RunDocument) -> RunDispatchStatus:
-    """The run's dispatch state as a read sees it: a stale ``dispatching`` is ``unknown``."""
-    if doc.status == RunDispatchStatus.DISPATCHING and _stale(doc):
-        return RunDispatchStatus.UNKNOWN
-    return doc.status
 
 
 @dataclass(frozen=True)
@@ -208,21 +99,21 @@ class RunLedger:
         username: str,
         chip_id: str,
         kind: RunKind,
-        run_name: str | Callable[[Any], str],
+        run_name: str | Callable[[TPrepared], str],
         request_hash: str,
         calibration_session_id: str | None,
         idempotency_key: str | None,
-        validate: Callable[[], Any],
-        dispatch: Callable[[Any, RunIdentity], Awaitable[ExecuteFlowResponse]],
-        response: Callable[[Any, ExecuteFlowResponse], dict[str, Any]],
-        recorded_spec: Callable[[Any], dict[str, Any] | None] | None = None,
+        validate: Callable[[], TPrepared],
+        dispatch: Callable[[TPrepared, RunIdentity], Awaitable[ExecuteFlowResponse]],
+        response: Callable[[TPrepared, ExecuteFlowResponse], dict[str, Any]],
+        recorded_spec: Callable[[TPrepared], dict[str, Any] | None] | None = None,
         backend_name: str | None = None,
         reported_origin: ReportedLaunchOrigin | None = None,
         decision_id: str | None = None,
-        preflight: Callable[[Any], None] | None = None,
-        async_preflight: Callable[[Any], Awaitable[None]] | None = None,
+        preflight: Callable[[TPrepared], None] | None = None,
+        async_preflight: Callable[[TPrepared], Awaitable[None]] | None = None,
         session_name: str | None = None,
-        recorded_plan: Callable[[Any], RecordedPlan | None] | None = None,
+        recorded_plan: Callable[[TPrepared], RecordedPlan | None] | None = None,
     ) -> RunDispatch:
         """Launch one run at most once per idempotency key.
 
@@ -338,10 +229,10 @@ class RunLedger:
 
     @staticmethod
     async def _validated(
-        validate: Callable[[], Any],
-        preflight: Callable[[Any], None] | None,
-        async_preflight: Callable[[Any], Awaitable[None]] | None,
-    ) -> Any:
+        validate: Callable[[], TPrepared],
+        preflight: Callable[[TPrepared], None] | None,
+        async_preflight: Callable[[TPrepared], Awaitable[None]] | None,
+    ) -> TPrepared:
         """The validated request, refused when one of its preflight checks fails."""
         validated = validate()
         if preflight is not None:
@@ -507,7 +398,7 @@ class RunLedger:
         project_id: str,
         calibration_session_id: str | None,
         decision_id: str | None,
-        validated: Any,
+        validated: object,
         *,
         session: CalibrationSessionDocument | None = None,
     ) -> None:
@@ -544,14 +435,14 @@ class RunLedger:
         chip_id: str,
         kind: RunKind,
         run_name: str,
-        validated: Any,
-        dispatch: Callable[[Any, RunIdentity], Awaitable[ExecuteFlowResponse]],
-        response: Callable[[Any, ExecuteFlowResponse], dict[str, Any]],
-        recorded_spec: Callable[[Any], dict[str, Any] | None] | None,
+        validated: TPrepared,
+        dispatch: Callable[[TPrepared, RunIdentity], Awaitable[ExecuteFlowResponse]],
+        response: Callable[[TPrepared, ExecuteFlowResponse], dict[str, Any]],
+        recorded_spec: Callable[[TPrepared], dict[str, Any] | None] | None,
         backend_name: str | None,
         reported_origin: ReportedLaunchOrigin | None,
         decision_id: str | None,
-        recorded_plan: Callable[[Any], RecordedPlan | None] | None = None,
+        recorded_plan: Callable[[TPrepared], RecordedPlan | None] | None = None,
     ) -> RunDispatch:
         """Record, admit, launch, and settle one attempt of a new or refused run."""
         run_id = existing.run_id if existing is not None else f"cpr-{uuid4()}"
@@ -721,15 +612,7 @@ class RunLedger:
         token = str(uuid4())
         timestamp = now()
         admission = RunAdmission.PENDING if reservation_id is not None else RunAdmission.ADMITTED
-        provenance: dict[str, Any] = (
-            {
-                "plan_id": plan.plan_id,
-                "review_digest": plan.review_digest,
-                "approved_plan": plan.review,
-            }
-            if plan is not None
-            else {}
-        )
+        provenance = run_provenance(plan)
         if existing is None:
             doc = RunDocument(
                 run_id=run_id,
