@@ -211,7 +211,7 @@ class CheckQubitSpectroscopy(QubexTask):
                         f"Estimated f12 frequency for qid={qid}: "
                         f"{freq_result.f12.frequency:.6f} GHz"
                     )
-                    # Calculate anharmonicity: α = f12 - f01
+                    # The second peak is the two-photon f02/2 line: α = 2 * (f02/2 - f01)
                     estimated_anharmonicity = freq_result.anharmonicity
                     if estimated_anharmonicity is not None:
                         run_logger(logger).info(
