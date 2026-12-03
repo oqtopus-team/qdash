@@ -94,7 +94,7 @@ def test_workers_never_read_the_override():
     """Workers keep their scheduled subset: borrowing never consults the run context."""
     import inspect
 
-    from qdash.workflow.service._internal import session
+    from qdash.workflow.service._internal.runtime import runtime as session
 
     assert "read_target_override" not in inspect.getsource(session)
 

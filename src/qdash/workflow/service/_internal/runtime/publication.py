@@ -1,4 +1,4 @@
-"""Publish a finished calibration Execution: backend params sync and GitHub push.
+"""Publish a finished calibration Execution: chip history, note export, params sync and GitHub push.
 
 An owner runtime publishes its Execution once it completes. Parallel strategies run
 isolated child sessions whose in-memory calib_data never reaches the owner, so the
@@ -8,7 +8,9 @@ backend params YAML files, and pushes only the files this execution touched.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine.params_updater import get_params_updater
@@ -232,3 +234,60 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
             target_data.get(qid, {}).pop(stale_name, None)
     except Exception as exc:
         logger.warning("Failed to merge task result calib_data before push: %s", exc)
+
+
+def update_chip_history(*, username: str, chip_id: str, project_id: str, logger: Any) -> None:
+    """Record a chip history entry for the calibrated chip; failures are only logged."""
+    try:
+        from qdash.repository import (
+            MongoChipHistoryRepository,
+            MongoChipRepository,
+        )
+
+        chip = MongoChipRepository().find_by_id(project_id=project_id, chip_id=chip_id)
+        if chip is not None:
+            MongoChipHistoryRepository().create_history(
+                username=username,
+                chip_id=chip_id,
+                project_id=project_id,
+            )
+        else:
+            logger.warning(
+                "Chip '%s' not found in project '%s', skipping history update",
+                chip_id,
+                project_id,
+            )
+    except Exception as e:
+        logger.warning("Failed to update chip history: %s", e)
+
+
+def export_calibration_note(
+    service: ExecutionService,
+    *,
+    task_id: str,
+    username: str,
+    execution_id: str | None,
+    chip_id: str,
+    logger: Any,
+) -> None:
+    """Export the calibration note of ``task_id`` to a JSON file in the Execution's data."""
+    calib_data_path = service.calib_data_path
+    try:
+        from qdash.repository import MongoCalibrationNoteRepository
+
+        latest_note = MongoCalibrationNoteRepository().find_one(
+            username=username,
+            task_id=task_id,
+            execution_id=execution_id,
+            chip_id=chip_id,
+        )
+
+        if latest_note:
+            note_path = Path(f"{calib_data_path}/calib_note/{task_id}.json")
+            note_path.parent.mkdir(parents=True, exist_ok=True)
+            note_path.write_text(json.dumps(latest_note.note, indent=2, ensure_ascii=False))
+            logger.info("Exported calibration note to %s", note_path)
+        else:
+            logger.warning("No calibration note found for task_id=%s", task_id)
+    except Exception:
+        logger.exception("Failed to export calibration note")

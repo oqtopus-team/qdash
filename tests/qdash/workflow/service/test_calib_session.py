@@ -387,11 +387,11 @@ def mock_user_repo():
 def mock_flow_session_deps(monkeypatch):
     """Fixture to mock ExecutionRuntime dependencies."""
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.CalibOrchestrator",
+        "qdash.workflow.service._internal.runtime.runtime.CalibOrchestrator",
         MockCalibOrchestrator,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.GitHubIntegration",
+        "qdash.workflow.service._internal.runtime.runtime.GitHubIntegration",
         MockGitHubIntegration,
     )
     monkeypatch.setattr(
@@ -674,10 +674,10 @@ class TestCalibSessionInitialization:
         """The orchestrator's pull callback reports skipped pulls in the Prefect run log."""
         run_logger = MagicMock()
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_run_logger", lambda: run_logger
+            "qdash.workflow.service._internal.runtime.runtime.get_run_logger", lambda: run_logger
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.GitHubIntegration.check_credentials",
+            "qdash.workflow.service._internal.runtime.runtime.GitHubIntegration.check_credentials",
             staticmethod(lambda: has_credentials),
         )
         session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
@@ -1226,7 +1226,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     # Only the first claim adopts the API reservation; later steps mint their own IDs.
     claims = MagicMock(side_effect=["exec-reserved", *[None] * 9])
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.read_flow_run_id_from_context",
+        "qdash.workflow.service._internal.runtime.runtime.read_flow_run_id_from_context",
         lambda: "flow-1",
     )
     monkeypatch.setattr(
@@ -1254,7 +1254,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
                 setattr(self._execution_service, method, close)
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.CalibOrchestrator", RecordingOrchestrator
+        "qdash.workflow.service._internal.runtime.runtime.CalibOrchestrator", RecordingOrchestrator
     )
 
     class RecordingTransformExecution:
@@ -1311,7 +1311,8 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
             return self._close("cancelled")
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.ExecutionService", RecordingTransformExecution
+        "qdash.workflow.service._internal.runtime.execution_config.ExecutionService",
+        RecordingTransformExecution,
     )
     runtime_mocks = {
         method: MagicMock()

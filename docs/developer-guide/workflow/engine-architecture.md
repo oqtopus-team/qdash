@@ -109,7 +109,10 @@ Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 ## Source and Tests
 
 Runtime code lives under `src/qdash/workflow/engine/`; session policy is under
-`src/qdash/workflow/service/_internal/`. Tests mirror these boundaries under
+`src/qdash/workflow/service/_internal/`. `ExecutionRuntime` and its Execution lifecycle are in
+`_internal/runtime/runtime.py`, pipeline orchestration is in `_internal/runtime/pipeline.py`, and
+reservation, topology, task finalization, and publication are in sibling modules of
+`_internal/runtime/`. Tests mirror these boundaries under
 `tests/qdash/workflow/`. Run `task test-workflow` and, for shared persistence or HTTP changes,
 the corresponding repository or API tests. Scheduling is covered by the
 [1-qubit](../architecture/one-qubit-scheduler.md) and [CR](../architecture/cr-scheduler.md) guides.

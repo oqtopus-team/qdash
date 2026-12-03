@@ -392,7 +392,8 @@ def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
 
 # ------------------------------------------------------------- ExecutionRuntime
 
-SESSION = "qdash.workflow.service._internal.session"
+SESSION = "qdash.workflow.service._internal.runtime.runtime"
+PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 
@@ -452,6 +453,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
         monkeypatch, "qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP), lock_repo
     )
     monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
         session.run_pipeline(QubitTargets(["0"]), [])
