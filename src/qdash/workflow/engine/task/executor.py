@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
 
 _MAX_STACK_TRACE_LENGTH = 10000
 _TRUNCATED_STACK_TRACE_LENGTH = 9950
@@ -134,7 +134,7 @@ class TaskExecutor:
         backend: "BaseBackend",
         qid: str,
     ) -> dict[str, Any]:
-        """Execute a task without ExecutionService (for testing)."""
+        """Execute a task without ExecutionRecord (for testing)."""
         _, result = self.execute(task=task, backend=backend, qid=qid)
         return {
             "task_name": result.task_name,
@@ -151,11 +151,11 @@ class TaskExecutor:
         task: TaskProtocol,
         backend: "BaseBackend",
         qid: str,
-        execution_service: "ExecutionService | None" = None,
-    ) -> tuple["ExecutionService | None", TaskExecutionResult]:
+        execution_record: "ExecutionRecord | None" = None,
+    ) -> tuple["ExecutionRecord | None", TaskExecutionResult]:
         """Execute a task with full lifecycle management.
 
-        This is the single entry point for task execution. When execution_service
+        This is the single entry point for task execution. When execution_record
         is None, history recording, execution updates, backend saves, and MUX
         distribution are skipped (useful for testing).
 
@@ -167,13 +167,13 @@ class TaskExecutor:
             The backend to use
         qid : str
             The qubit ID
-        execution_service : ExecutionService | None
-            The execution service (None for test-only mode)
+        execution_record : ExecutionRecord | None
+            The execution record (None for test-only mode)
 
         Returns
         -------
-        tuple[ExecutionService | None, TaskExecutionResult]
-            Updated execution service and task execution result
+        tuple[ExecutionRecord | None, TaskExecutionResult]
+            Updated execution record and task execution result
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
@@ -186,22 +186,22 @@ class TaskExecutor:
 
         try:
             self._start_task(task_name, task_type, qid)
-            self._require_mux_mapping(task, execution_service)
+            self._require_mux_mapping(task, execution_record)
 
             # Apply snapshot overrides before preprocess so a complete snapshot
             # suppresses the database reload, then record the task start.
             self._input_resolver.apply_snapshot_if_configured(task, qid)
-            if execution_service is not None:
-                self._record_task_start(task, qid, execution_service)
-                execution_service = self._update_execution(execution_service)
+            if execution_record is not None:
+                self._record_task_start(task, qid, execution_record)
+                execution_record = self._update_execution(execution_record)
 
             preprocess_result = self._run_preprocess(task, backend, qid)
             if preprocess_result:
                 self.state_manager.put_input_parameters(
                     task_name, preprocess_result.input_parameters, task_type, qid
                 )
-                if execution_service is not None:
-                    execution_service = self._update_execution(execution_service)
+                if execution_record is not None:
+                    execution_record = self._update_execution(execution_record)
 
             # Re-apply only explicit input overrides (not the full snapshot).
             # Preprocess may have resolved database values or computed new ones
@@ -219,15 +219,15 @@ class TaskExecutor:
             initial_run_parameters = self._input_resolver.resolve_and_record_run_parameters(
                 task, backend, qid
             )
-            if execution_service is not None:
-                self._record_task_history(task_name, task_type, qid, execution_service)
-                execution_service = self._update_execution(execution_service)
+            if execution_record is not None:
+                self._record_task_history(task_name, task_type, qid, execution_record)
+                execution_record = self._update_execution(execution_record)
 
             # Synchronize the final effective inputs only after user overrides
             # have been applied and validated.
             task.prepare_run(backend, qid)
 
-            with self._progress_context(backend, task, [qid], execution_service):
+            with self._progress_context(backend, task, [qid], execution_record):
                 try:
                     run_result = self._run_task(task, backend, qid)
                 finally:
@@ -241,7 +241,7 @@ class TaskExecutor:
 
             if run_result is None:
                 self._mark_completed(result, "No run result", "Completed without run result")
-                return execution_service, result
+                return execution_record, result
 
             # Save raw Qubex results before task-specific postprocessing.
             raw_data = self._extract_raw_data(task, run_result)
@@ -250,14 +250,14 @@ class TaskExecutor:
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
             if postprocess_result:
                 result.output_parameters = self._apply_postprocess_and_distribute(
-                    task, backend, run_result, postprocess_result, qid, execution_service
+                    task, backend, run_result, postprocess_result, qid, execution_record
                 )
 
             self.state_manager.update_task_status_to_completed(
                 task_name, f"{task_name} is completed", task_type, qid
             )
-            if execution_service is not None:
-                execution_service = self._update_execution(execution_service)
+            if execution_record is not None:
+                execution_record = self._update_execution(execution_record)
             result.success = True
             result.message = "Completed"
 
@@ -271,21 +271,21 @@ class TaskExecutor:
 
         finally:
             self.state_manager.end_task(task_name, task_type, qid)
-            if execution_service is not None:
-                self._record_task_history(task_name, task_type, qid, execution_service)
-                execution_service = self._finalize_execution(execution_service)
+            if execution_record is not None:
+                self._record_task_history(task_name, task_type, qid, execution_record)
+                execution_record = self._finalize_execution(execution_record)
 
         result.calib_data_delta = self.state_manager.calib_data
 
-        return execution_service, result
+        return execution_record, result
 
     def execute_batch(
         self,
         task: TaskProtocol,
         backend: "BaseBackend",
         qids: list[str],
-        execution_service: "ExecutionService | None" = None,
-    ) -> tuple["ExecutionService | None", dict[str, TaskExecutionResult]]:
+        execution_record: "ExecutionRecord | None" = None,
+    ) -> tuple["ExecutionRecord | None", dict[str, TaskExecutionResult]]:
         """Execute a task once with batch_run, then postprocess each qid.
 
         This path is for hardware-aware batch experiments where splitting the qids into
@@ -313,7 +313,7 @@ class TaskExecutor:
 
             # Reject the whole batch before any hardware work so every qid is
             # recorded as failed once and nothing is saved.
-            self._require_mux_mapping(task, execution_service)
+            self._require_mux_mapping(task, execution_record)
 
             # Batch execution has no preprocess or input overrides, so run
             # parameters resolve against the snapshot or initial inputs and the
@@ -321,13 +321,13 @@ class TaskExecutor:
             for qid in qids:
                 self._input_resolver.apply_snapshot_if_configured(task, qid)
                 self._input_resolver.resolve_and_record_run_parameters(task, backend, qid)
-                if execution_service is not None:
-                    self._record_task_start(task, qid, execution_service)
+                if execution_record is not None:
+                    self._record_task_start(task, qid, execution_record)
 
-            if execution_service is not None:
-                execution_service = self._update_execution(execution_service)
+            if execution_record is not None:
+                execution_record = self._update_execution(execution_record)
 
-            with self._progress_context(backend, task, qids, execution_service):
+            with self._progress_context(backend, task, qids, execution_record):
                 run_result = task.batch_run(backend, qids)
             for qid, result in results.items():
                 r2_value = (
@@ -339,7 +339,7 @@ class TaskExecutor:
             if run_result is None:
                 for result in results.values():
                     self._mark_completed(result, "No run result", "Completed without run result")
-                return execution_service, results
+                return execution_record, results
 
             raw_data_by_qid = self._extract_batch_raw_data(task, backend, run_result, qids)
             for qid in qids:
@@ -349,14 +349,14 @@ class TaskExecutor:
                 try:
                     postprocess_result = self._run_postprocess(task, backend, run_result, qid)
                     result.output_parameters = self._apply_postprocess_result(
-                        task, backend, run_result, postprocess_result, qid, execution_service
+                        task, backend, run_result, postprocess_result, qid, execution_record
                     )
                     self._mark_completed(result, f"{task_name} is completed", "Completed")
                 except (R2ValidationError, FidelityValidationError, ValueError) as e:
                     self._record_failure(result, e)
 
-            if execution_service is not None:
-                execution_service = self._update_execution(execution_service)
+            if execution_record is not None:
+                execution_record = self._update_execution(execution_record)
 
         except Exception as e:
             for result in results.values():
@@ -369,15 +369,15 @@ class TaskExecutor:
         finally:
             for qid in started_qids:
                 self.state_manager.end_task(task_name, task_type, qid)
-                if execution_service is not None:
-                    self._record_task_history(task_name, task_type, qid, execution_service)
-            if execution_service is not None:
-                execution_service = self._finalize_execution(execution_service)
+                if execution_record is not None:
+                    self._record_task_history(task_name, task_type, qid, execution_record)
+            if execution_record is not None:
+                execution_record = self._finalize_execution(execution_record)
 
         for result in results.values():
             result.calib_data_delta = self.state_manager.calib_data
 
-        return execution_service, results
+        return execution_record, results
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
@@ -385,14 +385,14 @@ class TaskExecutor:
         self.state_manager.start_task(task_name, task_type, qid)
 
     def _require_mux_mapping(
-        self, task: TaskProtocol, execution_service: "ExecutionService | None"
+        self, task: TaskProtocol, execution_record: "ExecutionRecord | None"
     ) -> None:
         """Reject a MUX-level task before hardware work when no mapping is pinned.
 
         A MUX-level task fans its result out after it runs, which needs the
         execution's pinned mapping.
         """
-        if execution_service is not None and getattr(task, "is_mux_level", False):
+        if execution_record is not None and getattr(task, "is_mux_level", False):
             self._mux_distributor.require_mapping(task.get_name())
 
     def _run_preprocess(
@@ -436,10 +436,10 @@ class TaskExecutor:
         backend: BackendProtocol,
         task: TaskProtocol,
         qids: list[str],
-        execution_service: "ExecutionService | None",
+        execution_record: "ExecutionRecord | None",
     ) -> AbstractContextManager[None]:
         """Capture backend progress for the active persisted task results."""
-        if execution_service is None:
+        if execution_record is None:
             return nullcontext()
 
         def create_reporter() -> ProgressReporter:
@@ -453,7 +453,7 @@ class TaskExecutor:
                 for task_model in task_models:
                     task_model.note = {**task_model.note, "progress": progress_data}
                     self.history_recorder.update_progress(
-                        project_id=execution_service.project_id,
+                        project_id=execution_record.project_id,
                         task_id=task_model.task_id,
                         progress=progress,
                     )
@@ -578,7 +578,7 @@ class TaskExecutor:
         self,
         task: TaskProtocol,
         qid: str,
-        execution_service: "ExecutionService",
+        execution_record: "ExecutionRecord",
     ) -> None:
         """Record the RUNNING task in history.
 
@@ -586,10 +586,10 @@ class TaskExecutor:
         list includes this task while it is still running.
         """
         executed_task = self.state_manager.get_task(task.get_name(), task.get_task_type(), qid)
-        self.history_recorder.record_task_result(executed_task, execution_service.to_datamodel())
+        self.history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
         if self._source_task_id is not None and self._source_task_id != "":
             self.history_recorder.set_source_task_id(
-                project_id=execution_service.project_id,
+                project_id=execution_record.project_id,
                 task_id=executed_task.task_id,
                 source_task_id=self._source_task_id,
             )
@@ -599,22 +599,22 @@ class TaskExecutor:
         task_name: str,
         task_type: str,
         qid: str,
-        execution_service: "ExecutionService",
+        execution_record: "ExecutionRecord",
     ) -> None:
         """Record the task's current state in history."""
         self.history_recorder.record_task_result(
             self.state_manager.get_task(task_name, task_type, qid),
-            execution_service.to_datamodel(),
+            execution_record.to_datamodel(),
         )
 
-    def _finalize_execution(self, execution_service: "ExecutionService") -> "ExecutionService":
+    def _finalize_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
         """Snapshot chip history and merge the final calibration data."""
         self.history_recorder.create_chip_history_snapshot(
             self.username,
-            chip_id=execution_service.chip_id,
-            project_id=execution_service.project_id,
+            chip_id=execution_record.chip_id,
+            project_id=execution_record.project_id,
         )
-        return self._update_execution(execution_service)
+        return self._update_execution(execution_record)
 
     def _record_r2_metric(
         self, task_name: str, task_type: str, qid: str, r2_value: float | None
@@ -632,7 +632,7 @@ class TaskExecutor:
         run_result: RunResult,
         postprocess_result: PostProcessResult,
         qid: str,
-        execution_service: "ExecutionService | None",
+        execution_record: "ExecutionRecord | None",
     ) -> dict[str, Any]:
         """Validate, persist and save one qid's postprocess result.
 
@@ -689,8 +689,8 @@ class TaskExecutor:
         if validation_error is not None and validation_error != "":
             if postprocess_result.output_parameters:
                 self.state_manager.clear_output_parameters(task_name, task_type, qid)
-            if execution_service is not None:
-                self._backend_saver.save(task, execution_service, qid, backend, False)
+            if execution_record is not None:
+                self._backend_saver.save(task, execution_record, qid, backend, False)
             raise PostprocessValidationError(validation_error)
 
         # A failed or missing R² rolls back the stored outputs before the backend save.
@@ -699,8 +699,8 @@ class TaskExecutor:
             self.state_manager.clear_output_parameters(task_name, task_type, qid)
 
         # Backend save (production only, always runs even on R² failure)
-        if execution_service is not None:
-            self._backend_saver.save(task, execution_service, qid, backend, backend_success)
+        if execution_record is not None:
+            self._backend_saver.save(task, execution_record, qid, backend, backend_success)
 
         # Raise after save so calibration note is updated
         if r2_error_msg is not None:
@@ -760,7 +760,7 @@ class TaskExecutor:
         run_result: RunResult,
         postprocess_result: PostProcessResult,
         qid: str,
-        execution_service: "ExecutionService | None",
+        execution_record: "ExecutionRecord | None",
     ) -> dict[str, Any]:
         """Apply the representative qid's result, then fan a MUX-level result out.
 
@@ -773,17 +773,17 @@ class TaskExecutor:
         representative_error: PostprocessValidationError | None = None
         try:
             output_parameters = self._apply_postprocess_result(
-                task, backend, run_result, postprocess_result, qid, execution_service
+                task, backend, run_result, postprocess_result, qid, execution_record
             )
         except PostprocessValidationError as e:
-            if execution_service is None or not is_mux:
+            if execution_record is None or not is_mux:
                 raise
             representative_error = e
 
-        if execution_service is not None and is_mux:
+        if execution_record is not None and is_mux:
             task_name = task.get_name()
             logger.debug("Starting MUX distribution for task=%s, qid=%s", task_name, qid)
-            self._mux_distributor.distribute(task, backend, execution_service, run_result, qid)
+            self._mux_distributor.distribute(task, backend, execution_record, run_result, qid)
             logger.debug("Finished MUX distribution for task=%s, qid=%s", task_name, qid)
 
         if representative_error is not None:
@@ -791,8 +791,8 @@ class TaskExecutor:
             raise representative_error
         return output_parameters
 
-    def _update_execution(self, execution_service: "ExecutionService") -> "ExecutionService":
-        """Update execution service with current calibration data."""
-        return execution_service.merge_calib_data(
+    def _update_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
+        """Update the execution record with current calibration data."""
+        return execution_record.merge_calib_data(
             calib_data=self.state_manager.calib_data,
         )

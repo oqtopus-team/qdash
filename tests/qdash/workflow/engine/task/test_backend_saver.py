@@ -9,7 +9,7 @@ from qdash.datamodel.task import (
 from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.types import TaskProtocol
 
 
@@ -21,8 +21,8 @@ def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
     state_manager = MagicMock()
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(
             chip_id="chip-1",
             project_id="proj-1",
@@ -48,7 +48,7 @@ def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
         repo_cls.return_value.get_calibration_data_for_update.return_value = {
             "readout_frequency": {"value": 5.987, "unit": "GHz"}
         }
-        saver.save_mux_qid(task, execution_service, "1", backend)
+        saver.save_mux_qid(task, execution_record, "1", backend)
 
     repo_cls.return_value.update_calib_data.assert_called_once_with(
         username="alice",
@@ -71,8 +71,8 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
     state_manager = MagicMock()
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(
             execution_id="exec-1",
             chip_id="chip-1",
@@ -105,7 +105,7 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
             return_value=updater,
         ),
     ):
-        saver.save(task, execution_service, "1", backend, success=True)
+        saver.save(task, execution_record, "1", backend, success=True)
 
     backend.update_note.assert_called_once()
     qubit_repo_cls.return_value.update_calib_data.assert_not_called()
@@ -122,8 +122,8 @@ def test_save_mux_qid_marks_outputs_when_persistence_is_disabled() -> None:
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(chip_id="chip-1", project_id="proj-1"),
     )
     task = MagicMock()
@@ -140,7 +140,7 @@ def test_save_mux_qid_marks_outputs_when_persistence_is_disabled() -> None:
     )
 
     with patch("qdash.repository.MongoQubitCalibrationRepository") as repo_cls:
-        saver.save_mux_qid(task, execution_service, "1", backend)
+        saver.save_mux_qid(task, execution_record, "1", backend)
 
     repo_cls.return_value.update_calib_data.assert_not_called()
     backend.update.assert_not_called()
@@ -155,8 +155,8 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(
             execution_id="exec-1",
             chip_id="chip-1",
@@ -187,7 +187,7 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
         qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {
             "drive_amplitude": {"value": 0.08, "unit": "a.u."}
         }
-        saver.save(task, execution_service, "1", backend, success=True)
+        saver.save(task, execution_record, "1", backend, success=True)
 
     qubit_repo_cls.return_value.update_calib_data.assert_called_once_with(
         username="alice",
@@ -206,8 +206,8 @@ def test_save_calibration_records_previous_database_value_for_coupling() -> None
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
     )
     task = MagicMock()
@@ -227,7 +227,7 @@ def test_save_calibration_records_previous_database_value_for_coupling() -> None
         coupling_repo_cls.return_value.get_calibration_data_for_update.return_value = {
             "coupling_strength": {"value": 0.02, "unit": "GHz"}
         }
-        saver.save(task, execution_service, "0-1", backend, success=True)
+        saver.save(task, execution_record, "0-1", backend, success=True)
 
     assert task_model.output_parameters["coupling_strength"]["previous_database_value"] == 0.02
     coupling_repo_cls.return_value.get_calibration_data_for_update.assert_called_once_with(
@@ -291,8 +291,8 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
     )
     backend = MagicMock()
@@ -314,7 +314,7 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
         }
         saver.save(
             cast("TaskProtocol", FrequencyTask()),
-            execution_service,
+            execution_record,
             "1",
             backend,
             success=True,
@@ -352,8 +352,8 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
     state_manager = MagicMock()
     task_model = SimpleNamespace(output_parameters=output_parameters)
     state_manager.get_task.return_value = task_model
-    execution_service = cast(
-        "ExecutionService",
+    execution_record = cast(
+        "ExecutionRecord",
         SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
     )
     task = MagicMock()
@@ -383,7 +383,7 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
         ),
     ):
         qubit_repo_cls.return_value.get_qubit_data.return_value = {}
-        saver.save(task, execution_service, "1", backend, success=True)
+        saver.save(task, execution_record, "1", backend, success=True)
 
     backend.update_note.assert_not_called()
     qubit_repo_cls.return_value.update_calib_data.assert_called_once()

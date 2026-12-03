@@ -7,8 +7,8 @@ import pytest
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.execution.service import ExecutionService
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.runner import ExecutionRunner
 
 
 @pytest.mark.parametrize("skip_execution", [False, True])
@@ -25,7 +25,7 @@ def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution
         skip_execution=skip_execution,
     )
     repo = InMemoryExecutionRepository()
-    service = ExecutionService.create(
+    record = ExecutionRecord.create(
         username=config.username,
         chip_id=config.chip_id,
         execution_id=config.execution_id,
@@ -33,13 +33,13 @@ def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution
         project_id=config.project_id,
         repository=repo,
     )
-    service.save().start()
-    orchestrator = CalibOrchestrator(config)
-    monkeypatch.setattr(orchestrator, "_create_directories", MagicMock())
-    monkeypatch.setattr(orchestrator, "_create_history_recorder", lambda: None)
-    monkeypatch.setattr("qdash.workflow.engine.orchestrator.get_run_logger", MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.orchestrator.TaskContext", MagicMock())
-    monkeypatch.setattr(ExecutionService, "create", lambda **kwargs: service)
+    record.save().start()
+    runner = ExecutionRunner(config)
+    monkeypatch.setattr(runner, "_create_directories", MagicMock())
+    monkeypatch.setattr(runner, "_create_history_recorder", lambda: None)
+    monkeypatch.setattr("qdash.workflow.engine.runner.get_run_logger", MagicMock())
+    monkeypatch.setattr("qdash.workflow.engine.runner.TaskContext", MagicMock())
+    monkeypatch.setattr(ExecutionRecord, "create", lambda **kwargs: record)
     error = ConnectionError("Instrument connection failed")
     backend = MagicMock()
     factory = MagicMock(return_value=backend)
@@ -47,13 +47,13 @@ def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution
         backend.connect.side_effect = error
     else:
         factory.side_effect = error
-    monkeypatch.setattr(orchestrator, "_create_backend", factory)
+    monkeypatch.setattr(runner, "_create_backend", factory)
 
     with pytest.raises(ConnectionError) as caught:
-        orchestrator.initialize()
+        runner.initialize()
 
     assert caught.value is error
-    assert not orchestrator.is_initialized
+    assert not runner.is_initialized
     if failure_stage == "connect":
         backend.disconnect.assert_called_once_with()
     saved = repo.find_by_id(config.execution_id)
@@ -67,8 +67,8 @@ def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution
         assert "Traceback (most recent call last)" in saved.message
         assert "ConnectionError: Instrument connection failed" in saved.message
         # A later cleanup without a reason must retain the diagnostic.
-        service.reload().fail()
-        assert service.reload().message == saved.message
+        record.reload().fail()
+        assert record.reload().message == saved.message
 
 
 def test_delegating_session_keeps_execution_without_connecting_backend(monkeypatch):
@@ -83,7 +83,7 @@ def test_delegating_session_keeps_execution_without_connecting_backend(monkeypat
         connect_backend=False,
     )
     repo = InMemoryExecutionRepository()
-    service = ExecutionService.create(
+    record = ExecutionRecord.create(
         username=config.username,
         chip_id=config.chip_id,
         execution_id=config.execution_id,
@@ -91,23 +91,23 @@ def test_delegating_session_keeps_execution_without_connecting_backend(monkeypat
         project_id=config.project_id,
         repository=repo,
     )
-    orchestrator = CalibOrchestrator(config)
-    monkeypatch.setattr(orchestrator, "_create_directories", MagicMock())
-    monkeypatch.setattr(orchestrator, "_create_history_recorder", lambda: None)
-    monkeypatch.setattr("qdash.workflow.engine.orchestrator.get_run_logger", MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.orchestrator.TaskContext", MagicMock())
-    monkeypatch.setattr(ExecutionService, "create", lambda **kwargs: service)
+    runner = ExecutionRunner(config)
+    monkeypatch.setattr(runner, "_create_directories", MagicMock())
+    monkeypatch.setattr(runner, "_create_history_recorder", lambda: None)
+    monkeypatch.setattr("qdash.workflow.engine.runner.get_run_logger", MagicMock())
+    monkeypatch.setattr("qdash.workflow.engine.runner.TaskContext", MagicMock())
+    monkeypatch.setattr(ExecutionRecord, "create", lambda **kwargs: record)
     backend = MagicMock()
     backend.name = "qubex"
     backend_factory = MagicMock(return_value=backend)
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", backend_factory)
 
-    orchestrator.initialize()
+    runner.initialize()
 
     backend_factory.assert_called_once()
     backend.save_note.assert_called_once()
     backend.connect.assert_not_called()
-    assert orchestrator.backend is backend
+    assert runner.backend is backend
     execution = repo.find_by_id(config.execution_id)
     assert execution is not None
     assert execution.status == ExecutionStatusModel.RUNNING

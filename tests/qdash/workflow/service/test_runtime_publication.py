@@ -14,17 +14,17 @@ from qdash.workflow.service._internal.runtime.publication import (
     sync_backend_params_before_push,
 )
 from qdash.workflow.service.github import GitHubPushConfig
-from tests.qdash.workflow.service.test_calib_session import MockExecutionService
+from tests.qdash.workflow.service.test_calib_session import MockExecutionRecord
 
 
 def _context(
-    service: Any,
+    record: Any,
     *,
     push_config: GitHubPushConfig | None = None,
     execution_id: str | None = None,
 ) -> PublicationContext:
     return PublicationContext(
-        service=service,
+        record=record,
         backend=MagicMock(),
         chip_id="chip_1",
         project_id="test_project",
@@ -43,10 +43,10 @@ def test_sync_backend_params_filters_configured_push_files_to_touched_files(monk
             assert params == {"t1": {"value": 12.0}}
             return {"t1.yaml"}
 
-    service = MockExecutionService()
-    service.calib_data.qubit = {"0": {"t1": {"value": 12.0}}}
+    record = MockExecutionRecord()
+    record.calib_data.qubit = {"0": {"t1": {"value": 12.0}}}
     context = _context(
-        service, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
+        record, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
     )
     monkeypatch.setattr(
         "qdash.workflow.service._internal.runtime.publication.get_params_updater",
@@ -69,9 +69,9 @@ def test_sync_backend_params_does_not_narrow_later_pipeline_steps(monkeypatch):
         def update(self, qid, params):
             return {"capture_delay.yaml"} if params else set()
 
-    service = MockExecutionService()
+    record = MockExecutionRecord()
     context = _context(
-        service,
+        record,
         push_config=GitHubPushConfig(params_file_names=["capture_delay.yaml", "t1.yaml"]),
     )
     monkeypatch.setattr(
@@ -80,10 +80,10 @@ def test_sync_backend_params_does_not_narrow_later_pipeline_steps(monkeypatch):
     )
 
     # Step 1 (ConfigureAll) updates no params.
-    service.calib_data.qubit = {}
+    record.calib_data.qubit = {}
     first = sync_backend_params_before_push(context, MagicMock())
     # Step 2 (CorrectCaptureDelay) updates the capture delay.
-    service.calib_data.qubit = {"0": {"capture_delay": {"value": 8}}}
+    record.calib_data.qubit = {"0": {"capture_delay": {"value": 8}}}
     second = sync_backend_params_before_push(context, MagicMock())
 
     assert first.params_file_names == []
@@ -99,10 +99,10 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
             assert params == {"t1": {"value": 12.0}}
             return set()
 
-    service = MockExecutionService()
-    service.calib_data.qubit = {"0": {"t1": {"value": 12.0}}}
+    record = MockExecutionRecord()
+    record.calib_data.qubit = {"0": {"t1": {"value": 12.0}}}
     context = _context(
-        service, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
+        record, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
     )
     monkeypatch.setattr(
         "qdash.workflow.service._internal.runtime.publication.get_params_updater",
@@ -148,10 +148,10 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
             assert set(params) == {"fh_frequency", "control_frequency_fh"}
             return set()
 
-    service = MockExecutionService()
-    service.calib_data = state_manager.calib_data
+    record = MockExecutionRecord()
+    record.calib_data = state_manager.calib_data
     context = _context(
-        service,
+        record,
         push_config=GitHubPushConfig(params_file_names=["control_frequency_fh.yaml", "t1.yaml"]),
     )
     monkeypatch.setattr(
@@ -238,16 +238,16 @@ def test_merge_task_result_calib_data_before_push_loads_completed_outputs(monkey
         "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
         lambda query: FakeFinder(),
     )
-    service = MockExecutionService()
+    record = MockExecutionRecord()
 
-    merge_task_result_calib_data_before_push(_context(service, execution_id="exec-1"), MagicMock())
+    merge_task_result_calib_data_before_push(_context(record, execution_id="exec-1"), MagicMock())
 
-    merged = service.calib_data.qubit["0"]["control_amplitude"]
+    merged = record.calib_data.qubit["0"]["control_amplitude"]
     assert isinstance(merged, ParameterModel)
     assert merged.value == 0.25
     # Published destinations are keyed by their database names so the YAML
     # push sees control_frequency_fh.yaml even though the output is fh_frequency.
-    qubit_data = service.calib_data.qubit["0"]
+    qubit_data = record.calib_data.qubit["0"]
     assert qubit_data["fh_frequency"].value == 4.25
     assert qubit_data["control_frequency_fh"].value == 4.2
     assert qubit_data["control_frequency_fh"].parameter_name == "control_frequency_fh"
@@ -263,7 +263,7 @@ def test_merge_task_result_calib_data_skips_without_execution_id(monkeypatch, ex
     monkeypatch.setattr("qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find", find)
 
     merge_task_result_calib_data_before_push(
-        _context(MockExecutionService(), execution_id=execution_id), MagicMock()
+        _context(MockExecutionRecord(), execution_id=execution_id), MagicMock()
     )
 
     find.assert_not_called()
@@ -328,15 +328,15 @@ def test_merge_task_result_calib_data_drops_replaced_publish_targets(monkeypatch
         "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
         lambda query: FakeFinder(),
     )
-    service = MockExecutionService()
-    service.calib_data.qubit["0"] = {
+    record = MockExecutionRecord()
+    record.calib_data.qubit["0"] = {
         "old_alias": ParameterModel(value=4.2),
         "shared_alias": ParameterModel(value=5.0),
     }
 
-    merge_task_result_calib_data_before_push(_context(service, execution_id="exec-1"), MagicMock())
+    merge_task_result_calib_data_before_push(_context(record, execution_id="exec-1"), MagicMock())
 
-    calib = service.calib_data.qubit["0"]
+    calib = record.calib_data.qubit["0"]
     assert set(calib) == {"shared_alias", "new_alias"}
     assert calib["shared_alias"].value == 5.0
     assert calib["new_alias"].value == 4.3

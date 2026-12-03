@@ -326,7 +326,7 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     assert record.config.execution_id == "exec-reserved"
     assert record.config.connect_backend is False
     assert record.status == "completed"
-    assert session.backend is None and session._orchestrator is None
+    assert session.backend is None and session._runner is None
     cr_scheduler.generate.assert_not_called()
     outcome = _transform_result(record)
     assert outcome["groups"] == [] and outcome["output_couplings"] == []
@@ -429,7 +429,7 @@ def test_a_failing_transform_closes_its_execution_and_stops_the_run(
     # No outcome is recorded for a step that did not finish; no later step was opened.
     assert "transform_result" not in getattr(env.records[1], "persisted_note", {})
     assert env.lock.locked is False
-    assert session._transform_service is None
+    assert session._transform_record is None
 
 
 def test_step_keys_keep_repeated_transforms_apart() -> None:

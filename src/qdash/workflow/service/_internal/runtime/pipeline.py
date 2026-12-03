@@ -96,14 +96,14 @@ def run_transform_step(
     from qdash.workflow.service.steps.base import CandidateSnapshot
 
     before = CandidateSnapshot.of(ctx)
-    with runtime.transform_execution() as service:
+    with runtime.transform_execution() as execution:
         if runtime.execution_id is not None:
             runtime.run_execution_ids.append(runtime.execution_id)
         ctx = step.execute(runtime, targets, ctx)
         record = step.result_record(before, ctx).model_dump(mode="json")
-        service.note.extra[NOTE_TRANSFORM_RESULT] = record
+        execution.note.extra[NOTE_TRANSFORM_RESULT] = record
         # Stored now: completion reloads the Execution from the store first.
-        service.save()
+        execution.save()
     return ctx, record
 
 
@@ -287,7 +287,7 @@ def run_pipeline(
         runtime._configuration_mode = original_settings.configuration_mode
         runtime.plan_digest = None
         runtime._reservation.pipeline_active = False
-        runtime._transform_service = None
+        runtime._transform_record = None
         try:
             runtime._release_lock_if_acquired()
         finally:

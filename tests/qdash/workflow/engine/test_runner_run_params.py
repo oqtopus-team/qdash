@@ -1,4 +1,4 @@
-"""Tests for default_run_parameters injection in CalibOrchestrator."""
+"""Tests for default_run_parameters injection in ExecutionRunner."""
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -13,7 +13,7 @@ from qdash.workflow import sweep
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
 from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
     normalize_task_parameters,
     task_parameters_from_run_parameters,
@@ -39,12 +39,12 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
         backend_name="fake",
         default_run_parameters={"readout_duration": 2048},
     )
-    orchestrator = CalibOrchestrator(config)
-    orchestrator._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner = ExecutionRunner(config)
+    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=SimpleNamespace(name="fake"))
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
-    orchestrator._create_backend()
+    runner._create_backend()
 
     assert factory.call_args.kwargs["config"]["readout_duration"] == 2048.0
 
@@ -67,12 +67,12 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
         backend_name="fake",
         default_run_parameters={"shots": 1024},
     )
-    orchestrator = CalibOrchestrator(config)
-    orchestrator._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner = ExecutionRunner(config)
+    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=SimpleNamespace(name="fake"))
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
-    orchestrator._create_backend()
+    runner._create_backend()
 
     assert factory.call_args.kwargs["config"]["readout_duration"] == float(DEFAULT_READOUT_DURATION)
 
@@ -86,12 +86,12 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
         project_id="project-1",
         backend_name="fake",
     )
-    orchestrator = CalibOrchestrator(config)
-    orchestrator._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner = ExecutionRunner(config)
+    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=SimpleNamespace(name="fake"))
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
-    orchestrator._create_backend()
+    runner._create_backend()
 
     backend_config = factory.call_args.kwargs["config"]
     assert backend_config["task_type"] == "coupling"
@@ -113,13 +113,13 @@ def test_invalid_shared_readout_duration_is_rejected_before_backend_creation(
             "readout_duration": {"value": readout_duration, "value_type": "float"}
         },
     )
-    orchestrator = CalibOrchestrator(config)
-    orchestrator._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner = ExecutionRunner(config)
+    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock()
     monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
 
     with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
-        orchestrator._create_backend()
+        runner._create_backend()
 
     factory.assert_not_called()
 
@@ -150,7 +150,7 @@ class TestDefaultRunParameterInjection:
     def test_default_run_parameters_do_not_override_per_task(self):
         """Test per-task run_parameters take precedence over defaults.
 
-        Simulates the orchestrator logic: defaults are only injected
+        Simulates the runner logic: defaults are only injected
         when the parameter is not already present in per-task config.
         """
         default_run_parameters = {
@@ -165,7 +165,7 @@ class TestDefaultRunParameterInjection:
             },
         }
 
-        # Simulate orchestrator injection logic
+        # Simulate runner injection logic
         task_params = task_details[TASK_NAME]
         if "run_parameters" not in task_params:
             task_params["run_parameters"] = {}
@@ -191,7 +191,7 @@ class TestDefaultRunParameterInjection:
         }
         task_details: dict[str, Any] = {TASK_NAME: {}}
 
-        # Simulate orchestrator injection logic
+        # Simulate runner injection logic
         task_params = task_details[TASK_NAME]
         if "run_parameters" not in task_params:
             task_params["run_parameters"] = {}
@@ -223,9 +223,9 @@ class TestDefaultRunParameterInjection:
                 "drag_hpi_duration": {"value": 16, "value_type": "int"},
             },
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
-        task = orchestrator._create_task_instance(TASK_NAME, None)
+        task = runner._create_task_instance(TASK_NAME, None)
 
         assert task.run_parameters["shots"].value == 4096
         assert "hpi_duration" not in task.run_parameters
@@ -248,7 +248,7 @@ class TestTaskRunParameterInjection:
     """Test task-specific parameters separately from shared defaults."""
 
     def test_task_parameters_have_explicit_precedence(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 default_run_parameters={
                     "shots": {"value": 4096, "value_type": "int"},
@@ -272,7 +272,7 @@ class TestTaskRunParameterInjection:
             )
         )
 
-        task = orchestrator._create_task_instance(
+        task = runner._create_task_instance(
             TASK_NAME,
             {"run": {"shots": {"value": 512, "value_type": "int"}}},
         )
@@ -284,14 +284,14 @@ class TestTaskRunParameterInjection:
         assert task.run_parameters["readout_duration"].value == 7
 
     def test_plain_shared_default_overrides_task_default(self) -> None:
-        orchestrator = CalibOrchestrator(_config(default_run_parameters={"shots": 4096}))
+        runner = ExecutionRunner(_config(default_run_parameters={"shots": 4096}))
 
-        task = orchestrator._create_task_instance(TASK_NAME, None)
+        task = runner._create_task_instance(TASK_NAME, None)
 
         assert task.run_parameters["shots"].value == 4096
 
     def test_update_policy_is_not_injected_as_a_run_parameter(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 task_parameters=task_parameters_from_run_parameters(
                     {
@@ -304,30 +304,30 @@ class TestTaskRunParameterInjection:
             )
         )
 
-        task = orchestrator._create_task_instance(TASK_NAME, None)
+        task = runner._create_task_instance(TASK_NAME, None)
 
         assert task.run_parameters["shots"].value == 1024
         assert "update_calibration_parameters" not in task.run_parameters
 
     def test_call_parameters_are_not_mutated(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(default_run_parameters={"shots": {"value": 4096, "value_type": "int"}})
         )
         parameters: dict[str, Any] = {"run": {}}
 
-        orchestrator._create_task_instance(TASK_NAME, parameters)
+        runner._create_task_instance(TASK_NAME, parameters)
 
         assert parameters == {"run": {}}
 
     def test_explicit_run_values_are_recorded_as_run_overrides(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 default_run_parameters={"interval": {"value": 8, "value_type": "int"}},
                 task_parameters=normalize_task_parameters({TASK_NAME: {"run": {"shots": 1024}}}),
             )
         )
 
-        task = orchestrator._create_task_instance(
+        task = runner._create_task_instance(
             TASK_NAME,
             normalize_task_parameters({TASK_NAME: {"run": {"time_range": sweep.range(0, 101, 4)}}})[
                 TASK_NAME
@@ -338,15 +338,15 @@ class TestTaskRunParameterInjection:
         assert task.run_overrides == {"shots": 1024, "time_range": (0, 101, 4)}
 
     def test_undeclared_task_run_parameter_is_rejected(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(task_parameters=normalize_task_parameters({TASK_NAME: {"run": {"shotz": 1}}}))
         )
 
         with pytest.raises(ValueError, match="does not declare run parameter 'shotz'"):
-            orchestrator._create_task_instance(TASK_NAME, None)
+            runner._create_task_instance(TASK_NAME, None)
 
     def test_calibration_input_under_run_is_rejected_with_guidance(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 task_parameters=normalize_task_parameters(
                     {INPUT_TASK_NAME: {"run": {"control_frequency": {"value": 5.0}}}}
@@ -357,22 +357,22 @@ class TestTaskRunParameterInjection:
         with pytest.raises(
             ValueError, match="calibration input of CheckRabi; set it under 'input'"
         ):
-            orchestrator._create_task_instance(INPUT_TASK_NAME, None)
+            runner._create_task_instance(INPUT_TASK_NAME, None)
 
     def test_unknown_parameters_key_is_rejected(self) -> None:
-        orchestrator = CalibOrchestrator(_config())
+        runner = ExecutionRunner(_config())
 
         with pytest.raises(ValueError, match="unknown keys"):
-            orchestrator._create_task_instance(TASK_NAME, {"shots": 1})
+            runner._create_task_instance(TASK_NAME, {"shots": 1})
 
     def test_array_run_value_rejects_string(self) -> None:
-        orchestrator = CalibOrchestrator(_config())
+        runner = ExecutionRunner(_config())
 
         with pytest.raises(ValueError, match="requires a tuple/list of 3 values"):
-            orchestrator._create_task_instance(TASK_NAME, {"run": {"time_range": "[0, 101, 4]"}})
+            runner._create_task_instance(TASK_NAME, {"run": {"time_range": "[0, 101, 4]"}})
 
     def test_sweep_constructor_may_differ_from_declared_run_type(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 task_parameters=normalize_task_parameters(
                     {TASK_NAME: {"run": {"time_range": sweep.linspace(0, 100, 11)}}}
@@ -380,16 +380,16 @@ class TestTaskRunParameterInjection:
             )
         )
 
-        task = orchestrator._create_task_instance(TASK_NAME, None)
+        task = runner._create_task_instance(TASK_NAME, None)
 
         assert task.run_parameters["time_range"].value_type == "np.linspace"
         assert list(task.run_parameters["time_range"].get_value()) == list(range(0, 101, 10))
 
     def test_sweep_for_scalar_run_parameter_is_rejected(self) -> None:
-        orchestrator = CalibOrchestrator(_config())
+        runner = ExecutionRunner(_config())
 
         with pytest.raises(ValueError, match=r"shots declares 'int' and cannot take"):
-            orchestrator._create_task_instance(
+            runner._create_task_instance(
                 TASK_NAME, {"run": {"shots": {"value": [0, 1, 2], "value_type": "np.linspace"}}}
             )
 
@@ -398,7 +398,7 @@ class TestTaskInputOverrides:
     """Test task-scoped calibration input overrides."""
 
     def test_task_parameters_input_reaches_task_input_overrides(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 task_parameters=normalize_task_parameters(
                     {INPUT_TASK_NAME: {"input": {"control_frequency": 5.1}}}
@@ -406,12 +406,12 @@ class TestTaskInputOverrides:
             )
         )
 
-        task = orchestrator._create_task_instance(INPUT_TASK_NAME, None)
+        task = runner._create_task_instance(INPUT_TASK_NAME, None)
 
         assert task.input_overrides == {"control_frequency": 5.1}
 
     def test_call_parameters_input_takes_precedence(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 task_parameters=normalize_task_parameters(
                     {
@@ -423,7 +423,7 @@ class TestTaskInputOverrides:
             )
         )
 
-        task = orchestrator._create_task_instance(
+        task = runner._create_task_instance(
             INPUT_TASK_NAME,
             {"input": {"control_frequency": {"value": "5.3"}}},
         )
@@ -431,12 +431,12 @@ class TestTaskInputOverrides:
         assert task.input_overrides == {"control_frequency": 5.3, "control_amplitude": 0.2}
 
     def test_run_parameter_under_input_is_rejected_with_guidance(self) -> None:
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(task_parameters=normalize_task_parameters({TASK_NAME: {"input": {"shots": 1}}}))
         )
 
         with pytest.raises(ValueError, match="run parameter of CheckRabi; set it under 'run'"):
-            orchestrator._create_task_instance(TASK_NAME, None)
+            runner._create_task_instance(TASK_NAME, None)
 
     def test_forbidden_input_override_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
         task_class = BaseTask.registry[BACKEND][INPUT_TASK_NAME]
@@ -445,7 +445,7 @@ class TestTaskInputOverrides:
             update={"user_override": "forbidden"}
         )
         monkeypatch.setattr(task_class, "input_spec", spec)
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             _config(
                 task_parameters=normalize_task_parameters(
                     {INPUT_TASK_NAME: {"input": {"control_frequency": 5.1}}}
@@ -454,7 +454,7 @@ class TestTaskInputOverrides:
         )
 
         with pytest.raises(ValueError, match="does not allow user overrides"):
-            orchestrator._create_task_instance(INPUT_TASK_NAME, None)
+            runner._create_task_instance(INPUT_TASK_NAME, None)
 
 
 class TestTaskCalibrationParameterUpdates:
@@ -469,9 +469,9 @@ class TestTaskCalibrationParameterUpdates:
             project_id="project-1",
             backend_name=BACKEND,
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
-        assert orchestrator._should_update_calibration_parameters(TASK_NAME, None) is True
+        assert runner._should_update_calibration_parameters(TASK_NAME, None) is True
 
     def test_call_parameters_can_disable_calibration_parameter_updates(self) -> None:
         config = CalibConfig(
@@ -482,9 +482,9 @@ class TestTaskCalibrationParameterUpdates:
             project_id="project-1",
             backend_name=BACKEND,
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
-        update_parameters = orchestrator._should_update_calibration_parameters(
+        update_parameters = runner._should_update_calibration_parameters(
             TASK_NAME,
             {"update_calibration_parameters": False},
         )
@@ -503,9 +503,9 @@ class TestTaskCalibrationParameterUpdates:
                 {TASK_NAME: {"update_calibration_parameters": False}}
             ),
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
-        assert orchestrator._should_update_calibration_parameters(TASK_NAME, None) is False
+        assert runner._should_update_calibration_parameters(TASK_NAME, None) is False
 
     def test_call_parameters_override_task_parameter_policy(self) -> None:
         config = CalibConfig(
@@ -519,9 +519,9 @@ class TestTaskCalibrationParameterUpdates:
                 {TASK_NAME: {"update_calibration_parameters": False}}
             ),
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
-        update_parameters = orchestrator._should_update_calibration_parameters(
+        update_parameters = runner._should_update_calibration_parameters(
             TASK_NAME,
             {"update_calibration_parameters": True},
         )
@@ -540,9 +540,9 @@ class TestTaskCalibrationParameterUpdates:
                 {TASK_NAME: {"update_calibration_parameters": True}}
             ),
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
-        update_parameters = orchestrator._should_update_calibration_parameters(
+        update_parameters = runner._should_update_calibration_parameters(
             TASK_NAME,
             {"update_calibration_parameters": False},
         )
@@ -572,10 +572,10 @@ class TestTaskCalibrationParameterUpdates:
             project_id="project-1",
             backend_name=BACKEND,
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
 
         with pytest.raises(ValueError, match="must be a boolean"):
-            orchestrator._should_update_calibration_parameters(
+            runner._should_update_calibration_parameters(
                 TASK_NAME,
                 {"update_calibration_parameters": "false"},
             )
@@ -594,9 +594,9 @@ class TestTaskCalibrationParameterUpdates:
                 {TASK_NAME: {"update_calibration_parameters": False}}
             ),
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
         task = SimpleNamespace(get_task_type=lambda: "qubit")
-        # The orchestrator registers the planned call on the context before running it.
+        # The runner registers the planned call on the context before running it.
         execution_context = SimpleNamespace(state=MagicMock())
         executed_context = SimpleNamespace()
         create_task = MagicMock(return_value=task)
@@ -604,13 +604,13 @@ class TestTaskCalibrationParameterUpdates:
         prepare_context = MagicMock(return_value=execution_context)
         run_task = MagicMock(return_value=executed_context)
         merge_results = MagicMock(return_value={})
-        monkeypatch.setattr(orchestrator, "_create_task_instance", create_task)
-        monkeypatch.setattr(orchestrator, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(orchestrator, "_prepare_execution_context", prepare_context)
-        monkeypatch.setattr(orchestrator, "_run_prefect_task", run_task)
-        monkeypatch.setattr(orchestrator, "_merge_and_extract_results", merge_results)
+        monkeypatch.setattr(runner, "_create_task_instance", create_task)
+        monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
+        monkeypatch.setattr(runner, "_prepare_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_run_prefect_task", run_task)
+        monkeypatch.setattr(runner, "_merge_and_extract_results", merge_results)
 
-        orchestrator.run_task(TASK_NAME, "0")
+        runner.run_task(TASK_NAME, "0")
 
         prepare_context.assert_called_once_with(
             "0",
@@ -636,9 +636,9 @@ class TestTaskCalibrationParameterUpdates:
             project_id="project-1",
             backend_name=BACKEND,
         )
-        orchestrator = CalibOrchestrator(config)
+        runner = ExecutionRunner(config)
         task = SimpleNamespace(get_task_type=lambda: "qubit")
-        # The orchestrator registers the planned call on the context before running it.
+        # The runner registers the planned call on the context before running it.
         execution_context = SimpleNamespace(state=MagicMock())
         executed_context = SimpleNamespace()
         create_task = MagicMock(return_value=task)
@@ -646,13 +646,13 @@ class TestTaskCalibrationParameterUpdates:
         prepare_context = MagicMock(return_value=execution_context)
         run_task = MagicMock(return_value=executed_context)
         merge_results = MagicMock(return_value={})
-        monkeypatch.setattr(orchestrator, "_create_task_instance", create_task)
-        monkeypatch.setattr(orchestrator, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(orchestrator, "_prepare_batch_execution_context", prepare_context)
-        monkeypatch.setattr(orchestrator, "_run_prefect_batch_task", run_task)
-        monkeypatch.setattr(orchestrator, "_merge_and_extract_batch_results", merge_results)
+        monkeypatch.setattr(runner, "_create_task_instance", create_task)
+        monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
+        monkeypatch.setattr(runner, "_prepare_batch_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_run_prefect_batch_task", run_task)
+        monkeypatch.setattr(runner, "_merge_and_extract_batch_results", merge_results)
 
-        orchestrator.run_task_batch(
+        runner.run_task_batch(
             TASK_NAME,
             ["0", "1"],
             {"update_calibration_parameters": False},

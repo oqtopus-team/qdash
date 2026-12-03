@@ -191,7 +191,7 @@ def test_unknown_targets_are_rejected_before_the_fake_backend_runs(
     target: str,
     batch: bool,
 ) -> None:
-    """Qubits the topology does not define never reach the orchestrator or the simulator.
+    """Qubits the topology does not define never reach the runner or the simulator.
 
     The fake chip's wiring and the legacy layout both cover qubits 40 and 62, so only the
     topology check can stop them.
@@ -202,16 +202,16 @@ def test_unknown_targets_are_rejected_before_the_fake_backend_runs(
     with session.owned_execution(["36"]):
         connected = _record_fake_connects(monkeypatch)
         executed: list[Any] = []
-        orchestrator = session._orchestrator
-        assert orchestrator is not None
+        runner = session._runner
+        assert runner is not None
         for method in ("run_task", "run_task_batch"):
-            original = getattr(orchestrator, method)
+            original = getattr(runner, method)
 
             def recording(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
                 executed.append(args)
                 return _original(*args, **kwargs)
 
-            monkeypatch.setattr(orchestrator, method, recording)
+            monkeypatch.setattr(runner, method, recording)
 
         def execute() -> None:
             if batch:

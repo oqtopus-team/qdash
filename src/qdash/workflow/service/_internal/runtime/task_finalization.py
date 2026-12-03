@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qdash.repository import MongoTaskResultHistoryRepository
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
 
 # Progressive backoff (seconds) between passes that finalize tasks Dask workers
 # may still be writing.
@@ -21,7 +21,7 @@ FINALIZE_RETRY_DELAYS = (0.5, 1, 2, 3, 5)
 
 
 def finalize_stale_running_tasks(
-    execution_service: ExecutionService | None,
+    execution_record: ExecutionRecord | None,
     execution_id: str | None,
     logger: Any,
     message: str = "Task was still running when execution completed",
@@ -38,14 +38,14 @@ def finalize_stale_running_tasks(
     remaining running tasks as FAILED before the execution status is updated.
 
     Args:
-        execution_service: The execution whose tasks are finalized
+        execution_record: The execution whose tasks are finalized
         execution_id: The execution's id
         logger: Logger instance for output
         message: Failure message to set on stale tasks
 
     """
     finalize_tasks_with_retry(
-        execution_service,
+        execution_record,
         execution_id,
         logger,
         lambda repo, project_id, execution_id: repo.finalize_running_tasks(
@@ -57,7 +57,7 @@ def finalize_stale_running_tasks(
 
 
 def finalize_tasks_on_cancel(
-    execution_service: ExecutionService | None,
+    execution_record: ExecutionRecord | None,
     execution_id: str | None,
     logger: Any,
     message: str = "Execution was cancelled",
@@ -68,14 +68,14 @@ def finalize_tasks_on_cancel(
     this also marks SCHEDULED and PENDING tasks as cancelled.
 
     Args:
-        execution_service: The execution whose tasks are finalized
+        execution_record: The execution whose tasks are finalized
         execution_id: The execution's id
         logger: Logger instance for output
         message: Cancellation message to set on tasks
 
     """
     finalize_tasks_with_retry(
-        execution_service,
+        execution_record,
         execution_id,
         logger,
         lambda repo, project_id, execution_id: repo.finalize_tasks_on_cancel(
@@ -87,7 +87,7 @@ def finalize_tasks_on_cancel(
 
 
 def finalize_tasks_with_retry(
-    execution_service: ExecutionService | None,
+    execution_record: ExecutionRecord | None,
     execution_id: str | None,
     logger: Any,
     finalize: Callable[[MongoTaskResultHistoryRepository, str, str], int],
@@ -103,7 +103,7 @@ def finalize_tasks_with_retry(
     increase to handle slower edge cases. Errors are logged, not raised.
 
     Args:
-        execution_service: The execution whose tasks are finalized
+        execution_record: The execution whose tasks are finalized
         execution_id: The execution's id
         logger: Logger instance for output
         finalize: Marks this execution's matching tasks and returns their count
@@ -111,10 +111,10 @@ def finalize_tasks_with_retry(
         failure: Log message prefix when finalization raises
 
     """
-    if execution_service is None or execution_id is None:
+    if execution_record is None or execution_id is None:
         return
 
-    project_id = execution_service.project_id
+    project_id = execution_record.project_id
     if project_id is None:
         return
 

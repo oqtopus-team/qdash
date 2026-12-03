@@ -4,13 +4,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.runner import ExecutionRunner
 
 
 def test_create_directories_creates_classifier_parents(tmp_path: Path) -> None:
     """A project's first classifier directory creates the full shared path."""
-    orchestrator = object.__new__(CalibOrchestrator)
-    orchestrator.config = cast(
+    runner = object.__new__(ExecutionRunner)
+    runner.config = cast(
         "Any",
         SimpleNamespace(
             calib_data_path=str(tmp_path / "executions" / "exec-1"),
@@ -18,6 +18,6 @@ def test_create_directories_creates_classifier_parents(tmp_path: Path) -> None:
         ),
     )
 
-    orchestrator._create_directories()
+    runner._create_directories()
 
     assert (tmp_path / "shared" / "classifier").is_dir()

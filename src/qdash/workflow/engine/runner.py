@@ -1,9 +1,11 @@
-"""Calibration orchestrator for workflow execution.
+"""Run the calibration tasks of one Execution.
 
-This module handles the lifecycle of a calibration session:
-- Directory structure creation
-- ExecutionService, TaskContext, Backend initialization
-- Session cleanup and finalization
+:class:`ExecutionRunner` creates the Execution's directories, opens its
+:class:`~qdash.workflow.engine.execution.record.ExecutionRecord`, builds the
+session :class:`~qdash.workflow.engine.task.context.TaskContext` and backend, runs
+each task as a Prefect task, and merges the results back into the session context.
+Hardware reservation, worker borrowing and publication belong to
+``ExecutionRuntime`` in the service layer.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from prefect import get_run_logger
 
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.engine.backend.factory import create_backend_for_execution
-from qdash.workflow.engine.execution.service import ExecutionService
+from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.context import TaskContext
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task_parameters import (
@@ -54,7 +56,7 @@ BatchTaskRunResults = dict[str, TaskRunResult]
 
 
 class GitHubConfigSource(Protocol):
-    """The part of a GitHub integration the orchestrator uses to pull config.
+    """The part of a GitHub integration the runner uses to pull config.
 
     Declared here so the engine does not import the service layer.
     """
@@ -83,13 +85,13 @@ def _workflow_key(
     return (task_name, invocation.step_id, invocation.call_id)
 
 
-class CalibOrchestrator:
-    """Orchestrates the lifecycle of a calibration session.
+class ExecutionRunner:
+    """Run calibration tasks inside one Execution.
 
     This class handles:
     - Directory structure creation
-    - ExecutionService, TaskContext, Backend initialization
-    - Session cleanup and finalization
+    - ExecutionRecord, TaskContext and Backend initialization
+    - Prefect task execution and merging results into the session context
 
     Example:
         ```python
@@ -100,13 +102,13 @@ class CalibOrchestrator:
             qids=["0", "1"],
             execution_id="20240101-001",
         )
-        orchestrator = CalibOrchestrator(config)
-        orchestrator.initialize()
+        runner = ExecutionRunner(config)
+        runner.initialize()
 
-        # Use orchestrator components
-        orchestrator.execution_service.save()
-        orchestrator.task_context.get_task(...)
-        orchestrator.backend.connect()
+        # Use runner components
+        runner.execution_record.save()
+        runner.task_context.get_task(...)
+        runner.backend.connect()
         ```
     """
 
@@ -136,7 +138,7 @@ class CalibOrchestrator:
         self._source_task_id: str | None = None
 
         # Session components (initialized in initialize())
-        self._execution_service: ExecutionService | None = None
+        self._execution_record: ExecutionRecord | None = None
         self._task_context: TaskContext | None = None
         self._backend: BaseBackend | None = None
         self._initialized = False
@@ -147,11 +149,11 @@ class CalibOrchestrator:
         self._published_name_owner: dict[tuple[str, str, str], tuple[str, str, str]] = {}
 
     @property
-    def execution_service(self) -> ExecutionService:
-        """Get the ExecutionService instance."""
-        if self._execution_service is None:
+    def execution_record(self) -> ExecutionRecord:
+        """Get the ExecutionRecord instance."""
+        if self._execution_record is None:
             raise RuntimeError("Session not initialized. Call initialize() first.")
-        return self._execution_service
+        return self._execution_record
 
     @property
     def task_context(self) -> TaskContext:
@@ -194,7 +196,7 @@ class CalibOrchestrator:
         This method:
         1. Creates directory structure
         2. Pulls config from GitHub (if configured)
-        3. Initializes ExecutionService
+        3. Initializes ExecutionRecord
         4. Initializes TaskContext
         5. Initializes Backend and connects it when this session executes hardware tasks
         """
@@ -211,8 +213,8 @@ class CalibOrchestrator:
         if config.enable_github_pull:
             self._pull_github_config(logger)
 
-        # Initialize ExecutionService
-        self._execution_service = ExecutionService.create(
+        # Initialize ExecutionRecord
+        self._execution_record = ExecutionRecord.create(
             username=config.username,
             execution_id=config.execution_id,
             calib_data_path=config.calib_data_path,
@@ -223,10 +225,10 @@ class CalibOrchestrator:
             project_id=config.project_id,
         )
         if not config.skip_execution:
-            self._execution_service.save()
-            self._execution_service.start()
+            self._execution_record.save()
+            self._execution_record.start()
         else:
-            logger.info("Isolated session: ExecutionService created (no save/start)")
+            logger.info("Isolated session: ExecutionRecord created (no save/start)")
 
         try:
             # Initialize TaskContext with optional provenance tracking
@@ -252,7 +254,7 @@ class CalibOrchestrator:
                     logger.exception("Failed to disconnect backend after initialization error")
             if not config.skip_execution:
                 try:
-                    self._execution_service.fail(traceback.format_exc())
+                    self._execution_record.fail(traceback.format_exc())
                 except Exception:
                     logger.exception("Failed to persist session initialization error")
             raise
@@ -568,24 +570,24 @@ class CalibOrchestrator:
 
     def _invoke_prefect_task(
         self,
-        prefect_task: Task[..., tuple[ExecutionService, TaskContext]],
+        prefect_task: Task[..., tuple[ExecutionRecord, TaskContext]],
         task_instance: BaseTask,
         exec_context: TaskContext,
         **targets: Any,
     ) -> TaskContext:
-        """Run a Prefect task runner and adopt the execution service it returns."""
-        execution_service, executed_context = prefect_task.with_options(
+        """Run a Prefect task runner and adopt the execution record it returns."""
+        execution_record, executed_context = prefect_task.with_options(
             timeout_seconds=task_instance.timeout,
             task_run_name=task_instance.name,
             log_prints=True,
         )(
             backend=self.backend,
-            execution_service=self.execution_service,
+            execution_record=self.execution_record,
             task_context=exec_context,
             task_instance=task_instance,
             **targets,
         )
-        self._execution_service = execution_service
+        self._execution_record = execution_record
         return executed_context
 
     def _merge_and_extract_results(
@@ -681,8 +683,8 @@ class CalibOrchestrator:
         task_key = (task_name, task_type, qid)
         previous_names = self._published_names_by_task.get(task_key, set())
         calib_data = [self.task_context.state.calib_data]
-        if self._execution_service is not None:
-            calib_data.append(self._execution_service.calib_data)
+        if self._execution_record is not None:
+            calib_data.append(self._execution_record.calib_data)
         for name in previous_names - published_names:
             owner_key = (task_type, qid, name)
             if self._published_name_owner.get(owner_key) == task_key:
