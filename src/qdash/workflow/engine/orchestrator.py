@@ -10,16 +10,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import math
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 
-from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
-from qdash.datamodel.task import RunParameterModel, TaskTypes
-from qdash.workflow.engine.backend.factory import create_backend
+from qdash.datamodel.task import TaskTypes
+from qdash.workflow.engine.backend.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.service import ExecutionService
 from qdash.workflow.engine.task.context import TaskContext
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
@@ -37,7 +35,6 @@ if TYPE_CHECKING:
 
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.backend.qubex import QubexBackend
     from qdash.workflow.engine.config import CalibConfig
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.service.github import GitHubIntegration
@@ -252,72 +249,10 @@ class CalibOrchestrator:
             logger.warning("GitHub credentials not configured, skipping pull")
 
     def _create_backend(self) -> BaseBackend:
-        """Create and configure the backend."""
-        config = self.config
-
-        # task_context must be initialized before calling this method
+        """Create the session backend; requires an initialized TaskContext."""
         if self._task_context is None:
             raise RuntimeError("TaskContext must be initialized first")
-
-        # Build note_path using task_context.id
-        note_path = f"{config.calib_data_path}/calib_note/{self._task_context.id}.json"
-        task_type = (
-            TaskTypes.COUPLING if any("-" in qid for qid in config.qids) else TaskTypes.QUBIT
-        )
-
-        session_config: dict[str, Any] = {
-            "task_type": task_type,
-            "username": config.username,
-            "qids": config.qids,
-            "note_path": note_path,
-            "chip_id": config.chip_id,
-            "classifier_dir": config.classifier_dir,
-            "project_id": config.project_id,
-        }
-
-        if config.muxes is not None:
-            session_config["muxes"] = config.muxes
-
-        if config.configuration_mode is not None:
-            session_config["configuration_mode"] = config.configuration_mode
-
-        # readout_duration is session-scoped in Qubex. Every task that declares it
-        # defaults to DEFAULT_READOUT_DURATION, so the session must start from the
-        # same value when no shared default is given; otherwise Qubex falls back to
-        # its own default (or the chip's measurement_defaults.yaml) and every such
-        # task fails its session check before acquiring data.
-        session_config["readout_duration"] = float(DEFAULT_READOUT_DURATION)
-        readout_duration = config.default_run_parameters.get("readout_duration")
-        if isinstance(readout_duration, dict) and (
-            "value" in readout_duration or "value_type" in readout_duration
-        ):
-            value = RunParameterModel.model_validate(readout_duration).get_value()
-            if value is not None:
-                numeric_value = float(value)
-                if not math.isfinite(numeric_value) or numeric_value <= 0:
-                    raise ValueError("readout_duration must be finite and positive")
-                session_config["readout_duration"] = numeric_value
-
-        backend = create_backend(
-            backend=config.backend_name,
-            config=session_config,
-            mux_mapping=config.mux_mapping,
-        )
-
-        # Save calibration_note before connecting (loads parameter overrides)
-        if backend.name == "qubex":
-            # Fail on an unsupported MUX layout before touching params files.
-            cast("QubexBackend", backend).ensure_mux_mapping_compatible()
-            backend.save_note(
-                username=config.username,
-                chip_id=config.chip_id,
-                calib_dir=config.calib_data_path,
-                execution_id=config.execution_id,
-                task_manager_id=self._task_context.id,
-                project_id=config.project_id,
-            )
-
-        return backend
+        return create_backend_for_execution(self.config, self._task_context.id)
 
     # =========================================================================
     # Task Execution

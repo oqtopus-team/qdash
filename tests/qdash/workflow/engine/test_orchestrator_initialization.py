@@ -100,7 +100,7 @@ def test_delegating_session_keeps_execution_without_connecting_backend(monkeypat
     backend = MagicMock()
     backend.name = "qubex"
     backend_factory = MagicMock(return_value=backend)
-    monkeypatch.setattr("qdash.workflow.engine.orchestrator.create_backend", backend_factory)
+    monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", backend_factory)
 
     orchestrator.initialize()
 
