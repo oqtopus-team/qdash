@@ -27,6 +27,8 @@ The executor applies any re-execution snapshot and records the running task, pre
 load inputs from the database, applies explicit input overrides and validates the effective
 inputs, resolves and records run parameters from those inputs, syncs the inputs into the backend
 context, runs hardware, saves raw data, postprocesses, validates outputs, and records results.
+`TaskExecutor` delegates snapshot application, input overrides, input validation, and
+run-parameter recording to `TaskInputResolver`.
 Batch execution skips preprocess and input overrides, invokes one experiment, and distributes its
 results to target records. See [Parameter Resolution](./parameter-resolution.md).
 
@@ -109,13 +111,31 @@ Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 ## Source and Tests
 
 Runtime code lives under `src/qdash/workflow/engine/`; run policy is under
-`src/qdash/workflow/service/_internal/`. `RuntimeSettings` and `WorkerSpec` are in
-`_internal/settings.py`. `ExecutionRuntime`, `RuntimeRole`, and `RuntimeRepositories` are in
-`_internal/runtime/runtime.py` and are imported from the `_internal.runtime` package. Pipeline
-orchestration is in `_internal/runtime/pipeline.py`, and reservation, topology, task finalization,
-and publication are in sibling modules of `_internal/runtime/` that `ExecutionRuntime` calls
-directly. Tests mirror these boundaries under `tests/qdash/workflow/`: test those modules
-directly, and test the runtime lifecycle through its public methods with the module
-collaborators or `RuntimeRepositories` replaced. Run `task test-workflow` and, for shared
-persistence or HTTP changes, the corresponding repository or API tests. Scheduling is covered by the
-[1-qubit](../architecture/one-qubit-scheduler.md) and [CR](../architecture/cr-scheduler.md) guides.
+`src/qdash/workflow/service/_internal/`. The engine never imports the service layer:
+`CalibOrchestrator` takes a `GitHubConfigSource` protocol or a `github_pull_fn` callback, and
+`ExecutionRuntime` passes its own pull policy as that callback.
+
+| Path | Contents |
+| --- | --- |
+| `engine/orchestrator.py` | `CalibOrchestrator` and `GitHubConfigSource` |
+| `engine/backend/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
+| `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
+| `engine/progress.py` | Task progress plans and backend progress capture |
+| `engine/task/executor.py`, `task/input_resolver.py` | `TaskExecutor` and `TaskInputResolver` |
+| `_internal/settings.py` | `RuntimeSettings` and `WorkerSpec` |
+| `_internal/runtime/runtime.py` | `ExecutionRuntime`, `RuntimeRole`, `RuntimeRepositories`, `borrowed_session` |
+| `_internal/runtime/pipeline.py` | Pipeline plan and one Execution per reached step |
+| `_internal/runtime/reservation.py`, `topology.py` | Hardware reservation and the pinned MUX mapping |
+| `_internal/runtime/task_finalization.py`, `publication.py` | Leftover-task finalization and post-run publication |
+| `_internal/runtime/execution_config.py`, `execution_data.py` | Execution construction and calibration-data access |
+| `_internal/types.py` | `TypedDict` shapes of call results, plans, and pipeline results |
+
+Import runtime symbols from the `_internal.runtime` package; `ExecutionRuntime` calls its sibling
+modules directly. Tests mirror these modules under `tests/qdash/workflow/`, for example
+`service/test_runtime_publication.py` and `engine/task/test_input_resolver.py`: test the modules
+directly, and test the runtime lifecycle through its public methods with the module collaborators
+or `RuntimeRepositories` replaced. `service/test_internal_types.py` checks that the `TypedDict`
+shapes resolve with the intended required and optional keys on Python 3.11. Run
+`task test-workflow` and, for shared persistence or HTTP changes, the corresponding repository or
+API tests. Scheduling is covered by the [1-qubit](../architecture/one-qubit-scheduler.md) and
+[CR](../architecture/cr-scheduler.md) guides.

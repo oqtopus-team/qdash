@@ -168,7 +168,8 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](./calibr
   `calibtasks/qubex/params.py`, and `calibtasks/qubex/input_units.py`
 - `src/qdash/datamodel/parameter_spec.py` and `src/qdash/api/lib/task_catalog/parameters.py`
 - `src/qdash/workflow/engine/task_parameters.py`
-- `src/qdash/workflow/engine/task/snapshot_loader.py`, `executor.py`, and `backend_saver.py`
+- `src/qdash/workflow/engine/task/snapshot_loader.py`, `input_resolver.py`, `executor.py`, and
+  `backend_saver.py`
 - `src/qdash/workflow/service/_internal/settings.py`
 - `src/qdash/workflow/service/single_task_flow.py`
 
