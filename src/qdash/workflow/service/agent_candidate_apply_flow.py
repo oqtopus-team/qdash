@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from prefect import flow, get_run_logger
@@ -27,8 +27,11 @@ from qdash.workflow.engine.params_updater import (
 )
 from qdash.workflow.service._internal.session import read_flow_run_id_from_context
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
-def _extract_git_result(result: dict[str, Any]) -> str:
+
+def _extract_git_result(result: Mapping[str, Any]) -> str:
     params_result = result.get("all_params")
     if isinstance(params_result, dict):
         error = params_result.get("error")

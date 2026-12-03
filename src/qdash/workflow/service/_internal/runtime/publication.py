@@ -19,6 +19,7 @@ from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class PublicationContext:
 
 def push_to_github_if_configured(
     context: PublicationContext, logger: Any, push_to_github: bool | None
-) -> dict[str, Any] | None:
+) -> GitHubPushResultsDict | None:
     """Push results to GitHub if configured."""
     service = context.service
     should_push = push_to_github if push_to_github is not None else context.push_config.enabled
@@ -52,7 +53,8 @@ def push_to_github_if_configured(
         try:
             push_results = context.github_integration.push_files(push_config)
             if push_results:
-                service.note.github_push_results = push_results
+                # ExecutionNote types this field as dict[str, Any], which a TypedDict is not.
+                service.note.github_push_results = dict(push_results)
                 service.save()
                 logger.info("GitHub push completed: %s", push_results)
         except Exception as e:

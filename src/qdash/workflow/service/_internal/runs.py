@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
+    from qdash.workflow.service._internal.types import PipelineResultsDict
     from qdash.workflow.service.context import CalibContext
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
@@ -172,7 +173,7 @@ def run_calibration(
     *,
     repositories: SessionRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> dict[str, Any]:
+) -> PipelineResultsDict:
     """Run a pipeline under one owner session, applying the run's target override.
 
     Selected pairs replace the initial ``CouplingTargets``; the automatic
@@ -199,7 +200,7 @@ def run_calibration_with_runtime(
     *,
     repositories: SessionRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> tuple[dict[str, Any], ExecutionRuntime]:
+) -> tuple[PipelineResultsDict, ExecutionRuntime]:
     """:func:`run_calibration`, also returning the runtime that ran it.
 
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and

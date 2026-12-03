@@ -1,9 +1,11 @@
 """Tests for building the session backend of a calibration execution."""
 
+from typing import get_type_hints
 from unittest.mock import MagicMock
 
 import pytest
 
+from qdash.workflow.engine.backend.base import BackendSessionConfig
 from qdash.workflow.engine.backend.factory import create_backend_for_execution
 from qdash.workflow.engine.config import CalibConfig
 
@@ -81,3 +83,23 @@ def test_qubex_checks_mux_layout_then_saves_note(monkeypatch: pytest.MonkeyPatch
         "ensure_mux_mapping_compatible",
         "save_note",
     ]
+
+
+def test_backend_session_config_keys_resolve_at_runtime() -> None:
+    hints = get_type_hints(BackendSessionConfig, include_extras=True)
+
+    assert (
+        set(hints)
+        == BackendSessionConfig.__required_keys__ | BackendSessionConfig.__optional_keys__
+    )
+    assert BackendSessionConfig.__optional_keys__ == {"muxes", "configuration_mode"}
+    assert BackendSessionConfig.__required_keys__ == {
+        "task_type",
+        "username",
+        "qids",
+        "note_path",
+        "chip_id",
+        "classifier_dir",
+        "project_id",
+        "readout_duration",
+    }

@@ -3,7 +3,9 @@
 Step runners return, per target, the ordered results of the step's calls (see
 :mod:`qdash.workflow.service._internal.call_runner`). These results cross Prefect
 task and Dask process boundaries as plain dicts, so they are described here as
-``TypedDict`` shapes instead of models: the runtime value stays the same dict.
+``TypedDict`` shapes instead of models: the runtime value stays the same dict. The
+owner runtime's pipeline results, Execution note entries and GitHub push results are
+described the same way.
 
 Keys marked ``NotRequired`` are omitted, never set to ``None``, when they have no
 value. Nothing here is a Prefect flow parameter, so pydantic never validates these
@@ -13,6 +15,13 @@ shapes and ``typing.TypedDict`` is enough on Python 3.11.
 from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypedDict
+
+# Imported at runtime so ``typing.get_type_hints`` resolves PipelineResultsDict.
+from qdash.workflow.service.results import (  # noqa: TC001
+    FilterResult,
+    OneQubitResult,
+    TwoQubitResult,
+)
 
 CallStatus = Literal["success", "failed", "skipped"]
 TargetStatus = Literal["success", "failed"]
@@ -108,3 +117,54 @@ class CalibrationPlanDict(PlanContentDict):
     """
 
     digest: str
+
+
+class HardwareReservationNoteDict(TypedDict):
+    """The hardware reservation an owner Execution records in its note."""
+
+    chip_id: str
+    resources: list[str]
+    exclusive: bool
+
+
+class _PipelineCandidatesDict(TypedDict):
+    """The candidates every finished pipeline returns."""
+
+    candidate_qids: list[str]
+    candidate_couplings: list[str]
+
+
+class PipelineResultsDict(_PipelineCandidatesDict, total=False):
+    """What a finished pipeline returns.
+
+    The step sections are omitted, never set to ``None`` or left empty, when no step
+    filled them. ``steps`` maps each calibration step's ``step_id`` to its typed result
+    and ``transforms`` each transform step's key to its recorded outcome, in plan order.
+
+    The optional sections use ``total=False`` instead of ``NotRequired``: under
+    postponed annotations Python 3.11 does not see a string ``NotRequired`` and would
+    report every key as required.
+    """
+
+    one_qubit_check: OneQubitResult
+    one_qubit_fine_tune: OneQubitResult
+    two_qubit: TwoQubitResult
+    filters: list[FilterResult]
+    metadata: dict[str, Any]
+    steps: dict[str, OneQubitResult | TwoQubitResult]
+    transforms: dict[str, dict[str, Any]]
+
+
+class GitHubPushResultsDict(TypedDict, total=False):
+    """The outcome of a GitHub push, by pushed file type.
+
+    Each pushed file type maps to its commit SHA, a status or ``"Error: ..."`` message,
+    or a dict with ``commit`` or ``error``. ``error`` alone reports a push that raised
+    before any file type was recorded.
+    """
+
+    calib_note: str | dict[str, Any]
+    props: str | dict[str, Any]
+    params: str | dict[str, Any]
+    all_params: str | dict[str, Any]
+    error: str

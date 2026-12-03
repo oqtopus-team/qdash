@@ -1,7 +1,29 @@
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager, nullcontext
+from typing import NotRequired, TypedDict
 
 from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter
+
+
+class BackendSessionConfig(TypedDict):
+    """The session config a calibration execution builds for its backend.
+
+    ``muxes`` and ``configuration_mode`` are omitted, never set to ``None``, when
+    the execution does not set them. Backends read their config as a plain
+    mapping, so callers outside an execution may pass any subset of these keys
+    plus backend-specific ones such as ``config_dir`` or ``params_dir``.
+    """
+
+    task_type: str
+    username: str
+    qids: list[str]
+    note_path: str
+    chip_id: str
+    classifier_dir: str
+    project_id: str | None
+    readout_duration: float
+    muxes: NotRequired[list[int]]
+    configuration_mode: NotRequired[str]
 
 
 class BaseBackend(ABC):

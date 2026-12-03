@@ -1,9 +1,10 @@
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.task import RunParameterModel, TaskTypes
-from qdash.workflow.engine.backend.base import BaseBackend
+from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -21,7 +22,7 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
     note_path = f"{config.calib_data_path}/calib_note/{task_manager_id}.json"
     task_type = TaskTypes.COUPLING if any("-" in qid for qid in config.qids) else TaskTypes.QUBIT
 
-    session_config: dict[str, Any] = {
+    session_config: BackendSessionConfig = {
         "task_type": task_type,
         "username": config.username,
         "qids": config.qids,
@@ -78,7 +79,7 @@ def _session_readout_duration(config: "CalibConfig") -> float:
 
 
 def create_backend(
-    backend: str, config: dict[str, Any], *, mux_mapping: "MuxMapping | None" = None
+    backend: str, config: Mapping[str, Any], *, mux_mapping: "MuxMapping | None" = None
 ) -> BaseBackend:
     """Return the appropriate backend based on the backend configuration.
 
@@ -93,7 +94,7 @@ def create_backend(
     raise ValueError(f"Unsupported BACKEND: {backend}. Supported backends are 'qubex' and 'fake'.")
 
 
-def _load_qubex_backend(config: dict[str, Any], mux_mapping: "MuxMapping | None") -> BaseBackend:
+def _load_qubex_backend(config: Mapping[str, Any], mux_mapping: "MuxMapping | None") -> BaseBackend:
     try:
         from qdash.workflow.engine.backend.qubex import QubexBackend
 
@@ -103,7 +104,7 @@ def _load_qubex_backend(config: dict[str, Any], mux_mapping: "MuxMapping | None"
         raise ImportError(msg) from e
 
 
-def _load_fake_backend(config: dict[str, Any]) -> BaseBackend:
+def _load_fake_backend(config: Mapping[str, Any]) -> BaseBackend:
     from qdash.workflow.engine.backend.fake import FakeBackend
 
     return FakeBackend(config)
