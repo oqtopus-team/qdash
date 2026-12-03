@@ -3,6 +3,8 @@ import pytest
 
 from qdash.analysis.capture_delay import (
     QUEL3_RESOLUTION_NS,
+    EdgeResult,
+    SelectionReport,
     Waveform,
     analyze_waveform,
     analyze_waveforms,
@@ -259,3 +261,246 @@ def test_analyze_waveform_fits_falling_edge_with_slow_ringdown_near_window_end()
     assert result.rise_ns is not None
     assert result.fall_ns is not None
     assert result.time_stop_ns - result.fall_ns >= 32.0
+
+
+QUEL1_SAMPLES = 144
+QUEL1_CENTER_NS = QUEL1_SAMPLES * SAMPLING_NS / 2
+
+
+def _dispersive_capture(total_ns: float, *, arrival_ns: float) -> Waveform:
+    """Return a readout pulse filtered by a nearby resonator notch.
+
+    The leading edge overshoots to ~3x the plateau, interferes down through an
+    ~80 ns dip below half height, then settles. The trailing edge overshoots
+    again and rings down for ~45 ns, broadening the pulse beyond 1024 ns.
+    """
+    rng = np.random.default_rng(round(total_ns * 10))
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    plateau = 0.064
+    x = np.maximum(time - (arrival_ns - total_ns), 0.0)
+    leading = np.abs(
+        (1 - np.exp(-x / 8)) * (plateau * (1 - np.exp(-x / 50)) - 0.3 * np.exp(-x / 70))
+    )
+    y = np.maximum(x - DURATION_NS, 0.0)
+    trailing = (plateau + 0.11 * (1 - np.exp(-y / 8))) * np.exp(-y / 28)
+    amplitude = np.where(x <= 0, 0.0, np.where(x < DURATION_NS, leading, trailing))
+    noise = rng.normal(size=QUEL1_SAMPLES) + 1j * rng.normal(size=QUEL1_SAMPLES)
+    iq = amplitude * np.exp(0.3j) + 0.001 * noise
+    return Waveform(4, "Q16", total_ns, time, iq, DURATION_NS)
+
+
+def test_analyze_waveform_merges_transient_dip_and_ignores_overshoots():
+    total = total_delay_ns(8, 8)
+    result = analyze_waveform(
+        _dispersive_capture(total, arrival_ns=1132.0), snr_threshold=5.0, smoothing=5
+    )
+
+    assert result.reason == "ok"
+    assert result.edge_kind == "both"
+    assert result.rise_ns == pytest.approx(1132.0 - total, abs=4)
+    # The trailing ring-down drops below half height ~45 ns after the drive ends.
+    assert result.fall_ns == pytest.approx(1132.0 - total + DURATION_NS + 45, abs=8)
+
+
+@pytest.mark.parametrize("arrival_ns", [1066.0, 1138.0, 1186.0])
+def test_pipeline_calibrates_pulse_with_transient_dip_and_ringdown(arrival_ns):
+    """Coarse, word and verification sweeps survive overshoots and the dip."""
+    coarse = analyze_waveforms(
+        [_dispersive_capture(total_delay_ns(d, 0), arrival_ns=arrival_ns) for d in range(19)]
+    )
+    coarse_selection = select_delay(coarse, mux=4, center=QUEL1_CENTER_NS)
+    assert coarse_selection.selected_total_ns is not None
+    delay, _ = split_total_delay(coarse_selection.selected_total_ns)
+    fine = analyze_waveforms(
+        [
+            _dispersive_capture(total_delay_ns(delay, w), arrival_ns=arrival_ns)
+            for w in (0, 4, 8, 12)
+        ]
+    )
+    fine_selection = select_delay(fine, mux=4, center=QUEL1_CENTER_NS)
+    assert fine_selection.selected_total_ns is not None
+    verification = analyze_waveforms(
+        [_dispersive_capture(fine_selection.selected_total_ns, arrival_ns=arrival_ns)]
+    )
+
+    final = finalize_delay(verification, fine_selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.final_total_ns is not None
+    pre, post = final.predicted_pre_margin_ns, final.predicted_post_margin_ns
+    assert pre is not None
+    assert post is not None
+    assert min(pre, post) >= 16
+    # The pulse sits within half a 32 ns grid step of the window center.
+    assert final.predicted_midpoint_ns == pytest.approx(QUEL1_CENTER_NS, abs=16)
+
+
+def test_pipeline_selects_8_8_for_broadened_pulse_straddling_the_grid():
+    arrival_ns = 1138.0
+    fine = analyze_waveforms(
+        [_dispersive_capture(total_delay_ns(8, w), arrival_ns=arrival_ns) for w in (0, 4, 8, 12)]
+    )
+    selection = select_delay(fine, mux=4, center=QUEL1_CENTER_NS)
+    assert selection.selected_total_ns == total_delay_ns(8, 8)
+    verification = analyze_waveforms([_dispersive_capture(total_delay_ns(8, 8), arrival_ns=1138.0)])
+
+    final = finalize_delay(verification, selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.final_total_ns == total_delay_ns(8, 8)
+    assert final.predicted_post_margin_ns is not None
+    assert 16 <= final.predicted_post_margin_ns < 32
+
+
+def _pulses(segments: list[tuple[float, float]], *, duration_ns: float) -> Waveform:
+    rng = np.random.default_rng(3)
+    time = np.arange(SAMPLES) * SAMPLING_NS
+    envelope = sum(
+        0.5 * (np.tanh((time - start) / 6) - np.tanh((time - stop) / 6)) for start, stop in segments
+    )
+    noise = rng.normal(size=SAMPLES) + 1j * rng.normal(size=SAMPLES)
+    return Waveform(0, "Q00", 0.0, time, envelope * 0.3 + 0.005 * noise, duration_ns)
+
+
+@pytest.mark.parametrize(
+    ("segments", "duration_ns"),
+    [
+        # The 400 ns gap is far longer than any transient dip.
+        ([(100.0, 500.0), (900.0, 1300.0)], 400.0),
+        # The 96 ns gap is dip-sized, but the combined span exceeds the readout.
+        ([(16.0, 716.0), (812.0, 1500.0)], 700.0),
+    ],
+)
+def test_analyze_waveform_keeps_rejecting_separate_pulses(segments, duration_ns):
+    result = analyze_waveform(
+        _pulses(segments, duration_ns=duration_ns), snr_threshold=5.0, smoothing=5
+    )
+
+    assert not result.success
+    assert result.reason == "multiple_pulses"
+
+
+def _verified(
+    arrival_ns: float,
+    departure_ns: float,
+    *,
+    selected: float = total_delay_ns(8, 8),
+    sampling_ns: float = SAMPLING_NS,
+    samples: int = QUEL1_SAMPLES,
+) -> tuple[list[EdgeResult], SelectionReport]:
+    """Return a verified capture at ``selected`` of a pulse between the given trigger times."""
+    time = np.arange(samples) * sampling_ns
+    waveform = Waveform(4, "Q16", selected, time, np.zeros(samples, complex), DURATION_NS)
+    result = EdgeResult(
+        waveform,
+        success=True,
+        rise_ns=arrival_ns - selected,
+        fall_ns=departure_ns - selected,
+        edge_kind="both",
+        reason="ok",
+    )
+    selection = SelectionReport(
+        mux=4,
+        reason="selected",
+        center_ns=waveform.window_center_ns,
+        selected_total_ns=selected,
+        supporting_targets=("Q16",),
+    )
+    return [result], selection
+
+
+def test_finalize_delay_maximizes_minimum_margin_when_grid_cannot_keep_32ns():
+    # Arrival 1141.5 ns and departure 2211.5 ns: no 32 ns grid point keeps
+    # 32 ns on both sides. 8/8 leaves (53.5, 20.5) ns and 8/12 leaves
+    # (21.5, 52.5) ns, so 8/12 wins even though 8/8 is closer to the center.
+    results, selection = _verified(1141.5, 2211.5)
+
+    final = finalize_delay(results, selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.final_total_ns == total_delay_ns(8, 12)
+    assert final.predicted_pre_margin_ns == pytest.approx(21.5)
+    assert final.predicted_post_margin_ns == pytest.approx(52.5)
+
+
+def test_finalize_delay_rejects_pulse_below_relaxed_margin():
+    # A 1110 ns pulse centered between grid points leaves at most 1 ns on one side.
+    results, selection = _verified(1121.0, 2231.0)
+
+    final = finalize_delay(results, selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "pulse_does_not_fit"
+    assert final.final_total_ns is None
+
+
+# QuEL-1 windows end at 1144 ns (144 x 8 ns); QuEL-3 at 1151.2 ns (1440 x 0.8 ns).
+@pytest.mark.parametrize(
+    ("resolution_ns", "sampling_ns", "samples", "rise_ns", "fall_ns", "reason"),
+    [
+        # 24 ns >= 16 ns relaxed margin, although no delay >= 0 keeps 32 ns.
+        (32.0, 8.0, 144, 24.0, 1048.0, "ready"),
+        (32.0, 8.0, 144, 12.0, 1048.0, "insufficient_pre_margin"),
+        # 31.8 ns >= 31.6 ns relaxed margin on the 0.8 ns grid.
+        (QUEL3_RESOLUTION_NS, QUEL3_RESOLUTION_NS, 1440, 31.8, 1080.0, "ready"),
+        (QUEL3_RESOLUTION_NS, QUEL3_RESOLUTION_NS, 1440, 31.4, 1080.0, "insufficient_pre_margin"),
+    ],
+)
+def test_finalize_delay_applies_relaxed_margin_at_zero_delay(
+    resolution_ns, sampling_ns, samples, rise_ns, fall_ns, reason
+):
+    results, selection = _verified(
+        rise_ns, fall_ns, selected=0.0, sampling_ns=sampling_ns, samples=samples
+    )
+
+    final = finalize_delay(
+        results, selection, center=selection.center_ns, resolution_ns=resolution_ns
+    )
+
+    assert final.reason == reason
+    if reason == "ready":
+        assert final.final_total_ns == 0.0
+        assert final.predicted_pre_margin_ns == pytest.approx(rise_ns)
+    else:
+        assert final.final_total_ns is None
+
+
+@pytest.mark.parametrize(("noise_std", "tolerance_ns"), [(0.0, 2.0), (0.03, 16.0)])
+def test_analyze_waveform_keeps_both_edges_of_smooth_slow_ramp_pulse(noise_std, tolerance_ns):
+    """A slow ramp shortens the 50% run without any overshoot or transient dip.
+
+    Single noisy samples above the plateau must not be mistaken for an overshoot.
+    """
+    rng = np.random.default_rng(17)
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    amplitude = 0.5 * (np.tanh((time - 64) / 100) - np.tanh((time - 1088) / 100))
+    noise = rng.normal(size=QUEL1_SAMPLES) + 1j * rng.normal(size=QUEL1_SAMPLES)
+    waveform = Waveform(0, "Q00", 0.0, time, amplitude + noise_std * noise, DURATION_NS)
+
+    result = analyze_waveform(waveform, snr_threshold=5.0, smoothing=5)
+
+    assert result.edge_kind == "both"
+    assert result.rise_ns == pytest.approx(64.0, abs=tolerance_ns)
+    assert result.fall_ns == pytest.approx(1088.0, abs=tolerance_ns)
+
+
+def test_analyze_waveform_ignores_dip_when_window_closes_inside_it():
+    # The window ends 140 ns after arrival, inside the dip after the overshoot.
+    result = analyze_waveform(
+        _dispersive_capture(128.0, arrival_ns=1132.0), snr_threshold=5.0, smoothing=5
+    )
+
+    assert result.edge_kind == "rising_only"
+    assert result.rise_ns == pytest.approx(1132.0 - 128.0, abs=4)
+    assert result.fall_ns is None
+
+
+def test_analyze_waveform_ignores_recovery_when_window_opens_inside_dip():
+    # The window opens 116 ns after arrival, inside the dip after the overshoot.
+    total = 1248.0
+    result = analyze_waveform(
+        _dispersive_capture(total, arrival_ns=1132.0), snr_threshold=5.0, smoothing=5
+    )
+
+    assert result.edge_kind == "falling_only"
+    assert result.rise_ns is None
+    assert result.fall_ns == pytest.approx(1132.0 - total + DURATION_NS + 45, abs=8)
