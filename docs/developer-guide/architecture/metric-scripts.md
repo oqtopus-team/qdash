@@ -93,8 +93,8 @@ Cover scope, timeout, resource cleanup, per-cell failures, series bounds, and ma
 
 ## Implementation Files
 
-- `src/qdash/api/metric_runtime/executor.py`: API-side execution and limits.
+- `src/qdash/api/metric_runtime/executor/`: API-side execution and limits.
 - `src/qdash/api/metric_runtime/broker.py`: scoped data access.
 - `src/qdash/api/metric_runtime/worker.py`: catalog and computation.
-- `src/qdash/api/metric_runtime/sdk.py`: script author API.
+- `src/qdash/api/metric_runtime/sdk/`: script author API.
 - `agent-runtime/metric-runner/runner.ts`: isolated job supervision.
