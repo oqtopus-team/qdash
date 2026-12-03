@@ -49,8 +49,14 @@ if TYPE_CHECKING:
     )
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.orchestrator import BatchTaskRunResults, TaskRunResult
     from qdash.workflow.engine.task.context import TaskContext
-    from qdash.workflow.service._internal.types import CalibrationPlanDict
+    from qdash.workflow.service._internal.types import (
+        CalibrationPlanDict,
+        GitHubPushResultsDict,
+        HardwareReservationNoteDict,
+        PipelineResultsDict,
+    )
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
@@ -440,11 +446,12 @@ class ExecutionRuntime(ExecutionDataAccess):
             # Every owned step execution names its calibration session and run.
             note.update(self._calibration_note(self.flow_name))
         if self._reserved_scope is not None:
-            note["hardware_reservation"] = {
+            reservation: HardwareReservationNoteDict = {
                 "chip_id": self._reserved_scope.chip_id,
                 "resources": list(self._reserved_scope.resources),
                 "exclusive": self._reserved_scope.exclusive,
             }
+            note["hardware_reservation"] = reservation
         return note
 
     @property
@@ -521,7 +528,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         *,
         parameters: Mapping[str, Any] | None = None,
         invocation: TaskInvocation | None = None,
-    ) -> dict[str, Any]:
+    ) -> TaskRunResult:
         """Execute a calibration task with integrated save processing.
 
         Args:
@@ -579,7 +586,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         *,
         parameters: Mapping[str, Any] | None = None,
         invocation: TaskInvocation | None = None,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> BatchTaskRunResults:
         """Execute one calibration task with a single batch_run over qids.
 
         ``parameters`` and ``invocation`` behave as in ``execute_task``.
@@ -639,7 +646,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         update_chip_history: bool = True,
         push_to_github: bool | None = None,
         export_note_to_file: bool = False,
-    ) -> dict[str, Any] | None:
+    ) -> GitHubPushResultsDict | None:
         """Complete the calibration session and save final state.
 
         This method performs cleanup and finalization:
@@ -721,7 +728,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     def _push_to_github_if_configured(
         self, logger: Any, push_to_github: bool | None
-    ) -> dict[str, Any] | None:
+    ) -> GitHubPushResultsDict | None:
         """Push results to GitHub if configured."""
         return push_to_github_if_configured(self._publication_context(), logger, push_to_github)
 
@@ -911,7 +918,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         steps: Sequence[Step],
         *,
         approved_plan: ApprovedPlanCheck | None = None,
-    ) -> dict[str, Any]:
+    ) -> PipelineResultsDict:
         """Reserve the whole plan, then run every step it reaches in its own Execution.
 
         ``approved_plan`` checks a run started from a stored plan against that plan once its

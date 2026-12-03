@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Any
 
 from typing_extensions import override
@@ -13,13 +14,13 @@ class FakeBackend(BaseBackend):
 
     name: str = "fake"
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: Mapping[str, Any]) -> None:
         """Initialize the Fake backend with a configuration dictionary."""
         self._config = config
         self._exp: Any | None = None
 
     @property
-    def config(self) -> dict[str, Any]:
+    def config(self) -> Mapping[str, Any]:
         """Return the configuration dictionary for the Fake backend."""
         return self._config
 

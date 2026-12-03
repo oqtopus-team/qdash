@@ -31,12 +31,26 @@ if TYPE_CHECKING:
 
     from prefect import Task
 
+    from qdash.datamodel.task import BaseTaskResultModel
     from qdash.datamodel.task_invocation import TaskInvocation
+    from qdash.workflow.calibtasks.base import BaseTask
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.config import CalibConfig
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
 
 logger = logging.getLogger(__name__)
+
+TaskRunResult = dict[str, Any]
+"""One task run's output parameters by name, plus its ``task_id``.
+
+Output parameter names depend on the task, so the shape stays an open ``dict``: a
+``TypedDict`` would reject reading a task's outputs such as ``result["qubit_frequency"]``.
+A batch run's result also carries ``status`` (``"success"``, ``"failed"`` or the
+run's own status) and, when the run has one, its ``error`` (failed) or ``message``.
+"""
+
+BatchTaskRunResults = dict[str, TaskRunResult]
+"""Each qid of a batch run to that run's :data:`TaskRunResult`."""
 
 
 class GitHubConfigSource(Protocol):
@@ -285,7 +299,7 @@ class CalibOrchestrator:
         parameters: Mapping[str, Any] | None = None,
         upstream_id: str | None = None,
         invocation: TaskInvocation | None = None,
-    ) -> dict[str, Any]:
+    ) -> TaskRunResult:
         """Run a calibration task.
 
         This is the main entry point for task execution. The flow is:
@@ -341,7 +355,7 @@ class CalibOrchestrator:
         parameters: Mapping[str, Any] | None = None,
         upstream_id: str | None = None,
         invocation: TaskInvocation | None = None,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> BatchTaskRunResults:
         """Run one calibration task for a batch of qubits.
 
         ``update_calibration_parameters`` in the service's task settings controls whether
@@ -383,7 +397,7 @@ class CalibOrchestrator:
         qids: list[str],
         parameters: Mapping[str, Any] | None,
         invocation: TaskInvocation | None,
-    ) -> tuple[Any, str, bool]:
+    ) -> tuple[BaseTask, str, bool]:
         """Build the task instance and register the call in the session workflow.
 
         Returns:
@@ -419,7 +433,7 @@ class CalibOrchestrator:
         self,
         task_name: str,
         parameters: Mapping[str, Any] | None,
-    ) -> Any:
+    ) -> BaseTask:
         """Create a task instance from task name.
 
         See :func:`~qdash.workflow.engine.task_parameters.resolve_task_instance_params`
@@ -528,7 +542,7 @@ class CalibOrchestrator:
 
     def _run_prefect_task(
         self,
-        task_instance: Any,
+        task_instance: BaseTask,
         exec_context: TaskContext,
         qid: str,
     ) -> TaskContext:
@@ -541,7 +555,7 @@ class CalibOrchestrator:
 
     def _run_prefect_batch_task(
         self,
-        task_instance: Any,
+        task_instance: BaseTask,
         exec_context: TaskContext,
         qids: list[str],
     ) -> TaskContext:
@@ -555,7 +569,7 @@ class CalibOrchestrator:
     def _invoke_prefect_task(
         self,
         prefect_task: Task[..., tuple[ExecutionService, TaskContext]],
-        task_instance: Any,
+        task_instance: BaseTask,
         exec_context: TaskContext,
         **targets: Any,
     ) -> TaskContext:
@@ -582,7 +596,7 @@ class CalibOrchestrator:
         qid: str,
         *,
         update_calibration_parameters: bool = True,
-    ) -> dict[str, Any]:
+    ) -> TaskRunResult:
         """Merge execution results back to main context and extract output."""
         self._merge_calib_data(executed_context, update_calibration_parameters)
         _, result = self._track_and_extract(
@@ -598,11 +612,11 @@ class CalibOrchestrator:
         qids: list[str],
         *,
         update_calibration_parameters: bool = True,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> BatchTaskRunResults:
         """Merge batch execution results back to main context and extract outputs."""
         self._merge_calib_data(executed_context, update_calibration_parameters)
 
-        results: dict[str, dict[str, Any]] = {}
+        results: BatchTaskRunResults = {}
         for qid in qids:
             executed_task, result = self._track_and_extract(
                 executed_context, task_name, task_type, qid, update_calibration_parameters
@@ -638,7 +652,7 @@ class CalibOrchestrator:
         task_type: str,
         qid: str,
         update_calibration_parameters: bool,
-    ) -> tuple[Any, dict[str, Any]]:
+    ) -> tuple[BaseTaskResultModel, TaskRunResult]:
         """Track one executed run for upstream dependency and extract its outputs.
 
         Returns:

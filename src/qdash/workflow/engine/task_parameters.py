@@ -31,7 +31,7 @@ from __future__ import annotations
 import difflib
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from qdash.datamodel.sweep import compatible_value_type
 from qdash.datamodel.task_settings import (
@@ -52,6 +52,7 @@ __all__ = [
     "RUN",
     "SETTING_KEYS",
     "UPDATE_CALIBRATION_PARAMETERS",
+    "ResolvedTaskInstanceParams",
     "merge_task_parameters",
     "normalize_default_run_parameters",
     "normalize_task_parameters",
@@ -66,6 +67,18 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+class ResolvedTaskInstanceParams(TypedDict):
+    """The ``task_details`` entry that builds one task instance.
+
+    ``run_parameters`` holds the shared run fallbacks, ``run`` and ``input`` the
+    task-scoped run parameters and calibration input overrides.
+    """
+
+    run_parameters: dict[str, Any]
+    run: dict[str, Any]
+    input: dict[str, Any]
 
 
 def validate_task_names(task_parameters: Mapping[str, Any], backend_name: str) -> None:
@@ -150,7 +163,7 @@ def resolve_task_instance_params(
     default_run_parameters: Mapping[str, Any],
     task_parameters: Mapping[str, Any],
     parameters: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> ResolvedTaskInstanceParams:
     """Resolve the ``task_details`` entry that builds one task instance.
 
     Run parameter precedence: call-level ``parameters`` > ``task_parameters``

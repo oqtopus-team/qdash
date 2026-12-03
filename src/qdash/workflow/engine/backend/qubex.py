@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -52,7 +53,7 @@ class QubexBackend(BaseBackend):
 
     def __init__(
         self,
-        config: dict[str, Any],
+        config: Mapping[str, Any],
         *,
         calibration_note_repo: "CalibrationNoteRepository | None" = None,
         mux_mapping: MuxMapping | None = None,
@@ -61,8 +62,8 @@ class QubexBackend(BaseBackend):
 
         Parameters
         ----------
-        config : dict[str, Any]
-            Configuration dictionary for the backend.
+        config : Mapping[str, Any]
+            Configuration mapping for the backend.
         calibration_note_repo : CalibrationNoteRepository, optional
             Repository for calibration notes. If None, uses the default
             MongoDB implementation.
@@ -108,7 +109,7 @@ class QubexBackend(BaseBackend):
         return self._params_dir
 
     @property
-    def config(self) -> dict[str, Any]:
+    def config(self) -> Mapping[str, Any]:
         """Return the configuration dictionary for the Qubex backend."""
         return self._config
 

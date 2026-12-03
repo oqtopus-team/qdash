@@ -9,6 +9,7 @@ from qdash.workflow import sweep
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.orchestrator import CalibOrchestrator
 from qdash.workflow.engine.task_parameters import (
+    ResolvedTaskInstanceParams,
     normalize_task_parameters,
     resolve_task_instance_params,
     should_update_calibration_parameters,
@@ -24,7 +25,7 @@ def _resolve(
     task_parameters: dict[str, Any] | None = None,
     parameters: dict[str, Any] | None = None,
     task_name: str = TASK,
-) -> dict[str, Any]:
+) -> ResolvedTaskInstanceParams:
     return resolve_task_instance_params(
         task_name,
         BACKEND,

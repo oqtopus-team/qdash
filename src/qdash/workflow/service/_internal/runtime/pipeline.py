@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
-    from qdash.workflow.service._internal.types import CalibrationPlanDict
+    from qdash.workflow.service._internal.types import CalibrationPlanDict, PipelineResultsDict
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step, StepContext
     from qdash.workflow.service.steps.base import TransformStep
@@ -133,18 +133,18 @@ def _step_note(
 
 def _pipeline_results(
     ctx: StepContext, transform_results: dict[str, dict[str, Any]]
-) -> dict[str, Any]:
+) -> PipelineResultsDict:
     """The typed results a finished pipeline returns, omitting empty sections."""
-    results: dict[str, Any] = {
+    results: PipelineResultsDict = {
         "candidate_qids": ctx.candidate_qids,
         "candidate_couplings": ctx.candidate_couplings,
     }
-    optional = {
-        "one_qubit_check": ctx.one_qubit_check,
-        "one_qubit_fine_tune": ctx.one_qubit_fine_tune,
-        "two_qubit": ctx.two_qubit,
-    }
-    results.update({name: value for name, value in optional.items() if value is not None})
+    if ctx.one_qubit_check is not None:
+        results["one_qubit_check"] = ctx.one_qubit_check
+    if ctx.one_qubit_fine_tune is not None:
+        results["one_qubit_fine_tune"] = ctx.one_qubit_fine_tune
+    if ctx.two_qubit is not None:
+        results["two_qubit"] = ctx.two_qubit
     if ctx.filters:
         results["filters"] = ctx.filters
     if ctx.metadata:
@@ -163,7 +163,7 @@ def run_pipeline(
     steps: Sequence[Step],
     *,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> dict[str, Any]:
+) -> PipelineResultsDict:
     """Reserve the whole plan, then run every step it reaches in its own Execution.
 
     See :meth:`ExecutionRuntime.run_pipeline`.
