@@ -57,7 +57,7 @@ from qdash.api.services.agent_session_audit import (
 )
 from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
 from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.datamodel.agent_session import (
     AgentActionDecision,

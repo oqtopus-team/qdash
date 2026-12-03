@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import qdash.workflow
-from qdash.api.services.flow_service.target_defaults import (
+from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
 )

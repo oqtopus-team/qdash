@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service.prefect_gateway import SystemDeployment
+    from qdash.api.services.flow.prefect_gateway import SystemDeployment
+    from qdash.api.services.flow.types import AgentCandidateApplyFlowParameters
 
 AGENT_CANDIDATE_APPLY_DEPLOYMENT = "agent-candidate-apply/system-candidate-apply"
 
@@ -20,7 +21,7 @@ def agent_apply_parameters(
     commit_id: str,
     push_to_github: bool,
     dispatch_token: str | None,
-) -> dict[str, Any]:
+) -> AgentCandidateApplyFlowParameters:
     """The flow run parameters of one apply, refusing a deployment that cannot fence it.
 
     A 503 from here means nothing was dispatched.
@@ -30,7 +31,7 @@ def agent_apply_parameters(
     Prefect would reject or drop it and the run would go out unfenced, so it is refused with
     503 and nothing is dispatched.
     """
-    parameters: dict[str, Any] = {
+    parameters: AgentCandidateApplyFlowParameters = {
         "project_id": project_id,
         "session_id": session_id,
         "commit_id": commit_id,

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.prefect_gateway import PrefectGateway, SystemDeployment
+from qdash.api.services.flow.prefect_gateway import PrefectGateway, SystemDeployment
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
     resolve_execution_resource_scope,
@@ -22,9 +22,10 @@ from qdash.repository import MongoExecutionRepository
 from qdash.repository.execution_id import generate_execution_id
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from uuid import UUID
 
+    from qdash.api.services.flow.types import CalibrationRunNote, FlowRunContext
     from qdash.common.execution_resources import ExecutionResourceScope
     from qdash.repository import MongoExecutionLockRepository
 
@@ -87,7 +88,7 @@ class ExecutionCoordinator:
         *,
         project_id: str,
         chip_id: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         workflow: bool,
     ) -> tuple[bool, str | None]:
         """Report whether the hardware a run needs is free, without claiming it."""
@@ -104,7 +105,7 @@ class ExecutionCoordinator:
         *,
         project_id: str,
         chip_id: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         workflow: bool,
     ) -> None:
         """Refuse a run whose hardware an existing claim already holds, claiming nothing.
@@ -131,11 +132,11 @@ class ExecutionCoordinator:
         chip_id: str,
         name: str,
         deployment_id: UUID | str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         tags: list[str] | None = None,
         workflow: bool = False,
-        context: dict[str, Any] | None = None,
-        note: dict[str, Any] | None = None,
+        context: FlowRunContext | None = None,
+        note: CalibrationRunNote | None = None,
     ) -> DispatchResult:
         """Dispatch a run that owns the execution lock until the flow adopts it."""
         claimed_execution_id = self._claim(
@@ -182,7 +183,7 @@ class ExecutionCoordinator:
         self,
         *,
         deployment_id: UUID | str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         idempotency_key: str | None = None,
     ) -> str:
         """Dispatch a run that owns no execution lock and records no execution row."""
@@ -215,7 +216,7 @@ class ExecutionCoordinator:
         project_id: str,
         username: str,
         chip_id: str,
-        parameters: dict[str, Any],
+        parameters: Mapping[str, Any],
         workflow: bool,
     ) -> str | None:
         """Claim the project execution lock for a run about to be dispatched.
@@ -291,7 +292,7 @@ class ExecutionCoordinator:
         flow_run_id: str,
         execution_id: str | None = None,
         tags: list[str] | None = None,
-        note: dict[str, Any] | None = None,
+        note: CalibrationRunNote | None = None,
     ) -> str | None:
         """Pre-create a scheduled execution row for a freshly created flow run.
 
@@ -350,7 +351,7 @@ class ExecutionCoordinator:
 
 
 def _resource_scope(
-    project_id: str, chip_id: str, parameters: dict[str, Any], *, workflow: bool
+    project_id: str, chip_id: str, parameters: Mapping[str, Any], *, workflow: bool
 ) -> ExecutionResourceScope:
     """The hardware a run claims: the whole chip for a workflow, else its targets' scope."""
     if workflow:

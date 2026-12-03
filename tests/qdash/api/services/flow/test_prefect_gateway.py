@@ -5,8 +5,8 @@ from typing import Any
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow_service import prefect_gateway
-from qdash.api.services.flow_service.prefect_gateway import (
+from qdash.api.services.flow import prefect_gateway
+from qdash.api.services.flow.prefect_gateway import (
     DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS,
     PrefectGateway,
     SystemDeploymentUnavailable,

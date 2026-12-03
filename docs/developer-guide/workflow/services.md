@@ -109,7 +109,7 @@ See [Cancellation](./engine-architecture.md#cancellation).
 
 ## Source and Tests
 
-- `src/qdash/api/services/flow_service/`: files, dispatch, source inspection
+- `src/qdash/api/services/flow/`: files, dispatch, source inspection
 - `src/qdash/api/services/flow_schedule_service.py`: schedules
 - `src/qdash/workflow/deployment_service.py`: registration
 - `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract

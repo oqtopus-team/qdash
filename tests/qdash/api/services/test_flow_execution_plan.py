@@ -10,15 +10,15 @@ from typing import Any, cast
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.execution_plan import (
+from qdash.api.services.flow.execution_plan import (
     manual_step_literals,
     resolve_execution_plan,
     uses_manual_rounds,
 )
-from qdash.api.services.flow_service.plan_preview import build_execution_plan
-from qdash.api.services.flow_service.service import FlowService
-from qdash.api.services.flow_service.source_store import FlowSourceStore
-from qdash.api.services.flow_service.target_defaults import supported_target_modes
+from qdash.api.services.flow.plan_preview import build_execution_plan
+from qdash.api.services.flow.service import FlowService
+from qdash.api.services.flow.source_store import FlowSourceStore
+from qdash.api.services.flow.target_defaults import supported_target_modes
 from qdash.api.services.manual_round_checks import ChipRoundModel
 from qdash.common.mux_mapping import MuxMapping
 from tests.qdash.api.services.test_flow_service import (
@@ -684,7 +684,7 @@ def test_round_model_keeps_an_unusable_topology_as_an_error(
 async def test_service_preview_uses_the_topology_of_the_chip_it_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.api.services.flow_service import service as service_module
+    from qdash.api.services.flow import service as service_module
 
     wiring = SPARSE_MODEL.wiring
     monkeypatch.setattr(

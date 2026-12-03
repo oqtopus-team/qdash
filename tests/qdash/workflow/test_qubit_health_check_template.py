@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from qdash.api.services.flow_service.templates import TemplateCatalog
+from qdash.api.services.flow.templates import TemplateCatalog
 from qdash.workflow import sweep
 from qdash.workflow.service.calibration_flow import session_name_of
 from qdash.workflow.templates import qubit_health_check

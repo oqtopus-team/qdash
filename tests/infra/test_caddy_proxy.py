@@ -32,7 +32,7 @@ import yaml
 from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
-from qdash.api.services.flow_service.execution import _flow_run_url
+from qdash.api.services.flow.execution import _flow_run_url
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
 # this module's tests on one worker.

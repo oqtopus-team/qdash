@@ -218,7 +218,7 @@ class TestDispatchOutcomes:
         assert _session(str(run.calibration_session_id)).status == CalibrationSessionStatus.OPEN
 
     def test_a_refused_launch_stays_open_for_its_same_key_retry(self, test_client, flows):
-        from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
 
         with patch(
             f"{GATEWAY}.read_deployment_id",

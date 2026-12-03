@@ -6,7 +6,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from qdash.api.services.flow_service.deployment_client import (
+from qdash.api.services.flow.deployment_client import (
     DeploymentRegistrationError,
     DeploymentServiceClient,
 )

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.execution import (
+from qdash.api.services.flow.execution import (
     EXECUTION_IN_PROGRESS_DETAIL,
     ExecutionCoordinator,
     FlowDispatchError,
@@ -128,7 +128,7 @@ class TestExecutionCoordinatorEnsureAvailable:
         lock = _lock()
         scope = ExecutionResourceScope("chip-1", ("mux:0",), exclusive=False)
         with patch(
-            "qdash.api.services.flow_service.execution.resolve_execution_resource_scope",
+            "qdash.api.services.flow.execution.resolve_execution_resource_scope",
             return_value=scope,
         ) as resolve_scope:
             _coordinator(lock=lock).ensure_available(
@@ -182,7 +182,7 @@ class TestExecutionCoordinatorEnsureAvailable:
 
         def check(resources: tuple[str, ...]) -> None:
             with patch(
-                "qdash.api.services.flow_service.execution.resolve_execution_resource_scope",
+                "qdash.api.services.flow.execution.resolve_execution_resource_scope",
                 return_value=ExecutionResourceScope("chip-1", resources, exclusive=False),
             ):
                 coordinator.ensure_available(
@@ -521,9 +521,7 @@ class TestExecutionCoordinatorScheduledExecution:
         assert _saved_row(executions).execution_id == "fresh-id"
 
     def test_returns_none_when_the_fallback_repository_fails(self, caplog):
-        with patch(
-            "qdash.api.services.flow_service.execution.MongoExecutionRepository"
-        ) as repository:
+        with patch("qdash.api.services.flow.execution.MongoExecutionRepository") as repository:
             repository.return_value.save.side_effect = RuntimeError("db unavailable")
             with caplog.at_level(logging.WARNING):
                 result = _coordinator(executions=None)._create_scheduled_execution(
@@ -631,7 +629,7 @@ class TestExecutionCoordinatorDispatchRun:
         scope = ExecutionResourceScope("chip-1", ("mux:0", "channel:Q00"), exclusive=False)
 
         with patch(
-            "qdash.api.services.flow_service.execution.resolve_execution_resource_scope",
+            "qdash.api.services.flow.execution.resolve_execution_resource_scope",
             return_value=scope,
         ) as resolve_scope:
             await _coordinator(lock=lock, executions=MagicMock(), prefect=prefect).dispatch_run(
@@ -728,7 +726,7 @@ class TestExecutionCoordinatorDispatchRun:
         prefect.create_flow_run = AsyncMock(return_value="run-1")
 
         with patch(
-            "qdash.api.services.flow_service.execution.get_settings",
+            "qdash.api.services.flow.execution.get_settings",
             return_value=_settings(client_url),
         ):
             result = await _coordinator(

@@ -10,8 +10,8 @@ from uuid import UUID
 
 import pytest
 
-from qdash.api.services.flow_service.execution import EXECUTION_IN_PROGRESS_DETAIL
-from qdash.api.services.flow_service.prefect_gateway import SystemDeployment
+from qdash.api.services.flow.execution import EXECUTION_IN_PROGRESS_DETAIL
+from qdash.api.services.flow.prefect_gateway import SystemDeployment
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT, APPROVED_PLAN_CONTRACT_KEY
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 CHIP = "64Qv3"
 OTHER_CHIP = "16Qv1"
-GATEWAY = "qdash.api.services.flow_service.prefect_gateway.PrefectGateway"
+GATEWAY = "qdash.api.services.flow.prefect_gateway.PrefectGateway"
 
 
 def _user(username: str, token: str) -> UserDocument:
@@ -491,7 +491,7 @@ class TestPipelineRuns:
         assert create.await_count == 1
 
     def test_a_claim_taken_after_the_preflight_still_refuses_the_launch(self, test_client, lab):
-        from qdash.api.services.flow_service.execution import ExecutionCoordinator
+        from qdash.api.services.flow.execution import ExecutionCoordinator
 
         with prefect(["flow-run-busy", "flow-run-a"]) as create:
             assert _run(test_client, None, key=None).status_code == 202
@@ -518,7 +518,7 @@ class TestPipelineRuns:
         assert create.await_count == 2
 
     def test_missing_deployment_is_a_refusal(self, test_client, lab):
-        from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
 
         session_id = _create_session(test_client)
         with patch(

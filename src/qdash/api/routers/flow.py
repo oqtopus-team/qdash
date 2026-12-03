@@ -34,8 +34,8 @@ from qdash.api.schemas.flow import (
 from qdash.api.schemas.source_format import FormatSourceRequest, FormatSourceResponse
 from qdash.api.services.calibration_run_launch import launch_run
 from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.flow_schedule_service import FlowScheduleService
-from qdash.api.services.flow_service import FlowService
 from qdash.api.services.source_format_service import format_source
 from qdash.datamodel.run import RunKind
 

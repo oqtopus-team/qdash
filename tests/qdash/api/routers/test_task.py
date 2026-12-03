@@ -727,7 +727,7 @@ def _quick_run_client(
 
 
 def _busy() -> Mock:
-    from qdash.api.services.flow_service.execution import EXECUTION_IN_PROGRESS_DETAIL
+    from qdash.api.services.flow.execution import EXECUTION_IN_PROGRESS_DETAIL
 
     return Mock(side_effect=HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL))
 

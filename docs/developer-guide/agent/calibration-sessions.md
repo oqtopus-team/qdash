@@ -118,7 +118,7 @@ process does not make it safe.
 | --- | --- |
 | `src/qdash/api/services/calibration_session_service.py` | Creation, admission, closing |
 | `src/qdash/api/services/calibration_session_lifecycle.py` | Automatic close and reconciliation |
-| `src/qdash/api/services/run_ledger.py` | Idempotent dispatch |
+| `src/qdash/api/services/run_ledger/` | Idempotent dispatch |
 | `src/qdash/api/services/calibration_session_links.py` | Execution relationships |
 | `src/qdash/api/services/calibration_session_groups.py` | Grouped projections |
 | `src/qdash/datamodel/run.py` | Run identity and lifecycle |

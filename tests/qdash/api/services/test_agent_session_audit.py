@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from qdash.api.schemas.agent_session import AgentSessionAuditResponse
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
 
 PROJECT = "project-1"
 OWNER = "alice"

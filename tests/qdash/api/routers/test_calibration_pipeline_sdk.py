@@ -87,7 +87,7 @@ def coherence_steps() -> list[CustomOneQubit]:
 def patched_dispatch() -> tuple[AsyncMock, Any]:
     """Patch the Prefect calls of execute; returns create_flow_run and the patch context."""
     create_flow_run = AsyncMock(return_value="flow-run-1")
-    gateway = "qdash.api.services.flow_service.prefect_gateway.PrefectGateway"
+    gateway = "qdash.api.services.flow.prefect_gateway.PrefectGateway"
     context = patch.multiple(
         gateway,
         read_deployment_id=AsyncMock(return_value="deployment-1"),
@@ -246,7 +246,7 @@ def test_sdk_sweeps_match_the_server_sweeps() -> None:
 def test_validate_resolves_the_example_without_dispatching(qdash: QDash) -> None:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with patch(
-        "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         result = qdash.pipelines.validate(coherence_pipeline(), chip_id=CHIP)
@@ -287,11 +287,11 @@ def test_execute_dispatches_the_validated_spec(qdash: QDash) -> None:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with (
         patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
             new=read_deployment,
         ),
         patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ),
     ):
@@ -312,7 +312,7 @@ def test_execute_rejects_an_invalid_spec_before_dispatch(qdash: QDash) -> None:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with (
         patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ),
         pytest.raises(QDashValidationError) as raised,

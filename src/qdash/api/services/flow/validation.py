@@ -7,7 +7,7 @@ import re
 
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.flow_metadata import (
+from qdash.api.services.flow.flow_metadata import (
     is_flow_decorator,
     validate_session_name_declaration,
 )

@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
     from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
     from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.flow_schedule_service import FlowScheduleService
-    from qdash.api.services.flow_service import FlowService
 
 from qdash.agent.runtime import AgentRuntime
 from qdash.api.dependencies.cache import (
@@ -678,7 +678,7 @@ def get_calibration_session_service() -> "CalibrationSessionService":
 @cached_dependency_provider
 def get_flow_service() -> "FlowService":
     """Get the flow service instance."""
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
 
     return FlowService(
         flow_repository=get_flow_repository(),
