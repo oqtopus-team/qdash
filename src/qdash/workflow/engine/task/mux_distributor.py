@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from qdash.repository import FilesystemCalibDataSaver
     from qdash.workflow.calibtasks.results import RunResult
     from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.backend_saver import BackendSaver
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
     from qdash.workflow.engine.task.result_processor import TaskResultProcessor
@@ -95,7 +95,7 @@ class MuxDistributor:
         self,
         task: "TaskProtocol",
         backend: "BaseBackend",
-        execution_service: "ExecutionService",
+        execution_record: "ExecutionRecord",
         run_result: "RunResult",
         representative_qid: str,
     ) -> None:
@@ -112,8 +112,8 @@ class MuxDistributor:
             The task instance
         backend : BaseBackend
             The backend
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         run_result : RunResult
             The run result from the representative qubit's execution
         representative_qid : str
@@ -145,7 +145,7 @@ class MuxDistributor:
             self._distribute_to_qid(
                 task,
                 backend,
-                execution_service,
+                execution_record,
                 run_result,
                 target_qid,
                 invocation=representative.invocation,
@@ -155,7 +155,7 @@ class MuxDistributor:
         self,
         task: "TaskProtocol",
         backend: "BaseBackend",
-        execution_service: "ExecutionService",
+        execution_record: "ExecutionRecord",
         run_result: "RunResult",
         target_qid: str,
         invocation: "TaskInvocation | None" = None,
@@ -168,8 +168,8 @@ class MuxDistributor:
             The task instance
         backend : BaseBackend
             The backend
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         run_result : RunResult
             The run result from the representative qubit's execution
         target_qid : str
@@ -218,7 +218,7 @@ class MuxDistributor:
                     )
 
                 if not rejected:
-                    self._backend_saver.save_mux_qid(task, execution_service, target_qid, backend)
+                    self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)
 
             if rejected:
                 logger.warning(
@@ -250,5 +250,5 @@ class MuxDistributor:
             self._state_manager.end_task(task_name, task_type, target_qid)
             executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
             self._history_recorder.record_task_result(
-                executed_task, execution_service.to_datamodel()
+                executed_task, execution_record.to_datamodel()
             )

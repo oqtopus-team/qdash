@@ -1,7 +1,7 @@
-"""ExecutionService for managing execution lifecycle with persistence.
+"""ExecutionRecord: the persisted state of one Execution.
 
-This module provides the ExecutionService class that orchestrates execution
-state management and persistence through the repository layer.
+This module provides the ExecutionRecord class, which applies Execution state
+transitions and persists them through the repository layer.
 """
 
 import logging
@@ -27,10 +27,10 @@ initialize()
 logger = logging.getLogger(__name__)
 
 
-class ExecutionService:
-    """Service for managing execution lifecycle with persistence.
+class ExecutionRecord:
+    """Handle for one Execution record: its state transitions and persistence.
 
-    This class orchestrates:
+    This class combines:
 
     - Execution state transitions via ExecutionStateManager
     - Persistence via ExecutionRepository
@@ -46,7 +46,7 @@ class ExecutionService:
     Example
     -------
     ```python
-    service = ExecutionService.create(
+    record = ExecutionRecord.create(
         username="alice",
         execution_id="20240101-001",
         calib_data_path="/app/calib_data/alice/20240101/001",
@@ -56,13 +56,13 @@ class ExecutionService:
     )
 
     # Start execution
-    service.start()
+    record.start()
 
     # Merge calibration data
-    service.merge_calib_data(calib_data)
+    record.merge_calib_data(calib_data)
 
     # Complete execution
-    service.complete()
+    record.complete()
     ```
     """
 
@@ -89,8 +89,8 @@ class ExecutionService:
         note: dict[str, Any] | None = None,
         project_id: str | None = None,
         repository: ExecutionRepository | None = None,
-    ) -> "ExecutionService":
-        """Create a new ExecutionService with initial state.
+    ) -> "ExecutionRecord":
+        """Create a new ExecutionRecord with initial state.
 
         Parameters
         ----------
@@ -115,8 +115,8 @@ class ExecutionService:
 
         Returns
         -------
-        ExecutionService
-            New service instance with initialized state
+        ExecutionRecord
+            New record with initialized state
         """
         state_manager = ExecutionStateManager(
             username=username,
@@ -137,7 +137,7 @@ class ExecutionService:
         cls,
         execution_id: str,
         repository: ExecutionRepository | None = None,
-    ) -> "ExecutionService | None":
+    ) -> "ExecutionRecord | None":
         """Load an existing execution from the repository.
 
         Parameters
@@ -149,8 +149,8 @@ class ExecutionService:
 
         Returns
         -------
-        ExecutionService | None
-            Service instance if found, None otherwise
+        ExecutionRecord | None
+            Record if found, None otherwise
         """
         repo = repository or MongoExecutionRepository()
         model = repo.find_by_id(execution_id)
@@ -161,35 +161,35 @@ class ExecutionService:
         state_manager = ExecutionStateManager.from_datamodel(model)
         return cls(state_manager=state_manager, repository=repo)
 
-    def save(self) -> "ExecutionService":
+    def save(self) -> "ExecutionRecord":
         """Save current state to repository."""
         model = self.state_manager.to_datamodel()
         self.repository.save(model)
         return self
 
-    def start(self) -> "ExecutionService":
+    def start(self) -> "ExecutionRecord":
         """Start the execution and persist."""
         self.state_manager.start()
         return self.save()
 
-    def complete(self) -> "ExecutionService":
+    def complete(self) -> "ExecutionRecord":
         """Complete the execution and persist."""
         self.state_manager.complete()
         return self.save()
 
-    def fail(self, error_message: str = "") -> "ExecutionService":
+    def fail(self, error_message: str = "") -> "ExecutionRecord":
         """Fail the execution and persist, preserving an existing message if none is given."""
         if error_message:
             self.state_manager.message = error_message
         self.state_manager.fail()
         return self.save()
 
-    def cancel(self) -> "ExecutionService":
+    def cancel(self) -> "ExecutionRecord":
         """Cancel the execution and persist."""
         self.state_manager.cancel()
         return self.save()
 
-    def reload(self) -> "ExecutionService":
+    def reload(self) -> "ExecutionRecord":
         """Reload state from repository, preserving in-memory calib_data."""
         # Preserve in-memory calib_data before reload
         current_calib_data = self.state_manager.calib_data
@@ -203,13 +203,13 @@ class ExecutionService:
         self.state_manager.calib_data = current_calib_data
         return self
 
-    def merge_calib_data(self, calib_data: CalibDataModel) -> "ExecutionService":
+    def merge_calib_data(self, calib_data: CalibDataModel) -> "ExecutionRecord":
         """Merge calibration data into in-memory state (not persisted to DB)."""
         # Only update in-memory state, not persisted to DB
         self.state_manager.merge_calib_data(calib_data)
         return self
 
-    def update_note(self, key: str, value: Any) -> "ExecutionService":
+    def update_note(self, key: str, value: Any) -> "ExecutionRecord":
         """Update a note entry and persist."""
 
         def update_func(model: ExecutionModel) -> None:

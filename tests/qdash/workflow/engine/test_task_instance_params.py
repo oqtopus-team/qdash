@@ -1,4 +1,4 @@
-"""Tests for resolving task instance parameters without an orchestrator."""
+"""Tests for resolving task instance parameters without an runner."""
 
 from typing import Any
 from unittest.mock import MagicMock
@@ -7,7 +7,7 @@ import pytest
 
 from qdash.workflow import sweep
 from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
     ResolvedTaskInstanceParams,
     normalize_task_parameters,
@@ -141,11 +141,9 @@ class TestGitHubConfigPull:
         pull = MagicMock(return_value="abc123")
         integration = MagicMock()
         config = _config(note={})
-        orchestrator = CalibOrchestrator(
-            config, github_integration=integration, github_pull_fn=pull
-        )
+        runner = ExecutionRunner(config, github_integration=integration, github_pull_fn=pull)
 
-        orchestrator._pull_github_config(MagicMock())
+        runner._pull_github_config(MagicMock())
 
         pull.assert_called_once_with()
         integration.pull_config.assert_not_called()
@@ -153,9 +151,9 @@ class TestGitHubConfigPull:
 
     def test_pull_callback_without_commit_leaves_note(self) -> None:
         config = _config(note={})
-        orchestrator = CalibOrchestrator(config, github_pull_fn=lambda: None)
+        runner = ExecutionRunner(config, github_pull_fn=lambda: None)
 
-        orchestrator._pull_github_config(MagicMock())
+        runner._pull_github_config(MagicMock())
 
         assert config.note == {}
 
@@ -165,7 +163,7 @@ class TestGitHubConfigPull:
         config = _config(note={})
         run_logger = MagicMock()
 
-        CalibOrchestrator(config, github_integration=integration)._pull_github_config(run_logger)
+        ExecutionRunner(config, github_integration=integration)._pull_github_config(run_logger)
 
         assert integration.pulled is has_credentials
         assert config.note == ({"config_commit_id": "def456"} if has_credentials else {})
@@ -174,6 +172,6 @@ class TestGitHubConfigPull:
     def test_without_source_warns(self) -> None:
         run_logger = MagicMock()
 
-        CalibOrchestrator(_config(note={}))._pull_github_config(run_logger)
+        ExecutionRunner(_config(note={}))._pull_github_config(run_logger)
 
         run_logger.warning.assert_called_once()

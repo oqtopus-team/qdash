@@ -9,18 +9,18 @@ from prefect import get_run_logger
 from qdash.common.utils.datetime import now
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
 
 
 class ExecutionDataAccess:
     """Read and write the open Execution's calib_data and recorded stage results.
 
     :class:`~qdash.workflow.service._internal.runtime.runtime.ExecutionRuntime`
-    provides :attr:`_service`, the Execution it has open.
+    provides :attr:`_record`, the Execution it has open.
     """
 
     @property
-    def _service(self) -> ExecutionService:
+    def _record(self) -> ExecutionRecord:
         raise NotImplementedError
 
     def get_parameter(self, qid: str, param_name: str) -> Any:
@@ -39,7 +39,7 @@ class ExecutionDataAccess:
             ```
 
         """
-        return self._service.calib_data.qubit.get(qid, {}).get(param_name)
+        return self._record.calib_data.qubit.get(qid, {}).get(param_name)
 
     def set_parameter(self, qid: str, param_name: str, value: Any) -> None:
         """Set a calibration parameter value for a qubit.
@@ -55,7 +55,7 @@ class ExecutionDataAccess:
             ```
 
         """
-        self._service.calib_data.qubit.setdefault(qid, {})[param_name] = value
+        self._record.calib_data.qubit.setdefault(qid, {})[param_name] = value
 
     def record_stage_result(self, stage_name: str, result: dict[str, Any]) -> None:
         """Record the result of a calibration stage for tracking and history.
@@ -97,15 +97,15 @@ class ExecutionDataAccess:
             ```
 
         """
-        service = self._service
+        record = self._record
         logger = get_run_logger()
 
         # Record stage result using the structured ExecutionNote API
         timestamp = now()
-        service.note.record_stage(stage_name, result, timestamp)
+        record.note.record_stage(stage_name, result, timestamp)
 
         # Persist to database immediately
-        service.save()
+        record.save()
         logger.info("Recorded stage result for '%s'", stage_name)
 
     def get_stage_result(self, stage_name: str) -> dict[str, Any] | None:
@@ -127,7 +127,7 @@ class ExecutionDataAccess:
             ```
 
         """
-        stage_result = self._service.note.get_stage(stage_name)
+        stage_result = self._record.note.get_stage(stage_name)
 
         if stage_result:
             return dict(stage_result.result)

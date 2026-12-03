@@ -1,4 +1,4 @@
-"""Build the Execution an ``ExecutionRuntime`` opens: orchestrator config or history only."""
+"""Build the Execution an ``ExecutionRuntime`` opens: runner config or history only."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine import CalibConfig
-from qdash.workflow.engine.execution.service import ExecutionService
+from qdash.workflow.engine.execution.record import ExecutionRecord
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -27,7 +27,7 @@ def build_calib_config(
     mux_mapping: MuxMapping | None,
     configuration_mode: str | None,
 ) -> CalibConfig:
-    """The orchestrator configuration for ``qids`` under ``settings``.
+    """The runner configuration for ``qids`` under ``settings``.
 
     ``configuration_mode`` overrides the environment-backed default of
     :class:`CalibConfig`; ``None`` keeps that default. A worker skips Execution
@@ -77,14 +77,14 @@ def build_snapshot_loader(settings: RuntimeSettings) -> SnapshotParameterLoader 
     return loader
 
 
-def create_transform_service(
+def create_transform_record(
     settings: RuntimeSettings, *, execution_id: str, note: dict[str, Any]
-) -> ExecutionService:
+) -> ExecutionRecord:
     """An unsaved, history-only Execution for a transform step: no backend or tasks."""
     from qdash.workflow.paths import get_path_resolver
 
     name = settings.flow_name or "Python Flow Execution"
-    return ExecutionService.create(
+    return ExecutionRecord.create(
         username=settings.username,
         execution_id=execution_id,
         calib_data_path=str(

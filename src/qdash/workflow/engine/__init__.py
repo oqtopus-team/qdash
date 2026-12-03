@@ -7,9 +7,9 @@ Architecture Overview
 ---------------------
 The engine is organized into layers:
 
-1. **Orchestration** (CalibOrchestrator, CalibConfig)
-   - Session lifecycle management
-   - Component initialization and coordination
+1. **Execution Runner** (ExecutionRunner, CalibConfig)
+   - Runs the tasks of one Execution: backend connection, TaskContext
+     management, Prefect task execution and result merging
 
 2. **Task Execution** (task/)
    - TaskContext: Execution context and state container
@@ -19,7 +19,7 @@ The engine is organized into layers:
    - TaskHistoryRecorder: History recording to MongoDB
 
 3. **Execution Management** (execution/)
-   - ExecutionService: Workflow session tracking
+   - ExecutionRecord: One Execution's state transitions and MongoDB persistence
    - ExecutionStateManager: Execution state transitions
 
 4. **Scheduling** (scheduler/)
@@ -42,12 +42,15 @@ Component Relationships
     CalibrationSession (high-level API)
            │
            ▼
-    CalibOrchestrator
+    ExecutionRuntime (service layer)
+           │
+           ▼
+    ExecutionRunner
            │
     ┌──────┼──────┐
     ▼      ▼      ▼
   Task   Exec   Backend
-  Context Service
+  Context Record
            │
            ▼
     TaskExecutor
@@ -61,7 +64,7 @@ Usage Example
 -------------
 Most users should use CalibrationSession. Direct engine usage:
 
->>> from qdash.workflow.engine import CalibOrchestrator, CalibConfig
+>>> from qdash.workflow.engine import ExecutionRunner, CalibConfig
 >>> config = CalibConfig(
 ...     username="alice",
 ...     project_id="proj-1",
@@ -69,9 +72,9 @@ Most users should use CalibrationSession. Direct engine usage:
 ...     qids=["0", "1"],
 ...     execution_id="20240101-001",
 ... )
->>> orchestrator = CalibOrchestrator(config)
->>> orchestrator.initialize()
->>> result = orchestrator.run_task("CheckRabi", qid="0")
+>>> runner = ExecutionRunner(config)
+>>> runner.initialize()
+>>> result = runner.run_task("CheckRabi", qid="0")
 
 See Also
 --------
@@ -79,13 +82,13 @@ See Also
 - qdash.workflow.CalibrationSession for the high-level API
 """
 
-# Orchestration components
+# Execution runner components
 from qdash.workflow.engine.config import CalibConfig
 
 # Execution components
-from qdash.workflow.engine.execution.service import ExecutionService
+from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.execution.state_manager import ExecutionStateManager
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.runner import ExecutionRunner
 
 # Scheduler components
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
@@ -127,22 +130,17 @@ __all__ = [
     "BOX_MIXED",
     "BOX_STANDALONE",
     "CRScheduleResult",
-    # Scheduler
     "CRScheduler",
     "CalibConfig",
-    # Orchestration
-    "CalibOrchestrator",
     "CheckerboardOrderingStrategy",
     "DefaultOrderingStrategy",
-    "ExecutionService",
-    # Execution
+    "ExecutionRecord",
+    "ExecutionRunner",
     "ExecutionStateManager",
     "FidelityValidationError",
-    # 1-Qubit Ordering Plugins
     "MuxBatchScheduleResult",
     "MuxBatchStepInfo",
     "MuxOrderingStrategy",
-    # parallel_by_round scheduling
     "OneQubitRound",
     "OneQubitRoundScheduleResult",
     "OneQubitScheduleResult",
@@ -150,7 +148,6 @@ __all__ = [
     "OneQubitStageInfo",
     "OrderingContext",
     "R2ValidationError",
-    # Task
     "TaskContext",
     "TaskExecutionError",
     "TaskExecutor",

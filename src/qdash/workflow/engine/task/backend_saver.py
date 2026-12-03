@@ -19,7 +19,7 @@ from qdash.workflow.engine.params_updater import get_params_updater
 if TYPE_CHECKING:
     from qdash.datamodel.task import TaskResultOutputParameter
     from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
 
@@ -94,7 +94,7 @@ class BackendSaver:
     def save(
         self,
         task: TaskProtocol,
-        execution_service: ExecutionService,
+        execution_record: ExecutionRecord,
         qid: str,
         backend: BaseBackend,
         success: bool,
@@ -105,8 +105,8 @@ class BackendSaver:
         ----------
         task : TaskProtocol
             The task
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         qid : str
             The qubit ID
         backend : BaseBackend
@@ -117,12 +117,12 @@ class BackendSaver:
         if task.backend in ("qubex", "fake"):
             # Fake tasks run on a QUBEX-compatible simulator and persist their outputs the
             # same way, so the qubex tasks routed to the fake backend find their inputs.
-            self._save_calibration(task, execution_service, qid, backend, success)
+            self._save_calibration(task, execution_record, qid, backend, success)
 
     def save_mux_qid(
         self,
         task: TaskProtocol,
-        execution_service: ExecutionService,
+        execution_record: ExecutionRecord,
         qid: str,
         backend: BaseBackend | None = None,
     ) -> None:
@@ -132,8 +132,8 @@ class BackendSaver:
         ----------
         task : TaskProtocol
             The task instance
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         qid : str
             The qubit ID
         backend : BaseBackend | None
@@ -158,17 +158,17 @@ class BackendSaver:
         from qdash.repository import MongoQubitCalibrationRepository
 
         qubit_repo = MongoQubitCalibrationRepository()
-        previous_data = self._get_previous_calibration_data(qubit_repo, execution_service, qid)
+        previous_data = self._get_previous_calibration_data(qubit_repo, execution_record, qid)
         qubit_repo.update_calib_data(
             username=self._username,
             qid=qid,
-            chip_id=execution_service.chip_id,
+            chip_id=execution_record.chip_id,
             output_parameters=persisted_parameters,
-            project_id=execution_service.project_id,
+            project_id=execution_record.project_id,
         )
         # Note: calib_data is already updated by put_output_parameters
         if backend is not None:
-            self._update_backend_params(backend, execution_service, qid, persisted_parameters)
+            self._update_backend_params(backend, execution_record, qid, persisted_parameters)
         self._attach_previous_database_values(
             task_model, output_parameters, publish_targets, previous_data
         )
@@ -176,7 +176,7 @@ class BackendSaver:
     def _save_calibration(
         self,
         task: TaskProtocol,
-        execution_service: ExecutionService,
+        execution_record: ExecutionRecord,
         qid: str,
         backend: BaseBackend,
         success: bool,
@@ -187,8 +187,8 @@ class BackendSaver:
         ----------
         task : TaskProtocol
             The task
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         qid : str
             The qubit ID
         backend : BaseBackend
@@ -221,11 +221,11 @@ class BackendSaver:
             note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
             backend.update_note(
                 username=self._username,
-                chip_id=execution_service.chip_id,
+                chip_id=execution_record.chip_id,
                 calib_dir=self._calib_dir,
-                execution_id=execution_service.execution_id,
+                execution_id=execution_record.execution_id,
                 task_manager_id=self._task_manager_id,
-                project_id=execution_service.project_id,
+                project_id=execution_record.project_id,
                 qid=note_qid,
             )
 
@@ -241,28 +241,28 @@ class BackendSaver:
         if output_parameters:
             if task.is_qubit_task():
                 previous_data = self._get_previous_calibration_data(
-                    qubit_repo, execution_service, qid
+                    qubit_repo, execution_record, qid
                 )
                 qubit_repo.update_calib_data(
                     username=self._username,
                     qid=qid,
-                    chip_id=execution_service.chip_id,
+                    chip_id=execution_record.chip_id,
                     output_parameters=persisted_parameters,
-                    project_id=execution_service.project_id,
+                    project_id=execution_record.project_id,
                 )
                 self._attach_previous_database_values(
                     task_model, output_parameters, publish_targets, previous_data
                 )
             elif task.is_coupling_task():
                 previous_data = self._get_previous_calibration_data(
-                    coupling_repo, execution_service, qid
+                    coupling_repo, execution_record, qid
                 )
                 coupling_repo.update_calib_data(
                     username=self._username,
                     qid=qid,
-                    chip_id=execution_service.chip_id,
+                    chip_id=execution_record.chip_id,
                     output_parameters=persisted_parameters,
-                    project_id=execution_service.project_id,
+                    project_id=execution_record.project_id,
                 )
                 self._attach_previous_database_values(
                     task_model, output_parameters, publish_targets, previous_data
@@ -282,7 +282,7 @@ class BackendSaver:
                     "Force-updating backend params for %s despite failed R² validation",
                     task_name,
                 )
-            self._update_backend_params(backend, execution_service, qid, persisted_parameters)
+            self._update_backend_params(backend, execution_record, qid, persisted_parameters)
 
     @staticmethod
     def _build_persistence_plan(
@@ -315,7 +315,7 @@ class BackendSaver:
     def _update_backend_params(
         self,
         backend: BaseBackend,
-        execution_service: ExecutionService,
+        execution_record: ExecutionRecord,
         qid: str,
         output_parameters: dict[str, Any],
     ) -> None:
@@ -325,14 +325,14 @@ class BackendSaver:
         ----------
         backend : BaseBackend
             The backend
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         qid : str
             The qubit ID
         output_parameters : dict[str, Any]
             Output parameters to update
         """
-        updater = get_params_updater(backend, execution_service.chip_id)
+        updater = get_params_updater(backend, execution_record.chip_id)
         if updater is None:
             return
         try:
@@ -408,7 +408,7 @@ class BackendSaver:
     def _get_previous_calibration_data(
         self,
         repository: Any,
-        execution_service: ExecutionService,
+        execution_record: ExecutionRecord,
         qid: str,
     ) -> dict[str, Any]:
         """Load pre-update calibration data for project-scoped and legacy executions."""
@@ -416,8 +416,8 @@ class BackendSaver:
             "dict[str, Any]",
             repository.get_calibration_data_for_update(
                 username=self._username,
-                project_id=execution_service.project_id,
-                chip_id=execution_service.chip_id,
+                project_id=execution_record.project_id,
+                chip_id=execution_record.chip_id,
                 qid=qid,
             ),
         )

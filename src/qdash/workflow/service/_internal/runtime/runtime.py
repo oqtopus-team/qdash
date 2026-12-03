@@ -48,8 +48,8 @@ if TYPE_CHECKING:
         ExecutionLockRepository,
     )
     from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.execution.service import ExecutionService
-    from qdash.workflow.engine.orchestrator import BatchTaskRunResults, TaskRunResult
+    from qdash.workflow.engine.execution.record import ExecutionRecord
+    from qdash.workflow.engine.runner import BatchTaskRunResults, TaskRunResult
     from qdash.workflow.engine.task.context import TaskContext
     from qdash.workflow.service._internal.types import (
         CalibrationPlanDict,
@@ -65,7 +65,7 @@ from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMappingSnapshot
-from qdash.workflow.engine import CalibOrchestrator
+from qdash.workflow.engine import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
     INPUT,
     RUN,
@@ -81,7 +81,7 @@ from qdash.workflow.service._internal.runtime import pipeline
 from qdash.workflow.service._internal.runtime.execution_config import (
     build_calib_config,
     build_snapshot_loader,
-    create_transform_service,
+    create_transform_record,
 )
 from qdash.workflow.service._internal.runtime.execution_data import ExecutionDataAccess
 from qdash.workflow.service._internal.runtime.publication import (
@@ -196,12 +196,12 @@ class ExecutionRuntime(ExecutionDataAccess):
         self.run_identity: dict[str, str] = {}
         self.run_execution_ids: list[str] = []
         self._initialized = False
-        # The open Execution of a transform step, which has no orchestrator.
-        self._transform_service: ExecutionService | None = None
+        # The open Execution of a transform step, which has no runner.
+        self._transform_record: ExecutionRecord | None = None
         # Version of the plan being run, recorded on each task's invocation.
         self.plan_digest: str | None = None
         self._configuration_mode = settings.configuration_mode
-        self._orchestrator: CalibOrchestrator | None = None
+        self._runner: ExecutionRunner | None = None
         self.github_integration: GitHubIntegration | None = None
 
     # -- Settings views ------------------------------------------------------
@@ -378,13 +378,13 @@ class ExecutionRuntime(ExecutionDataAccess):
             # Keep CalibConfig's environment-backed default when no mode is set, and
             # hand the resolved value to this session's workers.
             self._configuration_mode = config.configuration_mode
-            self._orchestrator = CalibOrchestrator(
+            self._runner = ExecutionRunner(
                 config=config,
                 snapshot_loader=build_snapshot_loader(self.settings),
                 github_pull_fn=self._pull_github_config,
             )
-            self._orchestrator._source_task_id = self.settings.snapshot.task_id
-            self._orchestrator.initialize()
+            self._runner._source_task_id = self.settings.snapshot.task_id
+            self._runner.initialize()
 
             self._initialized = True
         except BaseException:
@@ -411,43 +411,43 @@ class ExecutionRuntime(ExecutionDataAccess):
         return note
 
     @property
-    def execution_service(self) -> ExecutionService | None:
+    def execution_record(self) -> ExecutionRecord | None:
         """The open Execution: a calibration step's, or a transform step's."""
-        if self._orchestrator is None:
-            return self._transform_service
+        if self._runner is None:
+            return self._transform_record
         # Access private attribute to avoid RuntimeError from property
-        return self._orchestrator._execution_service
+        return self._runner._execution_record
 
-    @execution_service.setter
-    def execution_service(self, value: ExecutionService | None) -> None:
-        """Set execution_service (for backward compatibility with reload)."""
-        if self._orchestrator is not None:
-            self._orchestrator._execution_service = value
-        elif self._transform_service is not None:
-            self._transform_service = value
+    @execution_record.setter
+    def execution_record(self, value: ExecutionRecord | None) -> None:
+        """Set execution_record (for backward compatibility with reload)."""
+        if self._runner is not None:
+            self._runner._execution_record = value
+        elif self._transform_record is not None:
+            self._transform_record = value
 
     @property
     @override
-    def _service(self) -> ExecutionService:
-        if self.execution_service is None:
-            raise RuntimeError("ExecutionService not initialized")
-        return self.execution_service
+    def _record(self) -> ExecutionRecord:
+        if self.execution_record is None:
+            raise RuntimeError("ExecutionRecord not initialized")
+        return self.execution_record
 
     @property
     def task_context(self) -> TaskContext | None:
-        """Get the TaskContext from CalibOrchestrator."""
-        if self._orchestrator is None:
+        """Get the TaskContext from ExecutionRunner."""
+        if self._runner is None:
             return None
         # Access private attribute to avoid RuntimeError from property
-        return self._orchestrator._task_context
+        return self._runner._task_context
 
     @property
     def backend(self) -> BaseBackend | None:
-        """Get the Backend from CalibOrchestrator."""
-        if self._orchestrator is None:
+        """Get the Backend from ExecutionRunner."""
+        if self._runner is None:
             return None
         # Access private attribute to avoid RuntimeError from property
-        return self._orchestrator._backend
+        return self._runner._backend
 
     def _disconnect_backend(self) -> None:
         """Release this session's backend without changing Execution ownership."""
@@ -524,9 +524,9 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._topology.reject_unknown_targets(task_name, [qid], self.backend_name)
         self._validate_resource_scope(resource_parameters)
         self._topology.reject_mux_task_on_standalone(task_name, [qid], self.backend_name)
-        if self._orchestrator is None:
+        if self._runner is None:
             raise RuntimeError("Session not initialized")
-        return self._orchestrator.run_task(
+        return self._runner.run_task(
             task_name,
             qid,
             settings,
@@ -551,9 +551,9 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._topology.reject_unknown_targets(task_name, qids, self.backend_name)
         self._validate_resource_scope({"qids": qids})
         self._topology.reject_mux_task_on_standalone(task_name, qids, self.backend_name)
-        if self._orchestrator is None:
+        if self._runner is None:
             raise RuntimeError("Session not initialized")
-        return self._orchestrator.run_task_batch(
+        return self._runner.run_task_batch(
             task_name,
             qids,
             settings,
@@ -564,7 +564,7 @@ class ExecutionRuntime(ExecutionDataAccess):
     def _publication_context(self) -> PublicationContext:
         """Snapshot what publishing this runtime's owned Execution reads."""
         return PublicationContext(
-            service=self._service,
+            record=self._record,
             backend=self.backend,
             chip_id=self.chip_id,
             project_id=self.project_id,
@@ -594,15 +594,15 @@ class ExecutionRuntime(ExecutionDataAccess):
         logger = get_run_logger()
         try:
             # Workers borrow their owner's Execution and must not close it.
-            if self.execution_service is None or self.is_worker:
+            if self.execution_record is None or self.is_worker:
                 logger.info("Skipping finalization (no owned Execution)")
                 return None
             task_context = self.task_context
             if task_context is None:
                 raise RuntimeError("TaskContext not initialized")
 
-            finalize_stale_running_tasks(self.execution_service, self.execution_id, logger)
-            self.execution_service = self.execution_service.reload().complete()
+            finalize_stale_running_tasks(self.execution_record, self.execution_id, logger)
+            self.execution_record = self.execution_record.reload().complete()
             if update_chip_history:
                 publish_chip_history(
                     username=self.username,
@@ -612,7 +612,7 @@ class ExecutionRuntime(ExecutionDataAccess):
                 )
             if export_note_to_file:
                 export_calibration_note(
-                    self._service,
+                    self._record,
                     task_id=task_context.id,
                     username=self.username,
                     execution_id=self.execution_id,
@@ -625,7 +625,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             self._release_resources(reset_initialized=False)
 
     def _pull_github_config(self) -> str | None:
-        """Pull the GitHub configuration for the orchestrator and return its commit id."""
+        """Pull the GitHub configuration for the runner and return its commit id."""
         if not GitHubIntegration.check_credentials() or self.github_integration is None:
             get_run_logger().warning("GitHub credentials not configured, skipping pull")
             return None
@@ -642,15 +642,15 @@ class ExecutionRuntime(ExecutionDataAccess):
         """
         try:
             # Workers borrow their owner's Execution and must not close it.
-            if self.is_worker or not self.execution_service:
+            if self.is_worker or not self.execution_record:
                 return
             finalize_stale_running_tasks(
-                self.execution_service,
+                self.execution_record,
                 self.execution_id,
                 get_run_logger(),
                 message="Task was still running when execution failed",
             )
-            self.execution_service = self.execution_service.reload().fail(error_message)
+            self.execution_record = self.execution_record.reload().fail(error_message)
         finally:
             self._release_resources()
 
@@ -661,10 +661,10 @@ class ExecutionRuntime(ExecutionDataAccess):
         to properly distinguish cancellation from failure.
         """
         try:
-            if self.is_worker or not self.execution_service:
+            if self.is_worker or not self.execution_record:
                 return
-            finalize_tasks_on_cancel(self.execution_service, self.execution_id, get_run_logger())
-            self.execution_service = self.execution_service.reload().cancel()
+            finalize_tasks_on_cancel(self.execution_record, self.execution_id, get_run_logger())
+            self.execution_record = self.execution_record.reload().cancel()
         finally:
             self._release_resources()
 
@@ -727,7 +727,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             raise
 
     @contextlib.contextmanager
-    def transform_execution(self) -> Generator[ExecutionService, None, None]:
+    def transform_execution(self) -> Generator[ExecutionRecord, None, None]:
         """Record a transform step in its own Execution, without hardware.
 
         Opens the step's Execution under the next execution ID (the reserved one
@@ -743,15 +743,15 @@ class ExecutionRuntime(ExecutionDataAccess):
             raise RuntimeError("A worker session borrows its Execution and cannot own one")
         flow_run_id = read_flow_run_id_from_context()
         execution_id = self._ensure_execution_id()
-        service = create_transform_service(
+        record = create_transform_record(
             self.settings, execution_id=execution_id, note=self._execution_note(flow_run_id)
         )
-        self._transform_service = service
+        self._transform_record = record
         try:
-            service.save()
-            service.start()
-            yield service
-            self._transform_service = service.reload().complete()
+            record.save()
+            record.start()
+            yield record
+            self._transform_record = record.reload().complete()
         except BaseException as exc:
             with contextlib.suppress(Exception):
                 self._close_transform_after(exc)
@@ -759,19 +759,19 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     def _close_transform_after(self, exc: BaseException) -> None:
         """Record how a transform step's Execution ended; it holds no resource."""
-        service = self._transform_service
-        if service is None:
+        record = self._transform_record
+        if record is None:
             return
         if is_cancellation(exc):
             get_run_logger().info("Execution was cancelled")
-            self._transform_service = service.reload().cancel()
+            self._transform_record = record.reload().cancel()
         elif is_external_termination(exc):
             get_run_logger().info(
                 "Interrupted by a termination signal; "
                 "leaving the execution for the flow run hooks to close"
             )
         else:
-            self._transform_service = service.reload().fail(str(exc))
+            self._transform_record = record.reload().fail(str(exc))
 
     def release_borrowed(self) -> None:
         """Release a worker's backend; the owner keeps the Execution and reservation."""
@@ -792,8 +792,8 @@ class ExecutionRuntime(ExecutionDataAccess):
     def _start_next_step(self, settings: RuntimeSettings) -> None:
         """Forget the previous step's Execution while keeping the pipeline reservation."""
         self._initialized = False
-        self._orchestrator = None
-        self._transform_service = None
+        self._runner = None
+        self._transform_record = None
         self.execution_id = None
         self.settings = settings
 

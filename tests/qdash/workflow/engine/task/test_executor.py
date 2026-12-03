@@ -315,11 +315,11 @@ class TestTaskExecutorExecuteTask:
         task: Any = MockTask()
         task.run = MagicMock(return_value=None)
         session: Any = MockSession()
-        execution_service = MagicMock(project_id="proj-1", chip_id="chip-1")
-        execution_service.merge_calib_data.return_value = execution_service
+        execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
+        execution_record.merge_calib_data.return_value = execution_record
         executor.history_recorder = MagicMock()
 
-        executor.execute(task, session, "0", execution_service)
+        executor.execute(task, session, "0", execution_record)
 
         executor.history_recorder.create_chip_history_snapshot.assert_called_once_with(
             "admin", chip_id="chip-1", project_id="proj-1"
@@ -352,8 +352,8 @@ class TestTaskExecutorExecuteTask:
             update_calibration_parameters=update_calibration_parameters,
         )
         executor.history_recorder = MagicMock()
-        execution_service = MagicMock(project_id="proj-1", chip_id="chip-1")
-        execution_service.merge_calib_data.return_value = execution_service
+        execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
+        execution_record.merge_calib_data.return_value = execution_record
         backend: Any = MagicMock()
         backend.name = "fake"
 
@@ -370,7 +370,7 @@ class TestTaskExecutorExecuteTask:
                     raw_data=[],
                 )
             )
-            executor.execute(task, backend, "0", execution_service)
+            executor.execute(task, backend, "0", execution_record)
 
         # The start record, its refresh after run-parameter resolution, the end
         # record, the chip snapshot and the artifacts are saved either way.
@@ -413,11 +413,11 @@ class TestTaskExecutorExecuteTask:
         task: Any = MockTask()
         task.batch_run = MagicMock(return_value=None)
         session: Any = MockSession()
-        execution_service = MagicMock(project_id="proj-1", chip_id="chip-1")
-        execution_service.merge_calib_data.return_value = execution_service
+        execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
+        execution_record.merge_calib_data.return_value = execution_record
         executor.history_recorder = MagicMock()
 
-        executor.execute_batch(task, session, ["0", "4"], execution_service)
+        executor.execute_batch(task, session, ["0", "4"], execution_record)
 
         executor.history_recorder.create_chip_history_snapshot.assert_called_once_with(
             "admin", chip_id="chip-1", project_id="proj-1"
@@ -855,7 +855,7 @@ class TestExecuteLifecycleOrder:
         return executor
 
     @staticmethod
-    def _execution_service() -> MagicMock:
+    def _execution_record() -> MagicMock:
         service = MagicMock(project_id="proj-1", chip_id="chip-1")
         service.merge_calib_data.return_value = service
         return service
@@ -903,7 +903,7 @@ class TestExecuteLifecycleOrder:
             task,
             _session(),
             "0",
-            self._execution_service(),
+            self._execution_record(),
         )
 
         assert events[: events.index("run")] == [
@@ -1681,7 +1681,7 @@ class TestPostprocessResultParity:
         return executor
 
     @staticmethod
-    def _execution_service() -> MagicMock:
+    def _execution_record() -> MagicMock:
         service = MagicMock(project_id="proj-1", chip_id="chip-1")
         service.merge_calib_data.return_value = service
         return service
@@ -1724,7 +1724,7 @@ class TestPostprocessResultParity:
                 output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)}
             ),
         )
-        service = self._execution_service()
+        service = self._execution_record()
 
         success, message = self._run(executor, task, mode, service)
 
@@ -1751,7 +1751,7 @@ class TestPostprocessResultParity:
                 validation_error="out of range",
             ),
         )
-        service = self._execution_service()
+        service = self._execution_record()
 
         success, message = self._run(executor, task, mode, service)
 
@@ -1775,7 +1775,7 @@ class TestPostprocessResultParity:
                 output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)}
             ),
         )
-        service = self._execution_service()
+        service = self._execution_record()
 
         success, _ = self._run(executor, task, mode, service)
 
@@ -1798,7 +1798,7 @@ class TestPostprocessResultParity:
         )
         task.run_parameters = {"shots": RunParameterModel(value=1024)}
 
-        success, _ = self._run(executor, task, mode, self._execution_service())
+        success, _ = self._run(executor, task, mode, self._execution_record())
 
         assert success is True
         state_manager.put_run_parameters.assert_called_once()

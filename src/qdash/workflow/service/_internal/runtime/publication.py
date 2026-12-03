@@ -18,7 +18,7 @@ from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 
@@ -30,7 +30,7 @@ class PublicationContext:
     be mutated here.
     """
 
-    service: ExecutionService
+    record: ExecutionRecord
     backend: BaseBackend | None
     chip_id: str
     project_id: str
@@ -43,7 +43,7 @@ def push_to_github_if_configured(
     context: PublicationContext, logger: Any, push_to_github: bool | None
 ) -> GitHubPushResultsDict | None:
     """Push results to GitHub if configured."""
-    service = context.service
+    record = context.record
     should_push = push_to_github if push_to_github is not None else context.push_config.enabled
     if not should_push:
         return None
@@ -54,8 +54,8 @@ def push_to_github_if_configured(
             push_results = context.github_integration.push_files(push_config)
             if push_results:
                 # ExecutionNote types this field as dict[str, Any], which a TypedDict is not.
-                service.note.github_push_results = dict(push_results)
-                service.save()
+                record.note.github_push_results = dict(push_results)
+                record.save()
                 logger.info("GitHub push completed: %s", push_results)
         except Exception as e:
             logger.exception("Failed to push to GitHub")
@@ -73,7 +73,7 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     steps share ``context.push_config``: narrowing it in place would leave
     later steps with only the files an earlier step touched.
     """
-    service = context.service
+    record = context.record
     merge_task_result_calib_data_before_push(context, logger)
     updater_instance = get_params_updater(context.backend, context.chip_id)
     if updater_instance is None:
@@ -82,7 +82,7 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     from qdash.workflow.engine.params_updater import resolve_param_yaml_file_names
 
     push_candidate_files: set[str] = set()
-    for qid, params in service.calib_data.qubit.items():
+    for qid, params in record.calib_data.qubit.items():
         if "-" in qid or not params:
             continue
         push_candidate_files.update(resolve_param_yaml_file_names(params))
@@ -119,7 +119,7 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
     flow back to the parent process. Rebuild the parent in-memory calib_data
     from completed task results before deciding which params YAML files changed.
     """
-    service = context.service
+    record = context.record
     execution_id = context.execution_id
     if execution_id is None or execution_id == "":
         return
@@ -220,13 +220,13 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
             names_by_task[task_key] = set(published_by_doc)
 
         if calib_data.qubit or calib_data.coupling:
-            service.merge_calib_data(calib_data)
+            record.merge_calib_data(calib_data)
             logger.info(
                 "Merged task result calib_data before GitHub push: %d qubit(s), %d coupling(s)",
                 len(calib_data.qubit),
                 len(calib_data.coupling),
             )
-        current_data = service.calib_data
+        current_data = record.calib_data
         for task_type, qid, stale_name in stale_names:
             target_data = (
                 current_data.coupling
@@ -264,7 +264,7 @@ def update_chip_history(*, username: str, chip_id: str, project_id: str, logger:
 
 
 def export_calibration_note(
-    service: ExecutionService,
+    record: ExecutionRecord,
     *,
     task_id: str,
     username: str,
@@ -273,7 +273,7 @@ def export_calibration_note(
     logger: Any,
 ) -> None:
     """Export the calibration note of ``task_id`` to a JSON file in the Execution's data."""
-    calib_data_path = service.calib_data_path
+    calib_data_path = record.calib_data_path
     try:
         from qdash.repository import MongoCalibrationNoteRepository
 

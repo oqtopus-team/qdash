@@ -7,12 +7,24 @@ The engine executes and records tasks; the service layer owns pipelines and rese
 | Component | Owns |
 | --- | --- |
 | `CalibrationSession` | Checked author context and `run(targets, steps)` |
-| `ExecutionRuntime` | Pipeline lifecycle, reservations, and workers |
-| `CalibOrchestrator` | One execution's backend and context |
-| `ExecutionService` | Execution state and persistence |
+| `ExecutionRuntime` | Pipeline lifecycle, hardware reservations, worker borrowing, and GitHub publication |
+| `ExecutionRunner` | Running one Execution's tasks: backend, `TaskContext`, Prefect tasks, and result merging |
+| `ExecutionRecord` | One Execution record's state transitions and MongoDB persistence |
 | `TaskContext` | In-memory task state and artifacts |
 | `TaskExecutor` | Task lifecycle and result persistence |
 | Backend | Hardware-specific operations |
+
+Three components share the work of one Execution, from the outside in:
+
+- `ExecutionRuntime` (`service/_internal/runtime/`) runs the pipeline. It reserves hardware
+  (the lock) once, lends the Execution and reservation to workers, decides how each Execution
+  ends, and publishes chip history and GitHub results when an owned Execution completes.
+- `ExecutionRunner` (`engine/runner.py`) runs inside one Execution. The runtime creates one for
+  each calibration step, and each worker creates its own; it connects the backend, manages the
+  session `TaskContext`, runs each task as a Prefect task, and merges the results back.
+- `ExecutionRecord` (`engine/execution/record.py`) is the handle for one Execution document.
+  It applies the `start`, `complete`, `fail`, and `cancel` transitions and saves them to MongoDB.
+  The runner opens it; a transform step has no runner, so the runtime opens it directly.
 
 ## Execution Identity
 
@@ -36,7 +48,7 @@ results to target records. See [Parameter Resolution](./parameter-resolution.md)
 
 ## State and Persistence
 
-Execution and task states have separate managers. `ExecutionService.merge_calib_data()` changes
+Execution and task states have separate managers. `ExecutionRecord.merge_calib_data()` changes
 memory only; repositories own durable calibration. `TaskHistoryRecorder` saves history,
 `BackendSaver` publishes accepted outputs, and the filesystem saver writes scoped artifacts.
 See [Calibration Data Lifecycle](./calibration-data-lifecycle.md).
@@ -112,12 +124,13 @@ Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 
 Runtime code lives under `src/qdash/workflow/engine/`; run policy is under
 `src/qdash/workflow/service/_internal/`. The engine never imports the service layer:
-`CalibOrchestrator` takes a `GitHubConfigSource` protocol or a `github_pull_fn` callback, and
+`ExecutionRunner` takes a `GitHubConfigSource` protocol or a `github_pull_fn` callback, and
 `ExecutionRuntime` passes its own pull policy as that callback.
 
 | Path | Contents |
 | --- | --- |
-| `engine/orchestrator.py` | `CalibOrchestrator` and `GitHubConfigSource` |
+| `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
+| `engine/execution/record.py` | `ExecutionRecord` |
 | `engine/backend/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
 | `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
 | `engine/progress.py` | Task progress plans and backend progress capture |
