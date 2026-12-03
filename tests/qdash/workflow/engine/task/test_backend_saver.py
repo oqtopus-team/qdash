@@ -2,6 +2,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, ClassVar, cast
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from qdash.datamodel.task import (
     OutputParameterSpec,
     ParameterModel,
@@ -407,3 +409,80 @@ def test_save_skips_tasks_the_backend_does_not_accept() -> None:
     qubit_repo_cls.assert_not_called()
     backend.update_note.assert_not_called()
     backend.create_params_updater.assert_not_called()
+
+
+def _qubit_task_with_outputs(spec: dict[str, OutputParameterSpec]) -> "TaskProtocol":
+    class QubitTask:
+        backend = "qubex"
+        persist_calibration_note = False
+        output_spec: ClassVar = spec
+
+        @staticmethod
+        def get_name() -> str:
+            return "CheckRabi"
+
+        @staticmethod
+        def get_task_type() -> str:
+            return "qubit"
+
+        @staticmethod
+        def is_qubit_task() -> bool:
+            return True
+
+        @staticmethod
+        def is_coupling_task() -> bool:
+            return False
+
+    return cast("TaskProtocol", QubitTask())
+
+
+def test_build_persistence_plan_rejects_two_outputs_publishing_one_name() -> None:
+    task = _qubit_task_with_outputs(
+        {
+            "qubit_frequency": OutputParameterSpec(
+                unit="GHz", publish_targets=("qubit_frequency", "control_frequency")
+            ),
+            "control_frequency": OutputParameterSpec(unit="GHz"),
+        }
+    )
+    outputs = {
+        "qubit_frequency": ParameterModel(value=5.2, unit="GHz"),
+        "control_frequency": ParameterModel(value=5.0, unit="GHz"),
+    }
+
+    with pytest.raises(ValueError, match="Multiple outputs publish to 'control_frequency'"):
+        BackendSaver._build_persistence_plan(task, outputs)
+
+
+@pytest.mark.parametrize(
+    ("force_update_params", "expect_backend_update"),
+    [(False, False), (True, True)],
+)
+def test_save_calibration_after_failed_r2_writes_database_and_gates_backend_params(
+    force_update_params: bool, expect_backend_update: bool
+) -> None:
+    output_parameters = {"drive_amplitude": ParameterModel(value=0.12, unit="a.u.")}
+    task_model = SimpleNamespace(output_parameters=output_parameters)
+    state_manager = MagicMock()
+    state_manager.get_task.return_value = task_model
+    execution_record = cast(
+        "ExecutionRecord",
+        SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
+    )
+    backend = MagicMock()
+    updater = MagicMock()
+    saver = BackendSaver(
+        state_manager, "alice", "/tmp/calib", "tm-1", force_update_params=force_update_params
+    )
+
+    with (
+        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
+        patch.object(backend, "create_params_updater", return_value=updater),
+    ):
+        qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {}
+        saver.save(_qubit_task_with_outputs({}), execution_record, "1", backend, success=False)
+
+    qubit_repo_cls.return_value.update_calib_data.assert_called_once()
+    backend.update_note.assert_not_called()
+    assert updater.update.called is expect_backend_update
+    assert task_model.output_parameters["drive_amplitude"]["database_updated"] is True

@@ -49,9 +49,12 @@ from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS_AFTER_CHECK
 
 if TYPE_CHECKING:
+    from logging import Logger, LoggerAdapter
+
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import StageResultsMap
     from qdash.workflow.service.steps.pipeline import StepContext
-    from qdash.workflow.service.targets import Target
+    from qdash.workflow.service.targets import MuxTargets, Target
 
 
 def _execute_direct_one_qubit(
@@ -60,7 +63,7 @@ def _execute_direct_one_qubit(
     qids: list[str],
     plan: StepCalls,
     stage_name: str,
-) -> dict[str, Any]:
+) -> StageResultsMap:
     """Run explicit qubit targets under a visible parent Execution."""
     from qdash.workflow.service._internal.scheduling_tasks import (
         run_qubit_calibrations_parallel,
@@ -74,7 +77,7 @@ def _execute_direct_one_qubit(
         plan=plan,
         worker=session.worker_spec(),
     )
-    wrapped_results = {"direct": results}
+    wrapped_results: StageResultsMap = {"direct": results}
     session.record_stage_result(stage_name, wrapped_results)
     return wrapped_results
 
@@ -86,7 +89,7 @@ def _execute_scheduled_one_qubit(
     plan: StepCalls,
     stage_name: str,
     execution_mode: OneQubitExecutionMode,
-) -> dict[str, Any]:
+) -> StageResultsMap:
     """Run explicit qubit targets through the same scheduler used by MUX targets."""
     from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
 
@@ -102,19 +105,17 @@ def _execute_scheduled_one_qubit(
         standalone_qids=standalone_qids,
         plan=plan,
     )
-    strategy = get_one_qubit_strategy(execution_mode)
-    result: dict[str, Any] = strategy.execute(session, config)
-    return result
+    return get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
 def _execute_mux_one_qubit(
     session: ExecutionRuntime,
     *,
-    targets: Any,
+    targets: MuxTargets,
     plan: StepCalls,
     stage_name: str,
     execution_mode: OneQubitExecutionMode,
-) -> dict[str, Any]:
+) -> StageResultsMap:
     """Run MUX targets through the selected one-qubit strategy."""
     from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
 
@@ -123,8 +124,7 @@ def _execute_mux_one_qubit(
         exclude_qids=targets.exclude_qids,
         plan=plan,
     )
-    result: dict[str, Any] = get_one_qubit_strategy(execution_mode).execute(session, config)
-    return result
+    return get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
 def _metric(raw: dict[str, Any], task_name: str, parameter: str) -> float | None:
@@ -169,7 +169,7 @@ class _OneQubitStep(CalibrationStep):
 
     def _execute_manual(
         self, session: ExecutionRuntime, candidates: list[str], plan: StepCalls
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Run the step's manual rounds after checking them against its current qubits."""
         from qdash.workflow.service.manual_rounds import run_qubit_rounds
 
@@ -181,7 +181,7 @@ class _OneQubitStep(CalibrationStep):
 
     def _execute_targets(
         self, session: ExecutionRuntime, targets: Target, plan: StepCalls
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Run the pipeline targets: MUX targets by MUX, any other targets by qubit."""
         from qdash.workflow.service.targets import MuxTargets
 
@@ -200,7 +200,7 @@ class _OneQubitStep(CalibrationStep):
         session: ExecutionRuntime,
         qids: list[str],
         plan: StepCalls | None = None,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Execute explicit qubit IDs through hardware-aware scheduling."""
         return _execute_scheduled_one_qubit(
             session,
@@ -214,7 +214,7 @@ class _OneQubitStep(CalibrationStep):
         self,
         session: ExecutionRuntime,
         qids: list[str],
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Direct execution for tests and callers that explicitly need unscheduled qid parallelism."""
         return _execute_direct_one_qubit(
             session,
@@ -223,7 +223,12 @@ class _OneQubitStep(CalibrationStep):
             stage_name=self.name,
         )
 
-    def _complete(self, ctx: StepContext, raw_results: dict[str, Any], logger: Any) -> StepContext:
+    def _complete(
+        self,
+        ctx: StepContext,
+        raw_results: StageResultsMap,
+        logger: Logger | LoggerAdapter[Logger],
+    ) -> StepContext:
         """Build the typed result, record it in the context and log the success count."""
         result = self._build_result(raw_results)
         self._store_result(ctx, result)
@@ -239,7 +244,7 @@ class _OneQubitStep(CalibrationStep):
         """Store the step's result in the context and record it under its step_id."""
         raise NotImplementedError
 
-    def _build_result(self, raw_results: dict[str, Any]) -> OneQubitResult:
+    def _build_result(self, raw_results: StageResultsMap) -> OneQubitResult:
         """Build typed result from raw backend data."""
         return build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
 

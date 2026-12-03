@@ -6,9 +6,7 @@ These are internal implementation details and should not be imported directly.
 Tasks:
     calibrate_mux_qubits: Execute tasks for qubits in a single MUX sequentially
     calibrate_single_qubit: Execute tasks for a single qubit
-    calibrate_round_qubits_parallel: Execute the qubits of a parallel_by_round round in parallel
     execute_coupling_pair: Execute tasks for a single coupling pair
-    calibrate_parallel_group: Execute coupling tasks for a parallel group
     calibrate_qubit_batch: Execute batch-capable tasks for qubits in one session
 
 Multiprocess Parallel Execution (using Dask):
@@ -368,34 +366,6 @@ def calibrate_single_qubit(
     return qid, result
 
 
-@task(log_prints=True)
-def calibrate_round_qubits_parallel(
-    parallel_qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec | None = None,
-) -> TargetResultsMap:
-    """Execute the step's calls for every qubit of one round in parallel.
-
-    The qubits of a ``parallel_by_round`` round come from different MUXes;
-    this returns after every qubit has run its full call list.
-
-    When ``worker`` is provided, each qubit gets its own borrowed worker
-    session with an independent Experiment instance, avoiding shared state
-    conflicts during parallel execution.
-
-    Args:
-        parallel_qids: List of qubit IDs to calibrate in parallel
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``. If provided, each qubit runs in its
-            own borrowed worker session; if None, uses the owner session.
-
-    Returns:
-        Dictionary mapping qid to results
-    """
-    futures = [calibrate_single_qubit.submit(qid, plan, worker) for qid in parallel_qids]
-    return dict(f.result() for f in futures)
-
-
 @task(task_run_name=_coupling_task_run_name, log_prints=True)
 def execute_coupling_pair(
     coupling_qid: str,
@@ -421,31 +391,6 @@ def execute_coupling_pair(
         ),
     )
     return coupling_qid, result
-
-
-@task(log_prints=True)
-def calibrate_parallel_group(
-    coupling_qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec | None = None,
-) -> TargetResultsMap:
-    """Execute coupling tasks for a parallel group.
-
-    Note: This Prefect task uses threading. For true parallel execution with
-    qubex backend, use run_coupling_calibrations_parallel() instead, which
-    spawns separate processes to avoid qubex's global state issues.
-
-    Args:
-        coupling_qids: List of coupling IDs (e.g., ["0-1", "2-3"])
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``. If provided, each pair runs in its
-            own borrowed worker session; if None, uses the owner session.
-
-    Returns:
-        Dictionary mapping coupling_qid to results
-    """
-    futures = [execute_coupling_pair.submit(cqid, plan, worker) for cqid in coupling_qids]
-    return dict(f.result() for f in futures)
 
 
 @task(task_run_name=_qubit_batch_task_run_name, log_prints=True)

@@ -21,43 +21,6 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskContext
 
 
-def validate_task_name(
-    task_names: list[str],
-    backend: str | None = None,
-) -> list[str]:
-    """Validate task names against backend.yaml configuration.
-
-    Parameters
-    ----------
-    task_names : list[str]
-        List of task names to validate
-    backend : str | None
-        Backend name (e.g., 'qubex', 'fake'). If None, uses default backend.
-
-    Returns
-    -------
-    list[str]
-        The validated task names
-
-    Raises
-    ------
-    ValueError
-        If any task name is invalid for the specified backend
-
-    """
-    from qdash.common.config.backend import get_default_backend, is_task_available
-
-    if backend is None:
-        backend = get_default_backend()
-
-    for task_name in task_names:
-        if not is_task_available(task_name, backend):
-            raise ValueError(
-                f"Invalid task name: {task_name} (not available for backend '{backend}')"
-            )
-    return task_names
-
-
 initialize()
 
 

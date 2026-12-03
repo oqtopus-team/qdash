@@ -98,6 +98,13 @@ class TargetCallSummaryDict(_TargetCallSummaryRequiredDict, total=False):
 TargetResultsMap = dict[str, TargetCallSummaryDict]
 """Target ID (qubit or coupling) to that target's result."""
 
+StageResultsMap = dict[str, TargetResultsMap]
+"""Stage key (such as ``Box_A``, ``round_1`` or ``step_0``) to the results of its targets.
+
+One-qubit strategies, schedules and manual rounds return this shape; the stage keys
+are labels for the execution history, and results are built from the targets inside.
+"""
+
 
 class _PlannedStepRequiredDict(TypedDict):
     index: int

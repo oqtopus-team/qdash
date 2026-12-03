@@ -48,6 +48,15 @@ from qdash.workflow.service.context import CalibContext
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from qdash.calibration import CalibrationTargets, ExecutionStep
+    from qdash.workflow.service.steps.base import Step
+    from qdash.workflow.service.targets import Target
+
+    SessionTargets = CalibrationTargets | Target | Mapping[str, Any]
+    """Targets a run accepts: a definition, a spec mapping or a runtime target."""
+
+    SessionStep = ExecutionStep | Step | Mapping[str, Any]
+    """A step a run accepts: a definition, a spec mapping or a runtime step."""
 
 __all__ = ["CalibrationSession"]
 
@@ -112,8 +121,8 @@ class CalibrationSession:
 
     def validate(
         self,
-        targets: Any,
-        steps: Sequence[Any],
+        targets: SessionTargets,
+        steps: Sequence[SessionStep],
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -142,8 +151,8 @@ class CalibrationSession:
 
     def run(
         self,
-        targets: Any,
-        steps: Sequence[Any],
+        targets: SessionTargets,
+        steps: Sequence[SessionStep],
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,

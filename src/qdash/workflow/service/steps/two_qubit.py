@@ -19,7 +19,7 @@ targets it generates pairs from the candidate qubits.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from prefect import get_run_logger
 from typing_extensions import override
@@ -46,17 +46,35 @@ if TYPE_CHECKING:
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.engine import CRScheduler
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import TargetResultsMap
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
 PairGroups = list[list[tuple[str, str]]]
 
 
+class _PairStep(Protocol):
+    """What the shared two-qubit run reads from ``CustomTwoQubit`` and ``TwoQubitCalibration``."""
+
+    execution_mode: TwoQubitExecutionMode
+    rounds: list[list[tuple[str, str]]] | None
+    max_parallel_ops: int | None
+    _rounds: PairRounds | None
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def resolved_step_id(self) -> str: ...
+
+    def _build_result(self, raw_results: TargetResultsMap) -> TwoQubitResult: ...
+
+
 def _run_coupling_groups(
     session: ExecutionRuntime,
     coupling_groups: list[list[str]],
     plan: StepCalls,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run the plan on scheduled coupling groups.
 
     Groups run one after another because the CR schedule separates conflicting
@@ -68,7 +86,7 @@ def _run_coupling_groups(
     )
 
     worker = session.worker_spec()
-    all_raw_results: dict[str, Any] = {}
+    all_raw_results: TargetResultsMap = {}
     for group in coupling_groups:
         all_raw_results.update(
             run_coupling_calibrations_parallel(
@@ -150,7 +168,7 @@ def _generate_groups(
 
 
 def _automatic_groups(
-    step: Any, session: ExecutionRuntime, targets: Target, ctx: StepContext
+    step: _PairStep, session: ExecutionRuntime, targets: Target, ctx: StepContext
 ) -> PairGroups:
     """Groups of an automatic two-qubit step for the current candidates.
 
@@ -170,12 +188,12 @@ def _automatic_groups(
 
 
 def _run_automatic(
-    step: Any,
+    step: _PairStep,
     session: ExecutionRuntime,
     targets: Target,
     ctx: StepContext,
     plan: StepCalls,
-) -> dict[str, Any] | None:
+) -> TargetResultsMap | None:
     """Run the automatic groups; None when there is no pair to run."""
     logger = get_run_logger()
     parallel_groups = _automatic_groups(step, session, targets, ctx)
@@ -194,7 +212,7 @@ def _run_automatic(
 
 
 def _run_two_qubit_step(
-    step: Any,
+    step: _PairStep,
     session: ExecutionRuntime,
     targets: Target,
     ctx: StepContext,
@@ -214,7 +232,7 @@ def _run_two_qubit_step(
         raw_results = automatic
 
     session.record_stage_result(step.name, raw_results)
-    result = cast("TwoQubitResult", step._build_result(raw_results))
+    result = step._build_result(raw_results)
     get_run_logger().info(
         f"[{step.name}] Completed. "
         f"{len(result.successful_couplings())}/{len(raw_results)} successful"
@@ -222,7 +240,7 @@ def _run_two_qubit_step(
     return result
 
 
-def _init_mode(step: Any) -> PairRounds | None:
+def _init_mode(step: _PairStep) -> PairRounds | None:
     """Validate ``execution_mode``, ``rounds`` and ``max_parallel_ops``; store pairs as tuples."""
     step.execution_mode = validate_two_qubit_execution_mode(step.execution_mode)
     rounds = pair_rounds_for_mode(
@@ -232,14 +250,14 @@ def _init_mode(step: Any) -> PairRounds | None:
     return rounds
 
 
-def _max_parallel_ops(step: Any) -> int:
-    value = cast("int | None", step.max_parallel_ops)
+def _max_parallel_ops(step: _PairStep) -> int:
+    value = step.max_parallel_ops
     return DEFAULT_MAX_PARALLEL_OPS if value is None else value
 
 
 def _execute_manual_two_qubit(
-    step: Any, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
-) -> dict[str, Any]:
+    step: _PairStep, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
+) -> TargetResultsMap:
     """Run manual rounds after checking them against the current candidate qubits."""
     from qdash.workflow.service.manual_rounds import run_pair_rounds
 
@@ -254,7 +272,7 @@ def _execute_manual_two_qubit(
     )
 
 
-def _preflight_manual(step: Any, session: ExecutionRuntime) -> None:
+def _preflight_manual(step: _PairStep, session: ExecutionRuntime) -> None:
     if step._rounds is not None:
         from qdash.workflow.service.manual_rounds import check_pair_rounds
 
@@ -367,7 +385,7 @@ class CustomTwoQubit(CalibrationStep):
         ctx.record_step_result(self.resolved_step_id, result)
         return ctx
 
-    def _build_result(self, raw_results: dict[str, Any]) -> TwoQubitResult:
+    def _build_result(self, raw_results: TargetResultsMap) -> TwoQubitResult:
         """Build typed result from raw backend data."""
         return build_two_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
 
@@ -551,7 +569,7 @@ class TwoQubitCalibration(CalibrationStep):
         ctx.record_step_result(self.resolved_step_id, result)
         return ctx
 
-    def _build_result(self, raw_results: dict[str, Any]) -> TwoQubitResult:
+    def _build_result(self, raw_results: TargetResultsMap) -> TwoQubitResult:
         """Build typed result from raw backend data."""
         return build_two_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
 

@@ -108,9 +108,3 @@ def get_qubex_paths() -> QubexPaths:
     if _default_qubex_paths is None:
         _default_qubex_paths = QubexPaths()
     return _default_qubex_paths
-
-
-def reset_qubex_paths() -> None:
-    """Reset the cached QubexPaths instance."""
-    global _default_qubex_paths
-    _default_qubex_paths = None

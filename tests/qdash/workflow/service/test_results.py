@@ -1,12 +1,14 @@
 """Tests for workflow metric normalization and filtering."""
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from qdash.workflow.service.results import (
     OneQubitResult,
     QubitCalibData,
+    build_one_qubit_result,
     normalize_metric_value,
 )
 from qdash.workflow.service.steps.bringup import BringUp
@@ -54,8 +56,24 @@ def target(*calls: dict[str, object]) -> dict[str, object]:
     return {"status": status, "calls": list(calls)}
 
 
+@pytest.mark.parametrize("stage_value", [None, "failed", ["0"]])
+def test_build_one_qubit_result_skips_non_dict_stage_values(stage_value: object) -> None:
+    qubit = target(ok("CheckRabi"))
+
+    result = build_one_qubit_result(
+        {"Box_A": {"0": qubit, "1": None}, "note": stage_value}, step_id="check"
+    )
+
+    assert result.all_qids() == ["0"]
+    data = result.get_qubit("0")
+    assert data is not None
+    assert data.status == "success"
+    assert data.raw is qubit
+
+
 def test_one_qubit_fine_tune_filters_serialized_fidelity() -> None:
-    raw_results = {
+    # Plain dicts, as the results arrive across a worker boundary.
+    raw_results: dict[str, Any] = {
         "Box_A": {
             "0": target(
                 ok(

@@ -11,12 +11,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.datamodel.task import OutputParameterSpec
+from qdash.datamodel.task import OutputParameterSpec, TaskResultOutputParameter
 
 if TYPE_CHECKING:
-    from qdash.datamodel.task import TaskResultOutputParameter
+    from qdash.datamodel.task import BaseTaskResultModel
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.state_manager import TaskStateManager
@@ -24,11 +25,54 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+OutputParameterMap = Mapping[str, TaskResultOutputParameter]
+"""Output parameters keyed by name; values are parameter models or plain dicts."""
+
+PublishTargets = dict[str, tuple[str, ...]]
+"""Calibration parameter names each measured output publishes to."""
+
+
+class _CalibrationRepository(Protocol):
+    """The calibration-database operations shared by qubit and coupling repositories."""
+
+    def get_calibration_data_for_update(
+        self, *, username: str, project_id: str | None, chip_id: str, qid: str
+    ) -> dict[str, Any]: ...
+
+    def update_calib_data(
+        self,
+        *,
+        username: str,
+        qid: str,
+        chip_id: str,
+        output_parameters: dict[str, Any],
+        project_id: str | None,
+    ) -> object: ...
+
+
+@dataclass(frozen=True)
+class PersistencePlan:
+    """What one task result writes to the calibration database and backend.
+
+    Attributes
+    ----------
+    output_parameters
+        Measured outputs as stored on the task result, keyed by output name.
+    persisted_parameters
+        Outputs expanded to their published calibration parameter names.
+    publish_targets
+        Published parameter names for each measured output.
+    """
+
+    output_parameters: dict[str, TaskResultOutputParameter]
+    persisted_parameters: dict[str, Any]
+    publish_targets: PublishTargets
+
 
 def resolve_publish_targets(
     task: TaskProtocol,
-    output_parameters: Mapping[str, Any],
-) -> dict[str, tuple[str, ...]]:
+    output_parameters: OutputParameterMap,
+) -> PublishTargets:
     """Map each measured output to the calibration parameter names it publishes.
 
     An output without a ``publish_targets`` declaration publishes under its own
@@ -37,7 +81,7 @@ def resolve_publish_targets(
     the published names rather than the raw output names.
     """
     output_spec = getattr(task.__class__, "output_spec", {})
-    publish_targets: dict[str, tuple[str, ...]] = {}
+    publish_targets: PublishTargets = {}
     for output_name in output_parameters:
         declaration = output_spec.get(output_name) if isinstance(output_spec, Mapping) else None
         declared_targets = (
@@ -45,6 +89,15 @@ def resolve_publish_targets(
         )
         publish_targets[output_name] = declared_targets or (output_name,)
     return publish_targets
+
+
+def _as_parameter_dict(parameter: TaskResultOutputParameter) -> dict[str, Any]:
+    """Return a detached dict copy of a parameter model, dict, or bare value."""
+    if hasattr(parameter, "model_dump"):
+        return parameter.model_dump()
+    if isinstance(parameter, dict):
+        return deepcopy(parameter)
+    return {"value": deepcopy(parameter)}
 
 
 class BackendSaver:
@@ -136,39 +189,25 @@ class BackendSaver:
         backend : BaseBackend | None
             Backend used to sync parameter files for immediate downstream tasks.
         """
-        task_name = task.get_name()
-        task_type = task.get_task_type()
+        # Output parameters were already processed and stored (and calib_data
+        # updated) by put_output_parameters during MUX distribution.
+        task_model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
+        plan = self._build_persistence_plan(task, task_model.output_parameters)
 
-        # Get output parameters from state_manager (already processed and stored)
-        task_model = self._state_manager.get_task(task_name, task_type, qid)
-        output_parameters = dict(task_model.output_parameters)
-        persisted_parameters, publish_targets = self._build_persistence_plan(
-            task, output_parameters
-        )
-
-        if not output_parameters:
+        if not plan.output_parameters:
             return
         if not self._update_calibration_parameters:
-            self._mark_database_not_updated(task_model, output_parameters, publish_targets)
+            self._mark_database_not_updated(task_model, plan)
             return
 
         from qdash.repository import MongoQubitCalibrationRepository
 
-        qubit_repo = MongoQubitCalibrationRepository()
-        previous_data = self._get_previous_calibration_data(qubit_repo, execution_record, qid)
-        qubit_repo.update_calib_data(
-            username=self._username,
-            qid=qid,
-            chip_id=execution_record.chip_id,
-            output_parameters=persisted_parameters,
-            project_id=execution_record.project_id,
+        previous_data = self._write_calibration_db(
+            MongoQubitCalibrationRepository(), execution_record, qid, plan
         )
-        # Note: calib_data is already updated by put_output_parameters
         if backend is not None:
-            self._update_backend_params(backend, execution_record, qid, persisted_parameters)
-        self._attach_previous_database_values(
-            task_model, output_parameters, publish_targets, previous_data
-        )
+            self._update_backend_params(backend, execution_record, qid, plan.persisted_parameters)
+        self._attach_previous_database_values(task_model, plan, previous_data)
 
     def _save_calibration(
         self,
@@ -178,7 +217,7 @@ class BackendSaver:
         backend: BaseBackend,
         success: bool,
     ) -> None:
-        """Persist outputs to the calibration database and the backend parameter store.
+        """Persist outputs to the calibration note, database and backend parameter store.
 
         Parameters
         ----------
@@ -193,105 +232,141 @@ class BackendSaver:
         success : bool
             Whether backend updates should be applied
         """
-        from qdash.repository import (
-            MongoCouplingCalibrationRepository,
-            MongoQubitCalibrationRepository,
-        )
-
         task_name = task.get_name()
-        task_type = task.get_task_type()
+        task_model = self._state_manager.get_task(task_name, task.get_task_type(), qid)
+        plan = self._build_persistence_plan(task, task_model.output_parameters)
 
-        # Get output parameters
-        task_model = self._state_manager.get_task(task_name, task_type, qid)
-        output_parameters = dict(task_model.output_parameters)
-        persisted_parameters, publish_targets = self._build_persistence_plan(
-            task, output_parameters
-        )
-
-        # Get repositories
-        qubit_repo = MongoQubitCalibrationRepository()
-        coupling_repo = MongoCouplingCalibrationRepository()
-
-        # Some measurements restore pulse inputs into the session without producing
-        # new calibration-note entries. Do not publish their temporary pulse values.
-        # Backends without calibration notes inherit a no-op update_note.
-        if task.persist_calibration_note:
-            note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
-            backend.update_note(
-                username=self._username,
-                chip_id=execution_record.chip_id,
-                calib_dir=self._calib_dir,
-                execution_id=execution_record.execution_id,
-                task_manager_id=self._task_manager_id,
-                project_id=execution_record.project_id,
-                qid=note_qid,
-            )
+        self._maybe_update_calibration_note(task, execution_record, qid, backend)
 
         if not self._update_calibration_parameters:
             logger.info(
                 "Staging output parameters for %s without calibration/backend write-back",
                 task_name,
             )
-            self._mark_database_not_updated(task_model, output_parameters, publish_targets)
+            self._mark_database_not_updated(task_model, plan)
             return
 
-        # Save to the authoritative calibration database only when persistence is enabled.
-        if output_parameters:
-            if task.is_qubit_task():
-                previous_data = self._get_previous_calibration_data(
-                    qubit_repo, execution_record, qid
-                )
-                qubit_repo.update_calib_data(
-                    username=self._username,
-                    qid=qid,
-                    chip_id=execution_record.chip_id,
-                    output_parameters=persisted_parameters,
-                    project_id=execution_record.project_id,
-                )
-                self._attach_previous_database_values(
-                    task_model, output_parameters, publish_targets, previous_data
-                )
-            elif task.is_coupling_task():
-                previous_data = self._get_previous_calibration_data(
-                    coupling_repo, execution_record, qid
-                )
-                coupling_repo.update_calib_data(
-                    username=self._username,
-                    qid=qid,
-                    chip_id=execution_record.chip_id,
-                    output_parameters=persisted_parameters,
-                    project_id=execution_record.project_id,
-                )
-                self._attach_previous_database_values(
-                    task_model, output_parameters, publish_targets, previous_data
-                )
+        self._persist_to_calibration_db(task, execution_record, qid, task_model, plan)
+        self._maybe_update_backend_params(task, execution_record, qid, backend, plan, success)
 
-        # Update backend params on success, or when force_update_params is enabled
+    def _maybe_update_calibration_note(
+        self,
+        task: TaskProtocol,
+        execution_record: ExecutionRecord,
+        qid: str,
+        backend: BaseBackend,
+    ) -> None:
+        """Publish the backend calibration note unless the task opts out.
+
+        Some measurements restore pulse inputs into the session without producing
+        new calibration-note entries, so their temporary pulse values must not be
+        published. Backends without calibration notes inherit a no-op ``update_note``.
+        """
+        if not task.persist_calibration_note:
+            return
+        note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
+        backend.update_note(
+            username=self._username,
+            chip_id=execution_record.chip_id,
+            calib_dir=self._calib_dir,
+            execution_id=execution_record.execution_id,
+            task_manager_id=self._task_manager_id,
+            project_id=execution_record.project_id,
+            qid=note_qid,
+        )
+
+    def _persist_to_calibration_db(
+        self,
+        task: TaskProtocol,
+        execution_record: ExecutionRecord,
+        qid: str,
+        task_model: BaseTaskResultModel,
+        plan: PersistencePlan,
+    ) -> None:
+        """Write qubit or coupling outputs to the authoritative calibration database."""
+        if not plan.output_parameters:
+            return
+        repository = self._calibration_repository_for(task)
+        if repository is None:
+            return
+        previous_data = self._write_calibration_db(repository, execution_record, qid, plan)
+        self._attach_previous_database_values(task_model, plan, previous_data)
+
+    @staticmethod
+    def _calibration_repository_for(task: TaskProtocol) -> _CalibrationRepository | None:
+        """Return the repository owning the task's calibration data, if any."""
+        from qdash.repository import (
+            MongoCouplingCalibrationRepository,
+            MongoQubitCalibrationRepository,
+        )
+
+        if task.is_qubit_task():
+            return MongoQubitCalibrationRepository()
+        if task.is_coupling_task():
+            return MongoCouplingCalibrationRepository()
+        return None
+
+    def _write_calibration_db(
+        self,
+        repository: _CalibrationRepository,
+        execution_record: ExecutionRecord,
+        qid: str,
+        plan: PersistencePlan,
+    ) -> dict[str, Any]:
+        """Write published outputs and return the calibration data they replaced."""
+        previous_data = self._get_previous_calibration_data(repository, execution_record, qid)
+        repository.update_calib_data(
+            username=self._username,
+            qid=qid,
+            chip_id=execution_record.chip_id,
+            output_parameters=plan.persisted_parameters,
+            project_id=execution_record.project_id,
+        )
+        return previous_data
+
+    def _maybe_update_backend_params(
+        self,
+        task: TaskProtocol,
+        execution_record: ExecutionRecord,
+        qid: str,
+        backend: BaseBackend,
+        plan: PersistencePlan,
+        success: bool,
+    ) -> None:
+        """Sync qubit outputs to backend params on success or when force-updating."""
+        task_name = task.get_name()
         if not success and not self._force_update_params:
             logger.info(
                 "Skipping backend parameter updates for %s due to failed R² validation",
                 task_name,
             )
             return
-
-        if output_parameters and task.is_qubit_task():
-            if not success and self._force_update_params:
-                logger.info(
-                    "Force-updating backend params for %s despite failed R² validation",
-                    task_name,
-                )
-            self._update_backend_params(backend, execution_record, qid, persisted_parameters)
+        if not plan.output_parameters or not task.is_qubit_task():
+            return
+        if not success:
+            logger.info(
+                "Force-updating backend params for %s despite failed R² validation",
+                task_name,
+            )
+        self._update_backend_params(backend, execution_record, qid, plan.persisted_parameters)
 
     @staticmethod
     def _build_persistence_plan(
         task: TaskProtocol,
-        output_parameters: dict[str, Any],
-    ) -> tuple[dict[str, Any], dict[str, tuple[str, ...]]]:
-        """Expand measured outputs into their declared calibration publish targets."""
-        persisted_parameters: dict[str, Any] = {}
-        publish_targets = resolve_publish_targets(task, output_parameters)
+        output_parameters: OutputParameterMap,
+    ) -> PersistencePlan:
+        """Expand measured outputs into their declared calibration publish targets.
 
-        for output_name, parameter in output_parameters.items():
+        Raises
+        ------
+        ValueError
+            If two outputs publish to the same calibration parameter name.
+        """
+        outputs = dict(output_parameters)
+        publish_targets = resolve_publish_targets(task, outputs)
+        persisted_parameters: dict[str, Any] = {}
+
+        for output_name, parameter in outputs.items():
             targets = publish_targets[output_name]
             for target in targets:
                 if target in persisted_parameters:
@@ -299,16 +374,15 @@ class BackendSaver:
                 if targets == (output_name,):
                     persisted_parameters[target] = parameter
                     continue
-                if hasattr(parameter, "model_dump"):
-                    published = parameter.model_dump()
-                elif isinstance(parameter, dict):
-                    published = deepcopy(parameter)
-                else:
-                    published = {"value": deepcopy(parameter)}
+                published = _as_parameter_dict(parameter)
                 published["parameter_name"] = target
                 persisted_parameters[target] = published
 
-        return persisted_parameters, publish_targets
+        return PersistencePlan(
+            output_parameters=outputs,
+            persisted_parameters=persisted_parameters,
+            publish_targets=publish_targets,
+        )
 
     def _update_backend_params(
         self,
@@ -328,7 +402,7 @@ class BackendSaver:
         qid : str
             The qubit ID
         output_parameters : dict[str, Any]
-            Output parameters to update
+            Published output parameters to update
         """
         updater = backend.create_params_updater(execution_record.chip_id)
         if updater is None:
@@ -340,23 +414,16 @@ class BackendSaver:
 
     @staticmethod
     def _attach_previous_database_values(
-        task_model: Any,
-        output_parameters: dict[str, Any],
-        publish_targets: dict[str, tuple[str, ...]],
-        previous_data: dict[str, Any],
+        task_model: BaseTaskResultModel,
+        plan: PersistencePlan,
+        previous_data: Mapping[str, Any],
     ) -> None:
         """Add pre-update database values to the history-facing task result."""
         compared_parameters: dict[str, TaskResultOutputParameter] = {}
-        for name, parameter in output_parameters.items():
-            if hasattr(parameter, "model_dump"):
-                current = parameter.model_dump()
-            elif isinstance(parameter, dict):
-                current = deepcopy(parameter)
-            else:
-                current = {"value": deepcopy(parameter)}
-
+        for name, parameter in plan.output_parameters.items():
+            current = _as_parameter_dict(parameter)
             updates = []
-            for target in publish_targets[name]:
+            for target in plan.publish_targets[name]:
                 previous = previous_data.get(target)
                 previous_value = previous.get("value") if isinstance(previous, dict) else previous
                 updates.append(
@@ -376,19 +443,13 @@ class BackendSaver:
 
     @staticmethod
     def _mark_database_not_updated(
-        task_model: Any,
-        output_parameters: dict[str, Any],
-        publish_targets: dict[str, tuple[str, ...]],
+        task_model: BaseTaskResultModel,
+        plan: PersistencePlan,
     ) -> None:
         """Mark history-facing outputs as measured but not written to the database."""
         staged_parameters: dict[str, TaskResultOutputParameter] = {}
-        for name, parameter in output_parameters.items():
-            if hasattr(parameter, "model_dump"):
-                current = parameter.model_dump()
-            elif isinstance(parameter, dict):
-                current = deepcopy(parameter)
-            else:
-                current = {"value": deepcopy(parameter)}
+        for name, parameter in plan.output_parameters.items():
+            current = _as_parameter_dict(parameter)
             current["database_updated"] = False
             current["database_updates"] = [
                 {
@@ -397,7 +458,7 @@ class BackendSaver:
                     "updated_value": deepcopy(current.get("value")),
                     "updated": False,
                 }
-                for target in publish_targets[name]
+                for target in plan.publish_targets[name]
             ]
             staged_parameters[name] = current
 
@@ -405,17 +466,14 @@ class BackendSaver:
 
     def _get_previous_calibration_data(
         self,
-        repository: Any,
+        repository: _CalibrationRepository,
         execution_record: ExecutionRecord,
         qid: str,
     ) -> dict[str, Any]:
         """Load pre-update calibration data for project-scoped and legacy executions."""
-        return cast(
-            "dict[str, Any]",
-            repository.get_calibration_data_for_update(
-                username=self._username,
-                project_id=execution_record.project_id,
-                chip_id=execution_record.chip_id,
-                qid=qid,
-            ),
+        return repository.get_calibration_data_for_update(
+            username=self._username,
+            project_id=execution_record.project_id,
+            chip_id=execution_record.chip_id,
+            qid=qid,
         )
