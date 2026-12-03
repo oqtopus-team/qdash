@@ -183,7 +183,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     """
     from qdash.api.logging_config import setup_logging
-    from qdash.api.services.agent_intervention_service import run_notification_sweeper
+    from qdash.api.services.agent_intervention import run_notification_sweeper
     from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
 
     setup_logging()

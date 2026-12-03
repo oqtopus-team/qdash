@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
 from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.client import QDashClient, QDashConfig
 from qdash.client.services.agent_runner import (

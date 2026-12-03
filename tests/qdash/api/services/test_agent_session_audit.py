@@ -23,7 +23,7 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import AgentInterventionService
+from qdash.api.services.agent_intervention import AgentInterventionService
 from qdash.api.services.agent_session_audit import AgentSessionAuditService
 from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.common.utils.datetime import now

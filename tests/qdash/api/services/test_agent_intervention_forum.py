@@ -11,14 +11,12 @@ import pytest
 
 from qdash.api.schemas.agent_session import SubmitAgentActionRequest
 from qdash.api.schemas.forum import ForumPostCreate, ForumPostUpdate
-from qdash.api.services.agent_intervention_forum import (
-    MAX_CONTENT_CHARS,
+from qdash.api.services.agent_intervention import (
     AgentInterventionForumService,
-)
-from qdash.api.services.agent_intervention_service import (
     AgentInterventionService,
     run_notification_sweeper,
 )
+from qdash.api.services.agent_intervention.forum import MAX_CONTENT_CHARS
 from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.api.services.forum_service import ForumService
 from qdash.client.services.models import (

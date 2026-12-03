@@ -122,7 +122,7 @@ not mean the whole session succeeded.
 | `packages/pi-qdash/extensions/lib/agent-loop.ts` | Model-loop context and step checks |
 | `packages/pi-qdash/extensions/tools/agent-loop.ts` | Shared loop tools |
 | `src/qdash/api/services/agent_session_gate.py` | Atomic execution barrier |
-| `src/qdash/api/services/agent_intervention_service.py` | Expert responses and resume |
+| `src/qdash/api/services/agent_intervention/` | Expert responses and resume |
 | `src/qdash/api/services/agent_session_audit.py` | Audit projection |
 | `clients/python/src/qdash/client/services/agent_runner.py` | Fixed-plan runner |
 

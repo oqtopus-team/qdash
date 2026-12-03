@@ -49,7 +49,7 @@ sessions = barrier.sessions
 catalog = barrier.catalog
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent_intervention_service import AgentInterventionService
+    from qdash.api.services.agent_intervention import AgentInterventionService
     from qdash.api.services.agent_session_service import AgentSessionService
     from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService

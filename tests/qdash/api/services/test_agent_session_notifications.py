@@ -12,11 +12,11 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import (
+from qdash.api.services.agent_intervention import (
     MAX_AUTOMATIC_DELIVERY_ATTEMPTS,
     AgentInterventionService,
+    AgentInterventionSlackNotifier,
 )
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
 from qdash.api.services.agent_session_gate import expire_session_if_due
 from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
 from qdash.api.services.agent_session_service import AgentSessionService

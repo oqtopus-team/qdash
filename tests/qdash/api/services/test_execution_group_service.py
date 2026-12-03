@@ -21,7 +21,7 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.services.agent_execution_links import link_for_execution
-from qdash.api.services.agent_intervention_service import AgentInterventionService
+from qdash.api.services.agent_intervention import AgentInterventionService
 from qdash.api.services.agent_session_audit import AgentSessionAuditService
 from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.api.services.execution_group_service import (

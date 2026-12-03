@@ -1,6 +1,6 @@
 import type { AgentInterventionResponse } from "@/schemas";
 
-/** Reason labels; keep in sync with REASON_LABELS in src/qdash/api/services/agent_intervention_slack.py. */
+/** Reason labels; keep in sync with REASON_LABELS in src/qdash/api/services/agent_intervention/slack.py. */
 const REASON_LABELS: Record<string, string> = {
   unknown_outcome: "Unknown outcome",
   recovery_exhausted: "Recovery exhausted",
@@ -12,7 +12,7 @@ const REASON_LABELS: Record<string, string> = {
 
 /**
  * Intervention status labels and badge colors. The Slack message uses the same labels
- * (STATUS_STYLES in src/qdash/api/services/agent_intervention_slack.py).
+ * (STATUS_STYLES in src/qdash/api/services/agent_intervention/slack.py).
  */
 const STATUS_STYLES: Record<string, { label: string; badge: string }> = {
   open: { label: "Waiting for an expert", badge: "badge-warning" },
