@@ -78,7 +78,7 @@ from qdash.api.schemas.agent_source import (
 from qdash.api.schemas.auth import User
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services import chat_turn_runs, pi_chat_service
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     AgentChatSessionService,
     ChatUnavailableError,
     ForkedBranch,
@@ -93,7 +93,7 @@ from qdash.api.services.agent_investigation_service import (
     AgentInvestigationService,
     InvestigationNotFoundError,
 )
-from qdash.api.services.evaluation_service import ChatTurnRefusedError, EvaluationService
+from qdash.api.services.evaluation import ChatTurnRefusedError, EvaluationService
 from qdash.api.services.source_access_service import SourceAccessError, SourceAccessService
 from qdash.datamodel.task_knowledge import get_task_knowledge
 

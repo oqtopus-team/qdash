@@ -16,7 +16,7 @@ from qdash.api.lib import auth
 from qdash.api.routers import agent
 from qdash.api.schemas.auth import UserInDB
 from qdash.api.services import pi_chat_service
-from qdash.api.services.agent_chat_session_service import RuntimeTarget, store_generation
+from qdash.api.services.agent_chat import RuntimeTarget, store_generation
 
 if TYPE_CHECKING:
     from qdash.api.services.chat_types import RuntimeChatPayload
@@ -348,7 +348,7 @@ def test_the_running_turn_is_looked_up_for_the_current_user_and_project(monkeypa
 
 @pytest.mark.parametrize(("status_code", "may_run"), [(404, False), (409, True), (503, True)])
 def test_a_chat_that_cannot_run_reports_no_running_turn(monkeypatch, status_code, may_run):
-    from qdash.api.services.agent_chat_session_service import ChatUnavailableError
+    from qdash.api.services.agent_chat import ChatUnavailableError
 
     user = UserInDB(
         user_id="alice-id",
@@ -467,7 +467,7 @@ def test_a_reattach_builds_no_context_and_records_under_the_turns_request(monkey
     """A reattach replays the turn: nothing is rebuilt or sent, and its evaluations are
     recorded under the turn's admission record, read by the turn's request ID."""
     from qdash.api.dependencies import get_agent_investigation_service, get_evaluation_service
-    from qdash.api.services.evaluation_service import ChatTurnRefusedError
+    from qdash.api.services.evaluation import ChatTurnRefusedError
 
     captured = []
     user = UserInDB(
@@ -558,7 +558,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
 
     from qdash.api.lib.project import get_project_context
     from qdash.api.schemas.agent_chat_session import CreateAgentChatSessionRequest
-    from qdash.api.services.agent_chat_session_service import (
+    from qdash.api.services.agent_chat import (
         AgentChatSessionService,
         ForkedBranch,
         ForkSettledError,

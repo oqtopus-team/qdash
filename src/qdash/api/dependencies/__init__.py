@@ -22,7 +22,7 @@ from qdash.api.dependencies.cache import (
     clear_dependency_caches as _clear_dependency_caches,
 )
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent_chat_session_service import AgentChatSessionService
+from qdash.api.services.agent_chat import AgentChatSessionService
 from qdash.api.services.agent_chat_share_service import AgentChatShareService
 from qdash.api.services.agent_intervention import (
     AgentInterventionForumService,
@@ -40,7 +40,7 @@ from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEvent
 from qdash.api.services.cryostat_service import CryostatService
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.device_topology_service import DeviceTopologyService
-from qdash.api.services.evaluation_service import EvaluationService
+from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.execution_group_service import ExecutionGroupService
 from qdash.api.services.execution_service import ExecutionService
 from qdash.api.services.file_service import FileService

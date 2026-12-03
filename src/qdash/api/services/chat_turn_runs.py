@@ -4,7 +4,7 @@ A chat request starts the turn's stream in a background task (``TurnRun``) and
 the HTTP response only subscribes to it. Closing the response, or every window,
 ends the subscription, never the stream: the task reads the turn to its end,
 records its progress and its end in the chat session (``chat_transcript`` and
-``agent_chat_session_service``), and then reports ``transcript``. A request
+``agent_chat.turns``), and then reports ``transcript``. A request
 for the same turn (a retry, or a reattach) on the same API process subscribes
 to the running task instead of opening a second stream; on another process it
 opens its own, which records the same turn idempotently. A stream to the runtime
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.api.lib.sse import sse_event
-from qdash.api.services import agent_chat_session_service as sessions
+from qdash.api.services.agent_chat import turns
 from qdash.api.services.chat_transcript import TurnTranscript
 from qdash.api.services.pi_chat_service import TURN_BOUNDARY_UNKNOWN, parse_sse
 from qdash.api.services.runtime_presentation import STREAM_LOST
@@ -161,9 +161,9 @@ class _Recorder:
         self._last = 0.0
         self.gone = False
 
-    async def _write(self, run: list[AgentChatMessage], **end: Any) -> sessions.TurnWrite:
+    async def _write(self, run: list[AgentChatMessage], **end: Any) -> turns.TurnWrite:
         return await asyncio.to_thread(
-            sessions.write_turn, self.username, self.session_id, self.request_id, run, **end
+            turns.write_turn, self.username, self.session_id, self.request_id, run, **end
         )
 
     def progress(self, transcript: TurnTranscript, *, now: bool = False) -> None:
@@ -193,7 +193,7 @@ class _Recorder:
                 self.gone = True
                 return
 
-    async def end(self, transcript: TurnTranscript) -> sessions.TurnWrite | None:
+    async def end(self, transcript: TurnTranscript) -> turns.TurnWrite | None:
         """Write the turn's end, trying again on failure; None when it could not be saved."""
         self._pending = None
         if self._writer is not None:
@@ -232,7 +232,7 @@ async def _claim(
     project_id: str | None,
     request_id: str,
     turn_running: Callable[[], Awaitable[bool | None]] | None,
-) -> tuple[sessions.ClaimOutcome | Literal["unknown"], AgentChatMessage | None]:
+) -> tuple[turns.ClaimOutcome | Literal["unknown"], AgentChatMessage | None]:
     """Record the turn's start, waiting briefly for a save of it still on its way.
 
     A recorded turn still marked running blocks the claim while it runs here or in
@@ -245,13 +245,13 @@ async def _claim(
         raise ValueError("A turn claim needs the request's session_id and turn_start")
     session_id = request.session_id
     user_message = user_message_of(request, request_id)
-    outcome: sessions.ClaimOutcome | Literal["unknown"] = "conflict"
+    outcome: turns.ClaimOutcome | Literal["unknown"] = "conflict"
     replace_running = False
     for wait in (0.0, *CLAIM_WAITS):
         if wait:
             await asyncio.sleep(wait)
         outcome = await asyncio.to_thread(
-            sessions.claim_turn,
+            turns.claim_turn,
             username,
             session_id,
             request_id=request_id,
@@ -341,7 +341,7 @@ async def _stopped(run: TurnRun, key: RunKey) -> bool:
     if run.stop_requested:
         return True
     try:
-        return await asyncio.to_thread(sessions.turn_stop_requested, *key)
+        return await asyncio.to_thread(turns.turn_stop_requested, *key)
     except Exception:
         logger.warning("Could not read whether turn %s was stopped", key[2], exc_info=True)
         return False
@@ -377,7 +377,7 @@ async def _drive(
                 run.publish(refused.event())
                 return
             recorded = await asyncio.to_thread(
-                sessions.recorded_turn, username, session_id, request_id
+                turns.recorded_turn, username, session_id, request_id
             )
             # A retried request of a turn sent from another project records nothing.
             if recorded is not None and recorded.turn.project_id == run.project_id:
@@ -386,7 +386,7 @@ async def _drive(
         elif request.reattach:
             try:
                 recorded = await asyncio.to_thread(
-                    sessions.recorded_turn, username, session_id, request_id
+                    turns.recorded_turn, username, session_id, request_id
                 )
             except Exception:
                 # Still streamed; the stream that started the turn, or a later one, records it.

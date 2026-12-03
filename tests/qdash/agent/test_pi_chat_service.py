@@ -1344,7 +1344,7 @@ async def test_a_fork_failure_says_whether_the_request_may_still_run(
     import httpx
 
     from qdash.api.services import pi_chat_service
-    from qdash.api.services.agent_chat_session_service import (
+    from qdash.api.services.agent_chat import (
         BranchRefusedError,
         ForkSettledError,
     )
@@ -1380,7 +1380,7 @@ async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.api.services import pi_chat_service
-    from qdash.api.services.agent_chat_session_service import RuntimeTarget
+    from qdash.api.services.agent_chat import RuntimeTarget
 
     answers = [False, True]
     deletes: list[tuple[str, str | None]] = []
@@ -1419,7 +1419,7 @@ async def test_stopping_a_turn_reports_what_the_runtime_confirmed(
     monkeypatch: pytest.MonkeyPatch, status_code: int, expected: str
 ) -> None:
     from qdash.api.services import pi_chat_service
-    from qdash.api.services.agent_chat_session_service import RuntimeTarget
+    from qdash.api.services.agent_chat import RuntimeTarget
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, {}), sent)

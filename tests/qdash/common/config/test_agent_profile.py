@@ -481,7 +481,7 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
     from qdash.agent.config.settings import select_chat_model
     from qdash.agent.contracts.models import ChatRequest
     from qdash.api.services import pi_chat_service
-    from qdash.api.services.evaluation_service import planner_model_config
+    from qdash.api.services.evaluation import planner_model_config
     from qdash.api.services.pi_chat_service import _request_payload
 
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", REPO_CONFIG)
