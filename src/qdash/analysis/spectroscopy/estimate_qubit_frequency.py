@@ -141,15 +141,20 @@ MIN_ROW_MEDIAN_JUMP_REF_SIGMAS = 6.0
 quiet row by a few sigma; re-standardizing such a row on the reference center would push
 its whole background past the binarization threshold."""
 
-MIN_DETACHED_ROWS_WITH_WIDTH = 2
+MIN_DETACHED_ROWS_WITH_WIDTH = 3
 """Rows a component detached from the top row needs at ``MIN_DETACHED_ROW_WIDTH`` or
-wider, so one-pixel-wide noise snakes cannot pass as spectral lines."""
+wider, so one-pixel-wide noise snakes and two-row blobs cannot pass as spectral lines."""
 
 MIN_DETACHED_ROW_WIDTH = 2
 """Pixels a row of a detached component needs to count toward its horizontal support."""
 
-MIN_DETACHED_PIXELS = 6
-"""Total pixels a component detached from the top row needs to be kept."""
+MIN_F01_PIXELS = 10
+"""Total pixels an f01 region needs, even when it touches the top row. Narrow
+top-touching specks of pure noise stay below this; f12 regions are not held to it."""
+
+MIN_DETACHED_PIXELS = 18
+"""Total pixels a component detached from the top row needs to be kept. Detached noise
+blobs in real scans stay well below this; real faded lines carry several times more."""
 
 MARKED_FIGURE_COLORBAR_TITLE = "Abs. phase shift (rad)"
 
@@ -294,19 +299,38 @@ class QubitResponse:
             if obj is not None
         }
 
-    def heights_spanning(self, min_span_db: float) -> npt.NDArray[np.int64]:
+    @functools.cached_property
+    def label_row_widths(self) -> dict[int, npt.NDArray[np.int64]]:
+        """Map each surviving label to its pixel count in each row of its bounding box."""
+        objects = scipy.ndimage.find_objects(self.zs_labeled)
+        return {
+            i + 1: np.count_nonzero(self.zs_labeled[obj] == i + 1, axis=1)
+            for i, obj in enumerate(objects)
+            if obj is not None
+        }
+
+    def heights_spanning(
+        self, min_span_db: float, min_pixels: int | None = None
+    ) -> npt.NDArray[np.int64]:
         """Compute per-column heights over the regions spanning at least ``min_span_db``.
 
         Shorter regions are dropped first, so one sitting at lower power in the
-        same columns cannot hide the tip of a region that qualifies.
+        same columns cannot hide the tip of a region that qualifies. With
+        ``min_pixels``, regions must also have line-like support of at least
+        that many pixels.
         """
-        labels = [label for label, span in self.label_spans_db.items() if span >= min_span_db]
+        labels = [
+            label
+            for label, span in self.label_spans_db.items()
+            if span >= min_span_db
+            and (min_pixels is None or _has_line_support(self.label_row_widths[label], min_pixels))
+        ]
         return self._heights_of(np.isin(self.zs_labeled, labels))
 
     @functools.cached_property
     def f01_heights(self) -> npt.NDArray[np.int64]:
-        """Per-column heights over regions spanning at least ``f01_height_min``."""
-        return self.heights_spanning(self.config.f01_height_min)
+        """Per-column heights over line-like regions spanning at least ``f01_height_min``."""
+        return self.heights_spanning(self.config.f01_height_min, min_pixels=MIN_F01_PIXELS)
 
     @functools.cached_property
     def f12_heights(self) -> npt.NDArray[np.int64]:
@@ -577,13 +601,17 @@ class QubitResponse:
             if y_edges[obj[0].stop] - y_edges[obj[0].start] < min_span_db:
                 continue
             row_widths = np.count_nonzero(labeled[obj] == label, axis=1)
-            if (
-                np.count_nonzero(row_widths >= MIN_DETACHED_ROW_WIDTH)
-                >= MIN_DETACHED_ROWS_WITH_WIDTH
-                and int(row_widths.sum()) >= MIN_DETACHED_PIXELS
-            ):
+            if _has_line_support(row_widths, MIN_DETACHED_PIXELS):
                 valid_labels.append(label)
         return labeled * np.isin(labeled, valid_labels).astype(np.int32)
+
+
+def _has_line_support(row_widths: npt.NDArray[np.int64], min_pixels: int) -> bool:
+    """Return whether a region's per-row pixel counts look like a spectral line, not a speck."""
+    return (
+        int(np.count_nonzero(row_widths >= MIN_DETACHED_ROW_WIDTH)) >= MIN_DETACHED_ROWS_WITH_WIDTH
+        and int(row_widths.sum()) >= min_pixels
+    )
 
 
 def _retry_trim(

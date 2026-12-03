@@ -281,6 +281,9 @@ def _add_noise_specks(zs: npt.NDArray[np.float64]) -> None:
     zs[0, 10:16] = 1.5
     zs[1:3, 30:34] = -1.5
     zs[0:5, 90] = 1.5
+    # Span 15 dB, enough for the height minimum, but too few pixels for a line.
+    zs[4:7, 50:52] = 1.5
+    zs[6:9, 100:104] = -1.5
 
 
 def test_low_power_noise_specks_do_not_hijack_f01() -> None:
@@ -305,11 +308,24 @@ def test_low_power_noise_specks_alone_do_not_produce_f01() -> None:
     assert result.f12 is None
 
 
+def test_narrow_top_touching_speck_does_not_produce_f01() -> None:
+    xs, zs = _quiet_phase(seed=8)
+    # Widths 1, 2, 3 over the top three rows: a 15 dB span with only 6 pixels.
+    zs[-3, 60] = 1.5
+    zs[-2, 60:62] = 1.5
+    zs[-1, 60:63] = 1.5
+
+    response = QubitResponse(xs, POWERS.tolist(), zs.tolist(), EstimateQubitFrequencyConfig())
+
+    assert response.label_spans_db[int(response.zs_labeled[-1, 60])] == pytest.approx(15.0)
+    assert response.f01 is None
+
+
 def test_detached_region_must_span_f01_height_min_on_its_own() -> None:
     xs, zs = _quiet_phase(seed=7)
     f01_col, short_col = 80, 40
     # Detached line covering -60..-45 dB: a 20 dB span that clears f12_height_min only.
-    zs[0:4, short_col : short_col + 2] = 1.0
+    zs[0:4, short_col : short_col + 5] = 1.0
     zs[4:, f01_col : f01_col + 2] = 1.0
     config = EstimateQubitFrequencyConfig(
         f01_height_min=30.0, f12_height_min=10.0, f12_distance_max=0.5
@@ -358,10 +374,10 @@ def test_narrow_window_with_delayed_onset_still_detects_f01(seed: int) -> None:
 
 
 def _stacked_regions_phase() -> tuple[list[float], npt.NDArray[np.float64]]:
-    """Return a noiseless scan with a 20 dB region stacked above a 35 dB one in one column pair."""
+    """Return a noiseless scan with a 20 dB region stacked above a 35 dB one at columns 80-81."""
     xs = np.round(np.linspace(7.5, 8.1, 120), 6).tolist()
     zs = np.zeros((POWERS.size, 120))
-    zs[0:4, 80:82] = 1.0
+    zs[0:4, 78:83] = 1.0
     zs[5:, 80:82] = 1.0
     return xs, zs
 
