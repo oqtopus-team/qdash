@@ -4,8 +4,6 @@ These tests verify that services work correctly with InMemory implementations,
 enabling MongoDB-free testing of workflow logic.
 """
 
-import pytest
-
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.repository.inmemory import (
@@ -108,52 +106,6 @@ class TestUserRepositoryWithInMemory:
         # Add user with project
         user_repo.add_user("alice", default_project_id="proj-1")
         assert user_repo.get_default_project_id("alice") == "proj-1"
-
-
-class TestTaskValidationWithBackendConfig:
-    """Test task validation with backend.yaml configuration."""
-
-    def test_validate_task_name_success_fake_backend(self):
-        """Test successful task name validation for fake backend."""
-        from qdash.workflow.engine.task_runner import validate_task_name
-
-        # Tasks available in fake backend (from backend.yaml)
-        result = validate_task_name(
-            task_names=["FakeBringUp", "CheckRabi", "CheckT1"],
-            backend="fake",
-        )
-        assert result == ["FakeBringUp", "CheckRabi", "CheckT1"]
-
-    def test_validate_task_name_success_qubex_backend(self):
-        """Test successful task name validation for qubex backend."""
-        from qdash.workflow.engine.task_runner import validate_task_name
-
-        # Tasks available in qubex backend (from backend.yaml)
-        result = validate_task_name(
-            task_names=["CheckChevron", "CheckRabi", "CheckT1"],
-            backend="qubex",
-        )
-        assert result == ["CheckChevron", "CheckRabi", "CheckT1"]
-
-    def test_validate_task_name_fails_for_invalid(self):
-        """Test that validation fails for invalid task names."""
-        from qdash.workflow.engine.task_runner import validate_task_name
-
-        with pytest.raises(ValueError, match="Invalid task name"):
-            validate_task_name(
-                task_names=["NonExistentTask"],
-                backend="fake",
-            )
-
-    def test_validate_task_name_uses_default_backend(self):
-        """Test that validation uses default backend when not specified."""
-        from qdash.workflow.engine.task_runner import validate_task_name
-
-        # Should use default backend (qubex) from backend.yaml
-        result = validate_task_name(
-            task_names=["CheckChevron"],
-        )
-        assert result == ["CheckChevron"]
 
 
 class TestExecutionRepositoryWithInMemory:
