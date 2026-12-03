@@ -7,14 +7,17 @@ task and Dask process boundaries as plain dicts, so they are described here as
 owner runtime's pipeline results, Execution note entries and GitHub push results are
 described the same way.
 
-Keys marked ``NotRequired`` are omitted, never set to ``None``, when they have no
-value. Nothing here is a Prefect flow parameter, so pydantic never validates these
-shapes and ``typing.TypedDict`` is enough on Python 3.11.
+Optional keys are omitted, never set to ``None``, when they have no value. They are
+declared in a ``total=False`` subclass of a private base holding the required keys
+rather than with ``NotRequired``: under postponed annotations Python 3.11 does not see
+a string ``NotRequired`` and would report every key as required. Nothing here is a
+Prefect flow parameter, so pydantic never validates these shapes and
+``typing.TypedDict`` is enough on Python 3.11.
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, TypedDict
 
 # Imported at runtime so ``typing.get_type_hints`` resolves PipelineResultsDict.
 from qdash.workflow.service.results import (  # noqa: TC001
@@ -28,77 +31,92 @@ TargetStatus = Literal["success", "failed"]
 SkipReason = Literal["not_mux_representative", "stopped_after_failure"]
 
 
-class SuccessCallResultDict(TypedDict):
-    """A call that ran: its task's output parameters, without the result envelope."""
-
+class _SuccessCallResultRequiredDict(TypedDict):
     call_id: str
     name: str
     status: Literal["success"]
-    task_id: NotRequired[str]
     output: dict[str, Any]
 
 
-class FailedCallResultDict(TypedDict):
+class SuccessCallResultDict(_SuccessCallResultRequiredDict, total=False):
+    """A call that ran: its task's output parameters, without the result envelope."""
+
+    task_id: str
+
+
+class _FailedCallResultRequiredDict(TypedDict):
+    call_id: str
+    name: str
+    status: Literal["failed"]
+    error: str
+
+
+class FailedCallResultDict(_FailedCallResultRequiredDict, total=False):
     """A call that raised or returned a failed status.
 
     ``error_details`` holds the traceback of a raised exception; a batch call that
     returned a failed status for one target has none.
     """
 
-    call_id: str
-    name: str
-    status: Literal["failed"]
-    task_id: NotRequired[str]
-    error: str
-    error_details: NotRequired[str]
+    task_id: str
+    error_details: str
 
 
-class SkippedCallResultDict(TypedDict):
-    """A call the target did not run; ``after_call_id`` names the failed call that stopped it."""
-
+class _SkippedCallResultRequiredDict(TypedDict):
     call_id: str
     name: str
     status: Literal["skipped"]
     reason: SkipReason
-    after_call_id: NotRequired[str]
+
+
+class SkippedCallResultDict(_SkippedCallResultRequiredDict, total=False):
+    """A call the target did not run; ``after_call_id`` names the failed call that stopped it."""
+
+    after_call_id: str
 
 
 CallResultDict = SuccessCallResultDict | FailedCallResultDict | SkippedCallResultDict
 """One call's entry in a target's result, discriminated by ``status``."""
 
 
-class TargetCallSummaryDict(TypedDict):
+class _TargetCallSummaryRequiredDict(TypedDict):
+    status: TargetStatus
+    calls: list[CallResultDict]
+
+
+class TargetCallSummaryDict(_TargetCallSummaryRequiredDict, total=False):
     """One target's result: its calls in plan order and the overall status.
 
     ``error`` joins the failed calls' errors; ``error_details`` their tracebacks.
     Both are omitted when no call failed.
     """
 
-    status: TargetStatus
-    calls: list[CallResultDict]
-    error: NotRequired[str]
-    error_details: NotRequired[str]
+    error: str
+    error_details: str
 
 
 TargetResultsMap = dict[str, TargetCallSummaryDict]
 """Target ID (qubit or coupling) to that target's result."""
 
 
-class PlannedStepDict(TypedDict):
+class _PlannedStepRequiredDict(TypedDict):
+    index: int
+    name: str
+    type: str
+    kind: Literal["calibration", "transform"]
+
+
+class PlannedStepDict(_PlannedStepRequiredDict, total=False):
     """One step of the recorded calibration plan.
 
     A calibration step carries ``step_id``, ``continue_on_failure`` and ``calls``; a
     transform step carries ``reference`` when it names a step, call, metric or threshold.
     """
 
-    index: int
-    name: str
-    type: str
-    kind: Literal["calibration", "transform"]
-    step_id: NotRequired[str]
-    continue_on_failure: NotRequired[bool]
-    calls: NotRequired[list[dict[str, Any]]]
-    reference: NotRequired[dict[str, Any]]
+    step_id: str
+    continue_on_failure: bool
+    calls: list[dict[str, Any]]
+    reference: dict[str, Any]
 
 
 class PlanContentDict(TypedDict):
@@ -140,10 +158,6 @@ class PipelineResultsDict(_PipelineCandidatesDict, total=False):
     The step sections are omitted, never set to ``None`` or left empty, when no step
     filled them. ``steps`` maps each calibration step's ``step_id`` to its typed result
     and ``transforms`` each transform step's key to its recorded outcome, in plan order.
-
-    The optional sections use ``total=False`` instead of ``NotRequired``: under
-    postponed annotations Python 3.11 does not see a string ``NotRequired`` and would
-    report every key as required.
     """
 
     one_qubit_check: OneQubitResult
