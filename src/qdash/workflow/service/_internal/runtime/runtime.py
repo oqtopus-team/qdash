@@ -647,14 +647,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         push_to_github: bool | None = None,
         export_note_to_file: bool = False,
     ) -> GitHubPushResultsDict | None:
-        """Complete the calibration session and save final state.
-
-        This method performs cleanup and finalization:
-        - Marks the execution as complete
-        - Updates ChipDocument and ChipHistoryDocument (if requested)
-        - Exports calibration note to file (if requested)
-        - Pushes results to GitHub (if configured)
-        - Releases the execution lock (if it was acquired)
+        """Complete the owned Execution, publish it, and release the backend and lock.
 
         Args:
             update_chip_history: Whether to update ChipHistoryDocument (default: True)
@@ -667,56 +660,37 @@ class ExecutionRuntime(ExecutionDataAccess):
             Push results dictionary if push was performed, else None
         """
         logger = get_run_logger()
-        push_results = None
-
         try:
             # Workers borrow their owner's Execution and must not close it.
             if self.execution_service is None or self.is_worker:
                 logger.info("Skipping finalization (no owned Execution)")
                 return None
-
-            if self.task_context is None:
+            task_context = self.task_context
+            if task_context is None:
                 raise RuntimeError("TaskContext not initialized")
 
-            # Finalize any tasks still in RUNNING status before completing execution.
             self._finalize_stale_running_tasks(logger)
-
-            # Reload and complete execution
             self.execution_service = self.execution_service.reload().complete()
-
             if update_chip_history:
                 self._update_chip_history(logger)
-
             if export_note_to_file:
-                self._export_calibration_note(logger)
-
-            push_results = self._push_to_github_if_configured(logger, push_to_github)
-
+                export_calibration_note(
+                    self._service,
+                    task_id=task_context.id,
+                    username=self.username,
+                    execution_id=self.execution_id,
+                    chip_id=self.chip_id,
+                    logger=logger,
+                )
+            return self._push_to_github_if_configured(logger, push_to_github)
         finally:
-            try:
-                self._disconnect_backend()
-            finally:
-                self._release_lock_if_acquired()
-
-        return push_results
+            # A completed session stays initialized; only fail, cancel and abandon reset it.
+            self._release_resources(reset_initialized=False)
 
     def _update_chip_history(self, logger: Any) -> None:
         """Update chip history for the specific chip being calibrated."""
         update_chip_history(
             username=self.username, chip_id=self.chip_id, project_id=self.project_id, logger=logger
-        )
-
-    def _export_calibration_note(self, logger: Any) -> None:
-        """Export calibration note to a local JSON file."""
-        if self.task_context is None:
-            raise RuntimeError("self.task_context is not set")
-        export_calibration_note(
-            self._service,
-            task_id=self.task_context.id,
-            username=self.username,
-            execution_id=self.execution_id,
-            chip_id=self.chip_id,
-            logger=logger,
         )
 
     def _pull_github_config(self) -> str | None:
@@ -741,27 +715,16 @@ class ExecutionRuntime(ExecutionDataAccess):
         Args:
             error_message: Description of the failure
         """
-        run_logger = get_run_logger()
         try:
             # Workers borrow their owner's Execution and must not close it.
-            if self.is_worker:
+            if self.is_worker or not self.execution_service:
                 return
-
-            # Finalize any tasks still in RUNNING status before failing execution
-            if self.execution_service:
-                self._finalize_stale_running_tasks(
-                    run_logger,
-                    message="Task was still running when execution failed",
-                )
-            # Reload and mark as failed
-            if self.execution_service:
-                self.execution_service = self.execution_service.reload().fail(error_message)
+            self._finalize_stale_running_tasks(
+                get_run_logger(), message="Task was still running when execution failed"
+            )
+            self.execution_service = self.execution_service.reload().fail(error_message)
         finally:
-            try:
-                self._disconnect_backend()
-            finally:
-                self._release_lock_if_acquired()
-                self._initialized = False
+            self._release_resources()
 
     def cancel_calibration(self) -> None:
         """Mark the calibration as cancelled and cleanup.
@@ -769,24 +732,13 @@ class ExecutionRuntime(ExecutionDataAccess):
         This should be called when a Prefect CancelledRun exception is caught
         to properly distinguish cancellation from failure.
         """
-        run_logger = get_run_logger()
         try:
-            if self.is_worker:
+            if self.is_worker or not self.execution_service:
                 return
-
-            # Mark non-terminal tasks as cancelled
-            if self.execution_service:
-                self._finalize_tasks_on_cancel(run_logger)
-
-            # Reload and mark execution as cancelled
-            if self.execution_service:
-                self.execution_service = self.execution_service.reload().cancel()
+            self._finalize_tasks_on_cancel(get_run_logger())
+            self.execution_service = self.execution_service.reload().cancel()
         finally:
-            try:
-                self._disconnect_backend()
-            finally:
-                self._release_lock_if_acquired()
-                self._initialized = False
+            self._release_resources()
 
     def abandon_calibration(self) -> None:
         """Release resources without recording a terminal status.
@@ -796,11 +748,16 @@ class ExecutionRuntime(ExecutionDataAccess):
         so the execution is left open for ``on_flow_cancellation`` /
         ``on_flow_crashed``, or the API reconciliation, to close.
         """
+        self._release_resources()
+
+    def _release_resources(self, *, reset_initialized: bool = True) -> None:
+        """Disconnect the backend, then release the reservation even if that fails."""
         try:
             self._disconnect_backend()
         finally:
             self._release_lock_if_acquired()
-            self._initialized = False
+            if reset_initialized:
+                self._initialized = False
 
     # -- Lifecycle ownership -------------------------------------------------
 

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 MANUAL_STAGE_RESULT = "1q_manual"
 

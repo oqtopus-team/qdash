@@ -25,7 +25,7 @@ from qdash.workflow.engine.params_updater import (
     get_params_updater,
     resolve_param_yaml_file_names,
 )
-from qdash.workflow.service._internal.session import read_flow_run_id_from_context
+from qdash.workflow.service._internal.runtime import read_flow_run_id_from_context
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

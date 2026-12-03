@@ -16,7 +16,7 @@ from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
-from qdash.workflow.service._internal.session import ExecutionRuntime, SessionRepositories
+from qdash.workflow.service._internal.runtime import ExecutionRuntime, SessionRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     SessionSettings,
