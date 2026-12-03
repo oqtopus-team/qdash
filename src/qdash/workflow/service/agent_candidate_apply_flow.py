@@ -385,9 +385,37 @@ def _settle_applied(attempt: _ApplyAttempt, write: _BackendWrite, git_commit: st
         raise RuntimeError(f"Agent candidate '{attempt.commit_id}' was settled by another process")
 
 
-def _rollback_backend_files(progress: _ApplyProgress, logger: Any) -> str:
+def _owns_rollback(attempt: _ApplyAttempt, logger: Any) -> bool:
+    """Whether the commit record still lets this attempt undo its YAML writes.
+
+    A newer retry under another token, or a run that settled this attempt as applied,
+    may have written and verified the same files; undoing them would revert a value
+    the record says is applied. Reconciliation failing this same attempt leaves the
+    rollback to this run.
+    """
+    current = cast(
+        "AgentCandidateCommitDocument | None",
+        AgentCandidateCommitDocument.find_one(attempt.fence()).run(),
+    )
+    if current is None:
+        logger.warning(
+            "Agent candidate %s was retried under another dispatch; its files stay as written",
+            attempt.commit_id,
+        )
+        return False
+    if current.backend_status == "applied":
+        logger.warning(
+            "Agent candidate %s is already applied; its files stay as written", attempt.commit_id
+        )
+        return False
+    return True
+
+
+def _rollback_backend_files(attempt: _ApplyAttempt, progress: _ApplyProgress, logger: Any) -> str:
     """Undo this apply's YAML writes; returns a suffix for the failure message."""
     if progress.updater is None or not progress.params_record.files:
+        return ""
+    if not _owns_rollback(attempt, logger):
         return ""
     # Undo only the keys this apply wrote and that still hold its value; a value
     # another writer saved to the same file in the meantime stays in place.
@@ -411,7 +439,7 @@ def _settle_failed(
     """Roll back the written files, fail the attempt and release its lease."""
     from qdash.common.utils.datetime import now
 
-    rollback_error = _rollback_backend_files(progress, logger)
+    rollback_error = _rollback_backend_files(attempt, progress, logger)
     attempt.update_applying(
         {
             "backend_status": "failed",

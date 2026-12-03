@@ -709,6 +709,37 @@ def test_an_apply_settled_by_reconciliation_mid_write_undoes_its_write(
     assert _lock_count() == 0
 
 
+def test_a_superseded_run_never_rolls_back_the_retry_that_applied(
+    init_db, monkeypatch, tmp_path
+) -> None:
+    """A retry under a new token applied the same value; the stale run leaves its files."""
+    retry = "token-2"
+    backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
+    updater = backend.create_params_updater("chip-1")
+    assert updater is not None
+    wrapped_updater = MagicMock(wraps=updater)
+
+    def verify_after_retry_applied(*args: Any) -> Any:
+        # Reconciliation failed this attempt; a retry wrote the same value and settled it.
+        AgentCandidateCommitDocument.get_motor_collection().update_one(
+            {"commit_id": "commit-granted"},
+            {"$set": {"backend_dispatch_token": retry, "backend_status": "applied"}},
+        )
+        return updater.verify(*args)
+
+    wrapped_updater.verify.side_effect = verify_after_retry_applied
+    monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: wrapped_updater)
+
+    with pytest.raises(RuntimeError, match="settled by another process"):
+        _run_granted()
+
+    saved = _saved_granted()
+    assert saved.backend_status == "applied"
+    assert saved.backend_dispatch_token == retry
+    assert "Q00: 0.12" in params_file.read_text()
+    wrapped_updater.rollback.assert_not_called()
+
+
 def test_a_duplicate_run_of_the_same_attempt_never_fails_the_run_applying_it(init_db) -> None:
     """Run B shares Run A's token, but Run A recorded itself; B's hook leaves A's apply alone."""
     _insert_commit("commit-dup", "applying")
