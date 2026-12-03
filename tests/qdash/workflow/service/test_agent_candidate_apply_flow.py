@@ -308,7 +308,7 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
     return backend, params_file
 
 
-def _run_granted() -> dict[str, Any]:
+def _run_granted() -> agent_candidate_apply_flow.AgentCandidateApplyResult:
     return agent_candidate_apply_flow.agent_candidate_apply(
         project_id="project-1",
         session_id="session-1",

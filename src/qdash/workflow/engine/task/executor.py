@@ -19,15 +19,12 @@ from typing import TYPE_CHECKING, Any
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
-from qdash.workflow.engine.progress import (
-    ProgressReporter,
-    TaskProgress,
-    capture_backend_progress,
-)
-from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
+from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
+from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
+from qdash.workflow.engine.task.progress_reporting import capture_task_progress
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,
@@ -178,63 +175,18 @@ class TaskExecutor:
         task_name = task.get_name()
         task_type = task.get_task_type()
 
-        result = TaskExecutionResult(
-            task_name=task_name,
-            task_type=task_type,
-            qid=qid,
-        )
+        result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
 
         try:
             self._start_task(task_name, task_type, qid)
             self._require_mux_mapping(task, execution_record)
 
-            # Apply snapshot overrides before preprocess so a complete snapshot
-            # suppresses the database reload, then record the task start.
-            self._input_resolver.apply_snapshot_if_configured(task, qid)
-            if execution_record is not None:
-                self._record_task_start(task, qid, execution_record)
-                execution_record = self._update_execution(execution_record)
-
-            preprocess_result = self._run_preprocess(task, backend, qid)
-            if preprocess_result:
-                self.state_manager.put_input_parameters(
-                    task_name, preprocess_result.input_parameters, task_type, qid
-                )
-                if execution_record is not None:
-                    execution_record = self._update_execution(execution_record)
-
-            # Re-apply only explicit input overrides (not the full snapshot).
-            # Preprocess may have resolved database values or computed new ones
-            # (e.g. SNR sweep for readout_amplitude); only inputs the workflow or
-            # request explicitly overrode replace them.
-            self._apply_input_overrides(task, task_name, task_type, qid)
-
-            # Validate once after database/snapshot resolution and user overrides.
-            # Task-specific preprocess/run code must not repair effective inputs.
-            self._validate_effective_inputs(task)
-
-            # Run parameters may derive from effective inputs (e.g. a sweep
-            # narrowed by a stored frequency window), so resolve them only now
-            # and refresh the RUNNING history record before hardware work.
-            initial_run_parameters = self._input_resolver.resolve_and_record_run_parameters(
-                task, backend, qid
+            execution_record, initial_run_parameters = self._prepare_inputs(
+                task, backend, qid, execution_record
             )
-            if execution_record is not None:
-                self._record_task_history(task_name, task_type, qid, execution_record)
-                execution_record = self._update_execution(execution_record)
-
-            # Synchronize the final effective inputs only after user overrides
-            # have been applied and validated.
-            task.prepare_run(backend, qid)
-
-            with self._progress_context(backend, task, [qid], execution_record):
-                try:
-                    run_result = self._run_task(task, backend, qid)
-                finally:
-                    # Some defaults depend on calibration inputs resolved after task start.
-                    self._input_resolver.record_changed_run_parameters(
-                        task, qid, initial_run_parameters
-                    )
+            run_result = self._run_with_progress(
+                task, backend, qid, execution_record, initial_run_parameters
+            )
             result.r2 = run_result.r2 if run_result else None
             if run_result is not None and run_result.r2 is not None:
                 self._record_r2_metric(task_name, task_type, qid, run_result.r2.get(qid))
@@ -244,8 +196,7 @@ class TaskExecutor:
                 return execution_record, result
 
             # Save raw Qubex results before task-specific postprocessing.
-            raw_data = self._extract_raw_data(task, run_result)
-            self._save_raw_data(raw_data, task_name, task_type, qid)
+            self._save_raw_data(self._extract_raw_data(task, run_result), task_name, task_type, qid)
 
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
             if postprocess_result:
@@ -253,13 +204,9 @@ class TaskExecutor:
                     task, backend, run_result, postprocess_result, qid, execution_record
                 )
 
-            self.state_manager.update_task_status_to_completed(
-                task_name, f"{task_name} is completed", task_type, qid
-            )
+            self._mark_completed(result, f"{task_name} is completed", "Completed")
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
-            result.success = True
-            result.message = "Completed"
 
         except (R2ValidationError, FidelityValidationError, ValueError) as e:
             self._record_failure(result, e)
@@ -299,12 +246,7 @@ class TaskExecutor:
             for qid in qids
         }
         started_qids: list[str] = []
-
-        if task.input_overrides:
-            raise ValueError(
-                f"{task_name} batch execution does not support calibration input overrides: "
-                + ", ".join(sorted(task.input_overrides))
-            )
+        self._reject_batch_input_overrides(task)
 
         try:
             for qid in qids:
@@ -315,26 +257,10 @@ class TaskExecutor:
             # recorded as failed once and nothing is saved.
             self._require_mux_mapping(task, execution_record)
 
-            # Batch execution has no preprocess or input overrides, so run
-            # parameters resolve against the snapshot or initial inputs and the
-            # start record already carries them.
-            for qid in qids:
-                self._input_resolver.apply_snapshot_if_configured(task, qid)
-                self._input_resolver.resolve_and_record_run_parameters(task, backend, qid)
-                if execution_record is not None:
-                    self._record_task_start(task, qid, execution_record)
-
-            if execution_record is not None:
-                execution_record = self._update_execution(execution_record)
-
+            execution_record = self._prepare_batch_inputs(task, backend, qids, execution_record)
             with self._progress_context(backend, task, qids, execution_record):
                 run_result = task.batch_run(backend, qids)
-            for qid, result in results.items():
-                r2_value = (
-                    run_result.r2.get(qid) if run_result and run_result.r2 is not None else None
-                )
-                result.r2 = {qid: r2_value} if r2_value is not None else None
-                self._record_r2_metric(task_name, task_type, qid, r2_value)
+            self._record_batch_r2(results, run_result)
 
             if run_result is None:
                 for result in results.values():
@@ -345,16 +271,7 @@ class TaskExecutor:
             for qid in qids:
                 self._save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
 
-            for qid, result in results.items():
-                try:
-                    postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-                    result.output_parameters = self._apply_postprocess_result(
-                        task, backend, run_result, postprocess_result, qid, execution_record
-                    )
-                    self._mark_completed(result, f"{task_name} is completed", "Completed")
-                except (R2ValidationError, FidelityValidationError, ValueError) as e:
-                    self._record_failure(result, e)
-
+            self._postprocess_batch(task, backend, run_result, results, execution_record)
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
 
@@ -378,6 +295,139 @@ class TaskExecutor:
             result.calib_data_delta = self.state_manager.calib_data
 
         return execution_record, results
+
+    def _prepare_inputs(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        qid: str,
+        execution_record: "ExecutionRecord | None",
+    ) -> tuple["ExecutionRecord | None", dict[str, Any]]:
+        """Resolve one qid's effective inputs and run parameters before hardware work.
+
+        Returns
+        -------
+        tuple[ExecutionRecord | None, dict[str, Any]]
+            The updated execution record and the run parameters recorded at start,
+            used to detect run-time changes.
+        """
+        task_name = task.get_name()
+        task_type = task.get_task_type()
+
+        # Apply snapshot overrides before preprocess so a complete snapshot
+        # suppresses the database reload, then record the task start.
+        self._input_resolver.apply_snapshot_if_configured(task, qid)
+        if execution_record is not None:
+            self._record_task_start(task, qid, execution_record)
+            execution_record = self._update_execution(execution_record)
+
+        preprocess_result = self._run_preprocess(task, backend, qid)
+        if preprocess_result:
+            self.state_manager.put_input_parameters(
+                task_name, preprocess_result.input_parameters, task_type, qid
+            )
+            if execution_record is not None:
+                execution_record = self._update_execution(execution_record)
+
+        # Preprocess may have resolved database values or computed new ones
+        # (e.g. SNR sweep for readout_amplitude); only inputs the workflow or
+        # request explicitly overrode replace them, not the full snapshot.
+        self._apply_input_overrides(task, task_name, task_type, qid)
+
+        # Validate once after database/snapshot resolution and user overrides.
+        # Task-specific preprocess/run code must not repair effective inputs.
+        self._validate_effective_inputs(task)
+
+        # Run parameters may derive from effective inputs (e.g. a sweep
+        # narrowed by a stored frequency window), so resolve them only now
+        # and refresh the RUNNING history record before hardware work.
+        initial_run_parameters = self._input_resolver.resolve_and_record_run_parameters(
+            task, backend, qid
+        )
+        if execution_record is not None:
+            self._record_task_history(task_name, task_type, qid, execution_record)
+            execution_record = self._update_execution(execution_record)
+
+        return execution_record, initial_run_parameters
+
+    def _run_with_progress(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        qid: str,
+        execution_record: "ExecutionRecord | None",
+        initial_run_parameters: dict[str, Any],
+    ) -> RunResult | None:
+        """Apply the validated inputs, then run the task while reporting progress."""
+        task.prepare_run(backend, qid)
+        with self._progress_context(backend, task, [qid], execution_record):
+            try:
+                return self._run_task(task, backend, qid)
+            finally:
+                # Some defaults depend on calibration inputs resolved after task start.
+                self._input_resolver.record_changed_run_parameters(
+                    task, qid, initial_run_parameters
+                )
+
+    @staticmethod
+    def _reject_batch_input_overrides(task: TaskProtocol) -> None:
+        """Reject calibration input overrides, which batch execution cannot apply."""
+        if task.input_overrides:
+            raise ValueError(
+                f"{task.get_name()} batch execution does not support calibration input "
+                "overrides: " + ", ".join(sorted(task.input_overrides))
+            )
+
+    def _prepare_batch_inputs(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        qids: list[str],
+        execution_record: "ExecutionRecord | None",
+    ) -> "ExecutionRecord | None":
+        """Resolve each qid's run parameters and record every task start.
+
+        Batch execution has no preprocess or input overrides, so run parameters
+        resolve against the snapshot or initial inputs and the start record
+        already carries them.
+        """
+        for qid in qids:
+            self._input_resolver.apply_snapshot_if_configured(task, qid)
+            self._input_resolver.resolve_and_record_run_parameters(task, backend, qid)
+            if execution_record is not None:
+                self._record_task_start(task, qid, execution_record)
+
+        if execution_record is not None:
+            execution_record = self._update_execution(execution_record)
+        return execution_record
+
+    def _record_batch_r2(
+        self, results: dict[str, TaskExecutionResult], run_result: RunResult | None
+    ) -> None:
+        """Split a batch run's R² by qid into each result and its quality metrics."""
+        for qid, result in results.items():
+            r2_value = run_result.r2.get(qid) if run_result and run_result.r2 is not None else None
+            result.r2 = {qid: r2_value} if r2_value is not None else None
+            self._record_r2_metric(result.task_name, result.task_type, qid, r2_value)
+
+    def _postprocess_batch(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        run_result: RunResult,
+        results: dict[str, TaskExecutionResult],
+        execution_record: "ExecutionRecord | None",
+    ) -> None:
+        """Postprocess and persist each qid, recording validation failures per qid."""
+        for qid, result in results.items():
+            try:
+                postprocess_result = self._run_postprocess(task, backend, run_result, qid)
+                result.output_parameters = self._apply_postprocess_result(
+                    task, backend, run_result, postprocess_result, qid, execution_record
+                )
+                self._mark_completed(result, f"{result.task_name} is completed", "Completed")
+            except (R2ValidationError, FidelityValidationError, ValueError) as e:
+                self._record_failure(result, e)
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
@@ -441,26 +491,14 @@ class TaskExecutor:
         """Capture backend progress for the active persisted task results."""
         if execution_record is None:
             return nullcontext()
-
-        def create_reporter() -> ProgressReporter:
-            task_models = [
-                self.state_manager.get_task(task.get_name(), task.get_task_type(), qid)
-                for qid in qids
-            ]
-
-            def report(progress: TaskProgress) -> None:
-                progress_data = progress.to_dict()
-                for task_model in task_models:
-                    task_model.note = {**task_model.note, "progress": progress_data}
-                    self.history_recorder.update_progress(
-                        project_id=execution_record.project_id,
-                        task_id=task_model.task_id,
-                        progress=progress,
-                    )
-
-            return report
-
-        return capture_backend_progress(backend, task, create_reporter)
+        return capture_task_progress(
+            backend=backend,
+            task=task,
+            qids=qids,
+            state_manager=self.state_manager,
+            history_recorder=self.history_recorder,
+            project_id=execution_record.project_id,
+        )
 
     def _extract_raw_data(self, task: TaskProtocol, run_result: RunResult) -> list[Any]:
         """Extract raw artifacts before task-specific postprocessing."""
@@ -528,25 +566,13 @@ class TaskExecutor:
         Must be called from the ``except`` block handling ``error`` so the active
         traceback is recorded.
         """
-        message = str(error)
         stack_trace = traceback.format_exc()
-        result.message = message
+        result.message = str(error)
         result.stack_trace = stack_trace
-        self._fail_task(result.task_name, result.task_type, result.qid, message, stack_trace)
-
-    def _fail_task(
-        self,
-        task_name: str,
-        task_type: str,
-        qid: str,
-        message: str,
-        stack_trace: str = "",
-    ) -> None:
-        """Mark task as failed."""
         if len(stack_trace) > _MAX_STACK_TRACE_LENGTH:
             stack_trace = stack_trace[:_TRUNCATED_STACK_TRACE_LENGTH] + "\n... (truncated)"
         self.state_manager.update_task_status_to_failed(
-            task_name, message, task_type, qid, stack_trace
+            result.task_name, result.message, result.task_type, result.qid, stack_trace
         )
 
     def _apply_snapshot_overrides(
@@ -654,104 +680,68 @@ class TaskExecutor:
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
+        has_outputs = bool(postprocess_result.output_parameters)
 
-        if postprocess_result.output_parameters:
-            # Validate fidelity before anything is stored
-            try:
-                self.result_processor.validate_fidelity(
-                    postprocess_result.output_parameters, task_name
-                )
-            except FidelityValidationError as e:
-                raise ValueError(str(e)) from e
-
-            # Process output parameters
-            task_model = self.state_manager.get_task(task_name, task_type, qid)
-            task.attach_task_id(task_model.task_id)
-            processed_params = self.result_processor.process_output_parameters(
-                postprocess_result.output_parameters,
-                task_name,
-                self.execution_id,
-                task_model.task_id,
+        if has_outputs:
+            store_output_parameters(
+                state_manager=self.state_manager,
+                result_processor=self.result_processor,
+                execution_id=self.execution_id,
+                task=task,
+                output_parameters=postprocess_result.output_parameters,
+                qid=qid,
             )
-            self.state_manager.put_output_parameters(
-                task_name,
-                processed_params,
-                task_type,
-                qid,
-                publish_targets=resolve_publish_targets(task, processed_params),
-            )
-
-        # Save figures and raw data
         self._save_artifacts(postprocess_result, task_name, task_type, qid)
-
-        # Postprocess validation error (after artifacts are saved)
-        validation_error = postprocess_result.validation_error
-        if validation_error is not None and validation_error != "":
-            if postprocess_result.output_parameters:
-                self.state_manager.clear_output_parameters(task_name, task_type, qid)
-            if execution_record is not None:
-                self._backend_saver.save(task, execution_record, qid, backend, False)
-            raise PostprocessValidationError(validation_error)
+        self._reject_postprocess_validation_error(
+            task, backend, postprocess_result, qid, execution_record
+        )
 
         # A failed or missing R² rolls back the stored outputs before the backend save.
-        backend_success, r2_error_msg = self._evaluate_r2(task, run_result, qid)
-        if not backend_success and postprocess_result.output_parameters:
+        r2_evaluation = evaluate_r2(self.result_processor, task, run_result, qid)
+        if not r2_evaluation.passed and has_outputs:
             self.state_manager.clear_output_parameters(task_name, task_type, qid)
-
-        # Backend save (production only, always runs even on R² failure)
-        if execution_record is not None:
-            self._backend_saver.save(task, execution_record, qid, backend, backend_success)
-
-        # Raise after save so calibration note is updated
-        if r2_error_msg is not None:
-            raise ValueError(r2_error_msg)
+        self._save_to_backend(task, backend, qid, execution_record, r2_evaluation.passed)
+        r2_evaluation.raise_if_failed()
 
         return dict(self.state_manager.get_task(task_name, task_type, qid).output_parameters)
 
-    def _evaluate_r2(
-        self, task: TaskProtocol, run_result: RunResult, qid: str
-    ) -> tuple[bool, str | None]:
-        """Judge a qid's R² against the task threshold.
+    def _reject_postprocess_validation_error(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        postprocess_result: PostProcessResult,
+        qid: str,
+        execution_record: "ExecutionRecord | None",
+    ) -> None:
+        """Roll back outputs and raise when postprocess rejected the result.
 
-        Returns
-        -------
-        tuple[bool, str | None]
-            Whether the backend save should report success, and the error to raise
-            after the save. A missing value fails the save without raising.
+        Runs after artifacts are saved; the failed backend save still updates the
+        calibration note.
+
+        Raises
+        ------
+        PostprocessValidationError
+            If postprocess set a ``validation_error``.
         """
-        if not run_result.has_r2() or run_result.r2 is None:
-            return True, None
-        task_name = task.get_name()
-        logger.warning(
-            "Validating R² for task=%s qid=%s threshold=%s r2=%s",
-            task_name,
-            qid,
-            task.r2_threshold,
-            run_result.r2,
-        )
-        r2_value = run_result.r2.get(qid)
-        if r2_value is None:
-            logger.warning(
-                "R² validation skipped because value is missing: task=%s qid=%s r2=%s",
-                task_name,
-                qid,
-                run_result.r2,
-            )
-            return False, None
-        try:
-            self.result_processor.validate_r2(run_result.r2, qid, task.r2_threshold)
-        except R2ValidationError:
-            logger.warning(
-                "R² validation failed for task=%s qid=%s value=%.4f threshold=%s",
-                task_name,
-                qid,
-                r2_value,
-                task.r2_threshold,
-            )
-            return False, (
-                f"{task_name} R² value too low: {r2_value:.4f} (threshold = {task.r2_threshold})"
-            )
-        return True, None
+        validation_error = postprocess_result.validation_error
+        if validation_error is None or validation_error == "":
+            return
+        if postprocess_result.output_parameters:
+            self.state_manager.clear_output_parameters(task.get_name(), task.get_task_type(), qid)
+        self._save_to_backend(task, backend, qid, execution_record, False)
+        raise PostprocessValidationError(validation_error)
+
+    def _save_to_backend(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        qid: str,
+        execution_record: "ExecutionRecord | None",
+        success: bool,
+    ) -> None:
+        """Persist one qid's result through the backend saver (production only)."""
+        if execution_record is not None:
+            self._backend_saver.save(task, execution_record, qid, backend, success)
 
     def _apply_postprocess_and_distribute(
         self,

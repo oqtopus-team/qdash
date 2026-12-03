@@ -25,9 +25,17 @@ Example:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from qdash.datamodel.task_call import TaskCallResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    # types.py imports this module at runtime for its result annotations.
+    from qdash.workflow.service._internal.types import TargetResultsMap
+
+    MetricExtractor = Callable[[dict[str, Any]], dict[str, float]]
 
 # =============================================================================
 # Base Result Types
@@ -304,44 +312,59 @@ class FilterResult:
 
 
 def build_one_qubit_result(
-    raw_results: dict[str, Any],
+    raw_results: Mapping[str, object],
     step_id: str,
-    extract_metrics: Any = None,
+    extract_metrics: MetricExtractor | None = None,
 ) -> OneQubitResult:
-    """Build a typed result from strategy output (stage -> qid -> target result)."""
+    """Build a typed result from strategy output (stage -> qid -> target result).
+
+    ``raw_results`` is normally a
+    :data:`~qdash.workflow.service._internal.types.StageResultsMap`; a stage or target
+    value that is not a dict is skipped.
+    """
     result = OneQubitResult(step_id=step_id)
     for stage_data in raw_results.values():
         if not isinstance(stage_data, dict):
             continue
-        for qid, raw in stage_data.items():
-            if not isinstance(raw, dict):
-                continue
-            result.add_qubit(
-                qid,
-                QubitCalibData(
-                    status="success" if raw.get("status") == "success" else "failed",
-                    metrics=extract_metrics(raw) if extract_metrics is not None else {},
-                    raw=raw,
-                ),
-            )
+        for qid, target_result in stage_data.items():
+            if isinstance(target_result, dict):
+                raw = _raw_target_result(target_result)
+                result.add_qubit(
+                    qid,
+                    QubitCalibData(
+                        status=_target_status(raw),
+                        metrics=extract_metrics(raw) if extract_metrics is not None else {},
+                        raw=raw,
+                    ),
+                )
     return result
 
 
 def build_two_qubit_result(
-    raw_results: dict[str, Any],
+    raw_results: TargetResultsMap,
     step_id: str,
-    extract_metrics: Any = None,
+    extract_metrics: MetricExtractor | None = None,
 ) -> TwoQubitResult:
     """Build a typed result from coupling output (coupling_id -> target result)."""
     result = TwoQubitResult(step_id=step_id)
-    for coupling_id, raw in raw_results.items():
-        if isinstance(raw, dict):
+    for coupling_id, target_result in raw_results.items():
+        if isinstance(target_result, dict):
+            raw = _raw_target_result(target_result)
             result.add_coupling(
                 coupling_id,
                 CouplingCalibData(
-                    status="success" if raw.get("status") == "success" else "failed",
+                    status=_target_status(raw),
                     metrics=extract_metrics(raw) if extract_metrics is not None else {},
                     raw=raw,
                 ),
             )
     return result
+
+
+def _raw_target_result(target_result: Mapping[str, object]) -> dict[str, Any]:
+    """The target result as the plain dict the calib data keeps, without copying it."""
+    return cast("dict[str, Any]", target_result)
+
+
+def _target_status(raw: Mapping[str, Any]) -> Literal["success", "failed"]:
+    return "success" if raw.get("status") == "success" else "failed"

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 MANUAL_STAGE_RESULT = "1q_manual"
 
@@ -109,7 +110,7 @@ def run_qubit_rounds(
     plan: StepCalls,
     candidates: Sequence[str],
     step: str,
-) -> dict[str, Any]:
+) -> StageResultsMap:
     """Check, then run each round's qubits in parallel and the rounds in order.
 
     Returns ``{"round_1": {qid: result, ...}, ...}``.
@@ -121,7 +122,7 @@ def run_qubit_rounds(
     check_qubit_rounds(session, rounds, step=step, candidates=candidates)
     logger = get_run_logger()
     worker = session.worker_spec()
-    results: dict[str, Any] = {}
+    results: StageResultsMap = {}
     for number, round_ in enumerate(rounds, start=1):
         logger.info("[%s] manual round %s/%s: %s", step, number, len(rounds), ", ".join(round_))
         results[f"round_{number}"] = run_qubit_calibrations_parallel(
@@ -138,7 +139,7 @@ def run_pair_rounds(
     plan: StepCalls,
     candidates: Sequence[str],
     step: str,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Check, then run each round's pairs in parallel and the rounds in order.
 
     Returns ``{"control-target": result, ...}``.
@@ -150,7 +151,7 @@ def run_pair_rounds(
     check_pair_rounds(session, rounds, step=step, candidates=candidates)
     logger = get_run_logger()
     worker = session.worker_spec()
-    results: dict[str, Any] = {}
+    results: TargetResultsMap = {}
     for number, round_ in enumerate(rounds, start=1):
         coupling_ids = [f"{control}-{target}" for control, target in round_]
         logger.info(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 
@@ -18,8 +18,14 @@ from qdash.workflow.service.session_context import get_session
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
+    from qdash.workflow.engine.scheduler.one_qubit_types import (
+        MuxBatchScheduleResult,
+        OneQubitScheduleResult,
+        OneQubitStageInfo,
+    )
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
+    from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 
 def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
@@ -44,9 +50,9 @@ class OneQubitStageRunner:
         self.session = session
 
     def collect_mux_group_qids(
-        self, schedule: Any, allowed_qids: list[str] | None = None
+        self, schedule: OneQubitScheduleResult, allowed_qids: list[str] | None = None
     ) -> list[str]:
-        """Collect qids from the MUX groups of a ``OneQubitScheduleResult``."""
+        """Collect qids from the MUX groups of a one-qubit schedule."""
         qids: list[str] = []
         for stage_info in schedule.stages:
             for group in stage_info.parallel_groups:
@@ -54,7 +60,7 @@ class OneQubitStageRunner:
         return list(dict.fromkeys(qids))
 
     def collect_simultaneous_qids(
-        self, schedule: Any, allowed_qids: list[str] | None = None
+        self, schedule: MuxBatchScheduleResult, allowed_qids: list[str] | None = None
     ) -> list[str]:
         """Collect qids from a simultaneous spectroscopy plan."""
         qids: list[str] = []
@@ -76,23 +82,23 @@ class OneQubitStageRunner:
 
     def execute_parallel_by_mux_schedule(
         self,
-        schedule: Any,
+        schedule: OneQubitScheduleResult,
         *,
         plan: StepCalls,
         worker: WorkerSpec,
         allowed_qids: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Run a ``parallel_by_mux`` schedule under the current parent execution.
 
         The MUX groups of a stage run in parallel; stages run one after another.
         """
-        stages_by_box: dict[str, list[Any]] = {}
+        stages_by_box: dict[str, list[OneQubitStageInfo]] = {}
         for stage_info in schedule.stages:
             stages_by_box.setdefault(stage_info.box_type, []).append(stage_info)
 
-        all_results: dict[str, Any] = {}
+        all_results: StageResultsMap = {}
         for box_type, stages in stages_by_box.items():
-            stage_results: dict[str, Any] = {}
+            stage_results: TargetResultsMap = {}
             for stage_info in stages:
                 parallel_groups = [
                     self._filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
@@ -112,19 +118,19 @@ class OneQubitStageRunner:
 
     def execute_simultaneous_spectroscopy_schedule(
         self,
-        schedule: Any,
+        schedule: MuxBatchScheduleResult,
         *,
         plan: StepCalls,
         allowed_qids: list[str] | None = None,
         worker: WorkerSpec | None = None,
-    ) -> dict[str, Any]:
+    ) -> StageResultsMap:
         """Run simultaneous spectroscopy batches under the current execution.
 
         Every call runs once per schedule step over that step's qubits, so each
         call is a barrier for its batch; schedule steps run one after another.
         """
         logger = get_run_logger()
-        all_results: dict[str, Any] = {}
+        all_results: StageResultsMap = {}
         for step in schedule.steps:
             step_qids = self._filter_qids(step.parallel_qids, allowed_qids)
             if not step_qids:
