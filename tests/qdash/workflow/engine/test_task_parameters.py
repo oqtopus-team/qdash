@@ -22,8 +22,8 @@ from qdash.workflow.engine.task_parameters import (
     task_settings_from_task_details,
     validate_task_names,
 )
-from qdash.workflow.service._internal.session import ExecutionRuntime
-from qdash.workflow.service._internal.settings import SessionSettings
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.settings import RuntimeSettings
 from qdash.workflow.service.calib_service import CalibService
 
 
@@ -402,7 +402,7 @@ class TestPerTaskDefaultsAreInternal:
         assert offenders == []
 
     def test_internal_task_defaults_are_normalized_without_warnings(self, recwarn: Any) -> None:
-        settings = SessionSettings(
+        settings = RuntimeSettings(
             username="alice",
             chip_id="chip-1",
             project_id="project-1",
@@ -485,7 +485,7 @@ class TestValidateTaskNames:
     def test_session_rejects_misspelled_task_before_starting(self) -> None:
         with pytest.raises(ValueError, match="did you mean 'CheckRabi'"):
             ExecutionRuntime(
-                SessionSettings(
+                RuntimeSettings(
                     username="alice",
                     chip_id="chip-1",
                     project_id="project-1",

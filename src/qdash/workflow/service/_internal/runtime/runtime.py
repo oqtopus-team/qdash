@@ -6,14 +6,14 @@ hardware, while a runtime exists for one run, owns its Executions, reservation a
 backend connection, and is gone when the run ends. Workflows do not create it:
 ``CalibrationSession.run`` (and the legacy ``CalibService.run``) and the system flows
 build it from typed
-:class:`~qdash.workflow.service._internal.settings.SessionSettings`, and an
+:class:`~qdash.workflow.service._internal.settings.RuntimeSettings`, and an
 isolated worker builds it from the :class:`WorkerSpec` its owner hands over.
 
-A session has one of two roles:
+A runtime has one of two roles:
 
-- ``SessionRole.OWNER`` creates, starts and closes its Execution and holds the
+- ``RuntimeRole.OWNER`` creates, starts and closes its Execution and holds the
   hardware reservation (for a pipeline, across all of its steps).
-- ``SessionRole.WORKER`` borrows its owner's Execution and reservation. It never
+- ``RuntimeRole.WORKER`` borrows its owner's Execution and reservation. It never
   claims an API-scheduled execution, takes or releases the lock, records a
   terminal status, updates chip history or talks to GitHub.
 
@@ -87,10 +87,10 @@ from qdash.workflow.service._internal.runtime.execution_data import ExecutionDat
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     export_calibration_note,
-    merge_task_result_calib_data_before_push,
     push_to_github_if_configured,
-    sync_backend_params_before_push,
-    update_chip_history,
+)
+from qdash.workflow.service._internal.runtime.publication import (
+    update_chip_history as publish_chip_history,
 )
 from qdash.workflow.service._internal.runtime.reservation import RuntimeReservation
 from qdash.workflow.service._internal.runtime.task_finalization import (
@@ -100,7 +100,7 @@ from qdash.workflow.service._internal.runtime.task_finalization import (
 from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
 from qdash.workflow.service._internal.settings import (
     ReservationScope,
-    SessionSettings,
+    RuntimeSettings,
     WorkerLease,
     WorkerSpec,
 )
@@ -132,16 +132,16 @@ def read_flow_run_id_from_context() -> str | None:
     return None
 
 
-class SessionRole(enum.Enum):
-    """Who owns the Execution and the hardware reservation of a session."""
+class RuntimeRole(enum.Enum):
+    """Who owns the Execution and the hardware reservation of a runtime."""
 
     OWNER = "owner"
     WORKER = "worker"
 
 
 @dataclass
-class SessionRepositories:
-    """Repositories a session uses; ``None`` selects the MongoDB implementation."""
+class RuntimeRepositories:
+    """Repositories a runtime uses; ``None`` selects the MongoDB implementation."""
 
     lock_repo: ExecutionLockRepository | None = None
     counter_repo: ExecutionCounterRepository | None = None
@@ -149,18 +149,14 @@ class SessionRepositories:
 
 
 class ExecutionRuntime(ExecutionDataAccess):
-    """The worker-side runtime of one run: its Executions, reservation and task execution.
-
-    Formerly ``CalibSession``; ``CalibSession`` remains an alias for custom steps that
-    annotate it.
-    """
+    """The worker-side runtime of one run: its Executions, reservation and task execution."""
 
     def __init__(
         self,
-        settings: SessionSettings,
+        settings: RuntimeSettings,
         *,
         lease: WorkerLease | None = None,
-        repositories: SessionRepositories | None = None,
+        repositories: RuntimeRepositories | None = None,
         mux_mapping: MuxMapping | None = None,
     ) -> None:
         """Create a session; ``lease`` makes it a worker borrowing its owner's Execution.
@@ -177,8 +173,8 @@ class ExecutionRuntime(ExecutionDataAccess):
             raise ValueError("A worker session needs the MUX mapping its owner resolved")
         validate_task_names(settings.task_defaults, settings.backend_name)
         self.settings = settings
-        self.role = SessionRole.WORKER if lease is not None else SessionRole.OWNER
-        repositories = repositories or SessionRepositories()
+        self.role = RuntimeRole.WORKER if lease is not None else RuntimeRole.OWNER
+        repositories = repositories or RuntimeRepositories()
         self._reservation = RuntimeReservation(
             lock_repo=repositories.lock_repo,
             counter_repo=repositories.counter_repo,
@@ -212,7 +208,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     @property
     def is_worker(self) -> bool:
-        return self.role is SessionRole.WORKER
+        return self.role is RuntimeRole.WORKER
 
     @property
     def username(self) -> str:
@@ -278,25 +274,9 @@ class ExecutionRuntime(ExecutionDataAccess):
         """
         return self._topology.mux_mapping
 
-    @property
-    def _mux_mapping(self) -> MuxMapping | None:
-        return self._topology.resolved
-
-    @_mux_mapping.setter
-    def _mux_mapping(self, value: MuxMapping | None) -> None:
-        self._topology.resolved = value
-
-    def _qubex_mux_mapping(self) -> MuxMapping:
-        """:attr:`mux_mapping`, checked against the layout Qubex drives."""
-        return self._topology.qubex_mux_mapping()
-
     def resource_scope(self, parameters: dict[str, Any]) -> ExecutionResourceScope:
         """Hardware scope of ``parameters``; the whole chip if the MUX mapping is unusable."""
         return self._topology.resource_scope(parameters)
-
-    def _reject_mux_task_on_standalone(self, task_name: str, qids: list[str]) -> None:
-        """Refuse a MUX-level task on qubits the chip topology lists in no MUX."""
-        self._topology.reject_mux_task_on_standalone(task_name, qids, self.backend_name)
 
     def worker_spec(self) -> WorkerSpec:
         """What isolated workers of the current Execution inherit; the only such builder."""
@@ -306,44 +286,19 @@ class ExecutionRuntime(ExecutionDataAccess):
         # Propagate resolution errors rather than allowing a later worker to
         # resolve a different topology after the chip configuration changes.
         mapping = MuxMappingSnapshot.of(self.mux_mapping)
+        reserved_scope = self._reservation.reserved_scope
         return WorkerSpec(
             mux_mapping=mapping,
             settings=self.settings.with_configuration_mode(self._configuration_mode).for_worker(),
             lease=WorkerLease(
                 execution_id=self.execution_id,
                 reservation=(
-                    ReservationScope.of(self._reserved_scope)
-                    if self._reserved_scope is not None
-                    else None
+                    ReservationScope.of(reserved_scope) if reserved_scope is not None else None
                 ),
             ),
         )
 
     # -- Reservation and Execution identity (see :mod:`.runtime.reservation`) --
-
-    @property
-    def _lock_repo(self) -> ExecutionLockRepository | None:
-        return self._reservation.lock_repo
-
-    @_lock_repo.setter
-    def _lock_repo(self, value: ExecutionLockRepository | None) -> None:
-        self._reservation.lock_repo = value
-
-    @property
-    def _reserved_scope(self) -> ExecutionResourceScope | None:
-        return self._reservation.reserved_scope
-
-    @_reserved_scope.setter
-    def _reserved_scope(self, value: ExecutionResourceScope | None) -> None:
-        self._reservation.reserved_scope = value
-
-    @property
-    def _lock_acquired(self) -> bool:
-        return self._reservation.lock_acquired
-
-    @_lock_acquired.setter
-    def _lock_acquired(self, value: bool) -> None:
-        self._reservation.lock_acquired = value
 
     def _ensure_execution_id(self) -> str:
         """Adopt the API reservation or mint a history ID, retaining the lock owner."""
@@ -385,7 +340,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         # Reject a MUX layout Qubex cannot drive before any lock, Execution
         # or hardware session exists.
         execution_mux_mapping = (
-            self._qubex_mux_mapping()
+            self._topology.qubex_mux_mapping()
             if self.backend_name == "qubex"
             else self._topology.usable_mux_mapping()
         )
@@ -403,7 +358,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
         # A pipeline reserves its complete plan before any step starts. Later
         # step execution IDs never change the reservation owner or narrow scope.
-        if not self.is_worker and not self._lock_acquired:
+        if not self.is_worker and not self._reservation.lock_acquired:
             self._acquire_resource_scope(self.resource_scope({"qids": qids}))
 
         # Interruptions before the caller holds a session also release the claim.
@@ -445,11 +400,12 @@ class ExecutionRuntime(ExecutionDataAccess):
         if not self.is_worker:
             # Every owned step execution names its calibration session and run.
             note.update(self._calibration_note(self.flow_name))
-        if self._reserved_scope is not None:
+        reserved_scope = self._reservation.reserved_scope
+        if reserved_scope is not None:
             reservation: HardwareReservationNoteDict = {
-                "chip_id": self._reserved_scope.chip_id,
-                "resources": list(self._reserved_scope.resources),
-                "exclusive": self._reserved_scope.exclusive,
+                "chip_id": reserved_scope.chip_id,
+                "resources": list(reserved_scope.resources),
+                "exclusive": reserved_scope.exclusive,
             }
             note["hardware_reservation"] = reservation
         return note
@@ -511,7 +467,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         Raises:
             RuntimeError: An owner calls a task without holding a hardware reservation.
         """
-        if not self.is_worker and not self._lock_acquired:
+        if not self.is_worker and not self._reservation.lock_acquired:
             raise RuntimeError("No hardware reservation is held for this execution")
         settings = normalize_task_settings(task_name, parameters)
         effective_settings = merge_task_parameters(
@@ -567,7 +523,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             resource_parameters = {"mux_ids": mux_ids}
         self._topology.reject_unknown_targets(task_name, [qid], self.backend_name)
         self._validate_resource_scope(resource_parameters)
-        self._reject_mux_task_on_standalone(task_name, [qid])
+        self._topology.reject_mux_task_on_standalone(task_name, [qid], self.backend_name)
         if self._orchestrator is None:
             raise RuntimeError("Session not initialized")
         return self._orchestrator.run_task(
@@ -594,7 +550,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         settings, effective_settings = self._call_settings(task_name, parameters)
         self._topology.reject_unknown_targets(task_name, qids, self.backend_name)
         self._validate_resource_scope({"qids": qids})
-        self._reject_mux_task_on_standalone(task_name, qids)
+        self._topology.reject_mux_task_on_standalone(task_name, qids, self.backend_name)
         if self._orchestrator is None:
             raise RuntimeError("Session not initialized")
         return self._orchestrator.run_task_batch(
@@ -604,22 +560,6 @@ class ExecutionRuntime(ExecutionDataAccess):
             upstream_id,
             invocation=_with_settings(invocation, effective_settings),
         )
-
-    def _finalize_stale_running_tasks(
-        self,
-        logger: Any,
-        message: str = "Task was still running when execution completed",
-    ) -> None:
-        """Mark tasks still RUNNING as failed; see :func:`finalize_stale_running_tasks`."""
-        finalize_stale_running_tasks(self.execution_service, self.execution_id, logger, message)
-
-    def _finalize_tasks_on_cancel(
-        self,
-        logger: Any,
-        message: str = "Execution was cancelled",
-    ) -> None:
-        """Mark non-terminal tasks as cancelled; see :func:`finalize_tasks_on_cancel`."""
-        finalize_tasks_on_cancel(self.execution_service, self.execution_id, logger, message)
 
     def _publication_context(self) -> PublicationContext:
         """Snapshot what publishing this runtime's owned Execution reads."""
@@ -633,28 +573,13 @@ class ExecutionRuntime(ExecutionDataAccess):
             github_integration=self.github_integration,
         )
 
-    def _sync_backend_params_before_push(self, logger: Any) -> GitHubPushConfig:
-        """Sync params YAML and narrow the push config; see :mod:`.runtime.publication`."""
-        return sync_backend_params_before_push(self._publication_context(), logger)
-
-    def _merge_task_result_calib_data_before_push(self, logger: Any) -> None:
-        """Rebuild calib_data from completed task results before pushing."""
-        merge_task_result_calib_data_before_push(self._publication_context(), logger)
-
     def finish_calibration(
         self,
         update_chip_history: bool = True,
         push_to_github: bool | None = None,
         export_note_to_file: bool = False,
     ) -> GitHubPushResultsDict | None:
-        """Complete the calibration session and save final state.
-
-        This method performs cleanup and finalization:
-        - Marks the execution as complete
-        - Updates ChipDocument and ChipHistoryDocument (if requested)
-        - Exports calibration note to file (if requested)
-        - Pushes results to GitHub (if configured)
-        - Releases the execution lock (if it was acquired)
+        """Complete the owned Execution, publish it, and release the backend and lock.
 
         Args:
             update_chip_history: Whether to update ChipHistoryDocument (default: True)
@@ -667,57 +592,37 @@ class ExecutionRuntime(ExecutionDataAccess):
             Push results dictionary if push was performed, else None
         """
         logger = get_run_logger()
-        push_results = None
-
         try:
             # Workers borrow their owner's Execution and must not close it.
             if self.execution_service is None or self.is_worker:
                 logger.info("Skipping finalization (no owned Execution)")
                 return None
-
-            if self.task_context is None:
+            task_context = self.task_context
+            if task_context is None:
                 raise RuntimeError("TaskContext not initialized")
 
-            # Finalize any tasks still in RUNNING status before completing execution.
-            self._finalize_stale_running_tasks(logger)
-
-            # Reload and complete execution
+            finalize_stale_running_tasks(self.execution_service, self.execution_id, logger)
             self.execution_service = self.execution_service.reload().complete()
-
             if update_chip_history:
-                self._update_chip_history(logger)
-
+                publish_chip_history(
+                    username=self.username,
+                    chip_id=self.chip_id,
+                    project_id=self.project_id,
+                    logger=logger,
+                )
             if export_note_to_file:
-                self._export_calibration_note(logger)
-
-            push_results = self._push_to_github_if_configured(logger, push_to_github)
-
+                export_calibration_note(
+                    self._service,
+                    task_id=task_context.id,
+                    username=self.username,
+                    execution_id=self.execution_id,
+                    chip_id=self.chip_id,
+                    logger=logger,
+                )
+            return push_to_github_if_configured(self._publication_context(), logger, push_to_github)
         finally:
-            try:
-                self._disconnect_backend()
-            finally:
-                self._release_lock_if_acquired()
-
-        return push_results
-
-    def _update_chip_history(self, logger: Any) -> None:
-        """Update chip history for the specific chip being calibrated."""
-        update_chip_history(
-            username=self.username, chip_id=self.chip_id, project_id=self.project_id, logger=logger
-        )
-
-    def _export_calibration_note(self, logger: Any) -> None:
-        """Export calibration note to a local JSON file."""
-        if self.task_context is None:
-            raise RuntimeError("self.task_context is not set")
-        export_calibration_note(
-            self._service,
-            task_id=self.task_context.id,
-            username=self.username,
-            execution_id=self.execution_id,
-            chip_id=self.chip_id,
-            logger=logger,
-        )
+            # A completed session stays initialized; only fail, cancel and abandon reset it.
+            self._release_resources(reset_initialized=False)
 
     def _pull_github_config(self) -> str | None:
         """Pull the GitHub configuration for the orchestrator and return its commit id."""
@@ -725,12 +630,6 @@ class ExecutionRuntime(ExecutionDataAccess):
             get_run_logger().warning("GitHub credentials not configured, skipping pull")
             return None
         return self.github_integration.pull_config()
-
-    def _push_to_github_if_configured(
-        self, logger: Any, push_to_github: bool | None
-    ) -> GitHubPushResultsDict | None:
-        """Push results to GitHub if configured."""
-        return push_to_github_if_configured(self._publication_context(), logger, push_to_github)
 
     def fail_calibration(self, error_message: str = "") -> None:
         """Mark the calibration as failed and cleanup.
@@ -741,27 +640,19 @@ class ExecutionRuntime(ExecutionDataAccess):
         Args:
             error_message: Description of the failure
         """
-        run_logger = get_run_logger()
         try:
             # Workers borrow their owner's Execution and must not close it.
-            if self.is_worker:
+            if self.is_worker or not self.execution_service:
                 return
-
-            # Finalize any tasks still in RUNNING status before failing execution
-            if self.execution_service:
-                self._finalize_stale_running_tasks(
-                    run_logger,
-                    message="Task was still running when execution failed",
-                )
-            # Reload and mark as failed
-            if self.execution_service:
-                self.execution_service = self.execution_service.reload().fail(error_message)
+            finalize_stale_running_tasks(
+                self.execution_service,
+                self.execution_id,
+                get_run_logger(),
+                message="Task was still running when execution failed",
+            )
+            self.execution_service = self.execution_service.reload().fail(error_message)
         finally:
-            try:
-                self._disconnect_backend()
-            finally:
-                self._release_lock_if_acquired()
-                self._initialized = False
+            self._release_resources()
 
     def cancel_calibration(self) -> None:
         """Mark the calibration as cancelled and cleanup.
@@ -769,24 +660,13 @@ class ExecutionRuntime(ExecutionDataAccess):
         This should be called when a Prefect CancelledRun exception is caught
         to properly distinguish cancellation from failure.
         """
-        run_logger = get_run_logger()
         try:
-            if self.is_worker:
+            if self.is_worker or not self.execution_service:
                 return
-
-            # Mark non-terminal tasks as cancelled
-            if self.execution_service:
-                self._finalize_tasks_on_cancel(run_logger)
-
-            # Reload and mark execution as cancelled
-            if self.execution_service:
-                self.execution_service = self.execution_service.reload().cancel()
+            finalize_tasks_on_cancel(self.execution_service, self.execution_id, get_run_logger())
+            self.execution_service = self.execution_service.reload().cancel()
         finally:
-            try:
-                self._disconnect_backend()
-            finally:
-                self._release_lock_if_acquired()
-                self._initialized = False
+            self._release_resources()
 
     def abandon_calibration(self) -> None:
         """Release resources without recording a terminal status.
@@ -796,11 +676,16 @@ class ExecutionRuntime(ExecutionDataAccess):
         so the execution is left open for ``on_flow_cancellation`` /
         ``on_flow_crashed``, or the API reconciliation, to close.
         """
+        self._release_resources()
+
+    def _release_resources(self, *, reset_initialized: bool = True) -> None:
+        """Disconnect the backend, then release the reservation even if that fails."""
         try:
             self._disconnect_backend()
         finally:
             self._release_lock_if_acquired()
-            self._initialized = False
+            if reset_initialized:
+                self._initialized = False
 
     # -- Lifecycle ownership -------------------------------------------------
 
@@ -904,7 +789,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             run_name=run_name,
         )
 
-    def _start_next_step(self, settings: SessionSettings) -> None:
+    def _start_next_step(self, settings: RuntimeSettings) -> None:
         """Forget the previous step's Execution while keeping the pipeline reservation."""
         self._initialized = False
         self._orchestrator = None
@@ -962,7 +847,3 @@ def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRu
         yield session
     finally:
         session.release_borrowed()
-
-
-CalibSession = ExecutionRuntime
-"""Deprecated name of :class:`ExecutionRuntime`, kept for custom steps that annotate it."""

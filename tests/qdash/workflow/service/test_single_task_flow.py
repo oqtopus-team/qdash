@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.service._internal.session import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 

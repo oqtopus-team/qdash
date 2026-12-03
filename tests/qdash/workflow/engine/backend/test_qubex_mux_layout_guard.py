@@ -404,8 +404,8 @@ def _calib_session(
     lock_repo: MagicMock | None = None,
 ) -> tuple[Any, MagicMock]:
     """An owner session whose chip topology resolves to ``mapping``."""
-    from qdash.workflow.service._internal.session import ExecutionRuntime, SessionRepositories
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     orchestrator = MagicMock()
     if lock_repo is None:
@@ -415,14 +415,14 @@ def _calib_session(
     monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
     session = ExecutionRuntime(
-        SessionSettings(
+        RuntimeSettings(
             username="alice",
             chip_id="chip-1",
             project_id="project-1",
             backend_name=backend_name,
             github=GitHubPolicy.disabled(),
         ),
-        repositories=SessionRepositories(lock_repo=lock_repo),
+        repositories=RuntimeRepositories(lock_repo=lock_repo),
     )
     session.execution_id = "20240101-001"
     return session, orchestrator

@@ -190,7 +190,9 @@ def run_pipeline(
         # An unusable configured topology stops here: no hardware from a guess.
         # A qubex layout Qubex cannot drive is rejected before reserving hardware.
         mux_mapping = (
-            runtime._qubex_mux_mapping() if runtime.backend_name == "qubex" else runtime.mux_mapping
+            runtime._topology.qubex_mux_mapping()
+            if runtime.backend_name == "qubex"
+            else runtime.mux_mapping
         )
         qids = targets.to_qids(runtime.chip_id, mux_mapping=mux_mapping)
         # Validate pipeline dependencies, step ids and filter references

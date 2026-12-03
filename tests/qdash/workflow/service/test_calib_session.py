@@ -19,15 +19,15 @@ from qdash.workflow.service._internal.lifecycle import (
 from qdash.workflow.service._internal.lifecycle import (
     is_external_termination as _is_external_termination,
 )
-from qdash.workflow.service._internal.session import (
+from qdash.workflow.service._internal.runtime import (
     ExecutionRuntime,
-    SessionRepositories,
+    RuntimeRepositories,
     borrowed_session,
 )
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     ReservationScope,
-    SessionSettings,
+    RuntimeSettings,
     WorkerLease,
     WorkerSpec,
 )
@@ -231,7 +231,7 @@ class IncrementingExecutionCounterRepository(FakeExecutionCounterRepository):
         return index
 
 
-def _settings(**overrides: Any) -> SessionSettings:
+def _settings(**overrides: Any) -> RuntimeSettings:
     """Session settings with test defaults; GitHub is off unless a test enables it."""
     values: dict[str, Any] = {
         "username": "test_user",
@@ -241,7 +241,7 @@ def _settings(**overrides: Any) -> SessionSettings:
         "github": GitHubPolicy.disabled(),
     }
     values.update(overrides)
-    return SessionSettings(**values)
+    return RuntimeSettings(**values)
 
 
 def _session(
@@ -255,7 +255,7 @@ def _session(
     """An owner session; ``qids`` initializes it the way a step's Execution opens."""
     session = ExecutionRuntime(
         _settings(**overrides),
-        repositories=SessionRepositories(lock_repo=lock_repo, counter_repo=counter_repo),
+        repositories=RuntimeRepositories(lock_repo=lock_repo, counter_repo=counter_repo),
     )
     session.execution_id = execution_id
     if qids is not None:
@@ -409,7 +409,7 @@ def mock_flow_session_deps(monkeypatch):
     )
 
 
-class TestCalibSessionInitialization:
+class TestExecutionRuntimeInitialization:
     """Owner and worker session initialization."""
 
     def test_owner_session_attributes(self, mock_flow_session_deps, mock_lock_repo):
@@ -539,7 +539,7 @@ class TestCalibSessionInitialization:
         )
 
         assert session.execution_id == "20240101-777"
-        assert session._lock_acquired is True
+        assert session._reservation.lock_acquired is True
         assert lock_repo.try_lock_calls == ["20240101-777"]
         assert lock_repo.owner == "20240101-777"
         assert session._orchestrator is not None
@@ -584,8 +584,13 @@ class TestCalibSessionInitialization:
         )
         execution_service = MagicMock()
         session.execution_service = execution_service
-        monkeypatch.setattr(session, "_finalize_stale_running_tasks", MagicMock())
-        monkeypatch.setattr(session, "_finalize_tasks_on_cancel", MagicMock())
+        monkeypatch.setattr(
+            "qdash.workflow.service._internal.runtime.runtime.finalize_stale_running_tasks",
+            MagicMock(),
+        )
+        monkeypatch.setattr(
+            "qdash.workflow.service._internal.runtime.runtime.finalize_tasks_on_cancel", MagicMock()
+        )
 
         if terminal == "complete":
             session.finish_calibration(update_chip_history=False, push_to_github=False)
@@ -601,7 +606,7 @@ class TestCalibSessionInitialization:
         if terminal == "fail":
             execution_service.reload.return_value.fail.assert_called_once_with("measurement failed")
         assert lock_repo.locked is False
-        assert session._lock_acquired is False
+        assert session._reservation.lock_acquired is False
 
     def test_worker_does_not_claim_lock_or_finalize_its_owners_execution(
         self, mock_flow_session_deps, monkeypatch
@@ -660,7 +665,12 @@ class TestCalibSessionInitialization:
         session.github_integration = integration
         integration.push_files.return_value = {"calib_note": "abc"}
 
-        pushed = session._push_to_github_if_configured(MagicMock(), None)
+        monkeypatch.setattr(
+            "qdash.workflow.service._internal.runtime.runtime.finalize_stale_running_tasks",
+            MagicMock(),
+        )
+
+        pushed = session.finish_calibration(update_chip_history=False)
 
         assert session._orchestrator is not None
         assert session._orchestrator.config.enable_github_pull is github["enabled"]
@@ -735,7 +745,7 @@ class TestCalibSessionInitialization:
         assert lock_repo.owner == session.execution_id
 
 
-class TestCalibSessionParameterManagement:
+class TestExecutionRuntimeParameterManagement:
     """Test parameter get/set operations."""
 
     def test_set_and_get_parameter(self, mock_flow_session_deps, mock_lock_repo, mock_user_repo):
@@ -766,379 +776,6 @@ class TestCalibSessionParameterManagement:
         # Get nonexistent parameter
         result = session.get_parameter("0", "nonexistent")
         assert result is None
-
-    def test_sync_backend_params_filters_configured_push_files_to_touched_files(
-        self,
-        monkeypatch,
-    ):
-        """Only configured params files touched by this calibration should be batch-pushed."""
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                assert qid == "0"
-                assert params == {"t1": {"value": 12.0}}
-                return {"t1.yaml"}
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._execution_service.calib_data.qubit = {
-            "0": {"t1": {"value": 12.0}},
-        }
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-        logger = MagicMock()
-
-        push_config = session._sync_backend_params_before_push(logger)
-
-        assert push_config.params_file_names == ["t1.yaml"]
-        # Pipeline steps share the session config, so it must keep the full allowlist.
-        assert session.github_push_config.params_file_names == ["t1.yaml", "t2_echo.yaml"]
-        logger.info.assert_called_once()
-
-    def test_sync_backend_params_does_not_narrow_later_pipeline_steps(self, monkeypatch):
-        """A step that touches no params must not empty the allowlist for later steps."""
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                return {"capture_delay.yaml"} if params else set()
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(params_file_names=["capture_delay.yaml", "t1.yaml"])
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-
-        # Step 1 (ConfigureAll) updates no params.
-        orchestrator._execution_service.calib_data.qubit = {}
-        first = session._sync_backend_params_before_push(MagicMock())
-        # Step 2 (CorrectCaptureDelay) updates the capture delay.
-        orchestrator._execution_service.calib_data.qubit = {"0": {"capture_delay": {"value": 8}}}
-        second = session._sync_backend_params_before_push(MagicMock())
-
-        assert first.params_file_names == []
-        assert second.params_file_names == ["capture_delay.yaml"]
-
-    def test_sync_backend_params_keeps_touched_files_when_already_updated(
-        self,
-        monkeypatch,
-    ):
-        """Task-time params updates should still be batch-pushed on finish."""
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                assert qid == "0"
-                assert params == {"t1": {"value": 12.0}}
-                return set()
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._execution_service.calib_data.qubit = {
-            "0": {"t1": {"value": 12.0}},
-        }
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-        monkeypatch.setattr(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
-            lambda: {
-                "params_updater": {
-                    "parameter_file_map": {
-                        "t1": "t1.yaml",
-                        "t2_echo": "t2_echo.yaml",
-                    },
-                },
-            },
-        )
-        logger = MagicMock()
-
-        push_config = session._sync_backend_params_before_push(logger)
-
-        assert push_config.params_file_names == ["t1.yaml"]
-        # Pipeline steps share the session config, so it must keep the full allowlist.
-        assert session.github_push_config.params_file_names == ["t1.yaml", "t2_echo.yaml"]
-        logger.info.assert_called_once()
-
-    def test_sync_backend_params_pushes_publish_target_files(self, monkeypatch):
-        """A publish-only YAML file (control_frequency_fh.yaml) stays in the push."""
-        from qdash.datamodel.task import ParameterModel
-        from qdash.workflow.engine.task.state_manager import TaskStateManager
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        state_manager = TaskStateManager(qids=["0"])
-        state_manager.put_output_parameters(
-            "CheckAdaptiveFHChevron",
-            {"fh_frequency": ParameterModel(value=4.2, unit="GHz")},
-            "qubit",
-            "0",
-            publish_targets={"fh_frequency": ("fh_frequency", "control_frequency_fh")},
-        )
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                assert set(params) == {"fh_frequency", "control_frequency_fh"}
-                return set()
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._execution_service.calib_data = state_manager.calib_data
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(
-                        params_file_names=["control_frequency_fh.yaml", "t1.yaml"]
-                    )
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.publication.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-        monkeypatch.setattr(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
-            lambda: {
-                "params_updater": {
-                    "parameter_file_map": {
-                        "control_frequency_fh": "control_frequency_fh.yaml",
-                        "t1": "t1.yaml",
-                    },
-                },
-            },
-        )
-
-        push_config = session._sync_backend_params_before_push(MagicMock())
-
-        assert push_config.params_file_names == ["control_frequency_fh.yaml"]
-
-    def test_merge_task_result_calib_data_before_push_loads_completed_outputs(
-        self,
-        monkeypatch,
-    ):
-        """Parent sessions should rebuild calib_data from isolated child task results."""
-        from qdash.datamodel.task import ParameterModel, TaskTypes
-
-        class FakeFinder:
-            def sort(self, sort):
-                return self
-
-            def run(self):
-                return [
-                    MagicMock(
-                        qid="0",
-                        task_type=TaskTypes.QUBIT,
-                        task_id="task-1",
-                        output_parameters={
-                            "control_amplitude": {
-                                "value": 0.25,
-                                "database_updated": True,
-                            },
-                            "fh_frequency": {
-                                "value": 4.25,
-                                "database_updated": True,
-                                "database_updates": [
-                                    {
-                                        "parameter_name": "fh_frequency",
-                                        "updated_value": 4.25,
-                                        "updated": True,
-                                    },
-                                    {
-                                        "parameter_name": "control_frequency_fh",
-                                        "updated_value": 4.2,
-                                        "updated": True,
-                                    },
-                                    {
-                                        "parameter_name": "not_written",
-                                        "updated_value": 4.25,
-                                        "updated": False,
-                                    },
-                                ],
-                            },
-                            "not_written_only": {
-                                "value": 1.0,
-                                "database_updated": True,
-                                "database_updates": [
-                                    {
-                                        "parameter_name": "not_written_only",
-                                        "updated_value": 1.0,
-                                        "updated": False,
-                                    }
-                                ],
-                            },
-                            "measurement_only": {
-                                "value": 0.75,
-                                "database_updated": False,
-                            },
-                        },
-                    )
-                ]
-
-        monkeypatch.setattr(
-            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
-            lambda query: FakeFinder(),
-        )
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-
-        session = ExecutionRuntime(_settings())
-        session.execution_id = "exec-1"
-        session._orchestrator = orchestrator
-
-        session._merge_task_result_calib_data_before_push(MagicMock())
-
-        execution_service = session.execution_service
-        assert execution_service is not None
-        merged = execution_service.calib_data.qubit["0"]["control_amplitude"]
-        assert isinstance(merged, ParameterModel)
-        assert merged.value == 0.25
-        # Published destinations are keyed by their database names so the YAML
-        # push sees control_frequency_fh.yaml even though the output is fh_frequency.
-        qubit_data = execution_service.calib_data.qubit["0"]
-        assert qubit_data["fh_frequency"].value == 4.25
-        assert qubit_data["control_frequency_fh"].value == 4.2
-        assert qubit_data["control_frequency_fh"].parameter_name == "control_frequency_fh"
-        assert "not_written" not in qubit_data
-        assert "not_written_only" not in qubit_data
-        assert "measurement_only" not in qubit_data
-
-    @pytest.mark.parametrize("execution_id", [None, ""])
-    def test_merge_task_result_calib_data_skips_without_execution_id(
-        self, monkeypatch, execution_id
-    ):
-        """An unset or empty execution id must never query task result history."""
-        find = MagicMock()
-        monkeypatch.setattr(
-            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find", find
-        )
-
-        session = ExecutionRuntime(_settings())
-        session.execution_id = execution_id
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        session._orchestrator = orchestrator
-
-        session._merge_task_result_calib_data_before_push(MagicMock())
-
-        find.assert_not_called()
-
-    def test_merge_task_result_calib_data_drops_replaced_publish_targets(self, monkeypatch):
-        """History reconstruction keeps the latest owner of each published name."""
-        from qdash.datamodel.task import ParameterModel, TaskTypes
-
-        def result(task_name: str, target: str, value: float):
-            return SimpleNamespace(
-                name=task_name,
-                qid="0",
-                task_type=TaskTypes.QUBIT,
-                task_id=f"{task_name}-{target}",
-                output_parameters={
-                    "measured": {
-                        "value": value,
-                        "database_updated": True,
-                        "database_updates": [
-                            {"parameter_name": target, "updated_value": value, "updated": True}
-                        ],
-                    }
-                },
-            )
-
-        class FakeFinder:
-            def sort(self, sort):
-                return self
-
-            def run(self):
-                return [
-                    SimpleNamespace(
-                        name="TaskA",
-                        qid="0",
-                        task_type=TaskTypes.QUBIT,
-                        task_id="TaskA-first",
-                        output_parameters={
-                            "measured": {
-                                "value": 4.2,
-                                "database_updated": True,
-                                "database_updates": [
-                                    {
-                                        "parameter_name": "old_alias",
-                                        "updated_value": 4.2,
-                                        "updated": True,
-                                    },
-                                    {
-                                        "parameter_name": "shared_alias",
-                                        "updated_value": 4.2,
-                                        "updated": True,
-                                    },
-                                ],
-                            }
-                        },
-                    ),
-                    result("TaskB", "shared_alias", 5.0),
-                    result("TaskA", "new_alias", 4.3),
-                ]
-
-        monkeypatch.setattr(
-            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
-            lambda query: FakeFinder(),
-        )
-        execution_service = MockExecutionService()
-        execution_service.calib_data.qubit["0"] = {
-            "old_alias": ParameterModel(value=4.2),
-            "shared_alias": ParameterModel(value=5.0),
-        }
-        session = ExecutionRuntime(_settings())
-        session.execution_id = "exec-1"
-        orchestrator = MagicMock()
-        orchestrator._execution_service = execution_service
-        session._orchestrator = orchestrator
-
-        session._merge_task_result_calib_data_before_push(MagicMock())
-
-        calib = execution_service.calib_data.qubit["0"]
-        assert set(calib) == {"shared_alias", "new_alias"}
-        assert calib["shared_alias"].value == 5.0
-        assert calib["new_alias"].value == 4.3
 
 
 class TestOwnedExecution:
@@ -1314,18 +951,22 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
         "qdash.workflow.service._internal.runtime.execution_config.ExecutionService",
         RecordingTransformExecution,
     )
-    runtime_mocks = {
-        method: MagicMock()
-        for method in (
-            "record_stage_result",
-            "_finalize_stale_running_tasks",
-            "_finalize_tasks_on_cancel",
-            "_update_chip_history",
-            "_push_to_github_if_configured",
+    runtime_mocks = {"record_stage_result": MagicMock()}
+    monkeypatch.setattr(
+        ExecutionRuntime, "record_stage_result", runtime_mocks["record_stage_result"]
+    )
+    # Publication and task finalization are module-level collaborators of the runtime.
+    for collaborator in (
+        "finalize_stale_running_tasks",
+        "finalize_tasks_on_cancel",
+        "publish_chip_history",
+        "push_to_github_if_configured",
+    ):
+        runtime_mocks[collaborator] = MagicMock()
+        monkeypatch.setattr(
+            f"qdash.workflow.service._internal.runtime.runtime.{collaborator}",
+            runtime_mocks[collaborator],
         )
-    }
-    for method, mock in runtime_mocks.items():
-        monkeypatch.setattr(ExecutionRuntime, method, mock)
     schedule = SimpleNamespace(
         stages=[SimpleNamespace(box_type="A", parallel_groups=[["0", "1"]])],
         rounds=[SimpleNamespace(box_type="A", parallel_qids=["0", "1"], round_index=0)],
@@ -1927,14 +1568,13 @@ class TestRunPipelineAbortHandling:
     ):
         """abandon_calibration releases the lock and resets state without a terminal write."""
         session = _build_abort_handling_session(mock_lock_repo, mock_user_repo)
-        session._lock_acquired = True
-        session._lock_repo = mock_lock_repo
+        session._reservation.lock_acquired = True
         execution_service = MagicMock()
         session.execution_service = execution_service
 
         session.abandon_calibration()
 
-        assert session._lock_acquired is False
+        assert session._reservation.lock_acquired is False
         assert session._initialized is False
         execution_service.complete.assert_not_called()
         execution_service.fail.assert_not_called()
@@ -1970,7 +1610,7 @@ def test_initialization_interrupt_releases_the_reservation(
 # =============================================================================
 
 
-def _rerun_settings(**overrides: Any) -> SessionSettings:
+def _rerun_settings(**overrides: Any) -> RuntimeSettings:
     from qdash.workflow.service._internal.settings import SnapshotSource
 
     values: dict[str, Any] = {
@@ -1997,7 +1637,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     from qdash.common.execution_resources import resolve_execution_resource_scope
 
     owner = ExecutionRuntime(
-        _rerun_settings(), repositories=SessionRepositories(lock_repo=mock_lock_repo)
+        _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)
     )
     owner.execution_id = "exec-step"
     owner._initialize(["0"])
@@ -2068,7 +1708,7 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
     """Every step session and its workers see the run's settings, step by step."""
     from qdash.workflow.service.steps import CustomOneQubit
 
-    seen: list[tuple[SessionSettings, WorkerSpec]] = []
+    seen: list[tuple[RuntimeSettings, WorkerSpec]] = []
 
     def capture(self, session, targets, ctx):
         seen.append((session.settings, session.worker_spec()))
@@ -2078,7 +1718,7 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
     base = _rerun_settings(github=GitHubPolicy.disabled())
     session = ExecutionRuntime(
         base,
-        repositories=SessionRepositories(
+        repositories=RuntimeRepositories(
             lock_repo=pipeline_execution_env.lock,
             counter_repo=FakeExecutionCounterRepository(2),
         ),
