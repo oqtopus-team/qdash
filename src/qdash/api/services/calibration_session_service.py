@@ -748,6 +748,7 @@ class CalibrationSessionService:
             updated_at=run.updated_at,
             pipeline=pipeline,
             executions=[execution_summary(execution) for execution in executions],
+            triage=run.triage,
         )
 
     @staticmethod

@@ -7,3 +7,4 @@ export type { GetCalibrationSessionRunRequest } from "./GetCalibrationSessionRun
 export type { ListCalibrationDecisionsRequest } from "./ListCalibrationDecisionsRequest.js";
 export type { ListCalibrationSessionsRequest } from "./ListCalibrationSessionsRequest.js";
 export type { RecordCalibrationDecisionRequest } from "./RecordCalibrationDecisionRequest.js";
+export type { TriageCalibrationSessionRunRequest } from "./TriageCalibrationSessionRunRequest.js";

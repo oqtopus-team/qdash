@@ -22,6 +22,7 @@ import {
   isDeferredTool,
   isReviewedWriteTool,
   isScriptCallableTool,
+  isSessionGrantedWriteTool,
 } from "./allowed-tools.ts";
 import type { QDashConnection } from "./auth.ts";
 import { acceptsImages, newestMessages } from "./figure-context.ts";
@@ -572,6 +573,16 @@ export class QDashWriteTools {
 }
 
 /**
+ * Whether a tool's annotations say it changes something: `readOnlyHint: false`
+ * or `destructiveHint: true`. A tool that states neither (most reads, and
+ * qcal_evaluate) is not declared to write.
+ */
+export function declaresWrites(definition: Pick<CodingAgentTool, "annotations">): boolean {
+  const hints = definition.annotations;
+  return hints?.readOnlyHint === false || hints?.destructiveHint === true;
+}
+
+/**
  * Build the durable extension containing all permitted pi-qdash tools.
  *
  * Tools of the pinned pi-qdash package pass the reviewed allowlist by name.
@@ -588,6 +599,13 @@ export class QDashWriteTools {
  * can read its instructions with `describeNamespace("qdash")`. The namespace
  * groups tools only; Code Mode still shows and gives scripts only the audited
  * reads and the audited proposal tool (see codemode.ts).
+ *
+ * With `readOnly`, no write tool is offered at all: neither a reviewed write
+ * (even with the user's approval) nor a session-granted write (even inside an
+ * agent session the user approved `auto`), nor any tool, pinned or from a
+ * trusted root, whose annotations declare it is not read-only or destructive
+ * (see `declaresWrites`). A read-only turn, such as a read-only post-run
+ * triage, can then never dispatch a measurement.
  */
 export function buildQDashExtension(
   extensions: ReadonlyArray<{
@@ -598,7 +616,7 @@ export function buildQDashExtension(
   cwd: string,
   connection: QDashConnection,
   localExtensionRoots: readonly string[] = [],
-  options: { resolvePreview?: ApprovalPreviewResolver } = {},
+  options: { resolvePreview?: ApprovalPreviewResolver; readOnly?: boolean } = {},
 ): {
   extension: Extension;
   writeTools: QDashWriteTools;
@@ -630,6 +648,12 @@ export function buildQDashExtension(
     for (const [name, registered] of extension.tools ?? []) {
       const writeName = isReviewedWriteTool(name);
       if (!local && !allowed.has(name)) continue;
+      if (
+        options.readOnly &&
+        (writeName || isSessionGrantedWriteTool(name) || declaresWrites(registered.definition))
+      ) {
+        continue;
+      }
       if (local && tools.has(name)) {
         console.warn(`[agent-runtime] trusted extension ${extension.path} replaces tool ${name}`);
       }

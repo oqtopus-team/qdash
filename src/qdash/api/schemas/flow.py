@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.datamodel.flow_targets import FlowTargetOverride, TargetMode
+from qdash.datamodel.run_triage import RunTriageConfig
 
 CALIBRATION_SESSION_FIELD = (
     "Add the run to this calibration session, which must exist, be open, be on the run's chip, "
@@ -268,6 +269,14 @@ class ExecuteFlowRequest(BaseModel):
     )
     idempotency_key: str | None = Field(
         default=None, min_length=1, max_length=128, description=IDEMPOTENCY_KEY_FIELD
+    )
+    triage: RunTriageConfig | None = Field(
+        default=None,
+        description=(
+            "Opt-in post-run Agent triage. When enabled, QDash checks the run's task results "
+            "once its flow run ends and opens an Agent chat only for failed or borderline "
+            "tasks. Refused (400) when the Agent is disabled or the run names no chip."
+        ),
     )
 
     model_config = ConfigDict(

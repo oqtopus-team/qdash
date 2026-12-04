@@ -1,6 +1,7 @@
 import copy
 import logging
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -21,11 +22,13 @@ from qdash.datamodel.task import (
     OutputParameterSpec,
     RunParameterSpec,
     TaskDocumentation,
+    TaskWarning,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.quality_warnings import frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
@@ -37,6 +40,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL = 1024.0
+# An f01 peak at or below this quality level is reported as a low-quality result.
+LOW_QUALITY_LEVEL = 2
 
 
 def _snap_grid_index(index: float) -> float:
@@ -50,6 +55,20 @@ def _snap_grid_index(index: float) -> float:
     if math.isclose(index, nearest, rel_tol=1e-12, abs_tol=1e-12):
         return float(nearest)
     return index
+
+
+def _sweep_bounds(sweep_of: Callable[[], Any]) -> tuple[float, float] | None:
+    """The first and last frequency of a sweep, or None when there is no usable one."""
+    try:
+        freq_range = sweep_of()
+        if freq_range is None:
+            return None
+        sweep = np.asarray(freq_range, dtype=float).ravel()
+    except (TypeError, ValueError):
+        return None
+    if sweep.size == 0:
+        return None
+    return float(sweep[0]), float(sweep[-1])
 
 
 class CheckQubitSpectroscopy(QubexTask):
@@ -279,7 +298,46 @@ class CheckQubitSpectroscopy(QubexTask):
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
+            warnings=self._quality_warnings(qid, estimated_frequency, estimated_quality_level),
         )
+
+    def _quality_warnings(
+        self, qid: str, frequency: float, quality_level: int | None
+    ) -> list[TaskWarning]:
+        """Borderline signals on an accepted f01: a weak peak, or one at the window's edge."""
+        warnings: list[TaskWarning] = []
+        if quality_level is not None and quality_level <= LOW_QUALITY_LEVEL:
+            warnings.append(
+                TaskWarning(
+                    code="low_quality_level",
+                    message=f"f01_quality_level={quality_level} (<= {LOW_QUALITY_LEVEL})",
+                )
+            )
+        window = self._search_window(qid)
+        if window is not None:
+            edge = frequency_edge_warning(frequency, *window, range_name="window")
+            if edge is not None:
+                warnings.append(edge)
+        return warnings
+
+    def _search_window(self, qid: str) -> tuple[float, float] | None:
+        """The frequency bounds f01 was searched in, as the sweep actually ran.
+
+        An explicit sweep (``frequency_range``, or a recorded one re-executed) is what ran,
+        so its bounds win over the window inputs. A sweep QDash resolved from the window is
+        that window snapped to the control box grid, so the window inputs are its bounds.
+        """
+        resolved = self._resolved_frequency_ranges.get(qid)
+        if resolved is None:
+            explicit = _sweep_bounds(self._frequency_range)
+            if explicit is not None:
+                return explicit
+        low = self._optional_input_float("qubit_frequency_window_min")
+        high = self._optional_input_float("qubit_frequency_window_max")
+        if low is not None and high is not None and high > low:
+            return low, high
+        # A sweep resolved from the control box alone; None when Qubex chose it.
+        return _sweep_bounds(lambda: self._frequency_range_for(qid))
 
     def _frequency_range(self) -> Any:
         """Return an explicit override, or let qubex select by control box type."""

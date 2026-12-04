@@ -465,3 +465,86 @@ describe("FlowExecuteConfirmModal tabs and execution preview", () => {
     expect(screen.getByText(/saved workflow changed after this page loaded/)).toBeInTheDocument();
   });
 });
+
+describe("FlowExecuteConfirmModal Agent Triage", () => {
+  it("is not offered when the Agent is disabled", () => {
+    render(<FlowExecuteConfirmModal {...props} disabledReason={null} />);
+    expect(screen.queryByRole("checkbox", { name: "Enable post-run Agent Triage" })).toBeNull();
+  });
+
+  it("is off by default and submits nothing until enabled", () => {
+    const onConfirm = vi.fn();
+    render(
+      <FlowExecuteConfirmModal
+        {...props}
+        agentEnabled
+        disabledReason={null}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "Enable post-run Agent Triage" }),
+    ).not.toBeChecked();
+    expect(screen.queryByRole("radiogroup", { name: "Triage mode" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    expect(onConfirm).toHaveBeenCalledWith(undefined);
+  });
+
+  it("submits the read-only mode once enabled", () => {
+    const onConfirm = vi.fn();
+    render(
+      <FlowExecuteConfirmModal
+        {...props}
+        agentEnabled
+        disabledReason={null}
+        onConfirm={onConfirm}
+      />,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enable post-run Agent Triage" }));
+    expect(screen.getByRole("radio", { name: /Triage & Reanalyze \(read-only\)/ })).toBeChecked();
+    expect(screen.queryByLabelText("Max retries per qubit")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    expect(onConfirm).toHaveBeenCalledWith(undefined, { enabled: true, mode: "triage_only" });
+  });
+
+  it("submits auto-recover with its retry bound alongside a target override", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <FlowExecuteConfirmModal
+        {...props}
+        agentEnabled
+        disabledReason={null}
+        onConfirm={onConfirm}
+      />,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enable post-run Agent Triage" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Triage & Auto-Recover/ }));
+    fireEvent.change(screen.getByLabelText("Max retries per qubit"), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "MUX IDs" }), {
+      target: { value: "3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    await waitFor(() =>
+      expect(onConfirm).toHaveBeenCalledWith(
+        { mux_ids: [3], exclude_qids: [] },
+        { enabled: true, mode: "auto_recover", max_retries_per_qubit: 2 },
+      ),
+    );
+  });
+
+  it("cannot be enabled for a workflow without a chip", () => {
+    const onConfirm = vi.fn();
+    render(
+      <FlowExecuteConfirmModal
+        {...props}
+        chipId=""
+        agentEnabled
+        disabledReason={null}
+        onConfirm={onConfirm}
+      />,
+    );
+    const toggle = screen.getByRole("checkbox", { name: "Enable post-run Agent Triage" });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAccessibleDescription("Triage needs a chip; this workflow names none.");
+  });
+});

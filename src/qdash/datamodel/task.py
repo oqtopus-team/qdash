@@ -632,6 +632,23 @@ class CalibDataModel(BaseModel):
         raise KeyError(f"Invalid key: {key}")
 
 
+class TaskWarning(BaseModel):
+    """A borderline quality signal a task reports on a result it still accepts.
+
+    A task rejects a result with a validation error, which fails it. A warning leaves the
+    task completed and records why its result deserves a closer look, for example a weak
+    peak or a fit pinned at the edge of its search range.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    code: str = Field(
+        min_length=1,
+        description="Short snake_case identifier the task owns, e.g. low_quality_level",
+    )
+    message: str = Field(min_length=1, description="Concise human-readable explanation")
+
+
 class BaseTaskResultModel(BaseModel):
     """Base class for task results.
 
@@ -666,6 +683,7 @@ class BaseTaskResultModel(BaseModel):
     output_parameter_names: list[str] = []
     run_parameters: dict[str, Any] = {}
     quality_metrics: dict[str, float] = {}
+    warnings: list[TaskWarning] = Field(default_factory=list)
     note: dict[str, Any] = {}
     figure_path: list[str] = []
     json_figure_path: list[str] = []

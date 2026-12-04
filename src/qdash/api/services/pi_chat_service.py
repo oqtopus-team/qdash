@@ -660,6 +660,7 @@ async def stream(
     recorder: EvaluationRecorder | None = None,
     opening_message: str | None = None,
     target: RuntimeTarget | None = None,
+    read_only: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Proxy one chat turn through the Pi Agent Runtime as SSE events.
 
@@ -670,6 +671,10 @@ async def stream(
     ``opening_message`` (an investigation's logs and instructions) likewise
     replaces the first message of a new conversation only; later turns are
     sent as typed.
+
+    ``read_only`` has the runtime offer no QDash write tool for the turn: no reviewed
+    write (even approved) and no session-granted write (even in an ``auto`` agent
+    session), so the turn can never dispatch a measurement.
     """
     if request.session_id is None or request.session_id == "":
         yield sse_event(
@@ -679,6 +684,8 @@ async def stream(
         return
 
     payload = _request_payload(request, config, username, target)
+    if read_only:
+        payload["read_only"] = True
     extra_result: JsonObject | None = None
     if request.reattach:
         # The turn already carries its opening context; nothing new is sent.

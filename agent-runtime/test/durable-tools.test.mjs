@@ -58,6 +58,79 @@ test("only explicitly reviewed pi-qdash tools enter the durable registry", () =>
   );
 });
 
+test("a read-only extension drops reviewed and session-granted writes, even from a trusted root", async () => {
+  const roots = ["/app/packages/pi-qcaleval"];
+  const pinned = {
+    tools: new Map([
+      ["qdash_get_default_chip", registered("qdash_get_default_chip")],
+      ["qdash_run_pipeline", registered("qdash_run_pipeline")],
+      ["qdash_run_agent_session_step", registered("qdash_run_agent_session_step")],
+      ["qdash_commit_agent_session_update", registered("qdash_commit_agent_session_update")],
+    ]),
+  };
+  const local = {
+    path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts",
+    tools: new Map([
+      ["qcal_evaluate", registered("qcal_evaluate")],
+      ["qdash_execute_agent_action", registered("qdash_execute_agent_action")],
+    ]),
+  };
+
+  const { extension, writeTools } = buildQDashExtension([pinned, local], {}, "/tmp/work", connection, roots, {
+    readOnly: true,
+  });
+
+  assert.deepEqual(extension.tools.map((tool) => tool.name).sort(), ["qcal_evaluate", "qdash_get_default_chip"]);
+  // Not even an approved call can run one of them.
+  for (const tool of ["qdash_run_pipeline", "qdash_execute_agent_action"]) {
+    await assert.rejects(writeTools.runApproved({ id: "call-1", tool, args: {} }), /is not enabled/);
+  }
+});
+
+test("a read-only extension drops trusted tools whose annotations declare writes, keeping declared reads", () => {
+  const roots = ["/app/packages/pi-qcaleval"];
+  const annotated = (name, annotations) => {
+    const tool = registered(name);
+    if (annotations) tool.definition.annotations = annotations;
+    return tool;
+  };
+  const pinned = {
+    tools: new Map([
+      ["qdash_get_default_chip", registered("qdash_get_default_chip")],
+      // The proposal tool stores a plan: never a read.
+      ["qdash_create_pipeline_plan", annotated("qdash_create_pipeline_plan", { readOnlyHint: false, idempotentHint: true })],
+    ]),
+  };
+  const local = {
+    path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts",
+    tools: new Map([
+      ["qcal_evaluate", registered("qcal_evaluate")],
+      ["qcal_lookup", annotated("qcal_lookup", { readOnlyHint: true })],
+      ["qcal_store_result", annotated("qcal_store_result", { readOnlyHint: false })],
+      ["qcal_reset", annotated("qcal_reset", { destructiveHint: true })],
+      // A trusted replacement of an allowlisted read that declares it writes.
+      ["qdash_list_chips", annotated("qdash_list_chips", { readOnlyHint: false })],
+    ]),
+  };
+
+  const offered = (options) =>
+    buildQDashExtension([pinned, local], {}, "/tmp/work", connection, roots, options)
+      .extension.tools.map((tool) => tool.name)
+      .sort();
+
+  assert.deepEqual(offered({ readOnly: true }), ["qcal_evaluate", "qcal_lookup", "qdash_get_default_chip"]);
+  // Without readOnly the annotations change nothing about what is offered.
+  assert.deepEqual(offered(undefined), [
+    "qcal_evaluate",
+    "qcal_lookup",
+    "qcal_reset",
+    "qcal_store_result",
+    "qdash_create_pipeline_plan",
+    "qdash_get_default_chip",
+    "qdash_list_chips",
+  ]);
+});
+
 test("bundled roots outside the allowlist are trusted by path, not by tool name", async () => {
   const roots = ["/app/packages/pi-qcaleval"];
   const readOnly = registered("qcal_evaluate");

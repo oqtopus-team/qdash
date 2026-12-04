@@ -466,3 +466,40 @@ def test_rejected_non_mux_task_does_not_fan_out() -> None:
         _execute(executor, task, "4")
 
     assert [call for call in task.calls if call.startswith("postprocess")] == ["postprocess:4"]
+
+
+class _WarningProbeTask(_ProbeTask):
+    """MUX probe whose postprocess warns on every qid but 5, each with its own message."""
+
+    def __init__(self) -> None:
+        super().__init__("CheckResonatorQubitMapping", is_mux_level=True)
+
+    @override
+    def postprocess(
+        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        from qdash.datamodel.task import TaskWarning
+
+        self.calls.append(f"postprocess:{qid}")
+        warnings = [] if qid == "5" else [TaskWarning(code="weak_dip", message=f"qid={qid}")]
+        return PostProcessResult(output_parameters={}, warnings=warnings)
+
+
+def test_each_mux_member_keeps_its_own_warnings() -> None:
+    from qdash.datamodel.task import QubitTaskModel
+
+    executor = _per_qid_executor()
+    models: dict[str, QubitTaskModel] = {}
+    cast("MagicMock", executor.state_manager).get_task.side_effect = lambda name, _task_type, qid: (
+        models.setdefault(qid, QubitTaskModel(name=name, qid=qid))
+    )
+
+    _, result = _execute(executor, _WarningProbeTask(), "4")
+
+    assert result.success
+    assert {qid: [w.message for w in model.warnings] for qid, model in models.items()} == {
+        "4": ["qid=4"],
+        "5": [],
+        "6": ["qid=6"],
+        "7": ["qid=7"],
+    }

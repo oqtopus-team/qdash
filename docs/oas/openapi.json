@@ -6146,6 +6146,126 @@
         }
       }
     },
+    "/calibration-sessions/{calibration_session_id}/runs/{run_id}/triage": {
+      "post": {
+        "tags": [
+          "calibration-session"
+        ],
+        "summary": "Start a post-run Agent triage of an ended run",
+        "description": "Triage the run's failed and borderline tasks with the Agent, as the signed-in user.\n\nThe run's flow run must have ended (read from Prefect now). The deterministic gate runs\nfirst, and the Agent chat only for flagged tasks; both run in the background, so the\nresponse is the triage as started (``evaluating_gate``). Without a body the triage is\n``triage_only``. A run triaged before is triaged again.",
+        "operationId": "triageCalibrationSessionRun",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "calibration_session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Calibration Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunTriageConfig"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTriageState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The Agent is disabled or triage is not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not in the calibration session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run cannot be triaged now: its flow run has not ended (Prefect does not report a terminal state), it ended cancelled or crashed (a stopped run is not triaged), the triage it was launched with is still pending, or a triage of it is already evaluating or running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/calibration-sessions/{calibration_session_id}/close": {
       "post": {
         "tags": [
@@ -14312,7 +14432,7 @@
           "flow"
         ],
         "summary": "Execute a flow",
-        "description": "Execute a Flow via Prefect deployment, as one run of a calibration session.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id`` when given\n(refused before launch if that session cannot take it); otherwise an automatic session\ncreated for it. Every step execution of the run\ncarries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry\nreturn the recorded run instead of starting another.",
+        "description": "Execute a Flow via Prefect deployment, as one run of a calibration session.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id`` when given\n(refused before launch if that session cannot take it); otherwise an automatic session\ncreated for it. Every step execution of the run\ncarries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry\nreturn the recorded run instead of starting another. ``triage`` opts the run into a\npost-run Agent triage of its failed and borderline tasks.",
         "operationId": "executeFlow",
         "security": [
           {
@@ -14363,6 +14483,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExecuteFlowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The run cannot be recorded as requested, or its triage cannot run (the Agent is disabled or the run names no chip)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -25818,6 +25948,38 @@
             "description": "How many times an autonomous plan may run the same node on one target",
             "default": 3
           },
+          "allowed_tasks_by_qubit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Tasks By Qubit",
+            "description": "Qubit -> the tasks a run_task may run on it. Null (the default) allows every allowed task on every qubit; when set, a run_task is allowed only for a task listed for each of its qubits. Each qubit must be in qids and each task in allowed_tasks"
+          },
+          "max_rounds_per_qubit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rounds Per Qubit",
+            "description": "How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target"
+          },
           "parameter_updates": {
             "anyOf": [
               {
@@ -28018,6 +28180,17 @@
             "type": "array",
             "title": "Executions",
             "description": "Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one"
           }
         },
         "type": "object",
@@ -28275,6 +28448,17 @@
             "type": "array",
             "title": "Executions",
             "description": "Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one"
           },
           "flow_status": {
             "$ref": "#/components/schemas/RunFlowStatus",
@@ -32957,6 +33141,17 @@
             ],
             "title": "Idempotency Key",
             "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip."
           }
         },
         "type": "object",
@@ -43583,6 +43778,194 @@
         "title": "RunFlowStatus",
         "description": "The state of a run's whole flow run, as one read of the run found it.\n\nNever stored: each read decides it from the run's record and, for a launched run, from\nPrefect at that moment. ``dispatching``: the launch has not reported back.\n``not_launched``: QDash refused the launch; no flow run was created. ``running``: Prefect\nreports a state the flow run may still leave (scheduled, awaiting retry, late, pending,\nrunning, paused, or cancelling). ``completed``, ``failed``, ``cancelled``, and ``crashed``:\nPrefect reports that terminal state now. ``unknown``: the launch outcome is unknown, no flow\nrun was recorded, or Prefect does not report the flow run. ``unavailable``: Prefect could\nnot be read. A step execution's status never decides it."
       },
+      "RunTriageConfig": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Triage the run once its flow run ends",
+            "default": false
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RunTriageMode",
+            "description": "triage_only reads, evaluates, and reanalyzes offline without measuring; auto_recover may also retry recoverable qubits in a bounded agent session",
+            "default": "triage_only"
+          },
+          "max_retries_per_qubit": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Max Retries Per Qubit",
+            "description": "Retries auto_recover may spend on one qubit",
+            "default": 1
+          },
+          "max_total_retries": {
+            "type": "integer",
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Total Retries",
+            "description": "Retries auto_recover may spend on the whole run",
+            "default": 4
+          }
+        },
+        "type": "object",
+        "title": "RunTriageConfig",
+        "description": "The triage a run was launched with."
+      },
+      "RunTriageMode": {
+        "type": "string",
+        "enum": [
+          "triage_only",
+          "auto_recover"
+        ],
+        "title": "RunTriageMode",
+        "description": "What a triage may do.\n\n``triage_only``: read results, evaluate figures, and reanalyze offline; never measure.\n``auto_recover``: also retry the recoverable qubits, inside a bounded agent session."
+      },
+      "RunTriageState": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RunTriageConfig"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunTriageStatus",
+            "default": "pending"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id",
+            "description": "The claim that runs the triage now, set when it is claimed; every later write of that attempt requires it, so a stale attempt never overwrites a newer one"
+          },
+          "flagged_count": {
+            "type": "integer",
+            "title": "Flagged Count",
+            "description": "Task results the gate flagged",
+            "default": 0
+          },
+          "flagged_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Qids"
+          },
+          "flagged_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Task Ids"
+          },
+          "triggered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered By",
+            "description": "The user the triage runs as and whose Agent chat holds it"
+          },
+          "chat_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Session Id",
+            "description": "The Agent chat session the triage ran in"
+          },
+          "agent_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Session Id",
+            "description": "The bounded agent session of an auto_recover triage"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The Agent's final triage summary"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config"
+        ],
+        "title": "RunTriageState",
+        "description": "A run's triage: its configuration, where it is, and what it found."
+      },
+      "RunTriageStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "evaluating_gate",
+          "skipped_clean",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "title": "RunTriageStatus",
+        "description": "Where a run's triage is.\n\n``pending``: waiting for the run's flow run to end. ``evaluating_gate``: claimed by one API\nprocess, which evaluates the gate. ``skipped_clean``: nothing was flagged, or the run was\ncancelled or crashed, so no Agent turn ran. ``running``: the Agent chat is working.\n``completed``: the chat ended and its summary is recorded. ``failed``: the triage could not\nrun or ended with an error."
+      },
       "SaveFileRequest": {
         "properties": {
           "path": {
@@ -44587,7 +44970,7 @@
           "autonomous": {
             "type": "boolean",
             "title": "Autonomous",
-            "description": "The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.",
+            "description": "The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.",
             "default": false
           },
           "repeat_of_action_id": {

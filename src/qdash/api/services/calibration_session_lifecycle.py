@@ -58,6 +58,10 @@ The same sweep then reconciles the execution lock of every locked project
 (``ExecutionService.reconcile_project_locks``) and every unsettled agent backend apply
 (``reconcile_unsettled_applies``), so a lock claim or chip apply lease whose run died without
 releasing it is freed even when no one reads it or launches on it.
+
+The sweeper loop (``run_lifecycle_sweeper``) also starts post-run Agent triages
+(``run_triage_service``): for every run whose triage is pending, in any session, once Prefect
+reports its flow run ended.
 """
 
 from __future__ import annotations
@@ -67,7 +71,7 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 from uuid import UUID
 
 from bunnet import SortDirection
@@ -670,10 +674,17 @@ def _agent_waiting(project_id: str, session_id: str) -> tuple[str | None, str | 
     return None, status_now.value
 
 
+class TriageSweep(Protocol):
+    """Starts the post-run triages whose runs ended (``RunTriageService.sweep``)."""
+
+    async def sweep(self, *, stop: threading.Event | None = None) -> int: ...
+
+
 def run_lifecycle_sweeper(
     lifecycle: CalibrationSessionLifecycle | None = None,
     *,
     interval_seconds: float = SWEEP_INTERVAL_SECONDS,
+    triage: TriageSweep | None = None,
 ) -> asyncio.Task[None]:
     """Start the loop that closes automatic sessions whose work ended and releases stale locks.
 
@@ -682,9 +693,24 @@ def run_lifecycle_sweeper(
     Cancelling the task asks a sweep in progress to stop between sessions and Prefect
     requests, and waits up to ``SHUTDOWN_WAIT_SECONDS`` for it, so await the cancelled task
     before closing the database.
+
+    After each sweep the loop starts the post-run triage of every run whose flow run ended
+    (``triage``, by default ``RunTriageService``). Each triage claims its run atomically and
+    runs in its own task, so the loop never waits for an Agent turn.
     """
     checker = lifecycle or CalibrationSessionLifecycle()
     stop = threading.Event()
+
+    # One service for the loop's lifetime, so its sweeps rotate through the pending runs.
+    triage_service: list[TriageSweep] = [triage] if triage is not None else []
+
+    def triage_sweep() -> TriageSweep:
+        if not triage_service:
+            # Imported here: the triage service builds on this module.
+            from qdash.api.services.run_triage_service import RunTriageService
+
+            triage_service.append(RunTriageService())
+        return triage_service[0]
 
     async def sweep() -> None:
         while True:
@@ -700,6 +726,10 @@ def run_lifecycle_sweeper(
                 raise
             except Exception:
                 logger.exception("Automatic calibration session sweep failed")
+            try:
+                await triage_sweep().sweep(stop=stop)
+            except Exception:
+                logger.exception("Starting post-run triages failed")
 
     return asyncio.get_running_loop().create_task(sweep())
 
@@ -720,6 +750,7 @@ __all__ = [
     "SYSTEM_CLOSE_ACTOR",
     "CalibrationSessionLifecycle",
     "LifecycleCheck",
+    "TriageSweep",
     "check_automatic_session",
     "read_prefect_flow_states",
     "run_lifecycle_sweeper",

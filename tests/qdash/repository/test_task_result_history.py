@@ -10,7 +10,7 @@ import pytest
 from qdash.common.units import Unit
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+from qdash.datamodel.task import QubitTaskModel, TaskStatusModel, TaskWarning
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import (
     MetricAggregateResult,
@@ -62,6 +62,30 @@ def test_task_result_document_preserves_quality_metrics(init_db) -> None:
     document = TaskResultHistoryDocument.from_datamodel(task, _sample_execution_model())
 
     assert document.quality_metrics == {"r2": 0.95}
+
+
+def test_task_result_document_keeps_quality_warnings_on_insert_and_update(init_db) -> None:
+    """Task warnings are stored with the result, and an update replaces them."""
+    task = _sample_task()
+    first = TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)")
+    task.warnings = [first]
+
+    inserted = TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    assert inserted.warnings == [first]
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.warnings == [first]
+
+    task.warnings = []
+    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    updated = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert updated is not None
+    assert updated.warnings == []
+
+
+def test_task_result_document_warnings_default_to_an_empty_list() -> None:
+    """A result recorded before warnings existed reads back with no warnings."""
+    assert TaskResultHistoryDocument.model_fields["warnings"].default_factory is list
 
 
 @patch("qdash.repository.task_result_history.TaskResultHistoryDocument")

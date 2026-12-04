@@ -822,6 +822,71 @@ class TestSweeper:
         assert finished.is_set()
         assert task.cancelled()
 
+    @pytest.mark.asyncio
+    async def test_each_sweep_then_starts_pending_triages_even_after_a_failure(self):
+        import asyncio
+
+        from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+
+        class Failing:
+            def sweep(self, *, stop: Any) -> list[Any]:
+                raise RuntimeError("mongo unavailable")
+
+        triaged = asyncio.Event()
+
+        class Triage:
+            calls = 0
+
+            async def sweep(self, *, stop: Any = None) -> int:
+                Triage.calls += 1
+                if Triage.calls >= 2:
+                    triaged.set()
+                return 0
+
+        task = run_lifecycle_sweeper(
+            Failing(),  # ty: ignore[invalid-argument-type]
+            interval_seconds=0.01,
+            triage=Triage(),
+        )
+        await asyncio.wait_for(triaged.wait(), timeout=5)
+        task.cancel()
+        await asyncio.wait({task})
+        assert Triage.calls >= 2
+
+
+@pytest.mark.asyncio
+async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate(monkeypatch):
+    import asyncio
+
+    from qdash.api.services import run_triage_service
+    from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+
+    created: list[object] = []
+    swept = asyncio.Event()
+
+    class Triage:
+        def __init__(self) -> None:
+            created.append(self)
+            self.sweeps = 0
+
+        async def sweep(self, *, stop: Any = None) -> int:
+            self.sweeps += 1
+            if self.sweeps >= 3:
+                swept.set()
+            return 0
+
+    class Idle:
+        def sweep(self, *, stop: Any) -> list[Any]:
+            return []
+
+    monkeypatch.setattr(run_triage_service, "RunTriageService", Triage)
+    task = run_lifecycle_sweeper(Idle(), interval_seconds=0.01)  # ty: ignore[invalid-argument-type]
+    await asyncio.wait_for(swept.wait(), timeout=5)
+    task.cancel()
+    await asyncio.wait({task})
+
+    assert len(created) == 1
+
 
 def test_no_environment_setting_controls_the_sweep():
     from qdash.api.services import calibration_session_lifecycle as lifecycle

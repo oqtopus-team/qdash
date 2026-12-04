@@ -13,6 +13,7 @@ from qdash.datamodel.task import (
     BaseTaskResultModel,
     TaskResultInputParameter,
     TaskResultOutputParameter,
+    TaskWarning,
     validate_task_result_input_parameters,
     validate_task_result_output_parameters,
 )
@@ -65,6 +66,13 @@ class TaskResultHistoryDocument(Document):
     quality_metrics: Annotated[
         dict[str, float],
         Field(default_factory=dict, description="Normalized quantitative result-quality metrics"),
+    ]
+    warnings: Annotated[
+        list[TaskWarning],
+        Field(
+            default_factory=list,
+            description="Borderline quality warnings emitted by task postprocess",
+        ),
     ]
     note: Annotated[dict[str, Any], Field(description="The note")]
     # NOTE: ``note`` above is the workflow's calibration metadata.
@@ -249,6 +257,7 @@ class TaskResultHistoryDocument(Document):
             output_parameter_names=task.output_parameter_names,
             run_parameters=task.run_parameters,
             quality_metrics=task.quality_metrics,
+            warnings=list(task.warnings),
             note=task.note,
             figure_path=task.figure_path,
             json_figure_path=task.json_figure_path,
@@ -294,6 +303,7 @@ class TaskResultHistoryDocument(Document):
         doc.output_parameter_names = task.output_parameter_names
         doc.run_parameters = task.run_parameters
         doc.quality_metrics = task.quality_metrics
+        doc.warnings = list(task.warnings)
         doc.note = task.note
         doc.figure_path = task.figure_path
         doc.json_figure_path = task.json_figure_path

@@ -139,6 +139,8 @@ class TaskStateManager(BaseModel):
         task = self._ensure_task_exists(task_name, task_type, qid)
         task.status = TaskStatusModel.RUNNING
         task.start_at = now()
+        # Warnings describe one attempt's result; a new attempt starts without them.
+        task.warnings = []
 
     def end_task(self, task_name: str, task_type: str, qid: str) -> None:
         """End a task (record end time and calculate elapsed time)."""

@@ -14,11 +14,13 @@ from qdash.datamodel.task import (
     OutputParameterSpec,
     RunParameterSpec,
     TaskDocumentation,
+    TaskWarning,
 )
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.quality_warnings import FLOAT_TOLERANCE, frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
@@ -30,6 +32,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_COARSE_CONTROL_AMPLITUDE = 1.0
+# A coarse control amplitude at or above this is at the drive ceiling.
+SATURATED_CONTROL_AMPLITUDE = 0.99
 
 
 class CheckControlAmplitude(QubexTask):
@@ -223,10 +227,44 @@ class CheckControlAmplitude(QubexTask):
         for value in output_params_copy.values():
             value.execution_id = execution_id
 
+        amplitude = output_params_copy["coarse_control_amplitude"].value
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
+            warnings=self._quality_warnings(
+                None if amplitude is None else float(amplitude),
+                None if f0 is None else float(f0),
+                coarse_frequency,
+            ),
         )
+
+    def _quality_warnings(
+        self,
+        amplitude: float | None,
+        fitted_frequency: float | None,
+        control_frequency: float | None,
+    ) -> list[TaskWarning]:
+        """Borderline signals on an accepted result: a saturated drive, or a fit at the sweep edge."""
+        warnings: list[TaskWarning] = []
+        if amplitude is not None and amplitude >= SATURATED_CONTROL_AMPLITUDE - FLOAT_TOLERANCE:
+            warnings.append(
+                TaskWarning(
+                    code="amplitude_saturated",
+                    message=(
+                        f"coarse_control_amplitude={amplitude:.6g} "
+                        f"(>= {SATURATED_CONTROL_AMPLITUDE})"
+                    ),
+                )
+            )
+        if fitted_frequency is not None and control_frequency is not None:
+            sweep = self._build_frequency_range(control_frequency)
+            if len(sweep) > 0:
+                edge = frequency_edge_warning(
+                    fitted_frequency, float(sweep[0]), float(sweep[-1]), range_name="sweep"
+                )
+                if edge is not None:
+                    warnings.append(edge)
+        return warnings
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

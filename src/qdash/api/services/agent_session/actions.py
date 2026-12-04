@@ -12,7 +12,11 @@ from pymongo import ReturnDocument
 from qdash.api.schemas.agent_session import AgentActionResponse, ListAgentActionsResponse
 from qdash.api.services.agent_parameter_update import BASELINE_METADATA_KEY, record_baseline
 from qdash.api.services.agent_session.mappers import action_response, request_hash
-from qdash.api.services.agent_session.proposals import autonomous_step_refusal, policy_rejection
+from qdash.api.services.agent_session.proposals import (
+    autonomous_step_refusal,
+    checked_qubit_rounds,
+    policy_rejection,
+)
 from qdash.api.services.agent_session.records import (
     get_action_document,
     refresh_action_execution,
@@ -97,10 +101,11 @@ def submit_action(
                 f"expected {body.expected_state_version}, current {session.state_version}"
             ),
         )
+    qubit_rejection = checked_qubit_rounds(project_id, session, body)
     if body.autonomous:
         autonomous_step_refusal(project_id, session, body, candidates_of)
 
-    rejection = policy_rejection(session, body)
+    rejection = policy_rejection(session, body) or qubit_rejection
     rejected = rejection is not None
     decision = AgentActionDecision.REJECTED if rejected else AgentActionDecision.AUTHORIZED
     reason = rejection or "Action authorized by the session policy; execution has not started"
