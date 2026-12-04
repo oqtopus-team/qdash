@@ -543,6 +543,125 @@ def test_coarse_sweep_keeps_leading_lobe_narrower_than_guard():
     assert selection.selected_total_ns == total_delay_ns(8, 8)
 
 
+LOBE_ARRIVAL_NS = 1191.0
+# The drive ends ~998 ns after the lobe onset.
+LOBE_DEPARTURE_NS = LOBE_ARRIVAL_NS + 998.0
+
+
+def _sub_threshold_lobe_capture(
+    total_ns: float, *, lobe: float, arrival_ns: float = LOBE_ARRIVAL_NS
+) -> Waveform:
+    """Return a pulse whose leading lobe peaks near half the plateau before a dip.
+
+    The raw lobe reaches ``lobe`` (0.08-0.10 against a ~0.17 plateau) for
+    ~50 ns, drops into a dip, then the plateau rises ~76 ns after the lobe
+    onset with an overshoot. The 5-sample average puts the lobe just below or
+    just above the 50% threshold depending on noise and the capture delay.
+    """
+    rng = np.random.default_rng(round(total_ns * 10))
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    x = time - (arrival_ns - total_ns)
+    leading = lobe * 0.5 * (1 + np.tanh(x / 8)) * 0.5 * (1 - np.tanh((x - 52) / 10))
+    overshoot = 0.05 * np.exp(-np.maximum(x - 76, 0) / 40)
+    plateau = 0.5 * (1 + np.tanh((x - 76) / 8)) * (0.17 + overshoot)
+    amplitude = (leading + plateau) * 0.5 * (1 - np.tanh((x - 998) / 8))
+    noise = rng.normal(size=QUEL1_SAMPLES) + 1j * rng.normal(size=QUEL1_SAMPLES)
+    return Waveform(4, "Q16", total_ns, time, amplitude * np.exp(0.7j) + 0.002 * noise, DURATION_NS)
+
+
+@pytest.mark.parametrize("lobe", [0.08, 0.09, 0.095])
+def test_pipeline_keeps_sub_threshold_leading_lobe_onset_in_every_capture(lobe):
+    """Arrivals stay on the lobe onset instead of alternating with the dip recovery.
+
+    Fitting the dip recovery (~75 ns late) in some captures and the lobe onset
+    in others splits the arrivals into two clusters and the selection conflicts.
+    """
+    coarse = analyze_waveforms(
+        [_sub_threshold_lobe_capture(total_delay_ns(d, 0), lobe=lobe) for d in range(19)]
+    )
+    arrivals = [
+        result.waveform.total_delay_ns + result.rise_ns
+        for result in coarse
+        if result.rise_ns is not None
+    ]
+    assert len(arrivals) >= 6
+    assert arrivals == pytest.approx([LOBE_ARRIVAL_NS] * len(arrivals), abs=8)
+    coarse_selection = select_delay(coarse, mux=4, center=QUEL1_CENTER_NS)
+    assert coarse_selection.reason == "selected"
+    assert coarse_selection.selected_total_ns is not None
+    delay, _ = split_total_delay(coarse_selection.selected_total_ns)
+
+    fine = analyze_waveforms(
+        [_sub_threshold_lobe_capture(total_delay_ns(delay, w), lobe=lobe) for w in (0, 4, 8, 12)]
+    )
+    assert all(result.rise_ns is not None for result in fine)
+    fine_arrivals = [
+        result.waveform.total_delay_ns + result.rise_ns
+        for result in fine
+        if result.rise_ns is not None
+    ]
+    assert fine_arrivals == pytest.approx([LOBE_ARRIVAL_NS] * 4, abs=8)
+    fine_selection = select_delay(fine, mux=4, center=QUEL1_CENTER_NS)
+    assert fine_selection.reason == "selected"
+    assert fine_selection.selected_total_ns == total_delay_ns(8, 12)
+
+    verification = analyze_waveforms(
+        [_sub_threshold_lobe_capture(total_delay_ns(8, 12), lobe=lobe)]
+    )
+    final = finalize_delay(verification, fine_selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.final_total_ns == total_delay_ns(8, 12)
+    assert final.predicted_pre_margin_ns is not None
+    assert final.predicted_pre_margin_ns >= 32
+    assert final.predicted_post_margin_ns is not None
+    assert final.predicted_post_margin_ns >= 32
+
+
+@pytest.mark.parametrize("total_ns", [1184.0, 1200.0, 1216.0, 1224.0])
+def test_analyze_waveform_ignores_recovery_when_window_opens_inside_sub_threshold_lobe(
+    total_ns,
+):
+    result = analyze_waveform(
+        _sub_threshold_lobe_capture(total_ns, lobe=0.085), snr_threshold=5.0, smoothing=5
+    )
+
+    assert result.edge_kind == "falling_only"
+    assert result.rise_ns is None
+    assert result.fall_ns == pytest.approx(LOBE_DEPARTURE_NS - total_ns, abs=8)
+
+
+def test_analyze_waveform_fits_gradual_tail_of_pulse_on_at_window_start():
+    """A pulse already on at the window start keeps its whole tail in the fall fit."""
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    amplitude = 0.5 * (1 - np.tanh((time - 120) / 80))
+    waveform = Waveform(0, "Q00", 0.0, time, amplitude.astype(complex), DURATION_NS)
+
+    result = analyze_waveform(waveform, snr_threshold=5.0, smoothing=5)
+
+    assert result.reason == "ok"
+    assert result.edge_kind == "falling_only"
+    assert result.rise_ns is None
+    assert result.fall_ns is not None
+    # The coarse 50% crossing sits at 168 ns; the fit must stay within tolerance.
+    assert abs(result.fall_ns - 168.0) <= 40.0
+
+
+def test_analyze_waveform_ignores_short_glitch_ahead_of_pulse():
+    waveform = _capture(9, 0, arrival_ns=1400.0)
+    iq = waveform.iq.copy()
+    # Two raw samples ~80 ns before the edge rise above a quarter of the
+    # contrast, but stay below half height after smoothing: too brief for a lobe.
+    iq[20:22] += np.array([0.3, 0.35])
+    glitched = Waveform(0, "Q00", waveform.total_delay_ns, waveform.time_ns, iq, DURATION_NS)
+
+    result = analyze_waveform(glitched, snr_threshold=5.0, smoothing=5)
+
+    assert result.edge_kind == "both"
+    assert result.rise_ns == pytest.approx(1400.0 - 9 * 128, abs=2)
+    assert result.fall_ns == pytest.approx(1400.0 - 9 * 128 + DURATION_NS, abs=2)
+
+
 def test_analyze_waveform_ignores_isolated_short_glitch():
     waveform = _capture(9, 0, arrival_ns=1200.0)
     iq = waveform.iq.copy()
