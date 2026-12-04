@@ -1568,6 +1568,7 @@ export * from './taskTaskId';
 export * from './taskTaskType';
 export * from './taskUpstreamId';
 export * from './taskUserId';
+export * from './taskWarning';
 export * from './templatePreviewPanel';
 export * from './templatePreviewPanelConfig';
 export * from './templatePreviewPanelLatestRevision';

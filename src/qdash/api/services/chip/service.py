@@ -293,6 +293,7 @@ class ChipService:
                         end_at=result.end_at,
                         elapsed_time=result.elapsed_time,
                         task_type=result.task_type,
+                        warnings=list(result.warnings),
                     )
                 detail[qid][task_name] = task_result
 

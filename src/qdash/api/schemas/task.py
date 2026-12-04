@@ -15,7 +15,11 @@ from pydantic import (
 from qdash.api.schemas.flow import CALIBRATION_SESSION_FIELD, IDEMPOTENCY_KEY_FIELD
 from qdash.datamodel.evaluation import EvaluationExampleModel
 from qdash.datamodel.field_types import ElapsedTime
-from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
+from qdash.datamodel.task import (
+    TaskResultInputParameter,
+    TaskResultOutputParameter,
+    TaskWarning,
+)
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.datamodel.task_settings import (
     LEGACY_UPDATE_CALIBRATION_PARAMETERS,
@@ -358,6 +362,10 @@ class TaskResultResponse(BaseModel):
     tags: list[str] = []
     message: str = ""
     stack_trace: str = ""
+    warnings: list[TaskWarning] = Field(
+        default_factory=list,
+        description="Borderline quality warnings the task reported; empty for clean or older results.",
+    )
     source_task_id: str | None = None
     re_executions: list[ReExecutionEntry] = []
     start_at: datetime | None = None

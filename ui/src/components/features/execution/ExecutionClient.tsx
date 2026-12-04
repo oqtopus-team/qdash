@@ -212,6 +212,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           figure_path: task.figure_path || undefined,
           input_parameters: task.input_parameters || undefined,
           output_parameters: task.output_parameters || undefined,
+          warnings: task.warnings,
         };
       });
   }, [execution?.task]);

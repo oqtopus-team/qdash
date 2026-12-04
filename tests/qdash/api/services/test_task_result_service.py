@@ -109,6 +109,7 @@ def _doc(task_id: str, qid: str, end_at: datetime) -> _TaskResultDoc:
         source_task_id=None,
         # Results recorded before task calls have no invocation.
         invocation=None,
+        warnings=[],
         user_note=NoteModel(),
     )
 
@@ -455,3 +456,64 @@ def test_get_timeseries_reads_legacy_ghz_records_in_the_new_storage_unit(
         (pytest.approx(legacy_value), unit),
         (pytest.approx(new_value), unit),
     ]
+
+
+def _stored_task_result(**fields: Any) -> Any:
+    """A task result document parsed from a raw Mongo row, as Bunnet loads it."""
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    row: dict[str, Any] = {
+        "project_id": "proj-1",
+        "username": "alice",
+        "task_id": "task-1",
+        "name": "CheckRabi",
+        "upstream_id": "",
+        "status": "completed",
+        "message": "",
+        "input_parameters": {},
+        "output_parameters": {},
+        "output_parameter_names": [],
+        "note": {},
+        "figure_path": [],
+        "start_at": None,
+        "end_at": None,
+        "elapsed_time": None,
+        "task_type": "qubit",
+        "system_info": {},
+        "qid": "0",
+        "execution_id": "exec-1",
+        "tags": [],
+        "chip_id": "chip-1",
+        **fields,
+    }
+    return TaskResultHistoryDocument.model_validate(row)
+
+
+def test_task_result_schemas_expose_warnings(init_db: Any) -> None:
+    from qdash.api.services.task_result_service import _document_to_task_result
+
+    doc = _stored_task_result(
+        warnings=[
+            {"code": "frequency_near_window_edge", "message": "Fit sits at the scan edge"},
+            {"code": "amplitude_saturated", "message": "Amplitude hit the upper bound"},
+        ]
+    )
+
+    result = _document_to_task_result(doc).model_dump(mode="json")
+    item = TaskResultService._document_to_list_item(doc).model_dump(mode="json")
+
+    expected = [
+        {"code": "frequency_near_window_edge", "message": "Fit sits at the scan edge"},
+        {"code": "amplitude_saturated", "message": "Amplitude hit the upper bound"},
+    ]
+    assert result["warnings"] == expected
+    assert item["warnings"] == expected
+
+
+def test_task_result_schemas_read_legacy_rows_without_warnings_as_empty(init_db: Any) -> None:
+    from qdash.api.services.task_result_service import _document_to_task_result
+
+    doc = _stored_task_result()
+
+    assert _document_to_task_result(doc).warnings == []
+    assert TaskResultService._document_to_list_item(doc).warnings == []

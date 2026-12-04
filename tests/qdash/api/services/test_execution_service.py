@@ -935,3 +935,31 @@ def test_lock_poll_recovers_older_cancelling_claim(
     recovered = _make_service().get_execution(PROJECT_ID, "older")
     assert recovered is not None
     assert recovered.status == "cancelled"
+
+
+def test_get_execution_returns_task_warnings_and_defaults_legacy_rows(init_db: Any) -> None:
+    """Execution detail tasks carry their warnings; rows written before warnings read as []."""
+    from qdash.datamodel.task import TaskWarning
+
+    _make_execution(execution_id="exec-warn", status="completed")
+    flagged = _make_task(task_id="task-flagged", execution_id="exec-warn", status="completed")
+    flagged.warnings = [TaskWarning(code="low_quality_level", message="Peak SNR is weak")]
+    flagged.save()
+    _make_task(task_id="task-legacy", execution_id="exec-warn", status="completed")
+    TaskResultHistoryDocument.get_motor_collection().update_one(
+        {"project_id": PROJECT_ID, "task_id": "task-legacy"}, {"$unset": {"warnings": ""}}
+    )
+
+    detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-warn")
+
+    assert detail is not None
+    tasks = {task.task_id: task for task in detail.task}
+    assert tasks["task-legacy"].warnings == []
+    assert [w.model_dump() for w in tasks["task-flagged"].warnings] == [
+        {"code": "low_quality_level", "message": "Peak SNR is weak"}
+    ]
+    payload = detail.model_dump(mode="json")
+    flagged_payload = next(t for t in payload["task"] if t["task_id"] == "task-flagged")
+    assert flagged_payload["warnings"] == [
+        {"code": "low_quality_level", "message": "Peak SNR is weak"}
+    ]

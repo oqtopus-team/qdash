@@ -25,6 +25,7 @@ import type { TaskChatContext } from "@/types/agentChat";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { DockedChatPanel } from "@/components/features/chat/DockedChatPanel";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import {
   ExecutionTasksColumn,
   TaskDetailsHeader,
@@ -232,7 +233,7 @@ export function TargetTaskHistoryModal({
               >
                 <div className="flex justify-between items-start">
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium text-sm">
+                    <div className="flex items-center gap-1.5 font-medium text-sm">
                       {item.task.status === "completed" ? (
                         <span className={isSelected ? "" : "text-success"}>Completed</span>
                       ) : item.task.status === "failed" ? (
@@ -240,6 +241,7 @@ export function TargetTaskHistoryModal({
                       ) : (
                         <span className={isSelected ? "" : "text-warning"}>{item.task.status}</span>
                       )}
+                      <TaskWarningsBadge warnings={item.task.warnings} />
                     </div>
                     <div className="text-xs opacity-70 mt-1">
                       {item.task.end_at ? formatDateTimeCompact(item.task.end_at) : "N/A"}
@@ -406,6 +408,8 @@ export function TargetTaskHistoryModal({
           </div>
         </div>
       )}
+
+      <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
 
       {selectedTask?.task_id && (
         <TaskResultMemo taskId={selectedTask.task_id} chipId={chipId} hideWhenEmpty />

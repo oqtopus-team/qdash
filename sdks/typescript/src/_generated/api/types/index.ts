@@ -514,6 +514,7 @@ export * from "./TaskResultResponseOutputParametersValueCalibratedAt.js";
 export * from "./TaskResultResponseOutputParametersValueCalibratedAtDatabaseUpdatesItem.js";
 export * from "./TaskResultResponseOutputParametersValueCalibratedAtSource.js";
 export * from "./TaskSettings.js";
+export * from "./TaskWarning.js";
 export * from "./TemplatePreviewPanel.js";
 export * from "./TemplatePreviewPanelType.js";
 export * from "./TemplateScriptToCreate.js";

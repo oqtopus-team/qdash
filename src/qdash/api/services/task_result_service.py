@@ -85,6 +85,7 @@ def _document_to_task_result(doc: TaskResultHistoryDocument) -> TaskResult:
         elapsed_time=parse_elapsed_time(doc.elapsed_time),
         task_type=doc.task_type,
         invocation=doc.invocation,
+        warnings=list(doc.warnings),
     )
 
 
@@ -194,6 +195,7 @@ class TaskResultService:
             has_stack_trace=bool(doc.stack_trace),
             source_task_id=doc.source_task_id,
             invocation=doc.invocation,
+            warnings=list(doc.warnings),
             start_at=doc.start_at,
             end_at=doc.end_at,
             elapsed_time=parse_elapsed_time(doc.elapsed_time),

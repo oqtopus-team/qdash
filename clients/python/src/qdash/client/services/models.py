@@ -4470,38 +4470,6 @@ class OutputParameters1(BaseModel):
     database_updates: Annotated[list[DatabaseUpdate] | None, Field(title="Database Updates")] = None
 
 
-class MuxTask(BaseModel):
-    """
-    Task information for mux display.
-    """
-
-    task_id: Annotated[str | None, Field(title="Task Id")] = None
-    qid: Annotated[str | None, Field(title="Qid")] = None
-    name: Annotated[str, Field(title="Name")] = ""
-    upstream_id: Annotated[str | None, Field(title="Upstream Id")] = None
-    status: Annotated[str, Field(title="Status")] = "pending"
-    message: Annotated[str | None, Field(title="Message")] = None
-    input_parameters: Annotated[
-        dict[str, InputParameters1 | str | float | bool | list[Any] | None] | None,
-        Field(title="Input Parameters"),
-    ] = None
-    output_parameters: Annotated[
-        dict[str, OutputParameters1 | str | float | bool | list[Any] | None] | None,
-        Field(title="Output Parameters"),
-    ] = None
-    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
-        None
-    )
-    note: Annotated[dict[str, Any] | None, Field(title="Note")] = None
-    figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
-    json_figure_path: Annotated[list[str] | None, Field(title="Json Figure Path")] = None
-    raw_data_path: Annotated[list[str] | None, Field(title="Raw Data Path")] = None
-    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
-    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
-    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
-    task_type: Annotated[str | None, Field(title="Task Type")] = None
-
-
 class NextActionResponse(BaseModel):
     """
     One autonomous-plan step, keyed by the evaluation status that triggers it.
@@ -6578,45 +6546,6 @@ class OutputParameters3(BaseModel):
     database_updates: Annotated[list[DatabaseUpdate] | None, Field(title="Database Updates")] = None
 
 
-class TaskResult(BaseModel):
-    """
-    TaskResult is a Pydantic model that represents a task result.
-    """
-
-    task_id: Annotated[str | None, Field(title="Task Id")] = None
-    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
-    qid: Annotated[str | None, Field(title="Qid")] = None
-    name: Annotated[str, Field(title="Name")] = ""
-    upstream_id: Annotated[str | None, Field(title="Upstream Id")] = None
-    status: Annotated[str, Field(title="Status")] = "pending"
-    message: Annotated[str | None, Field(title="Message")] = None
-    input_parameters: Annotated[
-        dict[str, InputParameters3 | str | float | bool | list[Any] | None] | None,
-        Field(title="Input Parameters"),
-    ] = None
-    output_parameters: Annotated[
-        dict[str, OutputParameters3 | str | float | bool | list[Any] | None] | None,
-        Field(title="Output Parameters"),
-    ] = None
-    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
-        None
-    )
-    run_parameters: Annotated[dict[str, Any] | None, Field(title="Run Parameters")] = None
-    note: Annotated[dict[str, Any] | None, Field(title="Note")] = None
-    figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
-    json_figure_path: Annotated[list[str] | None, Field(title="Json Figure Path")] = None
-    raw_data_path: Annotated[list[str] | None, Field(title="Raw Data Path")] = None
-    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
-    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
-    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
-    task_type: Annotated[str | None, Field(title="Task Type")] = None
-    invocation: TaskInvocation | None = None
-    """
-    Planned step and call this result executed; null for older results.
-    """
-    default_view: Annotated[bool, Field(title="Default View")] = True
-
-
 class TaskResultExcludeRequest(BaseModel):
     """
     Request body for toggling exclusion on a task result.
@@ -6637,43 +6566,6 @@ class TaskResultExcludeResponse(BaseModel):
     excluded_by_user_id: Annotated[str | None, Field(title="Excluded By User Id")] = None
     excluded_by: Annotated[str | None, Field(title="Excluded By")]
     excluded_at: Annotated[AwareDatetime | None, Field(title="Excluded At")]
-
-
-class TaskResultListItem(BaseModel):
-    """
-    Compact task result row for investigation lists.
-    """
-
-    task_id: Annotated[str, Field(title="Task Id")]
-    task_name: Annotated[str, Field(title="Task Name")]
-    qid: Annotated[str, Field(title="Qid")]
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    status: Annotated[str, Field(title="Status")]
-    execution_id: Annotated[str, Field(title="Execution Id")]
-    user_id: Annotated[str | None, Field(title="User Id")] = None
-    username: Annotated[str, Field(title="Username")] = ""
-    message: Annotated[str, Field(title="Message")] = ""
-    has_stack_trace: Annotated[bool, Field(title="Has Stack Trace")] = False
-    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
-    invocation: TaskInvocation | None = None
-    """
-    Planned step and call this result executed; null for older results.
-    """
-    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
-    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
-    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
-
-
-class TaskResultListResponse(BaseModel):
-    """
-    Paginated task result list response.
-    """
-
-    items: Annotated[list[TaskResultListItem], Field(title="Items")]
-    total: Annotated[int, Field(title="Total")]
-    skip: Annotated[int, Field(title="Skip")]
-    limit: Annotated[int, Field(title="Limit")]
-    status_counts: Annotated[dict[str, int], Field(title="Status Counts")]
 
 
 class Source11Enum(StrEnum):
@@ -6741,70 +6633,26 @@ class OutputParameters4(BaseModel):
     database_updates: Annotated[list[DatabaseUpdate] | None, Field(title="Database Updates")] = None
 
 
-class TaskResultResponse(BaseModel):
+class TaskWarning(BaseModel):
     """
-    Response model for task result by task_id.
+    A borderline quality signal a task reports on a result it still accepts.
 
-    Attributes
-    ----------
-        task_id (str): The task ID.
-        task_name (str): The name of the task.
-        qid (str): The qubit or coupling ID.
-        status (str): The task status.
-        execution_id (str): The execution ID.
-        user_id (str | None): Internal ID of the user who executed the task.
-        username (str): Username snapshot of the user who executed the task.
-        figure_path (list[str]): List of figure paths.
-        json_figure_path (list[str]): List of JSON figure paths.
-        raw_data_path (list[str]): List of raw data artifact paths.
-        input_parameters (dict): Input parameters.
-        output_parameters (dict): Output parameters.
-        start_at (datetime | None): Start time.
-        end_at (datetime | None): End time.
-        elapsed_time (timedelta | None): Elapsed time.
-        source_task_id (str | None): Parent task ID this was re-executed from.
-        re_executions (list[ReExecutionEntry]): Child task results from re-executions.
+    A task rejects a result with a validation error, which fails it. A warning leaves the
+    task completed and records why its result deserves a closer look, for example a weak
+    peak or a fit pinned at the edge of its search range.
     """
 
-    task_id: Annotated[str, Field(title="Task Id")]
-    task_name: Annotated[str, Field(title="Task Name")]
-    qid: Annotated[str, Field(title="Qid")]
-    chip_id: Annotated[str, Field(title="Chip Id")] = ""
-    status: Annotated[str, Field(title="Status")]
-    execution_id: Annotated[str, Field(title="Execution Id")]
-    flow_name: Annotated[str, Field(title="Flow Name")] = ""
-    user_id: Annotated[str | None, Field(title="User Id")] = None
-    username: Annotated[str, Field(title="Username")] = ""
-    figure_path: Annotated[list[str], Field(title="Figure Path")]
-    json_figure_path: Annotated[list[str], Field(title="Json Figure Path")]
-    raw_data_path: Annotated[list[str], Field(title="Raw Data Path")]
-    input_parameters: Annotated[
-        dict[str, InputParameters4 | str | float | bool | list[Any] | None],
-        Field(title="Input Parameters"),
-    ]
-    output_parameters: Annotated[
-        dict[str, OutputParameters4 | str | float | bool | list[Any] | None],
-        Field(title="Output Parameters"),
-    ]
-    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
-        None
+    model_config = ConfigDict(
+        extra="forbid",
     )
-    run_parameters: Annotated[dict[str, Any], Field(title="Run Parameters")] = {}
-    invocation: TaskInvocation | None = None
+    code: Annotated[str, Field(min_length=1, title="Code")]
     """
-    Planned step and call this result executed; null for older results.
+    Short snake_case identifier the task owns, e.g. low_quality_level
     """
-    note: Annotated[dict[str, Any], Field(title="Note")] = {}
-    tags: Annotated[list[str], Field(title="Tags")] = []
-    message: Annotated[str, Field(title="Message")] = ""
-    stack_trace: Annotated[str, Field(title="Stack Trace")] = ""
-    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
-    re_executions: Annotated[
-        list[ReExecutionEntry], Field(title="Re Executions", validate_default=True)
-    ] = []
-    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
-    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
-    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+    message: Annotated[str, Field(min_length=1, title="Message")]
+    """
+    Concise human-readable explanation
+    """
 
 
 class TemplatePreviewPanel(BaseModel):
@@ -9723,15 +9571,6 @@ class KnowledgeExampleResponse(BaseModel):
     """
 
 
-class LatestTaskResultResponse(BaseModel):
-    """
-    Response model for fetching the latest tasks grouped by qid/coupling_id.
-    """
-
-    task_name: Annotated[str, Field(title="Task Name")]
-    result: Annotated[dict[str, TaskResult], Field(title="Result")]
-
-
 class LineageNodeResponse(BaseModel):
     """
     Response model for a node in the lineage graph.
@@ -10283,17 +10122,40 @@ class MetricScriptValidateResponse(BaseModel):
     diagnostics: Annotated[list[ScriptDiagnostic], Field(title="Diagnostics")]
 
 
-class MuxDetailResponse(BaseModel):
+class MuxTask(BaseModel):
     """
-    MuxDetailResponse is a Pydantic model that represents the response for fetching the multiplexer details.
+    Task information for mux display.
     """
 
-    mux_id: Annotated[int, Field(title="Mux Id")]
-    qids: Annotated[list[str] | None, Field(title="Qids")] = None
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    name: Annotated[str, Field(title="Name")] = ""
+    upstream_id: Annotated[str | None, Field(title="Upstream Id")] = None
+    status: Annotated[str, Field(title="Status")] = "pending"
+    message: Annotated[str | None, Field(title="Message")] = None
+    input_parameters: Annotated[
+        dict[str, InputParameters1 | str | float | bool | list[Any] | None] | None,
+        Field(title="Input Parameters"),
+    ] = None
+    output_parameters: Annotated[
+        dict[str, OutputParameters1 | str | float | bool | list[Any] | None] | None,
+        Field(title="Output Parameters"),
+    ] = None
+    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
+        None
+    )
+    note: Annotated[dict[str, Any] | None, Field(title="Note")] = None
+    figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
+    json_figure_path: Annotated[list[str] | None, Field(title="Json Figure Path")] = None
+    raw_data_path: Annotated[list[str] | None, Field(title="Raw Data Path")] = None
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+    task_type: Annotated[str | None, Field(title="Task Type")] = None
+    warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
     """
-    Member qubit IDs in local slot order, from the chip topology
+    Borderline quality warnings the task reported; empty for clean or older results.
     """
-    detail: Annotated[dict[str, dict[str, MuxTask]], Field(title="Detail")]
 
 
 class ParameterHistoryResponse(BaseModel):
@@ -10773,16 +10635,11 @@ class Task(BaseModel):
     """
     Planned step and call this result executed; null for older results.
     """
+    warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
     default_view: Annotated[bool, Field(title="Default View")] = True
-
-
-class TaskHistoryResponse(BaseModel):
-    """
-    Response model for fetching task history.
-    """
-
-    name: Annotated[str, Field(title="Name")]
-    data: Annotated[dict[str, TaskResult], Field(title="Data")]
 
 
 class TaskKnowledgeResponse(BaseModel):
@@ -10816,6 +10673,160 @@ class TaskKnowledgeResponse(BaseModel):
     """
     The background and question-template parts for the evaluation model
     """
+
+
+class TaskResult(BaseModel):
+    """
+    TaskResult is a Pydantic model that represents a task result.
+    """
+
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    name: Annotated[str, Field(title="Name")] = ""
+    upstream_id: Annotated[str | None, Field(title="Upstream Id")] = None
+    status: Annotated[str, Field(title="Status")] = "pending"
+    message: Annotated[str | None, Field(title="Message")] = None
+    input_parameters: Annotated[
+        dict[str, InputParameters3 | str | float | bool | list[Any] | None] | None,
+        Field(title="Input Parameters"),
+    ] = None
+    output_parameters: Annotated[
+        dict[str, OutputParameters3 | str | float | bool | list[Any] | None] | None,
+        Field(title="Output Parameters"),
+    ] = None
+    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
+        None
+    )
+    run_parameters: Annotated[dict[str, Any] | None, Field(title="Run Parameters")] = None
+    note: Annotated[dict[str, Any] | None, Field(title="Note")] = None
+    figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
+    json_figure_path: Annotated[list[str] | None, Field(title="Json Figure Path")] = None
+    raw_data_path: Annotated[list[str] | None, Field(title="Raw Data Path")] = None
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+    task_type: Annotated[str | None, Field(title="Task Type")] = None
+    invocation: TaskInvocation | None = None
+    """
+    Planned step and call this result executed; null for older results.
+    """
+    warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
+    default_view: Annotated[bool, Field(title="Default View")] = True
+
+
+class TaskResultListItem(BaseModel):
+    """
+    Compact task result row for investigation lists.
+    """
+
+    task_id: Annotated[str, Field(title="Task Id")]
+    task_name: Annotated[str, Field(title="Task Name")]
+    qid: Annotated[str, Field(title="Qid")]
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    status: Annotated[str, Field(title="Status")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    user_id: Annotated[str | None, Field(title="User Id")] = None
+    username: Annotated[str, Field(title="Username")] = ""
+    message: Annotated[str, Field(title="Message")] = ""
+    has_stack_trace: Annotated[bool, Field(title="Has Stack Trace")] = False
+    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
+    invocation: TaskInvocation | None = None
+    """
+    Planned step and call this result executed; null for older results.
+    """
+    warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class TaskResultListResponse(BaseModel):
+    """
+    Paginated task result list response.
+    """
+
+    items: Annotated[list[TaskResultListItem], Field(title="Items")]
+    total: Annotated[int, Field(title="Total")]
+    skip: Annotated[int, Field(title="Skip")]
+    limit: Annotated[int, Field(title="Limit")]
+    status_counts: Annotated[dict[str, int], Field(title="Status Counts")]
+
+
+class TaskResultResponse(BaseModel):
+    """
+    Response model for task result by task_id.
+
+    Attributes
+    ----------
+        task_id (str): The task ID.
+        task_name (str): The name of the task.
+        qid (str): The qubit or coupling ID.
+        status (str): The task status.
+        execution_id (str): The execution ID.
+        user_id (str | None): Internal ID of the user who executed the task.
+        username (str): Username snapshot of the user who executed the task.
+        figure_path (list[str]): List of figure paths.
+        json_figure_path (list[str]): List of JSON figure paths.
+        raw_data_path (list[str]): List of raw data artifact paths.
+        input_parameters (dict): Input parameters.
+        output_parameters (dict): Output parameters.
+        start_at (datetime | None): Start time.
+        end_at (datetime | None): End time.
+        elapsed_time (timedelta | None): Elapsed time.
+        source_task_id (str | None): Parent task ID this was re-executed from.
+        re_executions (list[ReExecutionEntry]): Child task results from re-executions.
+    """
+
+    task_id: Annotated[str, Field(title="Task Id")]
+    task_name: Annotated[str, Field(title="Task Name")]
+    qid: Annotated[str, Field(title="Qid")]
+    chip_id: Annotated[str, Field(title="Chip Id")] = ""
+    status: Annotated[str, Field(title="Status")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    flow_name: Annotated[str, Field(title="Flow Name")] = ""
+    user_id: Annotated[str | None, Field(title="User Id")] = None
+    username: Annotated[str, Field(title="Username")] = ""
+    figure_path: Annotated[list[str], Field(title="Figure Path")]
+    json_figure_path: Annotated[list[str], Field(title="Json Figure Path")]
+    raw_data_path: Annotated[list[str], Field(title="Raw Data Path")]
+    input_parameters: Annotated[
+        dict[str, InputParameters4 | str | float | bool | list[Any] | None],
+        Field(title="Input Parameters"),
+    ]
+    output_parameters: Annotated[
+        dict[str, OutputParameters4 | str | float | bool | list[Any] | None],
+        Field(title="Output Parameters"),
+    ]
+    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
+        None
+    )
+    run_parameters: Annotated[dict[str, Any], Field(title="Run Parameters")] = {}
+    invocation: TaskInvocation | None = None
+    """
+    Planned step and call this result executed; null for older results.
+    """
+    note: Annotated[dict[str, Any], Field(title="Note")] = {}
+    tags: Annotated[list[str], Field(title="Tags")] = []
+    message: Annotated[str, Field(title="Message")] = ""
+    stack_trace: Annotated[str, Field(title="Stack Trace")] = ""
+    warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
+    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
+    re_executions: Annotated[
+        list[ReExecutionEntry], Field(title="Re Executions", validate_default=True)
+    ] = []
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
 
 
 class UISettings(BaseModel):
@@ -11410,6 +11421,15 @@ class ImpactResponse(BaseModel):
     max_depth: Annotated[int, Field(title="Max Depth")]
 
 
+class LatestTaskResultResponse(BaseModel):
+    """
+    Response model for fetching the latest tasks grouped by qid/coupling_id.
+    """
+
+    task_name: Annotated[str, Field(title="Task Name")]
+    result: Annotated[dict[str, TaskResult], Field(title="Result")]
+
+
 class ListAgentInterventionsResponse(BaseModel):
     """
     Interventions of one session, newest first.
@@ -11476,14 +11496,6 @@ class ListMetricScriptsResponse(BaseModel):
     total: Annotated[int, Field(title="Total")]
 
 
-class ListMuxResponse(BaseModel):
-    """
-    ListMuxResponse is a Pydantic model that represents the response for fetching the multiplexers.
-    """
-
-    muxes: Annotated[dict[str, MuxDetailResponse], Field(title="Muxes")]
-
-
 class MetricScriptResponse(BaseModel):
     """
     A script with its source, last-good source and revision list.
@@ -11511,6 +11523,19 @@ class MetricScriptResponse(BaseModel):
     active_source: Annotated[str | None, Field(title="Active Source")]
     diagnostics: Annotated[list[ScriptDiagnostic], Field(title="Diagnostics")]
     revisions: Annotated[list[MetricScriptRevision], Field(title="Revisions")]
+
+
+class MuxDetailResponse(BaseModel):
+    """
+    MuxDetailResponse is a Pydantic model that represents the response for fetching the multiplexer details.
+    """
+
+    mux_id: Annotated[int, Field(title="Mux Id")]
+    qids: Annotated[list[str] | None, Field(title="Qids")] = None
+    """
+    Member qubit IDs in local slot order, from the chip topology
+    """
+    detail: Annotated[dict[str, dict[str, MuxTask]], Field(title="Detail")]
 
 
 class PipelineCatalogResponse(BaseModel):
@@ -11601,6 +11626,15 @@ class ResolvedPipelineStep(BaseModel):
     """
     For filters: the step and call they read, or null for the default.
     """
+
+
+class TaskHistoryResponse(BaseModel):
+    """
+    Response model for fetching task history.
+    """
+
+    name: Annotated[str, Field(title="Name")]
+    data: Annotated[dict[str, TaskResult], Field(title="Data")]
 
 
 class ValidatePipelineResponse(BaseModel):
@@ -12037,6 +12071,14 @@ class ExecutionResponseDetail(BaseModel):
     """
     How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
     """
+
+
+class ListMuxResponse(BaseModel):
+    """
+    ListMuxResponse is a Pydantic model that represents the response for fetching the multiplexers.
+    """
+
+    muxes: Annotated[dict[str, MuxDetailResponse], Field(title="Muxes")]
 
 
 class PipelinePlanResponse(BaseModel):
