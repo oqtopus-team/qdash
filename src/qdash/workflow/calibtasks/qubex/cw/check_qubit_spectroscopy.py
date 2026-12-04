@@ -31,6 +31,7 @@ from qdash.workflow.calibtasks.base import (
 from qdash.workflow.calibtasks.quality_warnings import frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.parameter_overrides import isolated_quel3_sweep_target
 from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
 
@@ -401,10 +402,13 @@ class CheckQubitSpectroscopy(QubexTask):
         if readout_freq_param is None or readout_freq_param.value is None:
             raise ValueError("readout_frequency input parameter is required")
 
-        with self._modified_qubit_readout_frequencies(
-            exp,
-            qubit_label=label,
-            frequency_overrides={"R" + label: float(readout_freq_param.value)},
+        with (
+            isolated_quel3_sweep_target(exp, label),
+            self._modified_qubit_readout_frequencies(
+                exp,
+                qubit_label=label,
+                frequency_overrides={"R" + label: float(readout_freq_param.value)},
+            ),
         ):
             result = exp.qubit_spectroscopy(
                 label,
@@ -433,15 +437,16 @@ class CheckQubitSpectroscopy(QubexTask):
         readout_amplitude = self._get_readout_amplitude_value()
         results = {}
         for qid, label in zip(qids, labels, strict=True):
-            result = exp.qubit_spectroscopy(
-                label,
-                simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
-                frequency_range=self._frequency_range_for(qid),
-                power_range=self.run_parameters["power_range"].get_value(),
-                readout_amplitude=readout_amplitude,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-            )
+            with isolated_quel3_sweep_target(exp, label):
+                result = exp.qubit_spectroscopy(
+                    label,
+                    simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
+                    frequency_range=self._frequency_range_for(qid),
+                    power_range=self.run_parameters["power_range"].get_value(),
+                    readout_amplitude=readout_amplitude,
+                    n_shots=self.run_parameters["shots"].get_value(),
+                    shot_interval=self.run_parameters["interval"].get_value(),
+                )
             results[label] = result
         self.save_calibration(backend)
         return RunResult(raw_result=results)

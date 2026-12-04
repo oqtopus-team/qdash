@@ -37,6 +37,7 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.parameter_overrides import isolated_quel3_sweep_target
 from qdash.workflow.engine.progress import ProgressPlan
 from qdash.workflow.logging_config import run_logger
 
@@ -687,21 +688,22 @@ class CheckResonatorQubitMapping(QubexTask):
             label = labels[member]
             for power_grid in traces_by_power:
                 power_grid.append([])
-            for candidate in candidates:
-                result = self._measure_pair(exp, label, candidate, frequency_range, powers)
-                spectroscopy[f"{label}@C{candidate.candidate_index}"] = result
-                pair_frequencies, phases = self._extract_traces(result, powers.size)
-                if frequencies is None:
-                    frequencies = pair_frequencies
-                elif pair_frequencies.shape != frequencies.shape or not np.allclose(
-                    pair_frequencies, frequencies
-                ):
-                    raise ValueError(
-                        f"{label}@C{candidate.candidate_index} swept different frequencies "
-                        "from the first pair"
-                    )
-                for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
-                    power_grid[-1].append(power_phases)
+            with isolated_quel3_sweep_target(exp, label):
+                for candidate in candidates:
+                    result = self._measure_pair(exp, label, candidate, frequency_range, powers)
+                    spectroscopy[f"{label}@C{candidate.candidate_index}"] = result
+                    pair_frequencies, phases = self._extract_traces(result, powers.size)
+                    if frequencies is None:
+                        frequencies = pair_frequencies
+                    elif pair_frequencies.shape != frequencies.shape or not np.allclose(
+                        pair_frequencies, frequencies
+                    ):
+                        raise ValueError(
+                            f"{label}@C{candidate.candidate_index} swept different frequencies "
+                            "from the first pair"
+                        )
+                    for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
+                        power_grid[-1].append(power_phases)
         if frequencies is None:
             frequencies = np.array([])
 
