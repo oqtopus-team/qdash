@@ -27,13 +27,13 @@ bringup_module = importlib.import_module("qdash.workflow.templates.bringup")
 FakeCalibService = fake_session_class()
 
 
-def test_bringupv2_runs_mapping_between_resonator_and_qubit_spectroscopy(monkeypatch) -> None:
+def test_bringupv2_configures_muxes_then_maps_between_spectroscopies(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
 
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
 
-    assert [step.name for step in result["steps"]] == ["bringup"]
-    assert names(result["steps"][0].tasks) == [
+    assert [step.name for step in result["steps"]] == ["configure_all", "bringup"]
+    assert names(result["steps"][1].tasks) == [
         "CheckResonatorSpectroscopy",
         "CheckResonatorQubitMapping",
         "CheckQubitSpectroscopy",
@@ -52,7 +52,7 @@ def test_bringupv2_keeps_bringup_settings_and_adds_mapping_settings(monkeypatch)
         "readout_duration": 1024,
         "interval": 150 * 1024,
     }
-    assert effective_settings(result["steps"][0].tasks) == [
+    assert effective_settings(result["steps"][1].tasks) == [
         ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 0})),
         (
             "CheckResonatorQubitMapping",
@@ -93,7 +93,7 @@ def test_bringupv2_requires_explicit_mux_ids(monkeypatch) -> None:
 def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
-    calls = result["steps"][0].calls()
+    calls = result["steps"][1].calls()
     registry = BaseTask.registry["qubex"]
 
     assert set(names(calls)) <= set(get_tasks("qubex"))

@@ -1,6 +1,8 @@
 """Box setup for selected MUXes with capture delay correction.
 
-This template runs CorrectCaptureDelay once per MUX. The task centers the readout pulse in the
+This template runs ConfigureAll for the selected MUXes, then CorrectCaptureDelay once per
+MUX. ConfigureAll deploys the target instruments (on QuEL-3, the quelware readout and control
+instruments) that CorrectCaptureDelay drives. CorrectCaptureDelay centers the readout pulse in the
 capture window and writes capture_delay.yaml, plus capture_delay_word.yaml on
 QuEL-1. Its figures show the delay sweep before correction and the capture
 after it. QuEL-1 and QuEL-3 chips are supported.
@@ -19,7 +21,14 @@ Example:
 
 from typing import Any
 
-from qdash.calibration import BringUp, MuxTargets, OneQubitExecutionMode, TaskCall, sweep
+from qdash.calibration import (
+    BringUp,
+    ConfigureAll,
+    MuxTargets,
+    OneQubitExecutionMode,
+    TaskCall,
+    sweep,
+)
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -83,10 +92,11 @@ def box_setup(
         },
     )
     steps = [
+        ConfigureAll(),
         BringUp(
             execution_mode=execution_mode,
             tasks=[correct_capture_delay],
-        )
+        ),
     ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)

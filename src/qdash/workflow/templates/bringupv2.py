@@ -3,8 +3,9 @@
 Beta: do not use in production. Use the standard Bring-up template for
 production calibrations.
 
-This template runs the Bring-up tasks with CheckResonatorQubitMapping after
-resonator spectroscopy. Resonator spectroscopy assigns resonators to qubits from
+This template runs ConfigureAll for the selected MUXes, then the Bring-up tasks
+with CheckResonatorQubitMapping after resonator spectroscopy. ConfigureAll
+deploys the target instruments the bring-up tasks drive. Resonator spectroscopy assigns resonators to qubits from
 an assumed frequency order; the mapping task then drives every qubit of the MUX
 at a few drive powers while reading out at every resonator candidate, one pair
 at a time, and writes only the readout settings it verifies, together with the
@@ -23,6 +24,7 @@ from typing import Any
 
 from qdash.calibration import (
     BringUp,
+    ConfigureAll,
     MuxTargets,
     OneQubitExecutionMode,
     TaskCall,
@@ -123,8 +125,9 @@ def bringupv2(
     Beta: do not use in production. Use the standard Bring-up template for
     production calibrations.
 
-    This flow runs MUX-level tasks (CheckResonatorSpectroscopy and
-    CheckResonatorQubitMapping) that characterize the entire MUX unit, then the
+    This flow first runs ConfigureAll for the selected MUXes, then MUX-level tasks
+    (CheckResonatorSpectroscopy and CheckResonatorQubitMapping) that characterize
+    the entire MUX unit, then the
     per-qubit spectroscopy and Chevron tasks. MUX-level tasks are executed only for
     the representative qubit (local slot 0) of each MUX.
 
@@ -164,10 +167,11 @@ def bringupv2(
         "interval": 150 * 1024,
     }
     steps = [
+        ConfigureAll(),
         BringUp(
             execution_mode=execution_mode,
             tasks=BRINGUPV2_TASKS,
-        )
+        ),
     ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)
