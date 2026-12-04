@@ -132,6 +132,7 @@ def test_the_sdk_json_and_the_worker_conversion_agree() -> None:
 TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "box_setup": ("box_setup", {"mux_ids": [0]}),
     "bringup": ("bringup", {"mux_ids": [0]}),
+    "bringupv2": ("bringupv2", {"mux_ids": [0]}),
     "characterization": ("characterization", {"mux_ids": [0]}),
     "check_waveform": ("check_waveform", {"mux_ids": [0]}),
     "coarse_one": ("coarse_one", {"mux_ids": [0]}),

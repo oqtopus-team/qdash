@@ -40,14 +40,14 @@ figures, and failure modes with `qdash_get_task_knowledge`.
 
 Available procedures and their ordering conditions:
 
-1. `box_setup` runs `CorrectCaptureDelay` once per MUX. It uses a fixed readout tone, so it
-   needs no readout calibration, and it writes the capture delay files that later sessions
-   reload. QuEL-1 and QuEL-3 are supported. Run it first when the capture delay is unknown or
-   the readout boxes changed.
-2. `bringup` runs `CheckResonatorSpectroscopy` once per MUX on the representative qubit,
-   then `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` for each
-   qubit. It does not reconfigure hardware between tasks; the next flow's `Configure` applies the
-   new values.
+1. `box_setup` runs `ConfigureAll` once for the selected MUXes, then `CorrectCaptureDelay` once
+   per MUX. It uses a fixed readout tone, so it needs no readout calibration, and it writes the
+   capture delay files that later sessions reload. QuEL-1 and QuEL-3 are supported. Run it first
+   when the capture delay is unknown or the readout boxes changed.
+2. `bringup` runs `ConfigureAll` once for the selected MUXes, then `CheckResonatorSpectroscopy`
+   once per MUX on the representative qubit, then `CheckQubitSpectroscopy`,
+   `CheckControlAmplitude`, and `CheckAdaptiveChevron` for each qubit. It does not reconfigure
+   hardware between measurement tasks; the next flow's `Configure` applies the new values.
 3. `check_waveform` runs `CheckWaveform` to inspect the captured readout waveform. Use it to
    confirm the capture window after `box_setup`, or when readout looks wrong.
 

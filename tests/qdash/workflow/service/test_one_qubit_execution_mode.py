@@ -15,6 +15,7 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service import strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
+    ConfigureAll,
     CustomOneQubit,
     OneQubitCheck,
     OneQubitFineTune,
@@ -141,6 +142,7 @@ TEMPLATES = {
     "fake_backend": ("fake_calibration", {"mux_ids": [0]}),
     "bringup": ("bringup", {"mux_ids": [0]}),
     "box_setup": ("box_setup", {"mux_ids": [0]}),
+    "bringupv2": ("bringupv2", {"mux_ids": [0]}),
 }
 
 
@@ -164,7 +166,9 @@ def _template(monkeypatch: pytest.MonkeyPatch, name: str) -> Any:
 
     def run(**kwargs: Any) -> str:
         steps = fn(username="alice", chip_id="64Q", **TEMPLATES[name][1], **kwargs)
-        return str(steps[0].execution_mode)
+        # ConfigureAll has no execution mode; the first measurement step carries it.
+        measured = next(step for step in steps if not isinstance(step, ConfigureAll))
+        return str(measured.execution_mode)
 
     return run
 
