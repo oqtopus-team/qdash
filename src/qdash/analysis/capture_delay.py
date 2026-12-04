@@ -33,6 +33,8 @@ QUEL3_RESOLUTION_NS = 0.8
 MARGIN_NS = 32.0
 # Observations whose pulse midpoints lie within this distance belong together.
 CLUSTER_TOLERANCE_NS = BLOCK_NS / 2
+# Shortest raw support of a leading transient lobe; glitches are briefer.
+LOBE_MIN_NS = 16.0
 
 
 def total_delay_ns(delay: int, capture_delay_word: int) -> float:
@@ -233,6 +235,65 @@ def _merge_transient_dips(
     return pulses
 
 
+def _leading_lobe(
+    smooth: np.ndarray,
+    envelope: np.ndarray,
+    runs: list[tuple[int, int]],
+    waveform: Waveform,
+    *,
+    low: float,
+    contrast: float,
+    noise: float,
+) -> tuple[int, int] | None:
+    """Return a sub-threshold transient lobe just ahead of the pulse, if any.
+
+    A readout tone near a resonator notch can ring up with a leading lobe that
+    peaks close to half the plateau, then interferes through a dip before the
+    plateau. Depending on noise and the capture delay, the smoothed lobe lands
+    just above or just below the 50% threshold, so the coarse run alternates
+    between the lobe onset and the dip recovery. Detecting the lobe by its
+    shape keeps the arrival on the lobe onset in every capture.
+
+    The lobe must rise well above the baseline, drop into a dip clearly deeper
+    than the noise (a monotonic slow ramp has no such drop), stay above a
+    quarter of the contrast in the raw envelope for at least ``LOBE_MIN_NS``
+    (rejecting short glitches), and sit within the transient-dip and span limits
+    used to merge runs. The returned run spans the lobe from its own half-height
+    onset until it falls halfway into the dip, so the step fit excludes the dip.
+    """
+    dt = waveform.sampling_period_ns
+    max_dip_ns, max_span_ns = _transient_limits(waveform)
+    begin = runs[0][0]
+    reach = int(max_dip_ns // dt)
+    lo = max(0, begin - 2 * reach)
+    if begin - lo < 3:
+        return None
+    region = smooth[lo:begin]
+    drawdown = np.maximum.accumulate(region) - region
+    dip = lo + int(np.argmax(drawdown))
+    peak = lo + int(np.argmax(smooth[lo:dip])) if dip > lo else dip
+    height = float(smooth[peak]) - low
+    depth = float(smooth[peak] - smooth[dip])
+    if height < 0.25 * contrast or depth < max(0.1 * contrast, 5.0 * noise):
+        return None
+
+    onset_level = low + height / 2
+    start = peak
+    while start > 0 and smooth[start - 1] > onset_level:
+        start -= 1
+    release_level = (float(smooth[peak]) + float(smooth[dip])) / 2
+    end = peak + 1
+    while end < dip and smooth[end] >= release_level:
+        end += 1
+    if (begin - end) * dt > max_dip_ns or (runs[-1][1] - start) * dt > max_span_ns:
+        return None
+    support = max(3, math.ceil(LOBE_MIN_NS / dt))
+    # Count up to the dip: a window opening on the lobe's decay still shows it.
+    if np.count_nonzero(envelope[start:dip] > low + 0.25 * contrast) < support:
+        return None
+    return start, end
+
+
 def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int) -> EdgeResult:
     """Separate the pulse plateau, then fit its rising and falling edges."""
     time, values = waveform.time_ns, waveform.iq
@@ -280,6 +341,9 @@ def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int
         return EdgeResult(waveform, reason=reason)
 
     runs = pulses[0]
+    lobe = _leading_lobe(smooth, envelope, runs, waveform, low=low, contrast=contrast, noise=noise)
+    if lobe is not None:
+        runs = [lobe, *runs]
     start, stop = runs[0][0], runs[-1][1]
     # A nearby resonator response overshoots each edge (up to ~3x the plateau);
     # clipping those spikes to the plateau keeps them from dominating the
@@ -333,7 +397,11 @@ def analyze_waveform(waveform: Waveform, *, snr_threshold: float, smoothing: int
         if ok and edge_snr >= snr_threshold and abs(edge - time[start]) <= tolerance:
             rise, snr = edge, edge_snr
     if falling:
-        begin = max(midpoint if rising else 0, runs[-1][0])
+        # A recovery from a lobe or dip inside the window would pin the fit at
+        # its step, so start past the midpoint. A pulse already on at the
+        # window start has no such step and keeps its whole tail in the fit.
+        recovery = rising or runs[-1][0] > 0
+        begin = max(midpoint, runs[-1][0]) if recovery else 0
         ok, edge, edge_snr = _fit_step(time[begin:], amplitude[begin:])
         if ok and edge_snr >= snr_threshold and abs(edge - time[stop]) <= tolerance:
             fall, snr = edge, edge_snr if snr is None else min(snr, edge_snr)
