@@ -965,6 +965,7 @@ class ExecutionService:
                     elapsed_time=elapsed,
                     task_type=doc.task_type,
                     invocation=doc.invocation,
+                    warnings=list(doc.warnings),
                 )
             )
 

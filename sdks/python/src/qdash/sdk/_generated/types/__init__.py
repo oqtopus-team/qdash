@@ -560,6 +560,7 @@ from .task_result_response_output_parameters_value_calibrated_at_source import (
     TaskResultResponseOutputParametersValueCalibratedAtSource,
 )
 from .task_settings import TaskSettings
+from .task_warning import TaskWarning
 from .template_preview_panel import TemplatePreviewPanel
 from .template_preview_panel_type import TemplatePreviewPanelType
 from .template_script_to_create import TemplateScriptToCreate
@@ -1115,6 +1116,7 @@ __all__ = [
     "TaskResultResponseOutputParametersValueCalibratedAtDatabaseUpdatesItem",
     "TaskResultResponseOutputParametersValueCalibratedAtSource",
     "TaskSettings",
+    "TaskWarning",
     "TemplatePreviewPanel",
     "TemplatePreviewPanelType",
     "TemplateScriptToCreate",

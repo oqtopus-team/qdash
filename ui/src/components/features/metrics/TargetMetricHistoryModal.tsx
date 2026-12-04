@@ -21,6 +21,7 @@ import { TaskResultExcludeButton } from "./TaskResultExcludeButton";
 import type { TaskChatContext } from "@/types/agentChat";
 import type { MetricHistoryItem } from "./MetricHistoryView";
 import { useChatDock } from "@/contexts/ChatDockContext";
+import { TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import {
   ExecutionTasksColumn,
   TaskDetailsHeader,
@@ -469,6 +470,8 @@ export function TargetMetricHistoryModal({
           </div>
         </div>
       )}
+
+      <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
 
       {/* Input/Output Parameters */}
       {selectedTask && (

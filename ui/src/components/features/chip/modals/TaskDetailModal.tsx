@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import {
   formatDate as formatDateUtil,
   formatTime as formatTimeUtil,
@@ -224,6 +225,7 @@ export function TaskDetailModal({
           </div>
           <div className="flex items-center gap-2 flex-shrink-0 ml-2">
             {getStatusBadge(task.status)}
+            <TaskWarningsBadge warnings={task.warnings} />
             {showDateNavigation && (
               <>
                 <button
@@ -312,6 +314,8 @@ export function TaskDetailModal({
 
           {viewMode === "static" && (
             <>
+              <TaskWarningsPanel warnings={task.warnings} className="mb-6" />
+
               {/* Figures */}
               {figures.length > 0 && (
                 <div className="mb-6">

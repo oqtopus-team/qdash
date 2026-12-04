@@ -206,6 +206,7 @@ class MongoTaskResultHistoryRepository:
                 "$set": {
                     "upstream_id": {"$ifNull": ["$upstream_id", ""]},
                     "message": {"$ifNull": ["$message", ""]},
+                    "warnings": {"$ifNull": ["$warnings", []]},
                 }
             },
         ]
