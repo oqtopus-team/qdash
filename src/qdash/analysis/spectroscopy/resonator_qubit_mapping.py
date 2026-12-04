@@ -426,6 +426,20 @@ def score_mapping_grid_multi_power(
     Raises:
         ValueError: If no power grid is given or the power grids differ in shape.
     """
+    per_power = _score_per_power(
+        frequencies, traces_by_power, noise_floor_sigma=noise_floor_sigma, despike=despike
+    )
+    return np.asarray(np.mean(per_power, axis=0), dtype=float)
+
+
+def _score_per_power(
+    frequencies: ArrayLike,
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]],
+    *,
+    noise_floor_sigma: float,
+    despike: bool,
+) -> list[np.ndarray]:
+    """Score each power grid with :func:`score_mapping_grid` after checking shapes."""
     if len(traces_by_power) == 0:
         raise ValueError("traces_by_power must contain at least one power grid")
     first = traces_by_power[0]
@@ -436,11 +450,10 @@ def score_mapping_grid_multi_power(
             raise ValueError(
                 f"every power grid in traces_by_power must have shape ({n_rows}, {n_cols})"
             )
-    per_power = [
+    return [
         score_mapping_grid(frequencies, grid, noise_floor_sigma=noise_floor_sigma, despike=despike)
         for grid in traces_by_power
     ]
-    return np.asarray(np.mean(per_power, axis=0), dtype=float)
 
 
 def _trace_noise_scales(
@@ -683,6 +696,127 @@ def solve_resonator_qubit_mapping(
         margin_ratio=global_margin,
         min_response_score=float(min_response_score),
         min_margin_ratio=float(min_margin_ratio),
+    )
+
+
+@dataclass(frozen=True)
+class MultiPowerMappingResult:
+    """Mapping chosen among the power-averaged and single-power score matrices.
+
+    Attributes:
+        mapping: Selected mapping; its ``score_matrix`` is the matrix it was solved on.
+        mean_mapping: Mapping solved on the scores averaged over powers.
+        selected_power: Drive power in dB of the selected single-power mapping, or
+            ``None`` when the power-averaged mapping was kept.
+        selected_power_index: Index into the input powers of the selected
+            single-power mapping, or ``None`` when the power-averaged mapping was kept.
+    """
+
+    mapping: ResonatorQubitMappingResult
+    mean_mapping: ResonatorQubitMappingResult
+    selected_power: float | None
+    selected_power_index: int | None
+
+    @property
+    def used_single_power(self) -> bool:
+        """Whether a single-power mapping replaced the power-averaged one."""
+        return self.selected_power_index is not None
+
+
+def solve_resonator_qubit_mapping_multi_power(
+    frequencies: ArrayLike,
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]],
+    qids: Sequence[str],
+    candidates: Sequence[ResonatorCandidate],
+    *,
+    powers: Sequence[float] | None = None,
+    noise_floor_sigma: float = DEFAULT_NOISE_FLOOR_SIGMA,
+    despike: bool = True,
+    min_response_score: float = DEFAULT_MIN_RESPONSE_SCORE,
+    min_margin_ratio: float = DEFAULT_MIN_MARGIN_RATIO,
+) -> MultiPowerMappingResult:
+    """Solve the mapping on power-averaged scores, falling back to a single power.
+
+    The power-averaged scores (as from :func:`score_mapping_grid_multi_power`)
+    dilute a glitch at one power, but a high drive power whose crosstalk saturates
+    every cell dominates the average and leaves the whole MUX ambiguous even when
+    a lower power alone separates the qubits. Each power's score matrix is
+    therefore also solved, and the mapping with the most ``"mapped"`` qubits wins.
+    On a tie the power-averaged mapping is kept when it reaches the best count;
+    otherwise the lowest power reaching it wins, as it carries the least crosstalk.
+    With one power the result equals :func:`solve_resonator_qubit_mapping`.
+
+    Args:
+        frequencies: Drive frequencies in GHz shared by every trace.
+        traces_by_power: Phase traces indexed ``[power][qubit_row][candidate_column]``;
+            ``None`` marks an unmeasured pair.
+        qids: Qubit IDs in row order.
+        candidates: Candidates in column order.
+        powers: Drive power in dB of each grid in ``traces_by_power``. Single
+            powers are tried from the lowest; without it, in input order.
+        noise_floor_sigma: Robust z-score treated as the noise floor.
+        despike: Whether to suppress isolated 1-point spikes before scoring.
+        min_response_score: Minimum score of a significant response.
+        min_margin_ratio: Minimum winning ratio for a mapped qubit, at least 1.
+
+    Returns:
+        The selected mapping together with the power-averaged one.
+
+    Raises:
+        ValueError: If no power grid is given, the grids differ in shape,
+            ``powers`` does not match the grids or is not finite, or the mapping
+            inputs are invalid.
+    """
+    if powers is not None and len(powers) != len(traces_by_power):
+        raise ValueError(
+            f"powers must have one entry per power grid, got {len(powers)} for "
+            f"{len(traces_by_power)} grids"
+        )
+    if powers is not None and not all(math.isfinite(float(power)) for power in powers):
+        raise ValueError(f"powers must be finite, got {list(powers)}")
+    per_power = _score_per_power(
+        frequencies, traces_by_power, noise_floor_sigma=noise_floor_sigma, despike=despike
+    )
+
+    def solve(scores: np.ndarray) -> ResonatorQubitMappingResult:
+        return solve_resonator_qubit_mapping(
+            scores,
+            qids,
+            candidates,
+            min_response_score=min_response_score,
+            min_margin_ratio=min_margin_ratio,
+        )
+
+    mean_mapping = solve(np.asarray(np.mean(per_power, axis=0), dtype=float))
+    if len(per_power) == 1:
+        return MultiPowerMappingResult(
+            mapping=mean_mapping,
+            mean_mapping=mean_mapping,
+            selected_power=None,
+            selected_power_index=None,
+        )
+
+    order = list(range(len(per_power)))
+    if powers is not None:
+        order.sort(key=lambda index: float(powers[index]))
+
+    best_mapping = mean_mapping
+    best_index: int | None = None
+    for index in order:
+        mapping = solve(per_power[index])
+        # Strictly more mapped qubits is required, so the mean and then the
+        # lowest power win ties.
+        if len(mapping.mapped_qids) > len(best_mapping.mapped_qids):
+            best_mapping = mapping
+            best_index = index
+
+    return MultiPowerMappingResult(
+        mapping=best_mapping,
+        mean_mapping=mean_mapping,
+        selected_power=(
+            float(powers[best_index]) if powers is not None and best_index is not None else None
+        ),
+        selected_power_index=best_index,
     )
 
 

@@ -509,6 +509,40 @@ def test_failed_window_omits_window_outputs_but_publishes_mapping(monkeypatch) -
     }
 
 
+class CrosstalkHighPowerExperiment(FakeExperiment):
+    """At 0 dB every qubit drives a broad response into every readout resonator."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        frequencies = result["frequency_range"]
+        own = TRUE_RESONATOR[target] == round(kwargs["readout_frequency"], 6)
+        rows = []
+        for power in result["power_range"]:
+            phases = self._rng.normal(0.0, 0.02, frequencies.size)
+            height = (2.0 if own else 1.8) if power >= 0.0 else (0.5 if own else 0.0)
+            phases += height / (1.0 + ((frequencies - F01[target]) / 0.15) ** 2)
+            rows.append(phases)
+        return {**result, "data": np.vstack(rows)}
+
+
+def test_low_power_mapping_replaces_mean_saturated_by_high_power_crosstalk(
+    monkeypatch, caplog
+) -> None:
+    exp = CrosstalkHighPowerExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    monkeypatch.setattr(check_resonator_qubit_mapping, "run_logger", lambda fallback: fallback)
+
+    with caplog.at_level("INFO", logger=check_resonator_qubit_mapping.logger.name):
+        run_result = task.run(backend, "0")
+
+    mapping = run_result.raw_result["mapping"]
+    assert mapping.mapped_qids == ("0", "1", "2", "3")
+    assert "using the -15 dB mapping (4 mapped)" in caplog.text
+    published = task.postprocess(backend, "exec-1", run_result, "0").output_parameters
+    assert published["resonator_frequency"].value == 10.20
+
+
 def test_extract_traces_reads_every_power_row() -> None:
     rows = np.array([[0.1, 0.2, 0.3], [1.1, 1.2, 1.3]])
     result = {"frequency_range": [4.0, 4.02, 4.04], "data": np.exp(1j * rows)}

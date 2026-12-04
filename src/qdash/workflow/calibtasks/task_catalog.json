@@ -6825,9 +6825,9 @@
       },
       {
         "class_name": "CheckResonatorQubitMapping",
-        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
+        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
         "documentation": {
-          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
+          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
@@ -6899,7 +6899,7 @@
             "value_type": "float"
           },
           "power_range": {
-            "description": "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures -15 and 0 dB; the mapping uses scores averaged over powers.",
+            "description": "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures -15 and 0 dB; the mapping uses scores averaged over powers unless a single power maps more qubits.",
             "unit": "dB",
             "value": [
               -15,

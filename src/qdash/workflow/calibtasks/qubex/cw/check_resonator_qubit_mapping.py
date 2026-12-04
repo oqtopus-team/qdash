@@ -21,8 +21,7 @@ from qdash.analysis.spectroscopy import (
     create_mapping_grid_figure,
     detect_telegraph_columns,
     estimate_qubit_frequency_window,
-    score_mapping_grid_multi_power,
-    solve_resonator_qubit_mapping,
+    solve_resonator_qubit_mapping_multi_power,
     withheld_mapped_qids,
 )
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
@@ -157,7 +156,10 @@ class CheckResonatorQubitMapping(QubexTask):
             "settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D "
             "qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit "
             "and candidate pair one at a time, and solves the one-to-one assignment with the "
-            "strongest responses averaged over powers. Each qubit whose mapping is "
+            "strongest responses averaged over powers. When a single power, tried from the "
+            "lowest, maps more qubits than the average (for example because crosstalk "
+            "saturates the highest power), that power's assignment is used. Each qubit whose "
+            "mapping is "
             "unambiguous gets its candidate's resonator_frequency (also published as "
             "readout_frequency), readout_amplitude and optimal_power, plus "
             "qubit_frequency_window_min and qubit_frequency_window_max when its response "
@@ -220,7 +222,8 @@ class CheckResonatorQubitMapping(QubexTask):
             description=(
                 "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every "
                 "power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures "
-                "-15 and 0 dB; the mapping uses scores averaged over powers."
+                "-15 and 0 dB; the mapping uses scores averaged over powers unless a single "
+                "power maps more qubits."
             ),
         ),
         "drive_power": RunParameterSpec(
@@ -702,15 +705,22 @@ class CheckResonatorQubitMapping(QubexTask):
         if frequencies is None:
             frequencies = np.array([])
 
-        scores = score_mapping_grid_multi_power(frequencies, traces_by_power)
-
-        mapping = solve_resonator_qubit_mapping(
-            scores,
+        selection = solve_resonator_qubit_mapping_multi_power(
+            frequencies,
+            traces_by_power,
             measured_qids,
             candidates,
+            powers=powers.tolist(),
             min_response_score=min_response_score,
             min_margin_ratio=min_margin_ratio,
         )
+        mapping = selection.mapping
+        if selection.selected_power is not None:
+            run_logger(logger).info(
+                f"[{self.name}] using the {selection.selected_power:g} dB mapping "
+                f"({len(mapping.mapped_qids)} mapped) instead of the power-averaged mapping "
+                f"({len(selection.mean_mapping.mapped_qids)} mapped)"
+            )
         # Unpublished qubits keep their stored resonator, so a mapped qubit must not
         # publish a resonator that one of them still holds.
         retained: dict[str, float | None] = {}
