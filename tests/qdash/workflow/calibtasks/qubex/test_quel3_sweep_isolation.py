@@ -15,7 +15,7 @@ from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQub
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_spectroscopy import (
     CheckResonatorSpectroscopy,
 )
-from qdash.workflow.calibtasks.qubex.parameter_overrides import isolated_quel3_sweep_target
+from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
 
 from .test_check_resonator_qubit_mapping import FakeExperiment as MappingFakeExperiment
 from .test_check_resonator_qubit_mapping import _make_task as make_mapping_task
@@ -77,7 +77,7 @@ def test_isolates_target_during_body_and_restores_whole_port() -> None:
     controller = FakeController()
     deployed_during_body: list[tuple[tuple[str, ...], bool]] = []
 
-    with isolated_quel3_sweep_target(_quel3_exp(controller), "Q00"):
+    with quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"):
         deployed_during_body.extend(controller.deployments)
 
     assert deployed_during_body == [(("Q00",), False)]
@@ -92,7 +92,7 @@ def test_body_exception_restores_port_and_propagates() -> None:
 
     with (
         pytest.raises(ValueError, match="sweep failed"),
-        isolated_quel3_sweep_target(_quel3_exp(controller), "RQ00"),
+        quel3_sweep_port_workaround(_quel3_exp(controller), "RQ00"),
     ):
         raise ValueError("sweep failed")
 
@@ -105,7 +105,7 @@ def test_restore_failure_after_body_exception_is_logged_not_raised(caplog) -> No
     with (
         caplog.at_level(logging.ERROR),
         pytest.raises(ValueError, match="sweep failed"),
-        isolated_quel3_sweep_target(_quel3_exp(controller), "Q00"),
+        quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"),
     ):
         raise ValueError("sweep failed")
 
@@ -118,7 +118,7 @@ def test_restore_failure_after_successful_body_is_raised() -> None:
 
     with (
         pytest.raises(RuntimeError, match="restore failed"),
-        isolated_quel3_sweep_target(_quel3_exp(controller), "Q00"),
+        quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"),
     ):
         pass
 
@@ -128,7 +128,7 @@ def test_failed_isolation_still_attempts_restore() -> None:
 
     with (
         pytest.raises(RuntimeError, match="restore failed"),
-        isolated_quel3_sweep_target(_quel3_exp(controller), "Q00"),
+        quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"),
     ):
         pytest.fail("body must not run when isolation fails")
 
@@ -145,7 +145,7 @@ def test_no_deployment_when_isolation_is_unnecessary(backend_kind: str, target: 
     exp = SimpleNamespace(system_manager=_system_manager(controller, backend_kind))
     ran = False
 
-    with isolated_quel3_sweep_target(exp, target):
+    with quel3_sweep_port_workaround(exp, target):
         ran = True
 
     assert ran
@@ -155,7 +155,7 @@ def test_no_deployment_when_isolation_is_unnecessary(backend_kind: str, target: 
 def test_dummy_experiment_without_system_manager_is_noop() -> None:
     ran = False
 
-    with isolated_quel3_sweep_target(SimpleNamespace(), "Q00"):
+    with quel3_sweep_port_workaround(SimpleNamespace(), "Q00"):
         ran = True
 
     assert ran

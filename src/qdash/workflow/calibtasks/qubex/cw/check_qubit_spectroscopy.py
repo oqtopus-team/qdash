@@ -31,7 +31,7 @@ from qdash.workflow.calibtasks.base import (
 from qdash.workflow.calibtasks.quality_warnings import frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.parameter_overrides import isolated_quel3_sweep_target
+from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
 
@@ -403,7 +403,7 @@ class CheckQubitSpectroscopy(QubexTask):
             raise ValueError("readout_frequency input parameter is required")
 
         with (
-            isolated_quel3_sweep_target(exp, label),
+            quel3_sweep_port_workaround(exp, label),
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,
@@ -437,7 +437,7 @@ class CheckQubitSpectroscopy(QubexTask):
         readout_amplitude = self._get_readout_amplitude_value()
         results = {}
         for qid, label in zip(qids, labels, strict=True):
-            with isolated_quel3_sweep_target(exp, label):
+            with quel3_sweep_port_workaround(exp, label):
                 result = exp.qubit_spectroscopy(
                     label,
                     simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),

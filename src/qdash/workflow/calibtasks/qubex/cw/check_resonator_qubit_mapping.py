@@ -37,7 +37,7 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.parameter_overrides import isolated_quel3_sweep_target
+from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.engine.progress import ProgressPlan
 from qdash.workflow.logging_config import run_logger
 
@@ -688,7 +688,7 @@ class CheckResonatorQubitMapping(QubexTask):
             label = labels[member]
             for power_grid in traces_by_power:
                 power_grid.append([])
-            with isolated_quel3_sweep_target(exp, label):
+            with quel3_sweep_port_workaround(exp, label):
                 for candidate in candidates:
                     result = self._measure_pair(exp, label, candidate, frequency_range, powers)
                     spectroscopy[f"{label}@C{candidate.candidate_index}"] = result
