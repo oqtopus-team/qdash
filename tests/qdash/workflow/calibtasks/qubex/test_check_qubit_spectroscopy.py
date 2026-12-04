@@ -452,3 +452,113 @@ def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeyp
     assert _recorded_sweep(exp, state_manager) == recorded_range
     load_from_db.assert_not_called()
     exp.ctx.experiment_system.get_control_box_for_qubit.assert_not_called()
+
+
+def _postprocess_f01(
+    task: CheckQubitSpectroscopy, monkeypatch, *, frequency: float, quality_level: int
+) -> PostProcessResult:
+    raw_fig = go.Figure(go.Heatmap(x=[6.5, 7.2], y=[-20.0, -10.0], z=[[0.0, 1.0], [1.0, 0.0]]))
+    freq_result = SimpleNamespace(
+        f01=SimpleNamespace(frequency=frequency, repr_db=-20.0, quality_level=quality_level),
+        f12=None,
+        anharmonicity=None,
+    )
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(
+        "qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy."
+        "estimate_and_mark_qubit_figure",
+        lambda *_args, **_kwargs: (go.Figure(raw_fig), freq_result),
+    )
+    return task.postprocess(
+        backend=cast("QubexBackend", object()),
+        execution_id="exec-1",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
+        qid="0",
+    )
+
+
+def _with_window(low: float, high: float) -> CheckQubitSpectroscopy:
+    from qdash.datamodel.task import InputParameterModel
+
+    task = CheckQubitSpectroscopy()
+    task.input_parameters = copy.deepcopy(task.input_parameters)
+    task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=low, unit="GHz")
+    task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(
+        value=high, unit="GHz"
+    )
+    return task
+
+
+class TestQualityWarnings:
+    def test_a_weak_peak_at_the_window_edge_is_accepted_with_two_warnings(self, monkeypatch):
+        result = _postprocess_f01(
+            _with_window(6.5, 7.2), monkeypatch, frequency=6.5, quality_level=1
+        )
+
+        assert result.validation_error is None
+        assert result.output_parameters["coarse_qubit_frequency"].value == 6.5
+        assert [(w.code, w.message) for w in result.warnings] == [
+            ("low_quality_level", "f01_quality_level=1 (<= 2)"),
+            (
+                "frequency_near_window_edge",
+                "coarse_qubit_frequency=6.5 GHz is 0.0 MHz from the window [6.5, 7.2] GHz",
+            ),
+        ]
+
+    @pytest.mark.parametrize(
+        ("frequency", "warned"), [(7.195, True), (7.2049, True), (7.19, False), (6.85, False)]
+    )
+    def test_the_window_edge_is_5_mhz_from_either_bound(self, monkeypatch, frequency, warned):
+        result = _postprocess_f01(
+            _with_window(6.5, 7.2), monkeypatch, frequency=frequency, quality_level=4
+        )
+
+        codes = [warning.code for warning in result.warnings]
+        assert codes == (["frequency_near_window_edge"] if warned else [])
+
+    def test_without_window_inputs_the_sweep_bounds_are_the_window(self, monkeypatch):
+        task = CheckQubitSpectroscopy()
+        task.run_parameters = copy.deepcopy(task.run_parameters)
+        task.run_parameters["frequency_range"].value = (6.0, 7.0, 0.005)
+
+        result = _postprocess_f01(task, monkeypatch, frequency=6.99, quality_level=3)
+
+        [warning] = result.warnings
+        assert warning.code == "frequency_near_window_edge"
+        assert "from the window [6, 6.995] GHz" in warning.message
+
+    def test_an_explicit_sweep_narrower_than_the_window_sets_the_edges(self, monkeypatch):
+        task = _with_window(6.5, 7.2)
+        task.run_parameters = copy.deepcopy(task.run_parameters)
+        task.run_parameters["frequency_range"].value = (6.6, 7.0, 0.005)
+
+        result = _postprocess_f01(task, monkeypatch, frequency=6.6, quality_level=4)
+
+        [warning] = result.warnings
+        assert warning.code == "frequency_near_window_edge"
+        assert "0.0 MHz from the window [6.6, 7] GHz" in warning.message
+
+    def test_a_sweep_resolved_from_the_window_keeps_the_window_bounds(self, monkeypatch):
+        task = _with_window(6.5, 7.2)
+        # resolve_run_parameters snapped the window to the control box grid.
+        task._resolved_frequency_ranges["0"] = (6.5, 7.2, 0.005)
+
+        result = _postprocess_f01(task, monkeypatch, frequency=7.2, quality_level=4)
+
+        [warning] = result.warnings
+        assert "from the window [6.5, 7.2] GHz" in warning.message
+
+    def test_a_clean_peak_has_no_warnings(self, monkeypatch):
+        result = _postprocess_f01(
+            _with_window(6.5, 7.2), monkeypatch, frequency=6.85, quality_level=3
+        )
+
+        assert result.warnings == []
+
+    def test_a_rejected_frequency_reports_no_warnings(self, monkeypatch):
+        result = _postprocess_f01(
+            _with_window(0.0, 7.2), monkeypatch, frequency=0.0, quality_level=1
+        )
+
+        assert result.validation_error is not None
+        assert result.warnings == []

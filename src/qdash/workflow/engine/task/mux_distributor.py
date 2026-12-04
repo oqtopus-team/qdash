@@ -191,6 +191,9 @@ class MuxDistributor:
             validation_error = postprocess_result.validation_error if postprocess_result else None
             rejected = validation_error is not None and validation_error != ""
             if postprocess_result:
+                self._state_manager.get_task(task_name, task_type, target_qid).warnings = list(
+                    postprocess_result.warnings
+                )
                 # A rejected result keeps its figures for review but publishes nothing.
                 if postprocess_result.output_parameters and not rejected:
                     task_model = self._state_manager.get_task(task_name, task_type, target_qid)

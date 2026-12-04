@@ -8,6 +8,7 @@
 import type { AgentActionType } from './agentActionType';
 import type { AgentAutonomy } from './agentAutonomy';
 import type { AgentSessionPolicyAllowedOverrides } from './agentSessionPolicyAllowedOverrides';
+import type { AgentSessionPolicyAllowedTasksByQubit } from './agentSessionPolicyAllowedTasksByQubit';
 import type { AgentSessionPolicyEvaluation } from './agentSessionPolicyEvaluation';
 import type { AgentSessionPolicyMaxRoundsPerQubit } from './agentSessionPolicyMaxRoundsPerQubit';
 import type { AgentSessionPolicyParameterUpdates } from './agentSessionPolicyParameterUpdates';
@@ -44,6 +45,8 @@ export interface AgentSessionPolicy {
      * @maximum 20
      */
   max_rounds_per_target?: number;
+  /** Qubit -> the tasks a run_task may run on it. Null (the default) allows every allowed task on every qubit; when set, a run_task is allowed only for a task listed for each of its qubits. Each qubit must be in qids and each task in allowed_tasks */
+  allowed_tasks_by_qubit?: AgentSessionPolicyAllowedTasksByQubit;
   /** How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target */
   max_rounds_per_qubit?: AgentSessionPolicyMaxRoundsPerQubit;
   /** Opt-in authority to commit (and optionally apply) passing candidates without a per-update approval; absent means every commit and apply is reviewed */

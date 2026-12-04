@@ -21,6 +21,8 @@ export interface AgentSessionPolicy {
     autonomy?: QDashApi.AgentAutonomy | undefined;
     /** How many times an autonomous plan may run the same node on one target */
     max_rounds_per_target?: number | undefined;
+    /** Qubit -> the tasks a run_task may run on it. Null (the default) allows every allowed task on every qubit; when set, a run_task is allowed only for a task listed for each of its qubits. Each qubit must be in qids and each task in allowed_tasks */
+    allowed_tasks_by_qubit?: (Record<string, string[] | null> | null) | undefined;
     /** How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target */
     max_rounds_per_qubit?: (number | null) | undefined;
     /** Opt-in authority to commit (and optionally apply) passing candidates without a per-update approval; absent means every commit and apply is reviewed */

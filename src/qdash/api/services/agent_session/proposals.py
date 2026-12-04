@@ -36,6 +36,15 @@ def policy_rejection(session: AgentSessionDocument, body: SubmitAgentActionReque
     disallowed_qids = sorted(set(body.qids) - set(session.policy.qids))
     if disallowed_qids:
         return f"Targets are outside the session scope: {', '.join(disallowed_qids)}"
+    # Only a run_task reaches here: requests for a person and completions returned above.
+    by_qubit = session.policy.allowed_tasks_by_qubit
+    if by_qubit is not None:
+        refused = [qid for qid in body.qids if body.task_name not in by_qubit.get(qid, [])]
+        if refused:
+            return (
+                f"Task '{body.task_name}' is not allowed on {', '.join(refused)} by the "
+                "session policy's allowed_tasks_by_qubit"
+            )
 
     for name, value in body.parameter_overrides.items():
         bounds = session.policy.allowed_overrides.get(name)

@@ -1762,6 +1762,33 @@ class TestPostprocessResultParity:
         assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
+    @pytest.mark.parametrize("validation_error", [None, "out of range"])
+    def test_quality_warnings_are_stored_on_the_task_result(
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        mode: str,
+        validation_error: str | None,
+    ) -> None:
+        from qdash.datamodel.task import TaskWarning
+
+        warning = TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)")
+        task = self._task(
+            RunResult(raw_result={}),
+            PostProcessResult(
+                output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)},
+                validation_error=validation_error,
+                warnings=[warning],
+            ),
+        )
+
+        success, _ = self._run(executor, task, mode, self._execution_record())
+
+        assert success is (validation_error is None)
+        # Kept on a rejected result too, so its review sees why it looked borderline.
+        assert state_manager.get_task.return_value.warnings == [warning]
+
+    @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_missing_r2_saves_backend_as_failed_without_raising(
         self,
         executor: TaskExecutor,

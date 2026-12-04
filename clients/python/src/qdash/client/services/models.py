@@ -8318,6 +8318,12 @@ class AgentSessionPolicy(BaseModel):
     """
     How many times an autonomous plan may run the same node on one target
     """
+    allowed_tasks_by_qubit: Annotated[
+        dict[str, list[str]] | None, Field(title="Allowed Tasks By Qubit")
+    ] = None
+    """
+    Qubit -> the tasks a run_task may run on it. Null (the default) allows every allowed task on every qubit; when set, a run_task is allowed only for a task listed for each of its qubits. Each qubit must be in qids and each task in allowed_tasks
+    """
     max_rounds_per_qubit: Annotated[
         MaxRoundsPerQubit | None, Field(title="Max Rounds Per Qubit")
     ] = None

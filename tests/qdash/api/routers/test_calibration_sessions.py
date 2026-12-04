@@ -1524,6 +1524,27 @@ class TestRunTriageTrigger:
         assert run is not None
         assert run.triage is None
 
+    def test_a_launch_time_triage_still_pending_is_refused(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+            {"run_id": run_id},
+            {"$set": {"triage": {"config": {"enabled": True}, "status": "pending"}}},
+        )
+
+        response, execute = self._trigger(test_client, session_id, run_id)
+
+        assert response.status_code == 409
+        assert "still pending" in response.json()["detail"]
+        execute.assert_not_awaited()
+
+    def test_every_conflict_is_documented(self, test_client):
+        operation = test_client.get("/openapi.json").json()["paths"][
+            "/calibration-sessions/{calibration_session_id}/runs/{run_id}/triage"
+        ]["post"]
+        described = operation["responses"]["409"]["description"]
+        for case in ("has not ended", "cancelled or crashed", "still pending", "already"):
+            assert case in described
+
     def test_refusals_before_reading_the_run(self, test_client, lab):
         session_id, run_id = self._launched(test_client)
 

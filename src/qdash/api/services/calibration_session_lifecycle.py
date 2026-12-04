@@ -701,13 +701,16 @@ def run_lifecycle_sweeper(
     checker = lifecycle or CalibrationSessionLifecycle()
     stop = threading.Event()
 
-    def triage_sweep() -> TriageSweep:
-        if triage is not None:
-            return triage
-        # Imported here: the triage service builds on this module.
-        from qdash.api.services.run_triage_service import RunTriageService
+    # One service for the loop's lifetime, so its sweeps rotate through the pending runs.
+    triage_service: list[TriageSweep] = [triage] if triage is not None else []
 
-        return RunTriageService()
+    def triage_sweep() -> TriageSweep:
+        if not triage_service:
+            # Imported here: the triage service builds on this module.
+            from qdash.api.services.run_triage_service import RunTriageService
+
+            triage_service.append(RunTriageService())
+        return triage_service[0]
 
     async def sweep() -> None:
         while True:

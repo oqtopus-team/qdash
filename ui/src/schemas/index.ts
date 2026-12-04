@@ -254,6 +254,8 @@ export * from './agentSessionNotificationResponseNextAttemptAt';
 export * from './agentSessionNotificationResponseSentAt';
 export * from './agentSessionPolicy';
 export * from './agentSessionPolicyAllowedOverrides';
+export * from './agentSessionPolicyAllowedTasksByQubit';
+export * from './agentSessionPolicyAllowedTasksByQubitAnyOf';
 export * from './agentSessionPolicyEvaluation';
 export * from './agentSessionPolicyMaxRoundsPerQubit';
 export * from './agentSessionPolicyParameterUpdates';

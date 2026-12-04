@@ -190,6 +190,8 @@ RuntimeChatPayload = TypedDict(
         "continue": Literal[True],
         "reattach": Literal[True],
         "turn_start": ChatTurnStartDict,
+        # Offer no QDash write tool this turn (a read-only post-run triage).
+        "read_only": Literal[True],
         "initial_message": str,
         "initial_context": str,
         "initial_images": list[ImageAttachmentDict],

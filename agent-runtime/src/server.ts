@@ -79,6 +79,11 @@ interface ChatBody extends StoreFields {
   /** What the user has open in QDash: the page, and on the Workflow editor the flow's current code. */
   page_context?: unknown;
   /**
+   * Offer no QDash write tool this turn: no reviewed write (even approved) and no session-granted write (even in an
+   * `auto` agent session), so the turn can never dispatch a measurement. Set for a read-only post-run triage.
+   */
+  read_only?: boolean;
+  /**
    * Continue the conversation's last run, which ended without an answer, instead of sending `message`: no user
    * message is added. Refused while something runs, after an answer, or while a question, an approval, or a proposed
    * edit waits for the user.
@@ -435,6 +440,7 @@ async function handleChat(req: IncomingMessage, res: ServerResponse): Promise<vo
         images: toImageContent(body.images),
         ...(typeof body.user_instructions === "string" ? { userInstructions: body.user_instructions } : {}),
         ...(pageContext ? { pageContext } : {}),
+        ...(body.read_only === true ? { readOnly: true } : {}),
       },
       auth,
     );

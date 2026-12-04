@@ -67,12 +67,18 @@ export interface ChatRegistry {
   close(): Promise<void>;
 }
 
-/** The registry of one chat session with the signed-in user's `connection`. */
+/**
+ * The registry of one chat session with the signed-in user's `connection`.
+ *
+ * `readOnly` leaves every QDash write tool out of the registry (see
+ * `buildQDashExtension`), so the turn cannot write to QDash or measure.
+ */
 export function buildChatRegistry(
   parts: ChatRegistryParts,
   connection: QDashConnection,
   userInstructions?: string,
   pageContext?: PageContext,
+  options: { readOnly?: boolean } = {},
 ): ChatRegistry {
   const registry = createRegistry();
   const qdash = buildQDashExtension(
@@ -81,6 +87,7 @@ export function buildChatRegistry(
     parts.workDir,
     connection,
     parts.extensionPaths,
+    { readOnly: options.readOnly === true },
   );
   registry.install(qdash.extension);
   registry.install(parts.agent);

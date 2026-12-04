@@ -62,9 +62,11 @@ async def launch_run(
     ``RunLedger.launch``); a run without a chip claims no hardware, so it is not checked.
 
     ``triage`` with ``enabled`` records a pending post-run Agent triage on the run. It needs
-    the run recorded against a chip and the Agent enabled on this server; otherwise the
-    request is refused (400) before anything starts. It enters the request hash only when
-    enabled, so a request without one hashes as it always did.
+    the run recorded against a chip; otherwise the request is refused (400) before anything
+    starts. It enters the request hash only when enabled, so a request without one hashes as
+    it always did. A new or refused launch also needs the Agent enabled on this server; a
+    retry that replays a run already recorded is answered whatever the Agent is now, since
+    it starts nothing.
     """
     requested_triage = _requested_triage(triage, chip_id, run_name)
     if requested_triage is not None:
@@ -96,7 +98,7 @@ async def launch_run(
         validate=validate,
         dispatch=dispatch,
         response=lambda _validated, dispatched: dispatched.model_dump(mode="json"),
-        preflight=preflight,
+        preflight=_with_agent_check(preflight) if requested_triage is not None else preflight,
         session_name=session_name,
         triage=(
             RunTriageState(config=requested_triage, triggered_by=username)
@@ -129,12 +131,28 @@ def _requested_triage(
                 "without triage."
             ),
         )
-    if not load_agent_config().enabled:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "Post-run Agent triage needs the Agent, which is disabled on this server. "
-                "Nothing was started. Launch without triage, or enable the Agent."
-            ),
-        )
     return triage
+
+
+def _with_agent_check(
+    preflight: Callable[[TPrepared], None] | None,
+) -> Callable[[TPrepared], None]:
+    """``preflight``, refusing first (400) when the Agent is disabled.
+
+    A preflight runs only for a launch that may start something (see ``RunLedger.launch``),
+    so a replay of a recorded run is never refused for the Agent's current state.
+    """
+
+    def checked(prepared: TPrepared) -> None:
+        if not load_agent_config().enabled:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Post-run Agent triage needs the Agent, which is disabled on this server. "
+                    "Nothing was started. Launch without triage, or enable the Agent."
+                ),
+            )
+        if preflight is not None:
+            preflight(prepared)
+
+    return checked

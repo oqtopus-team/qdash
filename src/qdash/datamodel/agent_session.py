@@ -322,6 +322,15 @@ class AgentSessionPolicy(BaseModel):
         le=20,
         description="How many times an autonomous plan may run the same node on one target",
     )
+    allowed_tasks_by_qubit: dict[str, list[str]] | None = Field(
+        default=None,
+        description=(
+            "Qubit -> the tasks a run_task may run on it. Null (the default) allows every "
+            "allowed task on every qubit; when set, a run_task is allowed only for a task "
+            "listed for each of its qubits. Each qubit must be in qids and each task in "
+            "allowed_tasks"
+        ),
+    )
     max_rounds_per_qubit: int | None = Field(
         default=None,
         ge=1,
@@ -363,6 +372,24 @@ class AgentSessionPolicy(BaseModel):
         if empty:
             raise ValueError(
                 f"task_quality_gates needs at least one metric for: {', '.join(empty)}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_allowed_tasks_by_qubit(self) -> AgentSessionPolicy:
+        """Keep per-qubit tasks inside the session's qubits and allowed tasks."""
+        if self.allowed_tasks_by_qubit is None:
+            return self
+        outside_qids = sorted(set(self.allowed_tasks_by_qubit) - set(self.qids))
+        if outside_qids:
+            raise ValueError(
+                f"allowed_tasks_by_qubit qubits must be session qids: {', '.join(outside_qids)}"
+            )
+        listed = {task for tasks in self.allowed_tasks_by_qubit.values() for task in tasks}
+        outside_tasks = sorted(listed - set(self.allowed_tasks))
+        if outside_tasks:
+            raise ValueError(
+                f"allowed_tasks_by_qubit tasks must be allowed tasks: {', '.join(outside_tasks)}"
             )
         return self
 

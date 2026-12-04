@@ -6244,7 +6244,7 @@
             }
           },
           "409": {
-            "description": "The run's flow run has not ended, or a triage of it is running",
+            "description": "The run cannot be triaged now: its flow run has not ended (Prefect does not report a terminal state), it ended cancelled or crashed (a stopped run is not triaged), the triage it was launched with is still pending, or a triage of it is already evaluating or running",
             "content": {
               "application/json": {
                 "schema": {
@@ -25947,6 +25947,24 @@
             "title": "Max Rounds Per Target",
             "description": "How many times an autonomous plan may run the same node on one target",
             "default": 3
+          },
+          "allowed_tasks_by_qubit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Tasks By Qubit",
+            "description": "Qubit -> the tasks a run_task may run on it. Null (the default) allows every allowed task on every qubit; when set, a run_task is allowed only for a task listed for each of its qubits. Each qubit must be in qids and each task in allowed_tasks"
           },
           "max_rounds_per_qubit": {
             "anyOf": [

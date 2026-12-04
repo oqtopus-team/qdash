@@ -10,7 +10,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.agent.config import AgentConfig
-from qdash.api.services import run_triage_service
+from qdash.api.services import run_triage_chat, run_triage_service
 from qdash.api.services.agent_session import AgentSessionService
 from qdash.api.services.run_triage_service import (
     TRIAGE_STALE_AFTER,
@@ -29,6 +29,7 @@ from qdash.datamodel.run_triage import (
     RunTriageStatus,
 )
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.datamodel.task import TaskWarning
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.calibration_session import CalibrationSessionDocument
@@ -78,7 +79,9 @@ class FakeChat:
 
 @pytest.fixture(autouse=True)
 def agent_enabled(monkeypatch):
-    monkeypatch.setattr(run_triage_service, "load_agent_config", lambda: AgentConfig(enabled=True))
+    enabled = lambda: AgentConfig(enabled=True)  # noqa: E731
+    monkeypatch.setattr(run_triage_service, "load_agent_config", enabled)
+    monkeypatch.setattr(run_triage_chat, "load_agent_config", enabled)
 
 
 def _session(created_by: str = "owner") -> None:
@@ -148,7 +151,7 @@ def _task(
     minute: int,
     *,
     status: str = "completed",
-    inputs: dict[str, Any] | None = None,
+    warnings: list[TaskWarning] | None = None,
     outputs: dict[str, Any] | None = None,
     message: str = "",
     stack_trace: str = "",
@@ -164,8 +167,9 @@ def _task(
         status=status,
         message=message,
         stack_trace=stack_trace,
-        input_parameters=inputs or {},
+        input_parameters={},
         output_parameters=outputs or {},
+        warnings=warnings or [],
         output_parameter_names=list(outputs or {}),
         note={},
         figure_path=[],
@@ -182,18 +186,21 @@ def _task(
 
 
 def _lobster_tasks() -> None:
-    """Q12's borderline spectroscopy and failed Chevron, Q14's code bug, and clean Q0."""
-    window = {
-        "qubit_frequency_window_min": {"value": 6.5},
-        "qubit_frequency_window_max": {"value": 7.2},
-    }
+    """Q12's warned spectroscopy and failed Chevron, Q14's code bug, and clean Q0."""
     _task(
         "spec-12",
         "CheckQubitSpectroscopy",
         "12",
         0,
-        inputs=window,
-        outputs={"coarse_qubit_frequency": {"value": 6.5}, "f01_quality_level": {"value": 1}},
+        warnings=[
+            TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)"),
+            TaskWarning(
+                code="frequency_near_window_edge",
+                message=(
+                    "coarse_qubit_frequency=6.5 GHz is 0.0 MHz from the window [6.5, 7.2] GHz"
+                ),
+            ),
+        ],
     )
     _task(
         "chevron-12",
@@ -210,7 +217,6 @@ def _lobster_tasks() -> None:
         "CheckQubitSpectroscopy",
         "0",
         0,
-        inputs=window,
         outputs={"coarse_qubit_frequency": {"value": 6.85}, "f01_quality_level": {"value": 4}},
     )
 
@@ -341,6 +347,8 @@ class TestTriageOnly:
         assert call.session_id == triage.chat_session_id
         assert call.access_token == "owner-token"  # noqa: S105 - the lab fixture's token
         assert "spec-12" in call.opening
+        assert "`TASK_WARNING (low_quality_level)` CheckQubitSpectroscopy" in call.opening
+        assert "f01_quality_level=1 (<= 2)" in call.opening
         assert "KeyError: 'fig'" in call.opening
         assert "read-only" in call.opening
         # The token is used for the turn only: never in the prompt or on the run.
@@ -478,7 +486,7 @@ def test_summary_keeps_the_triage_summary_section():
 async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     from qdash.api.lib.sse import sse_event
     from qdash.api.services import pi_chat_service
-    from qdash.api.services.run_triage_service import _create_chat_session, run_triage_chat
+    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
 
     sent: list[dict[str, Any]] = []
 
@@ -487,7 +495,7 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
         yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}]})
 
     monkeypatch.setattr(pi_chat_service, "stream", stream)
-    _create_chat_session("owner", "triage-chat-1", _run())
+    create_chat_session("owner", "triage-chat-1", _run())
 
     answer = await run_triage_chat(
         TriageChat(

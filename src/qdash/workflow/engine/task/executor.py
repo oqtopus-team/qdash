@@ -651,6 +651,13 @@ class TaskExecutor:
         task_model = self.state_manager.get_task(task_name, task_type, qid)
         task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
+    def _record_warnings(
+        self, task_name: str, task_type: str, qid: str, postprocess_result: PostProcessResult
+    ) -> None:
+        """Store the quality warnings a qid's postprocess reported, kept even if it is rejected."""
+        task_model = self.state_manager.get_task(task_name, task_type, qid)
+        task_model.warnings = list(postprocess_result.warnings)
+
     def _apply_postprocess_result(
         self,
         task: TaskProtocol,
@@ -681,6 +688,7 @@ class TaskExecutor:
         task_name = task.get_name()
         task_type = task.get_task_type()
         has_outputs = bool(postprocess_result.output_parameters)
+        self._record_warnings(task_name, task_type, qid, postprocess_result)
 
         if has_outputs:
             store_output_parameters(

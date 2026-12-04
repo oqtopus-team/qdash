@@ -778,6 +778,18 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     );
   });
 
+  it("offers no triage of a run whose step failed while its flow run has not ended", () => {
+    state.agentEnabled = true;
+    state.detail = {
+      ...DETAIL,
+      pipeline_runs: [{ ...first, pipeline: { ...first.pipeline, status: "failed" } }],
+    };
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Run Triage" })).toBeNull();
+    expect(screen.queryByTestId("run-triage")).toBeNull();
+  });
+
   it("offers no triage of a run still running or while the Agent is disabled", () => {
     state.agentEnabled = true;
     renderPage();

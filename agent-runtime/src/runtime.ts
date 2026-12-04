@@ -165,6 +165,8 @@ export interface SessionRequest extends StoreTarget {
   userInstructions?: string;
   /** What the user has open in QDash while chatting from the sidebar; rebuilt every turn. */
   pageContext?: PageContext;
+  /** Offer no QDash write tool this turn (a read-only post-run triage); see buildQDashExtension. */
+  readOnly?: boolean;
 }
 
 /** What `chatSystemPrompt` returns. */
@@ -283,6 +285,7 @@ export class SharedRuntime {
       connection: QDashConnection,
       userInstructions?: string,
       pageContext?: PageContext,
+      options?: { readOnly?: boolean },
     ) => ChatRegistry,
     private readonly toolNames: string[],
     /** The same tools the chat registry adapts, for running outside a conversation. */
@@ -455,7 +458,8 @@ export class SharedRuntime {
       connection: QDashConnection,
       userInstructions?: string,
       pageContext?: PageContext,
-    ) => buildChatRegistryFor(chatParts, connection, userInstructions, pageContext);
+      options?: { readOnly?: boolean },
+    ) => buildChatRegistryFor(chatParts, connection, userInstructions, pageContext, options);
     const toolNames = [
       ...qdashToolNames,
       "render_chart",
@@ -837,6 +841,7 @@ export class SharedRuntime {
     options: {
       userInstructions?: string;
       pageContext?: PageContext;
+      readOnly?: boolean;
       settings?: Pick<HarnessSettings, "compaction">;
     } = {},
   ): Promise<{
@@ -882,6 +887,7 @@ export class SharedRuntime {
         connection,
         options.userInstructions,
         options.pageContext,
+        { readOnly: options.readOnly === true },
       );
       closeTools = closeRegistry;
       harness = await Harness.open(
@@ -932,6 +938,7 @@ export class SharedRuntime {
     const opened = await this.openStore(request.ownerId, request.storeSessionId ?? request.sessionId, auth, {
       userInstructions: request.userInstructions,
       pageContext: request.pageContext,
+      readOnly: request.readOnly === true,
       settings: {
         compaction: {
           enabled: true,

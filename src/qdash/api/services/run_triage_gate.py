@@ -1,21 +1,16 @@
 """The deterministic gate of a post-run triage: which task results need the Agent's attention.
 
 Pure and fast: it reads task results QDash already recorded and calls nothing. A run the gate
-does not flag is never sent to a model. The rules come from completed spectroscopy runs on
-two chips, where they caught most downstream failures without flagging clean qubits:
+does not flag is never sent to a model. It knows no task by name and no physics threshold:
+each calibration task decides what is borderline in its own result and records it as a
+``TaskWarning``. The gate only sorts what tasks recorded:
 
 - ``TASK_FAILED_CODE_EXCEPTION``: a failed task whose error is not a postprocess validation
   (for example ``KeyError: 'fig'``). Retrying cannot help, so it is ``do_not_retry``.
 - ``TASK_FAILED_VALIDATION``: a failed task whose postprocess rejected the result
   (``PostprocessValidationError``): low margin, a poor fit, a missing metric.
-- ``BORDERLINE_QUBIT_SPEC``: a completed ``CheckQubitSpectroscopy`` with
-  ``f01_quality_level`` of 2 or less.
-- ``BORDERLINE_WINDOW_EDGE``: a completed ``CheckQubitSpectroscopy`` or
-  ``CheckControlAmplitude`` whose ``coarse_qubit_frequency`` lies within 5 MHz of the qubit
-  frequency window it searched (its own inputs, or the window an earlier task of the qubit
-  used or published).
-- ``BORDERLINE_AMP_SATURATED``: a completed ``CheckControlAmplitude`` whose
-  ``coarse_control_amplitude`` reached the ceiling (0.99 or more).
+- ``TASK_WARNING``: a completed task that reported a quality warning, one flag per warning,
+  carrying the task's own warning code.
 
 Flags are grouped by qubit, in the order the tasks ran, so the Agent sees a cascade (a
 borderline spectroscopy, then the Chevron that failed on it) rather than isolated symptoms.
@@ -23,26 +18,17 @@ borderline spectroscopy, then the Chevron that failed on it) rather than isolate
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
-QUBIT_SPECTROSCOPY = "CheckQubitSpectroscopy"
-CONTROL_AMPLITUDE = "CheckControlAmplitude"
-FREQUENCY_WINDOW = "CheckQubitFrequencyWindow"
-VALIDATION_ERROR = "PostprocessValidationError"
+    from qdash.datamodel.task import TaskWarning
 
-BORDERLINE_QUALITY_LEVEL = 2
-WINDOW_EDGE_GHZ = 0.005
-SATURATED_AMPLITUDE = 0.99
-# Absorbs float noise in frequencies stored on a 5 MHz grid.
-_EPSILON = 1e-9
+VALIDATION_ERROR = "PostprocessValidationError"
 DETAIL_LIMIT = 200
 _TRUNCATION_MARK = "... (truncated)"
 
@@ -52,9 +38,7 @@ class TriageReason(StrEnum):
 
     TASK_FAILED_CODE_EXCEPTION = "TASK_FAILED_CODE_EXCEPTION"
     TASK_FAILED_VALIDATION = "TASK_FAILED_VALIDATION"
-    BORDERLINE_QUBIT_SPEC = "BORDERLINE_QUBIT_SPEC"
-    BORDERLINE_WINDOW_EDGE = "BORDERLINE_WINDOW_EDGE"
-    BORDERLINE_AMP_SATURATED = "BORDERLINE_AMP_SATURATED"
+    TASK_WARNING = "TASK_WARNING"
 
 
 @dataclass(frozen=True)
@@ -67,8 +51,7 @@ class GateTaskResult:
     status: str
     message: str = ""
     stack_trace: str = ""
-    input_parameters: Mapping[str, Any] = field(default_factory=dict)
-    output_parameters: Mapping[str, Any] = field(default_factory=dict)
+    warnings: Sequence[TaskWarning] = ()
     start_at: datetime | None = None
 
 
@@ -82,6 +65,8 @@ class TriageFlag:
     reason: TriageReason
     detail: str
     do_not_retry: bool = False
+    # The task's own code of a ``TASK_WARNING``, e.g. ``low_quality_level``.
+    warning_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -117,7 +102,7 @@ class TriageGateResult:
 
     @property
     def flagged_count(self) -> int:
-        """Task results flagged, each counted once however many rules it matched."""
+        """Task results flagged, each counted once however many reasons it has."""
         return len(self.flagged_task_ids)
 
     @property
@@ -128,6 +113,21 @@ class TriageGateResult:
     def recoverable_qids(self) -> list[str]:
         """Qubits with at least one flag a retry might fix (not only code exceptions)."""
         return [cascade.qid for cascade in self.cascades if cascade.recoverable]
+
+    @property
+    def recoverable_tasks_by_qid(self) -> dict[str, list[str]]:
+        """Each recoverable qubit's tasks a retry might fix, in flag order.
+
+        Only that qubit's own flags count: a task flagged on another qubit, or flagged on
+        this one only as a code exception, is not a retry of this qubit.
+        """
+        return {
+            cascade.qid: list(
+                dict.fromkeys(flag.task_name for flag in cascade.flags if not flag.do_not_retry)
+            )
+            for cascade in self.cascades
+            if cascade.recoverable
+        }
 
     @property
     def recoverable_task_names(self) -> list[str]:
@@ -144,7 +144,7 @@ class TriageGateResult:
 
 
 def evaluate_triage_gate(results: Sequence[GateTaskResult]) -> TriageGateResult:
-    """Flag the failed and borderline task results of one run, grouped by qubit."""
+    """Flag the failed and warned task results of one run, grouped by qubit."""
     ordered = [
         result
         for _, result in sorted(
@@ -152,22 +152,17 @@ def evaluate_triage_gate(results: Sequence[GateTaskResult]) -> TriageGateResult:
             key=lambda item: (_sort_time(item[1].start_at), item[0]),
         )
     ]
-    windows: dict[str, tuple[float, float]] = {}
     by_qid: dict[str, list[TriageFlag]] = {}
     for result in ordered:
-        window = _window_of(result.input_parameters) or windows.get(result.qid)
-        flags = _flags_of(result, window)
+        flags = _flags_of(result)
         if flags:
             by_qid.setdefault(result.qid, []).extend(flags)
-        learned = _learned_window(result)
-        if learned is not None:
-            windows[result.qid] = learned
     return TriageGateResult(
         cascades=tuple(QidCascade(qid=qid, flags=tuple(flags)) for qid, flags in by_qid.items())
     )
 
 
-def _flags_of(result: GateTaskResult, window: tuple[float, float] | None) -> list[TriageFlag]:
+def _flags_of(result: GateTaskResult) -> list[TriageFlag]:
     status = result.status.lower()
     if status == "failed":
         if is_validation_failure(result):
@@ -182,46 +177,10 @@ def _flags_of(result: GateTaskResult, window: tuple[float, float] | None) -> lis
         ]
     if status != "completed":
         return []
-    flags: list[TriageFlag] = []
-    outputs = result.output_parameters
-    if result.task_name == QUBIT_SPECTROSCOPY:
-        level = parameter_value(outputs, "f01_quality_level")
-        if level is not None and level <= BORDERLINE_QUALITY_LEVEL:
-            flags.append(
-                _flag(
-                    result,
-                    TriageReason.BORDERLINE_QUBIT_SPEC,
-                    f"f01_quality_level={_format(level)} (<= {BORDERLINE_QUALITY_LEVEL})",
-                )
-            )
-    if result.task_name in (QUBIT_SPECTROSCOPY, CONTROL_AMPLITUDE) and window is not None:
-        frequency = parameter_value(outputs, "coarse_qubit_frequency")
-        if frequency is not None:
-            low, high = window
-            edge = min(abs(frequency - low), abs(frequency - high))
-            if edge <= WINDOW_EDGE_GHZ + _EPSILON:
-                flags.append(
-                    _flag(
-                        result,
-                        TriageReason.BORDERLINE_WINDOW_EDGE,
-                        (
-                            f"coarse_qubit_frequency={_format(frequency)} GHz is "
-                            f"{edge * 1000:.1f} MHz from the window "
-                            f"[{_format(low)}, {_format(high)}] GHz"
-                        ),
-                    )
-                )
-    if result.task_name == CONTROL_AMPLITUDE:
-        amplitude = parameter_value(outputs, "coarse_control_amplitude")
-        if amplitude is not None and amplitude >= SATURATED_AMPLITUDE - _EPSILON:
-            flags.append(
-                _flag(
-                    result,
-                    TriageReason.BORDERLINE_AMP_SATURATED,
-                    f"coarse_control_amplitude={_format(amplitude)} (>= {SATURATED_AMPLITUDE})",
-                )
-            )
-    return flags
+    return [
+        _flag(result, TriageReason.TASK_WARNING, warning.message, warning_code=warning.code)
+        for warning in result.warnings
+    ]
 
 
 def is_validation_failure(result: GateTaskResult) -> bool:
@@ -244,53 +203,22 @@ def _failure_detail(result: GateTaskResult) -> str:
 
 
 def _flag(
-    result: GateTaskResult, reason: TriageReason, detail: str, *, do_not_retry: bool = False
+    result: GateTaskResult,
+    reason: TriageReason,
+    detail: str,
+    *,
+    do_not_retry: bool = False,
+    warning_code: str | None = None,
 ) -> TriageFlag:
     return TriageFlag(
         task_id=result.task_id,
         task_name=result.task_name,
         qid=result.qid,
         reason=reason,
-        detail=detail,
+        detail=detail[:DETAIL_LIMIT],
         do_not_retry=do_not_retry,
+        warning_code=warning_code,
     )
-
-
-def _learned_window(result: GateTaskResult) -> tuple[float, float] | None:
-    """The window a task used or published, which later tasks of its qubit searched in."""
-    if result.task_name == FREQUENCY_WINDOW and result.status.lower() == "completed":
-        published = _window_of(result.output_parameters)
-        if published is not None:
-            return published
-    if result.task_name in (QUBIT_SPECTROSCOPY, FREQUENCY_WINDOW):
-        return _window_of(result.input_parameters)
-    return None
-
-
-def _window_of(parameters: Mapping[str, Any]) -> tuple[float, float] | None:
-    low = parameter_value(parameters, "qubit_frequency_window_min")
-    high = parameter_value(parameters, "qubit_frequency_window_max")
-    if low is None or high is None or low >= high:
-        return None
-    return low, high
-
-
-def parameter_value(parameters: Mapping[str, Any], name: str) -> float | None:
-    """A numeric parameter, whether stored as a snapshot (``{"value": ...}``) or bare."""
-    value = parameters.get(name)
-    if isinstance(value, Mapping):
-        value = value.get("value")
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _format(value: float) -> str:
-    return f"{value:g}" if value != int(value) else str(int(value))
 
 
 def _sort_time(value: datetime | None) -> float:
@@ -305,5 +233,4 @@ __all__ = [
     "TriageReason",
     "evaluate_triage_gate",
     "is_validation_failure",
-    "parameter_value",
 ]

@@ -614,6 +614,29 @@ class TestFlowExecutionTriage:
         assert off_run.triage is None
         assert off_run.request_hash == plain_run.request_hash
 
+    def test_a_recorded_launch_replays_after_the_agent_was_disabled(
+        self, test_client, auth_headers, sample_flow
+    ):
+        body = {"parameters": {}, "idempotency_key": "replay", "triage": {"enabled": True}}
+        first, _ = self._execute(test_client, auth_headers, body)
+        replayed, create_flow_run = self._execute(
+            test_client, auth_headers, body, agent_enabled=False
+        )
+        fresh, _ = self._execute(
+            test_client,
+            auth_headers,
+            {**body, "idempotency_key": "fresh"},
+            agent_enabled=False,
+        )
+
+        assert first.status_code == 200, first.text
+        assert replayed.status_code == 200, replayed.text
+        assert replayed.json()["replayed"] is True
+        assert replayed.json()["calibration_run_id"] == first.json()["calibration_run_id"]
+        create_flow_run.assert_not_awaited()
+        # A new launch still needs the Agent.
+        assert fresh.status_code == 400
+
     def test_a_retry_with_another_triage_is_a_different_request(
         self, test_client, auth_headers, sample_flow
     ):

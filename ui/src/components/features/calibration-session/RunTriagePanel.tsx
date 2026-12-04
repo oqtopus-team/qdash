@@ -32,9 +32,13 @@ export function triageActive(triage: RunTriageState | null | undefined): boolean
   return triage?.status !== undefined && ACTIVE.has(triage.status);
 }
 
+/**
+ * Whether the whole flow run ended completed or failed, as Prefect reported it. A failed step
+ * (`pipeline.status`) says nothing about the steps after it, so it never counts.
+ */
 function runEnded(run: CalibrationPipelineRunResponse): boolean {
   if (run.dispatch_status !== "dispatched") return false;
-  return ENDED_FLOW.has(run.flow_end_state ?? "") || ENDED_FLOW.has(run.pipeline?.status ?? "");
+  return ENDED_FLOW.has(run.flow_end_state ?? "");
 }
 
 /** A run's post-run Agent triage, and a way to start one on a run that ended. */

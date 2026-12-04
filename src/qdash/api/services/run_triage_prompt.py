@@ -102,8 +102,13 @@ def build_triage_opening(
         sections.append("")
         for index, flag in enumerate(cascade.flags, start=1):
             suffix = " [do_not_retry]" if flag.do_not_retry else ""
+            reason = (
+                f"{flag.reason.value} ({flag.warning_code})"
+                if flag.warning_code is not None
+                else flag.reason.value
+            )
             sections.append(
-                f"{index}. `{flag.reason.value}` {flag.task_name} "
+                f"{index}. `{reason}` {flag.task_name} "
                 f"(task ID `{flag.task_id}`): {flag.detail}{suffix}"
             )
         sections.append("")

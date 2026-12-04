@@ -148,7 +148,12 @@ def get_calibration_session_run(
         404: {"model": Detail, "description": "The run is not in the calibration session"},
         409: {
             "model": Detail,
-            "description": "The run's flow run has not ended, or a triage of it is running",
+            "description": (
+                "The run cannot be triaged now: its flow run has not ended (Prefect does not "
+                "report a terminal state), it ended cancelled or crashed (a stopped run is "
+                "not triaged), the triage it was launched with is still pending, or a "
+                "triage of it is already evaluating or running"
+            ),
         },
     },
 )

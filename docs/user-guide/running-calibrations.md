@@ -25,8 +25,9 @@ use their saved rounds and do not accept target overrides.
 
 ## Triage a Run with the Agent
 
-Use post-run triage to have the Agent review a workflow's failed and borderline tasks once the
-run ends. It is offered only when the Agent is enabled and the workflow names a chip.
+Use post-run triage to have the Agent review a workflow's failed tasks, and tasks that completed
+with a quality warning, once the run ends. It is offered only when the Agent is enabled and the
+workflow names a chip.
 
 1. In **Execute Flow**, under **Agent Triage**, turn on **Enable post-run Agent Triage**.
 2. Choose a mode:
@@ -37,8 +38,10 @@ run ends. It is offered only when the Agent is enabled and the workflow names a 
      total. Code errors are reported, never retried.
 3. Confirm **Execute**.
 
-QDash checks the results first and opens an Agent chat only when a task failed or looks
-borderline, so a clean run costs no model call. Cancelled or crashed runs are not triaged.
+QDash checks the results first and opens an Agent chat only when a task failed or reported a
+quality warning (for example a weak qubit peak, a frequency at the edge of its search window,
+or a saturated drive amplitude), so a clean run costs no model call. Cancelled or crashed runs
+are not triaged.
 The run's calibration session page shows the triage status and summary; **Open triage chat**
 shows the conversation to the user who started it. To triage a completed or failed run again,
 or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this

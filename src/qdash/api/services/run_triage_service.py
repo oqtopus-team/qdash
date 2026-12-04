@@ -27,9 +27,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
@@ -41,6 +41,12 @@ from qdash.agent.config import load_agent_config
 from qdash.api.services import calibration_session_lifecycle as lifecycle
 from qdash.api.services.calibration_session_service import execution_scope_of_run
 from qdash.api.services.run_ledger import dispatch_status
+from qdash.api.services.run_triage_chat import (
+    TriageChat,
+    TriageChatRunner,
+    create_chat_session,
+    run_triage_chat,
+)
 from qdash.api.services.run_triage_gate import (
     GateTaskResult,
     TriageGateResult,
@@ -62,7 +68,7 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from qdash.api.services.agent_session import AgentSessionService
 
@@ -74,6 +80,7 @@ TRIAGE_SWEEP_BATCH = 200
 TRIAGE_STALE_AFTER = timedelta(hours=6)
 SUMMARY_LIMIT = 8_000
 TRIAGE_SKILL_NAME = "qdash-run-triage"
+STOPPED_WITH_API = "The triage was stopped with the API"
 _SKIPPED_ENDS = frozenset({RunFlowEndState.CANCELLED, RunFlowEndState.CRASHED})
 _SUMMARY_HEADING = re.compile(r"^#{1,6}\s*triage summary\b", re.IGNORECASE | re.MULTILINE)
 _ACTIVE = (RunTriageStatus.EVALUATING_GATE.value, RunTriageStatus.RUNNING.value)
@@ -82,21 +89,6 @@ _ACTIVE = (RunTriageStatus.EVALUATING_GATE.value, RunTriageStatus.RUNNING.value)
 class TriageRefusedError(Exception):
     """The triage cannot run as its user (gone, disabled, or no longer an editor)."""
 
-
-@dataclass(frozen=True)
-class TriageChat:
-    """One triage turn to run in a chat of ``username``."""
-
-    username: str
-    project_id: str
-    session_id: str
-    chip_id: str
-    message: str
-    opening: str
-    access_token: str = field(repr=False)
-
-
-TriageChatRunner = Callable[[TriageChat], Awaitable[str]]
 
 # Background triage tasks of this process, kept so they are not garbage collected.
 _RUNNING: set[asyncio.Task[None]] = set()
@@ -111,10 +103,15 @@ class RunTriageService:
         chat_runner: TriageChatRunner | None = None,
         agent_sessions: Callable[[], AgentSessionService] | None = None,
         read_flow_states: Callable[[Sequence[str]], Mapping[str, str | None]] | None = None,
+        sweep_batch: int = TRIAGE_SWEEP_BATCH,
     ) -> None:
         self._chat_runner = chat_runner
+        self._sweep_batch = sweep_batch
         self._agent_sessions = agent_sessions
         self._read_flow_states = read_flow_states
+        # Where the next sweep resumes reading pending runs: (requested_at, run_id) of the
+        # last run the previous sweep read, or None to start from the oldest.
+        self._cursor: tuple[datetime, str] | None = None
 
     # -- Claims --------------------------------------------------------------------------
 
@@ -125,23 +122,25 @@ class RunTriageService:
         One conditional update, so of any number of processes exactly one gets the run. The
         claim names its attempt (``attempt_id``); every later write of the attempt requires
         it, so an attempt overtaken by a newer one changes nothing.
+
+        The returned run is the document the conditional update wrote, never a later read,
+        so a slow claim cannot adopt a newer attempt's ``attempt_id``.
         """
         timestamp = now()
+        attempt_id = new_attempt_id()
         claimed = RunDocument.get_motor_collection().find_one_and_update(
             {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
             {
                 "$set": {
                     "triage.status": RunTriageStatus.EVALUATING_GATE.value,
-                    "triage.attempt_id": new_attempt_id(),
+                    "triage.attempt_id": attempt_id,
                     "triage.started_at": timestamp,
                     "triage.error": None,
                 }
             },
             return_document=ReturnDocument.AFTER,
         )
-        if claimed is None:
-            return None
-        return _load(run_id)
+        return _claimed_run(claimed, attempt_id)
 
     @staticmethod
     def skip_unfinished(run_id: str, end: RunFlowEndState) -> bool:
@@ -192,8 +191,7 @@ class RunTriageService:
                 status=doc.status,
                 message=doc.message,
                 stack_trace=doc.stack_trace,
-                input_parameters=doc.input_parameters,
-                output_parameters=doc.output_parameters,
+                warnings=doc.warnings,
                 start_at=doc.start_at,
             )
             for doc in docs
@@ -216,7 +214,7 @@ class RunTriageService:
         try:
             await self._execute(run, attempt, end)
         except asyncio.CancelledError:
-            await asyncio.to_thread(attempt.fail, "The triage was stopped with the API")
+            await asyncio.to_thread(attempt.fail, STOPPED_WITH_API)
             raise
         except (TriageRefusedError, HTTPException) as exc:
             detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
@@ -254,13 +252,15 @@ class RunTriageService:
                 completed_at=now(),
             )
             return
-        await asyncio.to_thread(
+        if not await asyncio.to_thread(
             attempt.transition,
             RunTriageStatus.EVALUATING_GATE,
             flagged_count=gate.flagged_count,
             flagged_qids=gate.flagged_qids,
             flagged_task_ids=gate.flagged_task_ids,
-        )
+        ):
+            # A newer attempt holds the run: provision nothing for this one.
+            return
         username = run.triage.triggered_by or run.requested_by
         access_token = await asyncio.to_thread(authorized_token, username, run.project_id)
         agent_config = load_agent_config()
@@ -269,11 +269,22 @@ class RunTriageService:
 
         agent_session_id: str | None = None
         if config.mode == RunTriageMode.AUTO_RECOVER and gate.recoverable_qids:
-            agent_session_id = await asyncio.to_thread(
-                self._open_agent_session, run, gate, config, username
-            )
+            agent_session_id = await self._open_agent_session_safely(run, gate, config, username)
+            # Recorded before anything else, so a recovery session is never left untracked.
+            if not await asyncio.to_thread(
+                attempt.transition,
+                RunTriageStatus.EVALUATING_GATE,
+                agent_session_id=agent_session_id,
+            ):
+                await self._close_agent_session(run, agent_session_id, username)
+                return
         chat_session_id = f"triage-{run.run_id}-{uuid4().hex[:8]}"
-        await asyncio.to_thread(_create_chat_session, username, chat_session_id, run)
+        try:
+            await asyncio.to_thread(create_chat_session, username, chat_session_id, run)
+        except BaseException:
+            if agent_session_id is not None:
+                await self._close_agent_session(run, agent_session_id, username)
+            raise
         from qdash.agent.prompts.task_chat import build_language_instruction
 
         shown = run if end is None else run.model_copy(update={"flow_end_state": end})
@@ -291,6 +302,8 @@ class RunTriageService:
             chat_session_id=chat_session_id,
             agent_session_id=agent_session_id,
         ):
+            if agent_session_id is not None:
+                await self._close_agent_session(run, agent_session_id, username)
             return
         answer = await (self._chat_runner or run_triage_chat)(
             TriageChat(
@@ -301,6 +314,8 @@ class RunTriageService:
                 message=triage_chat_message(run),
                 opening=opening,
                 access_token=access_token,
+                # Without a recovery session the turn needs, and gets, no write tool.
+                read_only=agent_session_id is None,
             )
         )
         await asyncio.to_thread(
@@ -341,6 +356,7 @@ class RunTriageService:
                 AgentActionType.REQUEST_HUMAN,
                 AgentActionType.COMPLETE_SESSION,
             ],
+            allowed_tasks_by_qubit=gate.recoverable_tasks_by_qid,
             max_actions=retry_budget(config, len(qids)),
             max_rounds_per_target=config.max_retries_per_qubit,
             max_rounds_per_qubit=config.max_retries_per_qubit,
@@ -357,6 +373,69 @@ class RunTriageService:
         )
         return created.session_id
 
+    async def _open_agent_session_safely(
+        self,
+        run: RunDocument,
+        gate: TriageGateResult,
+        config: RunTriageConfig,
+        username: str,
+    ) -> str:
+        """Open the recovery session in a thread, never leaving it active if cancelled.
+
+        A cancellation while the session is being created still waits for the creation to
+        land, and stops the session it created before the cancellation goes on.
+        """
+        pending = asyncio.ensure_future(
+            asyncio.to_thread(self._open_agent_session, run, gate, config, username)
+        )
+        try:
+            return await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            opened: str | None = None
+            try:
+                opened = await pending
+            except Exception:
+                logger.warning(
+                    "Opening the recovery session of run %s failed while cancelled",
+                    run.run_id,
+                    exc_info=True,
+                )
+            if opened is not None:
+                await self._close_agent_session(run, opened, username)
+            raise
+
+    async def _close_agent_session(
+        self, run: RunDocument, agent_session_id: str, username: str
+    ) -> None:
+        """Stop a recovery session this attempt opened but will not use.
+
+        Shielded, so a cancellation of the attempt still ends the session it opened.
+        """
+        from qdash.api.schemas.agent_session import StopAgentSessionRequest
+
+        def stop() -> None:
+            self._agent_session_service().stop_session(
+                project_id=run.project_id,
+                session_id=agent_session_id,
+                username=username,
+                body=StopAgentSessionRequest(
+                    idempotency_key=f"run-triage-abandoned-{agent_session_id}",
+                    reason=(
+                        f"Post-run triage of run {run.run_id} did not start its recovery; "
+                        "the session was stopped unused"
+                    ),
+                ),
+            )
+
+        try:
+            await asyncio.shield(asyncio.to_thread(stop))
+        except Exception:
+            logger.exception(
+                "Could not stop the unused recovery session %s of run %s",
+                agent_session_id,
+                run.run_id,
+            )
+
     def _agent_session_service(self) -> AgentSessionService:
         if self._agent_sessions is not None:
             return self._agent_sessions()
@@ -366,21 +445,34 @@ class RunTriageService:
 
     # -- Lifecycle -----------------------------------------------------------------------
 
-    def ready_runs(self, *, limit: int = TRIAGE_SWEEP_BATCH) -> list[tuple[str, RunFlowEndState]]:
-        """Runs whose triage is pending and whose flow run Prefect reports ended now."""
+    def ready_runs(self, *, limit: int | None = None) -> list[tuple[str, RunFlowEndState]]:
+        """Runs whose triage is pending and whose flow run Prefect reports ended now.
+
+        Reads at most ``limit`` pending runs, oldest first, from where the previous call of
+        this service stopped, and wraps around to the oldest once it reaches the newest. So
+        many long-running older runs never keep a run that ended later from being reached.
+        """
+        limit = limit or self._sweep_batch
+        query: dict[str, Any] = {
+            "triage.status": RunTriageStatus.PENDING.value,
+            "status": RunDispatchStatus.DISPATCHED.value,
+            "flow_run_id": {"$nin": [None, ""]},
+        }
+        if self._cursor is not None:
+            requested_at, run_id = self._cursor
+            query["$or"] = [
+                {"requested_at": {"$gt": requested_at}},
+                {"requested_at": requested_at, "run_id": {"$gt": run_id}},
+            ]
         runs = cast(
             "list[RunDocument]",
-            RunDocument.find(
-                {
-                    "triage.status": RunTriageStatus.PENDING.value,
-                    "status": RunDispatchStatus.DISPATCHED.value,
-                    "flow_run_id": {"$nin": [None, ""]},
-                }
-            )
-            .sort([("requested_at", SortDirection.ASCENDING)])
+            RunDocument.find(query)
+            .sort([("requested_at", SortDirection.ASCENDING), ("run_id", SortDirection.ASCENDING)])
             .limit(limit)
             .run(),
         )
+        # A short page reached the newest pending run: the next call starts over.
+        self._cursor = (runs[-1].requested_at, runs[-1].run_id) if len(runs) == limit else None
         bound = [run for run in runs if dispatch_status(run) == RunDispatchStatus.DISPATCHED]
         if not bound:
             return []
@@ -413,12 +505,29 @@ class RunTriageService:
             if end in _SKIPPED_ENDS:
                 await asyncio.to_thread(self.skip_unfinished, run_id, end)
                 continue
-            claimed = await asyncio.to_thread(self.claim, run_id)
-            if claimed is None:
-                continue
-            spawn(self.execute(claimed, end))
-            started += 1
+            claimed = await self._claim_and_spawn(partial(self.claim, run_id), end)
+            if claimed is not None:
+                started += 1
         return started
+
+    async def _claim_and_spawn(
+        self, claim: Callable[[], RunDocument | None], end: RunFlowEndState
+    ) -> RunDocument | None:
+        """Claim a triage in a thread and start it, never leaving a claim unrun.
+
+        A cancellation while the claim runs still waits for the claim to land; a claim that
+        did is recorded ``failed`` for its exact attempt before the cancellation goes on.
+        Nothing awaits between the claim and ``spawn``, so a landed claim always runs.
+        """
+        pending = asyncio.ensure_future(asyncio.to_thread(claim))
+        try:
+            claimed = await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            await _settle_cancelled_claim(pending)
+            raise
+        if claimed is not None:
+            spawn(self.execute(claimed, end))
+        return claimed
 
     # -- Manual trigger ------------------------------------------------------------------
 
@@ -434,7 +543,8 @@ class RunTriageService:
         """Triage a run of a session that already ended, as ``username``, in the background.
 
         Refused (400) when the Agent is disabled or the config is not enabled, 404 for a run
-        not in the session, and 409 while its flow run has not ended or a triage of it runs.
+        not in the session, and 409 while its flow run has not ended, while the triage it was
+        launched with is still pending, or while a triage of it runs.
         A run triaged before is triaged again, replacing the earlier record. A run whose
         flow run was cancelled or crashed is refused (409), as the sweep skips it.
         """
@@ -466,13 +576,14 @@ class RunTriageService:
                     "triaged. Run it again to triage its results."
                 ),
             )
-        claimed = await asyncio.to_thread(_claim_manual, run_id, config, username)
+        claimed = await self._claim_and_spawn(
+            partial(_claim_manual, run_id, config, username), observation.end_state
+        )
         if claimed is None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"A triage of run {run_id} is already running",
+                detail=await asyncio.to_thread(_busy_detail, run_id),
             )
-        spawn(self.execute(claimed, observation.end_state))
         return cast("RunTriageState", claimed.triage)
 
 
@@ -554,6 +665,41 @@ def _load(run_id: str) -> RunDocument | None:
     return cast("RunDocument | None", RunDocument.find_one({"run_id": run_id}).run())
 
 
+def _claimed_run(raw: Mapping[str, Any] | None, attempt_id: str) -> RunDocument | None:
+    """The run exactly as a claim wrote it, or None when the claim matched nothing."""
+    if raw is None:
+        return None
+    run = cast("RunDocument", RunDocument.model_validate(raw))
+    if run.triage is None or run.triage.attempt_id != attempt_id:
+        # Unreachable for a conditional update that returns its own write; never adopt another.
+        return None
+    return run
+
+
+def _busy_detail(run_id: str) -> str:
+    """Why a hand-started triage could not claim the run."""
+    run = _load(run_id)
+    if run is not None and run.triage is not None and run.triage.status == RunTriageStatus.PENDING:
+        return (
+            f"Run {run_id} was launched with a triage that is still pending; it starts on "
+            "its own once QDash sees the run's flow run ended"
+        )
+    return f"A triage of run {run_id} is already running"
+
+
+async def _settle_cancelled_claim(pending: asyncio.Future[RunDocument | None]) -> None:
+    """Fail the exact attempt a claim cancelled in flight still wrote, if it wrote one."""
+    try:
+        claimed = await pending
+    except Exception:
+        logger.warning("A triage claim cancelled in flight failed", exc_info=True)
+        return
+    if claimed is None or claimed.triage is None or claimed.triage.attempt_id is None:
+        return
+    attempt = _Attempt(claimed.run_id, claimed.triage.attempt_id)
+    await asyncio.to_thread(attempt.fail, STOPPED_WITH_API)
+
+
 def _session_run(project_id: str, calibration_session_id: str, run_id: str) -> RunDocument:
     run = cast(
         "RunDocument | None",
@@ -584,7 +730,7 @@ def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunDoc
     )
     # Stored as a date, not JSON text, so the stale check compares it.
     stored = {**state.model_dump(mode="json"), "started_at": timestamp}
-    result = RunDocument.get_motor_collection().update_one(
+    claimed = RunDocument.get_motor_collection().find_one_and_update(
         {
             "run_id": run_id,
             "$or": [
@@ -593,8 +739,9 @@ def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunDoc
             ],
         },
         {"$set": {"triage": stored}},
+        return_document=ReturnDocument.AFTER,
     )
-    return _load(run_id) if result.modified_count == 1 else None
+    return _claimed_run(claimed, cast("str", state.attempt_id))
 
 
 def new_attempt_id() -> str:
@@ -666,95 +813,6 @@ def _joinable_session(run: RunDocument, username: str) -> str | None:
     ):
         return None
     return run.calibration_session_id
-
-
-def _create_chat_session(username: str, session_id: str, run: RunDocument) -> None:
-    from qdash.api.schemas.agent_chat_session import (
-        AgentChatContext,
-        CreateAgentChatSessionRequest,
-    )
-    from qdash.api.services.agent_chat import AgentChatSessionService
-
-    # Not a task chat (no taskName) or an investigation; the extra keys name the run.
-    context = AgentChatContext.model_validate(
-        {"kind": "run_triage", "runId": run.run_id, "chipId": run.chip_id}
-    )
-    AgentChatSessionService().create_session(
-        username=username,
-        request=CreateAgentChatSessionRequest(
-            session_id=session_id,
-            title=f"Triage: {run.run_name or run.run_id}"[:80],
-            context=context,
-        ),
-    )
-
-
-async def run_triage_chat(chat: TriageChat) -> str:
-    """Run one triage turn through the chat pipeline, persisted like any chat; its answer.
-
-    Raises RuntimeError with the runtime's error when the turn ends without an answer.
-    """
-    from qdash.agent.config import NoChatModelAvailableError, select_chat_model
-    from qdash.agent.contracts import ChatRequest
-    from qdash.agent.contracts.models import ChatTurnStart
-    from qdash.api.services import chat_turn_runs, pi_chat_service
-    from qdash.api.services.chat_transcript import transcript_digest
-    from qdash.dbmodel.agent_chat_session import AgentChatMessage
-
-    config = load_agent_config()
-    available: set[tuple[str, str]] | None = None
-    if config.chat_models:
-        try:
-            available = await pi_chat_service.available_chat_models()
-        except Exception as exc:
-            logger.warning("chat model availability unavailable: %s", exc)
-    try:
-        chat_config = config.model_copy(
-            update={"model": select_chat_model(config, None, available)}
-        )
-    except NoChatModelAvailableError as exc:
-        raise RuntimeError(str(exc)) from exc
-    request = ChatRequest(
-        message=chat.message,
-        session_id=chat.session_id,
-        request_id=uuid4().hex,
-        chip_id=chat.chip_id,
-        turn_start=ChatTurnStart(
-            index=0,
-            digest=transcript_digest([AgentChatMessage(role="user", content=chat.message)]),
-        ),
-    )
-    auth = pi_chat_service.QDashAuth(access_token=chat.access_token, project_id=chat.project_id)
-
-    def source(current: ChatRequest) -> Any:
-        return pi_chat_service.stream(
-            current,
-            chat_config,
-            username=chat.username,
-            auth=auth,
-            opening_message=chat.opening,
-        )
-
-    answer: str | None = None
-    error: str | None = None
-    async for chunk in chat_turn_runs.stream_turn(
-        request, username=chat.username, project_id=chat.project_id, source=source
-    ):
-        parsed = pi_chat_service.parse_sse(chunk)
-        if parsed is None:
-            continue
-        name, data = parsed
-        if name == "result":
-            answer = "\n\n".join(
-                str(block.get("content"))
-                for block in data.get("blocks", [])
-                if isinstance(block, dict) and block.get("type") == "text" and block.get("content")
-            )
-        elif name == "error":
-            error = str(data.get("detail") or "Agent runtime error")
-    if answer is None:
-        raise RuntimeError(error or "The Agent turn ended without an answer")
-    return answer
 
 
 __all__ = [
