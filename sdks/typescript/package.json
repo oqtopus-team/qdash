@@ -45,8 +45,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "ini": "^6.0.0",
-    "smol-toml": "^1.9.1"
+    "ini": "^4.0.0 || ^5.0.0 || ^6.0.0",
+    "smol-toml": "^1.4.0"
   },
   "devDependencies": {
     "@types/ini": "^4.1.1",
