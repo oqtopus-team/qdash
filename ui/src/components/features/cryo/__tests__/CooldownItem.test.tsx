@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CooldownItem } from "@/components/features/cryo/CooldownItem";
@@ -132,6 +132,34 @@ describe("CooldownItem date form", () => {
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20");
+  });
+
+  it("drops the error of a save that rejects after the saved dates replaced its draft", async () => {
+    let rejectSave: (reason: unknown) => void = () => {};
+    mocks.updateMutateAsync.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject;
+        }),
+    );
+    const active = { ...cooldown, ended_at: null };
+    const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
+    const { rerender } = render(<CooldownItem cooldown={active} {...props} />);
+    fireEvent.click(screen.getByTitle("Edit dates"));
+    save();
+    await waitFor(() => expect(mocks.updateMutateAsync).toHaveBeenCalled());
+
+    // End now succeeds while the save is pending, then the save rejects.
+    rerender(<CooldownItem cooldown={cooldown} {...props} />);
+    await waitFor(() =>
+      expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20"),
+    );
+    await act(async () => {
+      rejectSave({ response: { data: { detail: "Cooldown overlaps another cooldown" } } });
+    });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(props.onChange).not.toHaveBeenCalled();
   });
 
   it("keeps the server error when a re-render leaves the saved dates unchanged", async () => {

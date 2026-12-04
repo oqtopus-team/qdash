@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useId, useMemo, useState } from "react";
+import { forwardRef, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
@@ -113,9 +113,13 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
   // Re-sync the draft when the saved dates change, such as after End now, so a
   // save never sends stale dates. Edits without a saved-date change are kept.
   // A server error belongs to the replaced draft, so it is cleared with it.
+  // Each replacement advances the draft generation, so a save that was started
+  // on an earlier draft and rejects later does not report on the new one.
+  const draftGenerationRef = useRef(0);
   const savedStartedAt = cooldown.started_at;
   const savedEndedAt = cooldown.ended_at;
   useEffect(() => {
+    draftGenerationRef.current += 1;
     setDateServerError(null);
     reset({
       startedAt: isoToDateInput(savedStartedAt),
@@ -130,6 +134,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
 
   /** Opens the date editor with values reset from the current cooldown. */
   const startEditingDates = () => {
+    draftGenerationRef.current += 1;
     reset(cooldownToDateValues(cooldown));
     setDateServerError(null);
     setEditingDates(true);
@@ -137,6 +142,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
 
   /** Closes the date editor and discards the draft values. */
   const cancelEditingDates = () => {
+    draftGenerationRef.current += 1;
     reset(cooldownToDateValues(cooldown));
     setDateServerError(null);
     setEditingDates(false);
@@ -144,6 +150,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
 
   /** Saves the dates and surfaces API failures as a server error. */
   const handleSaveDates = async (values: CooldownDatesFormValues) => {
+    const generation = draftGenerationRef.current;
     setDateServerError(null);
     try {
       await updateMutation.mutateAsync({
@@ -154,6 +161,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
         },
       });
     } catch (err) {
+      if (generation !== draftGenerationRef.current) return;
       setDateServerError(getApiErrorMessage(err, "Failed to update cool-down dates"));
       return;
     }
