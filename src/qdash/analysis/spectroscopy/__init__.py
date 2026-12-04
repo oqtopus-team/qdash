@@ -76,6 +76,7 @@ from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
     DEFAULT_MIN_MARGIN_RATIO,
     DEFAULT_MIN_RESPONSE_SCORE,
     PHASE_NOISE_FLOOR,
+    MultiPowerMappingResult,
     QubitMappingOutcome,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
@@ -85,6 +86,7 @@ from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
     score_mapping_grid,
     score_mapping_grid_multi_power,
     solve_resonator_qubit_mapping,
+    solve_resonator_qubit_mapping_multi_power,
     withheld_mapped_qids,
 )
 
@@ -113,6 +115,7 @@ __all__ = [
     "GroupResonancesConfig",
     "HighFrequencyStrengthBareShiftBoundaryEstimator",
     "HorizontalRunLengthEstimator",
+    "MultiPowerMappingResult",
     "Peak",
     "PeakRepresentativeYStrategy",
     "QubitFrequencyResult",
@@ -155,5 +158,6 @@ __all__ = [
     "score_mapping_grid",
     "score_mapping_grid_multi_power",
     "solve_resonator_qubit_mapping",
+    "solve_resonator_qubit_mapping_multi_power",
     "withheld_mapped_qids",
 ]

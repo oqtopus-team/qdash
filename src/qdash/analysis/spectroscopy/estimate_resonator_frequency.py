@@ -26,6 +26,9 @@ from scipy.signal import find_peaks as scipy_find_peaks
 from qdash.analysis.spectroscopy.bare_shift import BareShiftBoundary
 from qdash.analysis.spectroscopy.mux import qid_for_sorted_slot
 
+# Readout resonators bare-shift across several bins; Purcell filters stay within two.
+MIN_BARE_SHIFT_X_SPAN = 3
+
 
 class Peak(NamedTuple):
     """Represents a detected peak with position and prominence."""
@@ -567,15 +570,22 @@ def _deduplicate_nearby_resonances(
 
 def _diverse_resonance_score(
     resonance: Resonance,
-) -> tuple[bool, bool, bool, float, float, float]:
+) -> tuple[bool, bool, bool, bool, float, float, float]:
+    """Rank candidates; a bare shift outranks sharpness so a Purcell filter cannot win.
+
+    The shift is a ranking key, not a filter, so chips without filters still rank.
+    """
     high_power_prominence = (
         resonance.high_power_prominence if resonance.has_high_power_peaks else 0.0
     )
     high_power_x_span_capped = (
         min(max(resonance.high_power_x_span, 0), 12) if resonance.has_high_power_peaks else 0.0
     )
+    # high_power_x_span is -inf without high-power peaks, so they never count as shifting.
+    has_bare_shift = resonance.high_power_x_span >= MIN_BARE_SHIFT_X_SPAN
     return (
         resonance.has_high_power_peaks,
+        has_bare_shift,
         resonance.has_adjacent_low_power_peak,
         resonance.has_low_power_peak,
         high_power_prominence,

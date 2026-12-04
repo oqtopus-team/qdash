@@ -10,6 +10,7 @@ import pytest
 
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_RESPONSE_SCORE,
+    MultiPowerMappingResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
     create_mapping_grid_figure,
@@ -18,6 +19,7 @@ from qdash.analysis.spectroscopy import (
     score_mapping_grid,
     score_mapping_grid_multi_power,
     solve_resonator_qubit_mapping,
+    solve_resonator_qubit_mapping_multi_power,
     withheld_mapped_qids,
 )
 from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
@@ -386,6 +388,151 @@ def test_multi_power_rejects_empty_or_mismatched_power_grids() -> None:
         score_mapping_grid_multi_power(FREQUENCIES, [[[trace, trace]], [[trace]]])
     with pytest.raises(ValueError, match=r"shape \(1, 2\)"):
         score_mapping_grid_multi_power(FREQUENCIES, [[[trace, trace]], [[trace, trace]] * 2])
+
+
+PERMUTATION = [1, 0, 3, 2]
+QUBIT_CENTERS = [3.6, 4.0, 4.4, 4.8]
+
+
+def _power_grid(
+    seed: int,
+    permutation: list[int],
+    height: float,
+    crosstalk: float = 0.0,
+) -> list[list[np.ndarray | None]]:
+    """Each qubit responds at its own frequency on its candidate, plus optional crosstalk.
+
+    Crosstalk is a broad response of the same qubit on every other candidate, as
+    seen when a saturating drive power couples into every readout resonator.
+    """
+    return [
+        [
+            _noise(seed + 4 * row + column)
+            + _line(
+                QUBIT_CENTERS[row],
+                height if column == permutation[row] else crosstalk,
+                width=0.15,
+            )
+            for column in range(4)
+        ]
+        for row in range(4)
+    ]
+
+
+def _solve_multi_power(
+    traces_by_power: list[list[list[np.ndarray | None]]],
+    powers: list[float] | None,
+) -> MultiPowerMappingResult:
+    return solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, traces_by_power, QIDS, _candidates(), powers=powers
+    )
+
+
+def _positions(result: ResonatorQubitMappingResult) -> list[int | None]:
+    return [result.outcomes[qid].candidate_position for qid in QIDS]
+
+
+def test_multi_power_solver_keeps_mean_mapping_when_it_maps_every_qubit() -> None:
+    low = _power_grid(200, PERMUTATION, height=0.5)
+    high = _power_grid(300, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([low, high], [-15.0, 0.0])
+
+    assert selection.mapping is selection.mean_mapping
+    assert selection.selected_power is None
+    assert not selection.used_single_power
+    assert selection.mapping.mapped_qids == tuple(QIDS)
+    np.testing.assert_allclose(
+        selection.mapping.score_matrix,
+        score_mapping_grid_multi_power(FREQUENCIES, [low, high]),
+    )
+
+
+def test_multi_power_solver_falls_back_to_low_power_when_high_power_crosstalk_saturates() -> None:
+    low = _power_grid(400, PERMUTATION, height=0.5)
+    high = _power_grid(500, PERMUTATION, height=2.0, crosstalk=1.8)
+
+    selection = _solve_multi_power([low, high], [-15.0, 0.0])
+
+    high_only = solve_resonator_qubit_mapping(
+        score_mapping_grid(FREQUENCIES, high), QIDS, _candidates()
+    )
+    assert high_only.mapped_qids == ()
+    assert selection.mean_mapping.mapped_qids == ()
+    assert selection.used_single_power
+    assert selection.selected_power == -15.0
+    assert selection.selected_power_index == 0
+    assert selection.mapping.mapped_qids == tuple(QIDS)
+    assert _positions(selection.mapping) == PERMUTATION
+    np.testing.assert_allclose(selection.mapping.score_matrix, score_mapping_grid(FREQUENCIES, low))
+
+
+def test_multi_power_solver_keeps_mean_when_low_power_has_no_response() -> None:
+    low = _power_grid(600, PERMUTATION, height=0.0)
+    high = _power_grid(700, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([low, high], [-15.0, 0.0])
+
+    assert selection.selected_power is None
+    assert selection.mapping is selection.mean_mapping
+    assert _positions(selection.mapping) == PERMUTATION
+
+
+def test_multi_power_solver_breaks_single_power_ties_by_lowest_power() -> None:
+    # The two powers disagree completely, so the mean is ambiguous everywhere and
+    # each single power maps every qubit to a different candidate.
+    swapped = [2, 3, 0, 1]
+    high = _power_grid(800, swapped, height=1.0)
+    low = _power_grid(900, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([high, low], [0.0, -15.0])
+
+    assert len(selection.mean_mapping.mapped_qids) < len(QIDS)
+    assert selection.selected_power == -15.0
+    assert selection.selected_power_index == 1
+    assert _positions(selection.mapping) == PERMUTATION
+
+
+def test_multi_power_solver_without_powers_tries_grids_in_input_order() -> None:
+    swapped = [2, 3, 0, 1]
+    first = _power_grid(800, swapped, height=1.0)
+    second = _power_grid(900, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([first, second], None)
+
+    assert selection.selected_power is None
+    assert selection.selected_power_index == 0
+    assert _positions(selection.mapping) == swapped
+
+
+def test_multi_power_solver_with_one_power_matches_single_solver() -> None:
+    grid = _power_grid(1000, PERMUTATION, height=1.0, crosstalk=0.6)
+
+    selection = _solve_multi_power([grid], [0.0])
+    direct = solve_resonator_qubit_mapping(
+        score_mapping_grid(FREQUENCIES, grid), QIDS, _candidates()
+    )
+
+    assert selection.mapping is selection.mean_mapping
+    assert selection.selected_power is None
+    assert selection.mapping.summary() == direct.summary()
+
+
+def test_multi_power_solver_rejects_mismatched_powers_and_grids() -> None:
+    grid = _power_grid(1100, PERMUTATION, height=1.0)
+    with pytest.raises(ValueError, match="one entry per power grid"):
+        _solve_multi_power([grid, grid], [0.0])
+    with pytest.raises(ValueError, match="at least one power grid"):
+        _solve_multi_power([], None)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_multi_power_solver_rejects_non_finite_powers(bad: float) -> None:
+    grid = _power_grid(1200, PERMUTATION, height=1.0)
+    with pytest.raises(ValueError, match="powers must be finite"):
+        _solve_multi_power([grid, grid], [-15.0, bad])
+    with pytest.raises(ValueError, match="powers must be finite"):
+        _solve_multi_power([grid], [bad])
 
 
 # ---------------------------------------------------------------------------
