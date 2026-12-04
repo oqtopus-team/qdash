@@ -18,25 +18,25 @@ wiring and schedules them with the same box-aware scheduler the hardware templat
 run one after another, the MUX groups of one stage run in parallel, and the qubits of a MUX run
 one after another. Target arguments follow the hardware templates: ``mux_ids`` selects
 MUXes, otherwise ``qids`` selects qubits. With neither, the flow calibrates ``MUX_IDS``, MUX 0
-to 15, every qubit of the 64-qubit, 16-MUX virtual device that the Create Chip dialog
-configures on a fake deployment.
+to 3: all 16 qubits of the 4-MUX virtual device that the Create Chip dialog configures on a
+fake deployment.
 
 Example:
-    fake_calibration(username="alice", chip_id="64Q", backend_name="fake")
+    fake_calibration(username="alice", chip_id="16Q", backend_name="fake")
 
-    # Calibrate MUX 9 and 15 (qubits 36-39 and 60-63), skipping qubit 37
+    # Calibrate MUX 1 and 3 (qubits 4-7 and 12-15), skipping qubit 13
     fake_calibration(
         username="alice",
-        chip_id="64Q",
-        mux_ids=[9, 15],
-        exclude_qids=["37"],
+        chip_id="16Q",
+        mux_ids=[1, 3],
+        exclude_qids=["13"],
         backend_name="fake",
     )
 
     # Run only the pulse checks after an earlier bring-up
     fake_calibration(
         username="alice",
-        chip_id="64Q",
+        chip_id="16Q",
         mux_ids=[0],
         backend_name="fake",
         tasks=[TaskCall(name="CheckHPIPulse"), TaskCall(name="CheckPIPulse")],
@@ -68,16 +68,16 @@ FAKE_CALIBRATION_TASKS: list[TaskCall] = [
     TaskCall(name="CheckRamsey"),
 ]
 
-# MUXes the template calibrates when neither mux_ids nor qids is given: MUX 0 to 15 is the
-# whole fake device. Edit this list to calibrate a subset, for example [9, 15]. Keep it a
+# MUXes the template calibrates when neither mux_ids nor qids is given: MUX 0 to 3, the whole
+# 16-qubit fake device. Edit this list to choose fewer MUXes, for example [1, 3]. Keep it a
 # literal list so the execution dialog can show these default targets.
-MUX_IDS: list[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+MUX_IDS: list[int] = [0, 1, 2, 3]
 
 
 @calibration_flow(session_name="Fake Backend Calibration")
 def fake_calibration(
     username: str,
-    chip_id: str = "64Q",
+    chip_id: str = "16Q",
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
@@ -92,9 +92,9 @@ def fake_calibration(
 
     Args:
         username: User name (from UI)
-        chip_id: Chip ID (default: "64Q")
+        chip_id: Chip ID (default: "16Q")
         mux_ids: MUX IDs to calibrate with MUX-based scheduling. Default: MUX_IDS (MUX 0 to
-            15) when qids is not given either.
+            3, the whole device) when qids is not given either.
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate when mux_ids is not set
         execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PARAMS_TEMPLATES = REPO_ROOT / "config" / "domain" / "qubex-params"
 CONFIG_TEMPLATES = REPO_ROOT / "config" / "domain" / "qubex-config"
-CHIP_ID = "fake-64q"
+CHIP_ID = "fake-16q"
 PROJECT_ID = "fake_project"
 USERNAME = "alice"
 HEADERS = {"Authorization": "Bearer fake_token", "X-Project-Id": PROJECT_ID}
@@ -132,8 +132,8 @@ def test_generated_configuration_describes_the_simulated_device(
     body = _create_fake_chip(test_client)
     assert body["config"]["status"] == "created"
     assert body["config"]["preset"] == "fake"
-    assert body["size"] == FAKE_DEVICE_QUBITS == 64
-    assert body["topology_id"] == "square-lattice-mux-64"
+    assert body["size"] == FAKE_DEVICE_QUBITS == 16
+    assert body["topology_id"] == "square-lattice-mux-16"
 
     chip_dir = fake_deployment / CHIP_ID
     for name in ("chip.yaml", "system.yaml", "wiring.yaml", "box.yaml", "skew.yaml"):
@@ -146,7 +146,9 @@ def test_generated_configuration_describes_the_simulated_device(
     )
     system = loader.get_experiment_system()
     qubits = list(system.quantum_system.qubits)
-    assert [qubit.label for qubit in qubits] == [f"Q{index:02d}" for index in range(64)]
+    assert [qubit.label for qubit in qubits] == [
+        f"Q{index:02d}" for index in range(FAKE_DEVICE_QUBITS)
+    ]
     for index, qubit in enumerate(qubits):
         assert qubit.control_frequency_ge == pytest.approx(
             fake_device_value(FAKE_QUBIT_FREQUENCIES, index)
@@ -185,8 +187,8 @@ def test_a_high_numbered_subset_simulates_the_same_device(
 
     _create_fake_chip(test_client)
     full = FakeExperiment(qubits=list(range(FAKE_DEVICE_QUBITS)))
-    subset = FakeExperiment(qubits=[61, 63])
-    for qubit in (61, 63):
+    subset = FakeExperiment(qubits=[13, 15])
+    for qubit in (13, 15):
         label = f"Q{qubit:02d}"
         frequency = fake_device_value(FAKE_QUBIT_FREQUENCIES, qubit)
         assert subset.get_target(label).frequency == pytest.approx(frequency)
@@ -285,12 +287,12 @@ def _mux_qids(mux: int) -> list[str]:
     ("params", "expected_muxes", "excluded"),
     [
         ({}, list(range(FAKE_DEVICE_MUXES)), set()),
-        ({"mux_ids": [9, 15]}, [9, 15], set()),
-        ({"mux_ids": [9, 15], "exclude_qids": ["37"]}, [9, 15], {"37"}),
+        ({"mux_ids": [1, 3]}, [1, 3], set()),
+        ({"mux_ids": [1, 3], "exclude_qids": ["13"]}, [1, 3], {"13"}),
         # Qubit IDs passed by older callers do not change the MUX selection.
-        ({"mux_ids": [15], "qids": ["0", "1"]}, [15], set()),
+        ({"mux_ids": [3], "qids": ["0", "1"]}, [3], set()),
     ],
-    ids=["all-16-mux", "mux9-15", "mux9-15-exclude-37", "qids-ignored"],
+    ids=["default-all-mux", "mux1-3", "mux1-3-exclude-13", "qids-ignored"],
 )
 def test_the_template_runs_through_the_hardware_box_scheduler(
     project: None,
