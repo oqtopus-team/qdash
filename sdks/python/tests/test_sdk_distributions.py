@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import email
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -173,6 +174,20 @@ def test_both_packages_carry_the_version_and_the_sdk_needs_no_client(dists, vers
     client = wheel_metadata(dists["qdash-client", version][1])
     assert client["Version"] == version
     assert not any("qdash-sdk" in r for r in client.get_all("Requires-Dist") or [])
+
+
+@pytest.mark.parametrize("package", ["qdash-client", "qdash-sdk"])
+def test_published_metadata_has_no_upper_bounds_or_pins(dists, package: str) -> None:
+    # Users install these next to their own stacks, so only floors may constrain resolution.
+    sdist, wheel = dists[package, STABLE]
+
+    for metadata in (wheel_metadata(wheel), sdist_metadata(sdist)):
+        specifiers = [metadata["Requires-Python"]]
+        specifiers += [r.split(";")[0] for r in metadata.get_all("Requires-Dist") or []]
+        for specifier in specifiers:
+            # Only floors and exclusions are allowed; "<", "<=", "==", "===" and "~=" all cap.
+            operators = re.findall(r"[<>=!~]=?=?", specifier)
+            assert operators and set(operators) <= {">=", ">", "!="}, specifier
 
 
 def test_each_wheel_ships_only_its_own_namespace(dists) -> None:

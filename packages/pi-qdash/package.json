@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@oqtopus-team/qdash-sdk": "workspace:*",
-    "smol-toml": "^1.9.1"
+    "smol-toml": "^1.4.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

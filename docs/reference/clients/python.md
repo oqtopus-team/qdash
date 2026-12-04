@@ -2,7 +2,7 @@
 
 Use `qdash-sdk` for API access, calibration, workflows, and dashboards. It includes its own
 generated API client. Existing `qdash-client` applications remain supported independently;
-both packages support Python 3.11–3.12 and can coexist.
+both packages support Python 3.11 and later and can coexist.
 
 ## Install the Package
 
