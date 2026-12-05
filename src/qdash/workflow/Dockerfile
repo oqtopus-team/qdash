@@ -63,3 +63,9 @@ COPY --from=builder /app/.venv /app/.venv
 
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
+
+# Compose bind-mounts ./src/qdash at /app/qdash; the deployment service and the
+# worker both start from the workflow directory.
+WORKDIR /app/qdash/workflow
+ENV PYTHONPATH=/app:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel
+ENV PREFECT_LOGGING_SETTINGS_PATH=/app/config/app/logging/prefect.yaml

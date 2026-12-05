@@ -1,4 +1,21 @@
 name: ${ENV:-default}
+# The sandbox shared by agent-exec and metric-runner: no network, a read-only
+# root, and root only to prepare per-user directories and drop to that uid.
+x-isolated-runner: &isolated-runner
+  restart: always
+  read_only: true
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    - KILL
+    - SETGID
+    - SETUID
+  security_opt:
+    - no-new-privileges:true
+  network_mode: none
 services:
   caddy:
     # Browser entry point on UI_PORT: the UI at /, the API at /api and Prefect
@@ -33,8 +50,8 @@ services:
     env_file:
       - .env
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-example}
       MONGO_INIT_DATABASE: qubex
     volumes:
       - ${MONGO_DATA_PATH:-./mongo_data/data/db}:/data/db
@@ -61,11 +78,10 @@ services:
       mongo:
         condition: service_healthy
     volumes:
-      - ./src/qdash/dbmodel:/app/qdash/dbmodel
+      - ./src/qdash:/app/qdash
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
     command: python -m qdash.dbmodel.migration run --execute
     environment:
-      - PYTHONPATH=/app
       - CALIB_DATA_PATH=/app/calib_data
     networks:
       - custom_net
@@ -75,9 +91,9 @@ services:
     env_file:
       - .env
     environment:
-      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_INITDB_ROOT_USERNAME}
-      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
-      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongo:27017/
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-example}
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_INITDB_ROOT_USERNAME:-root}:${MONGO_INITDB_ROOT_PASSWORD:-example}@mongo:27017/
       ME_CONFIG_BASICAUTH: false
     depends_on:
       - mongo
@@ -89,13 +105,13 @@ services:
     env_file:
       - .env
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prefect}
+      POSTGRES_DB: ${POSTGRES_DB:-prefect}
     volumes:
       - ${POSTGRES_DATA_PATH:-./postgres_data}:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -110,7 +126,7 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command: ["prefect server start --host 0.0.0.0"]
     environment:
-      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-prefect}@postgres:5432/${POSTGRES_DB:-prefect}
       # The browser opens the Prefect UI through Caddy at /prefect, which maps
       # /prefect/api to this server's /api. Services keep using /api directly.
       - PREFECT_SERVER_UI_SERVE_BASE=/prefect
@@ -125,7 +141,7 @@ services:
   deployment-service:
     build:
       context: .
-      dockerfile: ./src/qdash/workflow/Dockerfile.deployment
+      dockerfile: ./src/qdash/workflow/Dockerfile
     restart: always
     env_file:
       - .env
@@ -135,22 +151,13 @@ services:
       calibration-migration:
         condition: service_completed_successfully
     volumes:
-      - ./src/qdash/workflow:/app/qdash/workflow
-      - ./src/qdash/analysis:/app/qdash/analysis # Shared spectroscopy analysis (also used by api)
-      - ./src/qdash/agent:/app/qdash/agent
-      - ./src/qdash/dbmodel:/app/qdash/dbmodel
-      - ./src/qdash/datamodel:/app/qdash/datamodel
+      - ./src/qdash:/app/qdash
       - ./sdks/python/src/qdash/calibration:/app/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
-      - ./src/qdash/common:/app/qdash/common
-      - ./src/qdash/repository:/app/qdash/repository
-      - ./src/qdash/config.py:/app/qdash/config.py
       - ./config:/app/config
       - deployment-logs:/app/logs
-    working_dir: /app/qdash/workflow
     command: uvicorn deployment_service:app --host 0.0.0.0 --port 8001 --reload
     environment:
       - PREFECT_API_URL=http://prefect-server:4200/api
-      - PYTHONPATH=/app:/app/qdash/workflow:/app/qdash/dbmodel:/app/qdash
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
     networks:
       - custom_net
@@ -169,26 +176,16 @@ services:
       calibration-migration:
         condition: service_completed_successfully
     volumes:
-      - ./src/qdash/workflow:/app/qdash/workflow
-      - ./src/qdash/analysis:/app/qdash/analysis # Shared spectroscopy analysis
-      - ./src/qdash/agent:/app/qdash/agent
-      - ./src/qdash/dbmodel:/app/qdash/dbmodel
-      - ./src/qdash/datamodel:/app/qdash/datamodel
+      - ./src/qdash:/app/qdash
       - ./sdks/python/src/qdash/calibration:/app/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
-      - ./src/qdash/common:/app/qdash/common
-      - ./src/qdash/repository:/app/qdash/repository
-      - ./src/qdash/config.py:/app/qdash/config.py
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
       - worker-logs:/app/logs
-    working_dir: /app/qdash/workflow
     command: python start_worker.py
     environment:
       - PREFECT_API_URL=http://prefect-server:4200/api
-      - PREFECT_LOGGING_SETTINGS_PATH=/app/config/app/logging/prefect.yaml
-      - PYTHONPATH=/app:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
     networks:
       - custom_net
@@ -200,19 +197,9 @@ services:
     env_file:
       - .env
     volumes:
-      - ./src/qdash/api:/app/qdash/api
-      - ./src/qdash/analysis:/app/qdash/analysis # Shared spectroscopy analysis (used by reanalysis service)
-      - ./src/qdash/agent:/app/qdash/agent
-      - ./src/qdash/dbmodel:/app/qdash/dbmodel
-      - ./src/qdash/datamodel:/app/qdash/datamodel
+      - ./src/qdash:/app/qdash
       - ./sdks/python/src/qdash/calibration:/app/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
-      - ./src/qdash/common:/app/qdash/common
-      - ./src/qdash/repository:/app/qdash/repository
-      - ./src/qdash/config.py:/app/qdash/config.py
-      - ./src/qdash/workflow/user_flows:/app/qdash/workflow/user_flows # Shared user flows
-      - ./src/qdash/workflow/templates:/app/qdash/workflow/templates # Flow templates
-      - ./src/qdash/workflow/service:/app/qdash/workflow/service # Calibration service modules
-      - ${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}:/app/qdash/workflow/calibtasks # Calibration tasks
+      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
       - ./config:/app/config # QDash app/domain/agent config files
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
@@ -222,8 +209,7 @@ services:
       - metric-runner-socket:/run/metric-runner:ro
       # Read-only source the Agent searches when it investigates a failure
       - ./src/qdash:/app/source/qdash:ro
-      - ${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}:/app/source/qdash/workflow/calibtasks:ro
-    working_dir: /app/qdash/api
+      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
     # --forwarded-allow-ips: take the scheme of redirects and URLs from the
     # X-Forwarded-Proto that Caddy sets from CLIENT_URL. The port is not
     # published on the host; only Caddy and other containers on custom_net
@@ -247,17 +233,14 @@ services:
         condition: service_completed_successfully
       metric-runner:
         condition: service_started
+    # The Dockerfile sets the source paths and the runtime credential file; the
+    # deployment service and metric runner socket use the code defaults.
     environment:
-      - PYTHONPATH=/app:/app/qdash:/app/qdash/api:/app/qdash/dbmodel:/app/qdash/datamodel:/app/qdash
-      - QDASH_SOURCE_ROOT=/app/source/qdash
       - CALIB_DATA_PATH=/app/calib_data
       - PREFECT_API_URL=http://prefect-server:4200/api
-      - DEPLOYMENT_SERVICE_URL=http://deployment-service:8001
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
       - PI_AGENT_RUNTIME_URL=http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       - AGENT_RUNTIME_TOKEN=${AGENT_RUNTIME_TOKEN:-}
-      - AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
-      - METRIC_RUNNER_SOCKET=/run/metric-runner/metric.sock
     networks:
       - custom_net
   agent-runtime-auth:
@@ -306,9 +289,6 @@ services:
     environment:
       - PORT=${AGENT_RUNTIME_PORT:-8002}
       - AGENT_RUNTIME_TOKEN=${AGENT_RUNTIME_TOKEN:-}
-      - AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
-      - PI_CODING_AGENT_DIR=/app/.pi-agent
-      - AGENT_STATE_DIR=/app/state
       # A turn runs until it answers or the user stops it; calibrations a tool
       # waits on take as long as they take. Set these (ms) to steer the model to
       # answer after a while, or to abort a turn outright. 0 disables.
@@ -329,9 +309,8 @@ services:
       # The classifier of config/agent/classifier.yaml reads CLASSIFIER_BASE_URL
       # and CLASSIFIER_API_KEY from .env (env_file above). There is no default
       # endpoint; without both the classifier stays unavailable.
-      # The Agent workspace (agent-exec below): where the chat's bash, read,
-      # write and edit tools run. Unset AGENT_EXEC_SOCKET to offer no workspace.
-      - AGENT_EXEC_SOCKET=/run/agent-exec/exec.sock
+      # The Dockerfile points AGENT_EXEC_SOCKET at the Agent workspace (agent-exec
+      # below); set it empty in .env to offer no workspace.
       # Bun's fetch reads HTTP(S)_PROXY on its own. NO_PROXY comes from .env via
       # env_file; redeclaring it here would let an ambient shell value win.
     depends_on:
@@ -350,38 +329,22 @@ services:
     # group (bun, gid 1000) prevents workspace users from impersonating others.
     # The server starts one pi-env daemon per conversation as that user's own
     # uid; see docs/developer-guide/agent/workspace.md.
+    # The server's defaults set the socket path and group.
+    <<: *isolated-runner
     build:
       context: .
       dockerfile: ./agent-runtime/exec/Dockerfile
-    restart: always
-    read_only: true
     tmpfs:
       - /tmp
     volumes:
       - agent-exec-workspace:/workspace
       - agent-exec-socket:/run/agent-exec
-    environment:
-      - AGENT_EXEC_SOCKET=/run/agent-exec/exec.sock
-      - AGENT_EXEC_SOCKET_GID=1000
-    # Root only to chown each owner's directory and drop to that uid (setpriv).
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
-      - FOWNER
-      - KILL
-      - SETGID
-      - SETUID
-    security_opt:
-      - no-new-privileges:true
     deploy:
       resources:
         limits:
           pids: 512
           memory: ${AGENT_EXEC_MEMORY_LIMIT:-2g}
           cpus: ${AGENT_EXEC_CPU_LIMIT:-2}
-    network_mode: none
   metric-runner:
     # Validates and evaluates the API's metric scripts, and nothing else: the
     # API keeps authentication, data access and persistence, and agent-exec
@@ -391,11 +354,11 @@ services:
     # runs as root, connects). It holds no QDash credentials (no env_file, no
     # source or workspace mounts) and has no network. See
     # docs/developer-guide/architecture/metric-scripts.md.
+    # The runner's defaults set the socket path and group.
+    <<: *isolated-runner
     build:
       context: .
       dockerfile: ./agent-runtime/metric-runner/Dockerfile
-    restart: always
-    read_only: true
     # Job directories live here. tmpfs pages count against the memory limit
     # below, so the size is part of the memory budget.
     tmpfs:
@@ -406,8 +369,6 @@ services:
       # production images build this copy in (metric-runner/Dockerfile).
       - ./src/qdash/api/metric_runtime:/app/metric-runtime/qdash/api/metric_runtime:ro
     environment:
-      - METRIC_RUNNER_SOCKET=/run/metric-runner/metric.sock
-      - METRIC_RUNNER_SOCKET_GID=0
       # Limits come from .env by substitution (this service reads no env_file).
       # Budget rule: CONCURRENCY x (MAX_MEMORY_MB + 128 MiB worker baseline)
       # + 128 MiB supervisor + TMPFS_SIZE <= MEMORY_LIMIT; the defaults use
@@ -418,26 +379,12 @@ services:
       - METRIC_RUNNER_QUEUE_WAIT_SECONDS=${METRIC_RUNNER_QUEUE_WAIT_SECONDS:-5}
       - METRIC_RUNNER_MAX_TIMEOUT_SECONDS=${METRIC_RUNNER_MAX_TIMEOUT_SECONDS:-300}
       - METRIC_RUNNER_MAX_MEMORY_MB=${METRIC_RUNNER_MAX_MEMORY_MB:-1024}
-    # Root only to prepare each job directory, drop to the job uid (setpriv)
-    # and kill and sweep what the job uid left behind.
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
-      - FOWNER
-      - KILL
-      - SETGID
-      - SETUID
-    security_opt:
-      - no-new-privileges:true
     deploy:
       resources:
         limits:
           pids: ${METRIC_RUNNER_PIDS_LIMIT:-256}
           memory: ${METRIC_RUNNER_MEMORY_LIMIT:-3g}
           cpus: ${METRIC_RUNNER_CPU_LIMIT:-2}
-    network_mode: none
   ui:
     build:
       context: .
@@ -445,7 +392,7 @@ services:
       args:
         # The browser reaches the API through Caddy on the same origin.
         NEXT_PUBLIC_API_URL: /api
-        NEXT_PUBLIC_ENV: ${ENV}
+        NEXT_PUBLIC_ENV: ${ENV:-default}
         NEXT_PUBLIC_DEFAULT_THEME: ${NEXT_PUBLIC_DEFAULT_THEME:-light}
     # Rebuild on every `docker compose up`, so a plain `up -d` after `git pull`
     # does not keep serving an old UI image. Unchanged sources hit the cache.
