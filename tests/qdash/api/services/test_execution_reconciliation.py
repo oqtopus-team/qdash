@@ -43,7 +43,7 @@ def _stub_prefect(monkeypatch: Any, runs: list[Any]) -> list[dict[str, Any]]:
 
 def _age_claim(owner: str, seconds: float) -> None:
     """Backdate one owner's claim, as if it had been taken ``seconds`` ago."""
-    ExecutionLockDocument.get_motor_collection().update_one(
+    ExecutionLockDocument.get_collection().update_one(
         {"project_id": PROJECT_ID, "claims.execution_id": owner},
         {"$set": {"claims.$.claimed_at": now() - timedelta(seconds=seconds)}},
     )
@@ -139,7 +139,7 @@ def test_a_legacy_claim_without_a_timestamp_ages_from_the_lock_record(
 ) -> None:
     """Claims written before claimed_at existed fall back to the record's last update."""
     stale = now() - timedelta(seconds=ORPHAN_LOCK_GRACE_SECONDS + 60)
-    ExecutionLockDocument.get_motor_collection().insert_one(
+    ExecutionLockDocument.get_collection().insert_one(
         {
             "project_id": PROJECT_ID,
             "locked": True,

@@ -940,7 +940,7 @@ def test_get_execution_returns_task_warnings_and_defaults_legacy_rows(init_db: A
     flagged.warnings = [TaskWarning(code="low_quality_level", message="Peak SNR is weak")]
     flagged.save()
     _make_task(task_id="task-legacy", execution_id="exec-warn", status="completed")
-    TaskResultHistoryDocument.get_motor_collection().update_one(
+    TaskResultHistoryDocument.get_collection().update_one(
         {"project_id": PROJECT_ID, "task_id": "task-legacy"}, {"$unset": {"warnings": ""}}
     )
 

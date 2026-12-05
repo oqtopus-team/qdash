@@ -244,7 +244,7 @@ class CalibrationAuditRecords:
                 )
             executions = cast(
                 "Iterable[AuditExecutionProjection]",
-                ExecutionHistoryDocument.get_motor_collection().find(
+                ExecutionHistoryDocument.get_collection().find(
                     {"project_id": project_id, "chip_id": chip_id, "$or": run_clauses},
                     {
                         "_id": 0,
@@ -285,7 +285,7 @@ class CalibrationAuditRecords:
         if clauses:
             tasks = cast(
                 "Iterable[AuditTaskProjection]",
-                TaskResultHistoryDocument.get_motor_collection().find(
+                TaskResultHistoryDocument.get_collection().find(
                     {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
                     TASK_FIELDS,
                     sort=[("start_at", 1), ("task_id", 1)],

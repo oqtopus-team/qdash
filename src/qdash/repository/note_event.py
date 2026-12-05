@@ -90,7 +90,7 @@ class MongoNoteEventRepository:
     ) -> list[NoteEventDocument]:
         """Full-text search over note contents within a project."""
         # Use raw motor collection so we can pass $text + meta sort
-        collection = NoteEventDocument.get_motor_collection()
+        collection = NoteEventDocument.get_collection()
         cursor = (
             collection.find(
                 {"project_id": project_id, "$text": {"$search": query}},

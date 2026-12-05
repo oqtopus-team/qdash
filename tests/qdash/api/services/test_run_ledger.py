@@ -472,7 +472,7 @@ class TestAdmissionLivesOnTheRun:
         await launch(session="cs-1")
         [identity] = launch.dispatched
         assert _run(identity.run_id).admission == RunAdmission.ADMITTED
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": "cs-1"},
             {"$set": {"status": CalibrationSessionStatus.CLOSED.value}},
         )
@@ -482,7 +482,7 @@ class TestAdmissionLivesOnTheRun:
     async def test_a_run_binds_even_if_its_session_record_is_gone(self, launch: _Launcher) -> None:
         await launch()
         [identity] = launch.dispatched
-        CalibrationSessionDocument.get_motor_collection().delete_many({})
+        CalibrationSessionDocument.get_collection().delete_many({})
         assert _bind(identity) == identity
 
     def test_a_pending_attempt_is_never_carried_out(self, init_db: Any) -> None:
@@ -587,7 +587,7 @@ class TestUpgradedRecords:
         )
         doc.insert()
         # Stored as the earlier release wrote it: without the fields it did not have.
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": "cpr-old"},
             {"$unset": {"idempotency_scope": "", "admission": "", "association": ""}},
         )
@@ -721,7 +721,7 @@ class TestStaleReservation:
             kind=RunKind.WORKFLOW,
             run_name="nightly",
         )
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": "cs-1"},
             {"$set": {"pending_children.0.reserved_at": now() - timedelta(hours=1)}},
         )

@@ -91,7 +91,7 @@ class _ApplyAttempt:
 
     def update_applying(self, fields: Mapping[str, Any]) -> int:
         """Set ``fields`` on the commit while this attempt still holds it ``applying``."""
-        result = AgentCandidateCommitDocument.get_motor_collection().update_one(
+        result = AgentCandidateCommitDocument.get_collection().update_one(
             {**self.fence(), "backend_status": "applying"}, {"$set": dict(fields)}
         )
         return int(result.modified_count)
@@ -190,7 +190,7 @@ def _claim_apply_attempt(
     if flow_run_id is not None and _is_uuid(flow_run_id):
         # A dispatch that timed out never recorded the run; reconciliation follows it by this.
         applying["backend_operation_id"] = flow_run_id
-    transition = AgentCandidateCommitDocument.get_motor_collection().update_one(
+    transition = AgentCandidateCommitDocument.get_collection().update_one(
         {**attempt.fence(), "backend_status": {"$in": ["dispatching", "queued"]}},
         {"$set": applying},
     )
@@ -488,7 +488,7 @@ def _finalize_agent_candidate_apply_hook(
         if commit is None:
             _logger.info("%s: commit %s belongs to another attempt", hook_name, commit_id)
             return
-        failed = AgentCandidateCommitDocument.get_motor_collection().update_one(
+        failed = AgentCandidateCommitDocument.get_collection().update_one(
             {
                 "project_id": project_id,
                 "commit_id": commit_id,

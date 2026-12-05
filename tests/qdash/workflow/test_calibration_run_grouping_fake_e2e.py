@@ -154,7 +154,7 @@ def _claim_in_memory(_: Any, *, project_id: str, flow_run_id: str) -> str | None
     """
     from pymongo import ReturnDocument
 
-    doc = ExecutionHistoryDocument.get_motor_collection().find_one_and_update(
+    doc = ExecutionHistoryDocument.get_collection().find_one_and_update(
         {
             "project_id": project_id,
             "note.flow_run_id": flow_run_id,
@@ -327,10 +327,10 @@ def _without_session(run_id: str, dispatched: dict[str, Any]) -> None:
     """Remove a launched run's session, as a run recorded without one has none."""
     record = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
     assert record is not None and record.calibration_session_id is not None
-    CalibrationSessionDocument.get_motor_collection().delete_one(
+    CalibrationSessionDocument.get_collection().delete_one(
         {"calibration_session_id": record.calibration_session_id}
     )
-    CalibrationPipelineRunDocument.get_motor_collection().update_one(
+    CalibrationPipelineRunDocument.get_collection().update_one(
         {"run_id": run_id},
         {"$set": {"calibration_session_id": None, "association": "none"}},
     )
@@ -596,7 +596,7 @@ class TestRunClaims:
         body, run = self._launch(test_client, coordinator)
         # The launch's response was lost: the API recorded no flow run, and the outcome is
         # unknown. The flow run it created still starts, and proves itself with the token.
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {"run_id": body["calibration_run_id"]},
             {"$set": {"flow_run_id": None, "status": "unknown"}},
         )

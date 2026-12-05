@@ -45,7 +45,7 @@ def test_instructions_are_stored_per_user_and_cleared_by_empty_text(test_client)
 
 def test_instructions_keep_their_legacy_stored_field_name(test_client):
     """Instructions saved before the Agent rename stay readable, and new saves keep the name."""
-    UserDocument.get_motor_collection().insert_one(
+    UserDocument.get_collection().insert_one(
         {
             "username": "legacy",
             "hashed_password": "hashed",
@@ -60,7 +60,7 @@ def test_instructions_keep_their_legacy_stored_field_name(test_client):
         "Saved before the rename."
     )
     test_client.put("/agent/preferences", headers=headers, json={"instructions": "Updated."})
-    raw = UserDocument.get_motor_collection().find_one({"username": "legacy"})
+    raw = UserDocument.get_collection().find_one({"username": "legacy"})
     assert raw is not None
     assert raw["copilot_instructions"] == "Updated."
     assert "agent_instructions" not in raw

@@ -114,7 +114,7 @@ def _declared_indexes(model: type[Document]) -> list[dict[str, Any]]:
 
 
 def _index_problems(model: type[Document], specs: list[dict[str, Any]]) -> list[str]:
-    created = list(model.get_motor_collection().index_information().values())
+    created = list(model.get_collection().index_information().values())
     problems: list[str] = []
     for spec in specs:
         matches = [index for index in created if index["key"] == spec["key"]]
@@ -142,7 +142,7 @@ def test_document_models_have_unique_collection_names() -> None:
 def test_init_odm_binds_every_model_and_creates_its_declared_indexes(
     init_db: Database[Any], model: type[Document]
 ) -> None:
-    collection = model.get_motor_collection()
+    collection = model.get_collection()
     assert isinstance(model.Settings.name, str)
     assert collection.name == model.Settings.name
     assert collection.database.name == init_db.name
@@ -184,10 +184,10 @@ def test_init_odm_is_idempotent_and_accepts_any_sequence(init_db: Database[Any])
     assert CryostatDocument.find_one({"cryo_id": "c1"}).run() is not None
 
 
-def test_get_motor_collection_is_the_synchronous_collection_of_the_model(
+def test_get_collection_is_the_synchronous_collection_of_the_model(
     init_db: Database[Any],
 ) -> None:
-    collection = CryostatDocument.get_motor_collection()
+    collection = CryostatDocument.get_collection()
 
     assert (collection.database.name, collection.name) == (init_db.name, "cryostat")
     result = collection.insert_one({"project_id": "p1", "cryo_id": "raw"})
@@ -222,7 +222,7 @@ def test_partial_unique_index_only_covers_matching_documents(init_db: Database[A
 
 
 def test_ttl_index_is_created_with_its_expiry(init_db: Database[Any]) -> None:
-    indexes = CalibrationPipelinePlanDocument.get_motor_collection().index_information()
+    indexes = CalibrationPipelinePlanDocument.get_collection().index_information()
 
     ttl = [index for index in indexes.values() if index["key"] == [("delete_after", 1)]]
     assert len(ttl) == 1

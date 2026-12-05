@@ -326,7 +326,7 @@ def ensure_default_labels(project_id: str) -> None:
     a deleted default. A request that fails part way leaves the remaining defaults
     to a later request.
     """
-    rows = ForumLabelDocument.get_motor_collection().find(
+    rows = ForumLabelDocument.get_collection().find(
         {"project_id": project_id}, {"key": 1, "name": 1, "is_deleted": 1}
     )
     present_keys: set[str] = set()
@@ -439,7 +439,7 @@ def restore_deleted_label(doc: ForumLabelDocument, key: str) -> bool:
     """
     doc.key = key
     doc.system_info = SystemInfoModel()
-    result = ForumLabelDocument.get_motor_collection().update_one(
+    result = ForumLabelDocument.get_collection().update_one(
         {"project_id": doc.project_id, "key": key, "is_deleted": True},
         {
             "$set": {
@@ -488,7 +488,7 @@ def update_label(
     doc.system_info.update_time()
     # A conditional $set instead of save(): replacing the whole row could undo a
     # delete that ran after the read above.
-    result = ForumLabelDocument.get_motor_collection().update_one(
+    result = ForumLabelDocument.get_collection().update_one(
         {"_id": doc.id, **LIVE_LABEL_FILTER},
         {
             "$set": {
@@ -507,7 +507,7 @@ def update_label(
 def delete_label(*, project_id: str, key: str) -> SuccessResponse:
     """Delete a forum label and remove it from every thread that used it."""
     ensure_default_labels(project_id)
-    labels = ForumLabelDocument.get_motor_collection()
+    labels = ForumLabelDocument.get_collection()
     label_filter = {"project_id": project_id, "key": key, **LIVE_LABEL_FILTER}
     if key in DEFAULT_FORUM_LABEL_KEYS:
         # Keep the row so its key stays taken and seeding cannot recreate the default.
@@ -521,7 +521,7 @@ def delete_label(*, project_id: str, key: str) -> SuccessResponse:
     if not found:
         raise HTTPException(status_code=404, detail="Forum label not found")
 
-    ForumPostDocument.get_motor_collection().update_many(
+    ForumPostDocument.get_collection().update_many(
         {"project_id": project_id, "labels": key},
         {"$pull": {"labels": key}},
     )

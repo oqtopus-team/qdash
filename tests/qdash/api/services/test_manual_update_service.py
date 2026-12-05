@@ -300,7 +300,7 @@ def test_manual_edit_pushes_after_local_commit_and_keeps_values_on_failure(
         assert "manual-edit-" in message
         assert branch == "main"
         captured.append(files)
-        TaskResultHistoryDocument.get_motor_collection().update_one(
+        TaskResultHistoryDocument.get_collection().update_one(
             {"name": "ManualParameterEdit"}, {"$set": {"note.concurrent_note": "keep me"}}
         )
         if push_failure:

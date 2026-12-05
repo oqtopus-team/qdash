@@ -1,7 +1,7 @@
 """Database model for project-defined flows."""
 
 from datetime import datetime
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -111,9 +111,7 @@ class FlowDocument(Document):
             FlowDocument if found, None otherwise
 
         """
-        return cast(
-            "FlowDocument | None", cls.find_one({"project_id": project_id, "name": name}).run()
-        )
+        return cls.find_one({"project_id": project_id, "name": name}).run()
 
     @classmethod
     def list_by_project(cls, project_id: str) -> list["FlowDocument"]:
@@ -172,10 +170,7 @@ class FlowDocument(Document):
             FlowDocument if found, None otherwise
 
         """
-        return cast(
-            "FlowDocument | None",
-            cls.find_one({"project_id": project_id, "username": username, "name": name}).run(),
-        )
+        return cls.find_one({"project_id": project_id, "username": username, "name": name}).run()
 
     @classmethod
     def list_by_user(cls, username: str, project_id: str) -> list["FlowDocument"]:

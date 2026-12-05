@@ -129,7 +129,7 @@ class TestFlowStatus:
     ):
         session_id = _create_session(test_client)
         run = _launch(test_client, session_id, "m-again", "fr-again")
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run.run_id},
             {"$set": {"flow_end_state": RunFlowEndState.COMPLETED.value}},
         )
@@ -143,7 +143,7 @@ class TestFlowStatus:
         session_id = _create_session(test_client)
         run = _launch(test_client, session_id, "m-down", "fr-down")
         _step_execution(str(run.execution_id), "fr-down", 1, "completed")
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run.run_id},
             {"$set": {"flow_end_state": RunFlowEndState.COMPLETED.value}},
         )
@@ -178,11 +178,11 @@ class TestFlowStatus:
         body = _get(test_client, session_id, lost.run_id).json()
         assert body["flow_status"] == "unknown"
 
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": lost.run_id}, {"$set": {"status": RunDispatchStatus.REJECTED.value}}
         )
         assert _get(test_client, session_id, lost.run_id).json()["flow_status"] == "not_launched"
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": lost.run_id},
             {"$set": {"status": RunDispatchStatus.DISPATCHING.value, "updated_at": now()}},
         )
@@ -206,7 +206,7 @@ class TestLookup:
         session_id = _create_session(test_client)
         oldest = _launch(test_client, session_id, "old", "fr-old")
         base = now() - timedelta(hours=2)
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": oldest.run_id}, {"$set": {"requested_at": base}}
         )
         for index in range(1, MAX_DETAIL_CHILDREN + 1):

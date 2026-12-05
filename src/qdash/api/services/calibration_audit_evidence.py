@@ -148,7 +148,7 @@ def check_evidence_tasks(
         return []
     cited = cast(
         "Iterable[AuditTaskProjection]",
-        TaskResultHistoryDocument.get_motor_collection().find(
+        TaskResultHistoryDocument.get_collection().find(
             {"project_id": session.project_id, "task_id": {"$in": task_ids}}, TASK_FIELDS
         ),
     )

@@ -52,7 +52,7 @@ class SlackForumThreadDocument(Document):
         # Raw pymongo bypasses the ODM encoding, so system_info must be written
         # explicitly; datetimes are stored as BSON dates, matching a normal insert.
         timestamp = now()
-        raw = cls.get_motor_collection().find_one_and_update(
+        raw = cls.get_collection().find_one_and_update(
             {"post_id": post_id},
             {
                 "$set": {
@@ -74,4 +74,4 @@ class SlackForumThreadDocument(Document):
     @classmethod
     def find_by_post_id(cls, post_id: str) -> SlackForumThreadDocument | None:
         """Find a Slack thread record by forum post ID."""
-        return cast("SlackForumThreadDocument | None", cls.find_one({"post_id": post_id}).run())
+        return cls.find_one({"post_id": post_id}).run()

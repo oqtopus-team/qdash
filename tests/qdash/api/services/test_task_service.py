@@ -171,7 +171,7 @@ def _save_task_result(task_id: str, warnings: list[dict[str, str]] | None) -> No
     )
     doc.save()
     if warnings is None:
-        TaskResultHistoryDocument.get_motor_collection().update_one(
+        TaskResultHistoryDocument.get_collection().update_one(
             {"project_id": "proj-1", "task_id": task_id}, {"$unset": {"warnings": ""}}
         )
 

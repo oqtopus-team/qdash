@@ -329,7 +329,7 @@ CONFLICT = "Script was changed by another save; reload it before saving"
 
 def _stored(script_id: str) -> dict[str, Any] | None:
     """The raw stored script document."""
-    stored: dict[str, Any] | None = MetricScriptDocument.get_motor_collection().find_one(
+    stored: dict[str, Any] | None = MetricScriptDocument.get_collection().find_one(
         {"script_id": script_id}
     )
     return stored

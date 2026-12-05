@@ -133,7 +133,7 @@ def _insert_task_result_row(**overrides: Any) -> None:
         "chip_id": "chip-1",
     }
     row.update({k: v for k, v in overrides.items() if k != "_seq"})
-    TaskResultHistoryDocument.get_motor_collection().insert_one(row)
+    TaskResultHistoryDocument.get_collection().insert_one(row)
 
 
 def test_find_latest_by_chip_and_qids_returns_one_latest_per_group(init_db) -> None:

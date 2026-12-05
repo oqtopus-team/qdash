@@ -654,7 +654,7 @@ class RunLedger:
                     detail="Another request with this idempotency key is being dispatched",
                 ) from exc
             return doc
-        result = RunDocument.get_motor_collection().update_one(
+        result = RunDocument.get_collection().update_one(
             {
                 "run_id": existing.run_id,
                 "status": RunDispatchStatus.REJECTED.value,
@@ -704,7 +704,7 @@ class RunLedger:
         launched and the attempt is recorded ``rejected``, so the same key may launch it.
         """
         try:
-            result = RunDocument.get_motor_collection().update_one(
+            result = RunDocument.get_collection().update_one(
                 {
                     "run_id": claim.run_id,
                     "dispatch_token": claim.dispatch_token,
@@ -750,7 +750,7 @@ class RunLedger:
         }
         flow_run_id = fields.get("flow_run_id")
         try:
-            collection = RunDocument.get_motor_collection()
+            collection = RunDocument.get_collection()
             if not flow_run_id:
                 collection.update_one(
                     held, {"$set": {"status": outcome.value, "updated_at": now(), **fields}}

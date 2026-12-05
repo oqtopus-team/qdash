@@ -146,7 +146,7 @@ def finalize_executions_by_flow_run_id(
     lock_owner_ids.append(f"flow:{flow_run_id}")
     if release_lock and lock_owner_ids:
         try:
-            collection = ExecutionLockDocument.get_motor_collection()
+            collection = ExecutionLockDocument.get_collection()
             result = collection.update_one(
                 {"project_id": project_id},
                 {"$pull": {"claims": {"execution_id": {"$in": lock_owner_ids}}}},

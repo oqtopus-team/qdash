@@ -58,7 +58,7 @@ def refresh_action_execution(doc: AgentActionDocument) -> AgentActionDocument:
         doc.execution_id = execution.execution_id
         doc.execution_status = execution.status
         # A targeted update, so it never overwrites a concurrent dispatch reservation.
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": doc.action_id},
             {
                 "$set": {

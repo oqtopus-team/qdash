@@ -121,7 +121,7 @@ async def apply_candidate_to_backend(
 
     timestamp = now()
     token = str(uuid4())
-    previous = AgentCandidateCommitDocument.get_motor_collection().find_one_and_update(
+    previous = AgentCandidateCommitDocument.get_collection().find_one_and_update(
         {
             "project_id": project_id,
             "session_id": session_id,
@@ -167,7 +167,7 @@ async def apply_candidate_to_backend(
 
     apply_chip = commit.chip_id or session.chip_id
     reservation = {"commit_id": commit_id, "backend_dispatch_token": token}
-    commits = AgentCandidateCommitDocument.get_motor_collection()
+    commits = AgentCandidateCommitDocument.get_collection()
 
     restored = {field: previous.get(field) for field in _RESTORED_FIELDS}
 

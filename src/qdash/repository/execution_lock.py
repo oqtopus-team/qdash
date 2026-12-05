@@ -115,7 +115,7 @@ class MongoExecutionLockRepository:
 
     def list_locked_projects(self) -> list[str]:
         """List the projects whose execution lock is currently held."""
-        collection = ExecutionLockDocument.get_motor_collection()
+        collection = ExecutionLockDocument.get_collection()
         return sorted(
             {str(doc["project_id"]) for doc in collection.find({"locked": True}, {"project_id": 1})}
         )

@@ -568,11 +568,6 @@ class Document(_DocumentBase):
         return cls._collection
 
     @classmethod
-    def get_motor_collection(cls) -> Collection[dict[str, Any]]:
-        """Alias of ``get_collection`` kept for existing callers."""
-        return cls.get_collection()
-
-    @classmethod
     def find(
         cls,
         *filters: Filter,

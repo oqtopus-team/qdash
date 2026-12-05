@@ -126,7 +126,7 @@ def _execute(test_client, plan: dict[str, Any], key: str | None = "run-1", **fie
 
 
 def _drop_qubit(chip_id: str, qid: str) -> None:
-    QubitDocument.get_motor_collection().delete_one(
+    QubitDocument.get_collection().delete_one(
         {"project_id": "lab-a", "chip_id": chip_id, "qid": qid}
     )
 
@@ -134,7 +134,7 @@ def _drop_qubit(chip_id: str, qid: str) -> None:
 def _expire(plan_id: str) -> None:
     doc = CalibrationPipelinePlanDocument.find_one({"plan_id": plan_id}).run()
     assert doc is not None
-    CalibrationPipelinePlanDocument.get_motor_collection().update_one(
+    CalibrationPipelinePlanDocument.get_collection().update_one(
         {"plan_id": plan_id}, {"$set": {"expires_at": now() - timedelta(seconds=1)}}
     )
 
@@ -534,7 +534,7 @@ class TestExecute:
         plan = _create(test_client).json()
         spec = plan["spec"]
         spec["steps"][2]["tasks"][0]["run"] = {"shots": 1}
-        CalibrationPipelinePlanDocument.get_motor_collection().update_one(
+        CalibrationPipelinePlanDocument.get_collection().update_one(
             {"plan_id": plan["plan_id"]}, {"$set": {"spec": spec}}
         )
         with prefect() as create_flow_run:
@@ -551,7 +551,7 @@ class TestExecute:
             _release_locks()
             _expire(plan["plan_id"])
             expired = _execute(test_client, plan)
-            CalibrationPipelinePlanDocument.get_motor_collection().delete_many({})
+            CalibrationPipelinePlanDocument.get_collection().delete_many({})
             deleted = _execute(test_client, plan)
         assert first.status_code == 202, first.text
         for again in (expired, deleted):

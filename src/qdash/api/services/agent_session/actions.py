@@ -184,7 +184,7 @@ def submit_action(
         # The count and the record are one session update; the record is written from
         # it below, or by the next load of the session after a crash.
         session_update["pending_action"] = raw_document(action)
-    updated = AgentSessionDocument.get_motor_collection().find_one_and_update(
+    updated = AgentSessionDocument.get_collection().find_one_and_update(
         {
             "project_id": project_id,
             "session_id": session_id,

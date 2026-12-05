@@ -175,14 +175,12 @@ def page_items(
         for session in sessions.values():
             # Actions counted by the session but not written to their collection yet.
             actions[session.session_id] = with_pending(session, actions.get(session.session_id, []))
-        for doc in AgentInterventionDocument.get_motor_collection().find(
+        for doc in AgentInterventionDocument.get_collection().find(
             {**scope, "status": {"$in": sorted(UNANSWERED_INTERVENTION_STATUSES)}},
             {"_id": 0, "session_id": 1},
         ):
             open_interventions[str(doc["session_id"])] += 1
-        for doc in AgentDecisionDocument.get_motor_collection().find(
-            scope, {"_id": 0, "session_id": 1}
-        ):
+        for doc in AgentDecisionDocument.get_collection().find(scope, {"_id": 0, "session_id": 1}):
             decisions[str(doc["session_id"])] += 1
     # Every agent session of every calibration session row, for the targets and counts.
     all_nested = sorted(
@@ -192,7 +190,7 @@ def page_items(
         s.session_id: list(s.policy.qids) for s in sessions.values()
     }
     if all_nested:
-        for doc in AgentSessionDocument.get_motor_collection().find(
+        for doc in AgentSessionDocument.get_collection().find(
             {"project_id": project_id, "session_id": {"$in": all_nested}},
             {"_id": 0, "session_id": 1, "policy.qids": 1},
         ):
@@ -323,7 +321,7 @@ def _calibration_decisions(
         return found
     docs = cast(
         "Iterable[CalibrationDecisionProjection]",
-        CalibrationDecisionDocument.get_motor_collection()
+        CalibrationDecisionDocument.get_collection()
         .find(
             {"project_id": project_id, "calibration_session_id": {"$in": cs_ids}},
             {

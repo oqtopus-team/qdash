@@ -90,7 +90,7 @@ def list_execution_groups(
 
     grouped_ids = sorted(set(links.by_execution) | set(calib.execution_session))
     base = _chip_query(project_id, chip_id, window)
-    collection = ExecutionHistoryDocument.get_motor_collection()
+    collection = ExecutionHistoryDocument.get_collection()
     total_executions = collection.count_documents(base)
     ungrouped = {**base, "execution_id": {"$nin": grouped_ids}}
     ungrouped_total = collection.count_documents(ungrouped)

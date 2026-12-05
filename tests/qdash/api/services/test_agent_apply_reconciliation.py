@@ -162,8 +162,8 @@ def test_a_retry_minted_after_the_read_is_never_touched(init_db: Any) -> None:
     _stuck_apply(backend_status="queued", operation_id=old_run, requested_ago=3600)
 
     def retried_meanwhile(_ids: Sequence[str]) -> Mapping[str, str | None]:
-        AgentBackendApplyLockDocument.get_motor_collection().delete_many({})
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
+        AgentBackendApplyLockDocument.get_collection().delete_many({})
+        AgentCandidateCommitDocument.get_collection().update_one(
             {"commit_id": "commit-1"},
             {"$set": {"backend_status": "dispatching", "backend_dispatch_token": RETRY_ATTEMPT}},
         )

@@ -121,7 +121,7 @@ async def execute_action(
     input_overrides = typed_overrides(task, action.parameter_overrides)
 
     token = str(uuid4())
-    actions = AgentActionDocument.get_motor_collection()
+    actions = AgentActionDocument.get_collection()
     reserved = actions.find_one_and_update(
         {
             "project_id": project_id,

@@ -722,8 +722,8 @@ def migrate_backfill_forum_thread_numbers(dry_run: bool = True) -> dict[str, Any
     """
     from qdash.dbmodel.forum import ForumCounterDocument, ForumPostDocument
 
-    collection = ForumPostDocument.get_motor_collection()
-    counter_collection = ForumCounterDocument.get_motor_collection()
+    collection = ForumPostDocument.get_collection()
+    counter_collection = ForumCounterDocument.get_collection()
     project_ids = sorted(
         project_id
         for project_id in collection.distinct("project_id", {"parent_id": None})
@@ -858,7 +858,7 @@ def migrate_forum_status(dry_run: bool = True) -> dict[str, Any]:
 
     allowed_labels = {"review", "anomaly"}
     label_aliases = {"discussion": "review", "info": "review", "mtg": "review"}
-    collection = ForumPostDocument.get_motor_collection()
+    collection = ForumPostDocument.get_collection()
     docs = list(collection.find({}))
     stats: dict[str, Any] = {
         "posts_found": len(docs),
@@ -948,7 +948,7 @@ def migrate_backfill_user_id(dry_run: bool = True) -> dict[str, Any]:
     from qdash.datamodel.user import generate_user_id
     from qdash.dbmodel.user import UserDocument
 
-    user_collection = UserDocument.get_motor_collection()
+    user_collection = UserDocument.get_collection()
     stats: dict[str, Any] = {
         "users_without_user_id": 0,
         "users_updated": 0,
@@ -1055,7 +1055,7 @@ def migrate_fix_invalid_fidelity(dry_run: bool = True) -> dict[str, Any]:
         "details": [],
     }
 
-    collection = TaskResultHistoryDocument.get_motor_collection()
+    collection = TaskResultHistoryDocument.get_collection()
 
     # Find all completed tasks that have fidelity-related output parameters
     # We need to check each document's output_parameters for fidelity > 1.0
@@ -1173,7 +1173,7 @@ def migrate_remove_best_data(dry_run: bool = True) -> dict[str, int]:
     filter_query: dict[str, Any] = {"best_data": {"$exists": True}}
 
     # Migrate QubitDocument
-    collection = QubitDocument.get_motor_collection()
+    collection = QubitDocument.get_collection()
     count = collection.count_documents(filter_query)
     stats["qubit"] = count
     logger.info("Found %s qubit documents with best_data", count)
@@ -1183,7 +1183,7 @@ def migrate_remove_best_data(dry_run: bool = True) -> dict[str, int]:
         logger.info("Updated %s qubit documents", result.modified_count)
 
     # Migrate QubitHistoryDocument
-    collection = QubitHistoryDocument.get_motor_collection()
+    collection = QubitHistoryDocument.get_collection()
     count = collection.count_documents(filter_query)
     stats["qubit_history"] = count
     logger.info("Found %s qubit_history documents with best_data", count)
@@ -1193,7 +1193,7 @@ def migrate_remove_best_data(dry_run: bool = True) -> dict[str, int]:
         logger.info("Updated %s qubit_history documents", result.modified_count)
 
     # Migrate CouplingDocument
-    collection = CouplingDocument.get_motor_collection()
+    collection = CouplingDocument.get_collection()
     count = collection.count_documents(filter_query)
     stats["coupling"] = count
     logger.info("Found %s coupling documents with best_data", count)
@@ -1203,7 +1203,7 @@ def migrate_remove_best_data(dry_run: bool = True) -> dict[str, int]:
         logger.info("Updated %s coupling documents", result.modified_count)
 
     # Migrate CouplingHistoryDocument
-    collection = CouplingHistoryDocument.get_motor_collection()
+    collection = CouplingHistoryDocument.get_collection()
     count = collection.count_documents(filter_query)
     stats["coupling_history"] = count
     logger.info("Found %s coupling_history documents with best_data", count)
@@ -1250,7 +1250,7 @@ def migrate_slim_execution_history(dry_run: bool = True) -> dict[str, Any]:
         "estimated_size_saved_mb": 0.0,
     }
 
-    collection = ExecutionHistoryDocument.get_motor_collection()
+    collection = ExecutionHistoryDocument.get_collection()
 
     # Verify database connection health
     try:
@@ -1350,7 +1350,7 @@ def migrate_remove_node_edge_info(dry_run: bool = True) -> dict[str, int]:
     }
 
     # Remove node_info from QubitDocument
-    collection = QubitDocument.get_motor_collection()
+    collection = QubitDocument.get_collection()
     filter_query: dict[str, Any] = {"node_info": {"$exists": True}}
     count = collection.count_documents(filter_query)
     stats["qubit"] = count
@@ -1361,7 +1361,7 @@ def migrate_remove_node_edge_info(dry_run: bool = True) -> dict[str, int]:
         logger.info("Updated %s qubit documents", result.modified_count)
 
     # Remove node_info from QubitHistoryDocument
-    collection = QubitHistoryDocument.get_motor_collection()
+    collection = QubitHistoryDocument.get_collection()
     count = collection.count_documents(filter_query)
     stats["qubit_history"] = count
     logger.info("Found %s qubit_history documents with node_info", count)
@@ -1371,7 +1371,7 @@ def migrate_remove_node_edge_info(dry_run: bool = True) -> dict[str, int]:
         logger.info("Updated %s qubit_history documents", result.modified_count)
 
     # Remove edge_info from CouplingDocument
-    collection = CouplingDocument.get_motor_collection()
+    collection = CouplingDocument.get_collection()
     filter_query = {"edge_info": {"$exists": True}}
     count = collection.count_documents(filter_query)
     stats["coupling"] = count
@@ -1382,7 +1382,7 @@ def migrate_remove_node_edge_info(dry_run: bool = True) -> dict[str, int]:
         logger.info("Updated %s coupling documents", result.modified_count)
 
     # Remove edge_info from CouplingHistoryDocument
-    collection = CouplingHistoryDocument.get_motor_collection()
+    collection = CouplingHistoryDocument.get_collection()
     count = collection.count_documents(filter_query)
     stats["coupling_history"] = count
     logger.info("Found %s coupling_history documents with edge_info", count)
@@ -1430,7 +1430,7 @@ def migrate_remove_coupling_from_qubit(dry_run: bool = True) -> dict[str, Any]:
         "sample_padded_qids": [],
     }
 
-    collection = QubitDocument.get_motor_collection()
+    collection = QubitDocument.get_collection()
 
     stats["total_qubit_documents"] = collection.count_documents({})
 

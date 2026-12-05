@@ -555,7 +555,7 @@ class TestFlowExecutionTriage:
         ):
             response = test_client.post("/flows/test_flow/execute", headers=headers, json=body)
         # Each launch claims the chip; the next one in a test is a new launch.
-        ExecutionLockDocument.get_motor_collection().delete_many({})
+        ExecutionLockDocument.get_collection().delete_many({})
         return response, create_flow_run
 
     def test_enabled_triage_is_recorded_pending(self, test_client, auth_headers, sample_flow):

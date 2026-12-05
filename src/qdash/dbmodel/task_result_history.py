@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -282,10 +282,9 @@ class TaskResultHistoryDocument(Document):
     def upsert_document(
         cls, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> "TaskResultHistoryDocument":
-        doc = cast(
-            "TaskResultHistoryDocument | None",
-            cls.find_one({"project_id": execution_model.project_id, "task_id": task.task_id}).run(),
-        )
+        doc = cls.find_one(
+            {"project_id": execution_model.project_id, "task_id": task.task_id}
+        ).run()
         if doc is None:
             doc = cls.from_datamodel(task=task, execution_model=execution_model)
             doc.save()

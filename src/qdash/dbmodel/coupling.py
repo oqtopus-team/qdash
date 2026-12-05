@@ -1,4 +1,4 @@
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
@@ -88,7 +88,7 @@ class CouplingDocument(Document):
             query = {"project_id": project_id, "qid": qid, "chip_id": chip_id}
         else:
             query = {"username": username, "qid": qid, "chip_id": chip_id}
-        coupling_doc = cast("CouplingDocument | None", cls.find_one(query).run())
+        coupling_doc = cls.find_one(query).run()
 
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
@@ -124,7 +124,7 @@ class CouplingDocument(Document):
             if project_id is not None
             else {"username": username, "qid": qid, "chip_id": chip_id}
         )
-        coupling_doc = cast("CouplingDocument | None", cls.find_one(query).run())
+        coupling_doc = cls.find_one(query).run()
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
         if parameter_name not in coupling_doc.data:
@@ -150,9 +150,7 @@ class CouplingDocument(Document):
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "CouplingDocument":
         """Update the CouplingDocument's status."""
-        coupling_doc = cast(
-            "CouplingDocument | None", cls.find_one({"qid": qid, "chip_id": chip_id}).run()
-        )
+        coupling_doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
         coupling_doc.status = status

@@ -21,7 +21,7 @@ MAX_EVENTS = 100
 
 def intervention_collection() -> Collection[dict[str, Any]]:
     """The raw collection, for the conditional updates that decide an intervention's state."""
-    return AgentInterventionDocument.get_motor_collection()
+    return AgentInterventionDocument.get_collection()
 
 
 def find_intervention(query: Mapping[str, Any]) -> AgentInterventionDocument | None:

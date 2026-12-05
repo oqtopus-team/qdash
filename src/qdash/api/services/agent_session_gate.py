@@ -152,7 +152,7 @@ def expire_session_if_due(doc: AgentSessionDocument, *, at: datetime | None = No
         and expires_at <= timestamp
     ):
         ending = end_notification_update(doc, AgentSessionLifecycleEvent.EXPIRED)
-        result = AgentSessionDocument.get_motor_collection().update_one(
+        result = AgentSessionDocument.get_collection().update_one(
             {
                 "project_id": doc.project_id,
                 "session_id": doc.session_id,
@@ -209,14 +209,14 @@ def _write_pending_records(session_id: str, pending: dict[str, Any]) -> str | No
         logger.error("Agent session %s has a pending pause without a record", session_id)
         return None
     try:
-        AgentInterventionDocument.get_motor_collection().update_one(
+        AgentInterventionDocument.get_collection().update_one(
             {"intervention_id": intervention_id},
             {"$setOnInsert": intervention},
             upsert=True,
         )
         action = pending.get("action")
         if action:
-            AgentActionDocument.get_motor_collection().update_one(
+            AgentActionDocument.get_collection().update_one(
                 {"action_id": action["action_id"]},
                 {"$setOnInsert": action},
                 upsert=True,
@@ -233,7 +233,7 @@ def _write_pending_records(session_id: str, pending: dict[str, Any]) -> str | No
 
 
 def _clear_pending(doc: AgentSessionDocument, intervention_id: str) -> None:
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {
             "project_id": doc.project_id,
             "session_id": doc.session_id,
@@ -260,7 +260,7 @@ def materialize_pending_action(doc: AgentSessionDocument) -> None:
         logger.error("Agent session %s has a pending action without an id", doc.session_id)
         return
     try:
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": action_id},
             {"$setOnInsert": pending},
             upsert=True,
@@ -272,7 +272,7 @@ def materialize_pending_action(doc: AgentSessionDocument) -> None:
             action_id,
         )
         return
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {
             "project_id": doc.project_id,
             "session_id": doc.session_id,
@@ -289,7 +289,7 @@ def materialize_pending_action(doc: AgentSessionDocument) -> None:
 def admit_calibration_child(doc: AgentSessionDocument) -> None:
     """Record that the session's reservation was finalized; only from ``pending``."""
     timestamp = now()
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {
             "project_id": doc.project_id,
             "session_id": doc.session_id,
@@ -307,7 +307,7 @@ def reject_calibration_child(doc: AgentSessionDocument, *, actor: str = "") -> N
     message; one that already ended keeps its status. Either way it never operates.
     """
     timestamp = now()
-    collection = AgentSessionDocument.get_motor_collection()
+    collection = AgentSessionDocument.get_collection()
     scope = {
         "project_id": doc.project_id,
         "session_id": doc.session_id,
@@ -460,7 +460,7 @@ def pass_execution_gate(project_id: str, session_id: str) -> bool:
     Call it after the operation's own record is marked as reserved: an operation that passes
     is ordered before any later pause, and its reservation is visible to the resume checks.
     """
-    passed = AgentSessionDocument.get_motor_collection().find_one_and_update(
+    passed = AgentSessionDocument.get_collection().find_one_and_update(
         {
             "project_id": project_id,
             "session_id": session_id,
@@ -486,7 +486,7 @@ def release_abandoned_reservations(
     """
     cutoff = (at or now()) - ABANDONED_RESERVATION_TIMEOUT
     scope = {"project_id": project_id, "session_id": session_id}
-    AgentActionDocument.get_motor_collection().update_many(
+    AgentActionDocument.get_collection().update_many(
         {
             **scope,
             "execution_status": "dispatching",
@@ -502,7 +502,7 @@ def release_abandoned_reservations(
             }
         },
     )
-    AgentCandidateCommitDocument.get_motor_collection().update_many(
+    AgentCandidateCommitDocument.get_collection().update_many(
         {
             **scope,
             "backend_status": "dispatching",
@@ -521,7 +521,7 @@ def release_abandoned_reservations(
         },
     )
     for model in (AgentCandidateCommitDocument, AgentCandidateSetCommitDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {**scope, "status": "reserving", "created_at": {"$lt": cutoff}},
             {
                 "$set": {
@@ -570,7 +570,7 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
         ("candidate_commit", AgentCandidateCommitDocument),
         ("candidate_set_commit", AgentCandidateSetCommitDocument),
     ):
-        commits = model.get_motor_collection().find(
+        commits = model.get_collection().find(
             {**scope, "status": {"$in": list(IN_FLIGHT_COMMIT_STATUSES)}},
             {"commit_id": 1, "status": 1},
         )
@@ -584,7 +584,7 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
             }
             for commit in commits
         )
-    applies = AgentCandidateCommitDocument.get_motor_collection().find(
+    applies = AgentCandidateCommitDocument.get_collection().find(
         {**scope, "backend_status": {"$in": list(IN_FLIGHT_BACKEND_STATUSES)}},
         {"commit_id": 1, "backend_status": 1},
     )
