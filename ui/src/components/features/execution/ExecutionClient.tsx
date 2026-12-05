@@ -31,6 +31,7 @@ import type { ExecutionResponseDetail } from "@/schemas";
 
 import { useGetExecution, useCancelExecution } from "@/client/execution/execution";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { CancelExecutionModal } from "@/components/features/execution/CancelExecutionModal";
 import { ExecutionTopologyView } from "@/components/features/execution/ExecutionTopologyView";
 import {
@@ -268,6 +269,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           >
             <h1 className="text-xl font-medium break-all">{execution.name}</h1>
             <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+              <CopyLinkButton />
               {isCancellable && (
                 <button
                   onClick={() => setShowCancelConfirm(true)}

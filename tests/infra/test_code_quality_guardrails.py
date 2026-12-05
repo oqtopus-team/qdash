@@ -78,7 +78,7 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
     "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1061,
     "ui/src/components/features/dashboards/DashboardPageContent.tsx": 1131,
-    "ui/src/components/features/forum/ForumDetailPage.tsx": 1160,
+    "ui/src/components/features/forum/ForumDetailPage.tsx": 1034,
     "ui/src/components/features/forum/ForumPageContent.tsx": 1315,
     "ui/src/components/features/import/SeedParametersPanel.tsx": 1281,
     "ui/src/components/features/overview/OverviewPageContent.tsx": 1218,
