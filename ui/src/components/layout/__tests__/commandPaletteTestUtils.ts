@@ -29,6 +29,18 @@ const DEFAULT_PROJECTS = [
   { project_id: "project-2", name: "Calibration lab" },
 ];
 export const mockProjects = vi.fn(() => DEFAULT_PROJECTS);
+export const mockProjectId = vi.fn((): string | null => "project-1");
+
+interface ChipDouble {
+  chip_id: string;
+  qubit_count?: number;
+  installed_at?: string;
+  activity_status?: "active" | "inactive";
+}
+
+const DEFAULT_CHIPS: ChipDouble[] = [{ chip_id: "64Qv3" }];
+/** The current project's chips, as the chip list returns them. */
+export const mockChips = vi.fn((): ChipDouble[] => DEFAULT_CHIPS);
 
 interface ForumPostDouble {
   id: string;
@@ -56,6 +68,9 @@ export function resetCommandPaletteDoubles(): void {
   mockPathname.mockImplementation(() => "/inbox");
   mockCanEdit.mockImplementation(() => false);
   mockProjects.mockImplementation(() => DEFAULT_PROJECTS);
+  mockProjectId.mockImplementation(() => "project-1");
+  mockChips.mockImplementation(() => DEFAULT_CHIPS);
+  localStorage.clear();
   mockForumPosts.mockImplementation(() => [READOUT_DRIFT_POST]);
   window.history.replaceState({}, "", "/inbox");
 }
@@ -143,7 +158,7 @@ export const mockModules = {
   "@/client/chip/chip": {
     useListChips: (options: QueryOptions) => {
       chipRequests(options.query?.enabled);
-      return queryResult(options, { chips: [{ chip_id: "64Qv3" }] });
+      return queryResult(options, { chips: mockChips() });
     },
   },
   "@/client/execution/execution": {
@@ -162,7 +177,7 @@ export const mockModules = {
   "@/contexts/ProjectContext": {
     useProject: () => ({
       canEdit: mockCanEdit(),
-      projectId: "project-1",
+      projectId: mockProjectId(),
       projects: mockProjects(),
       switchProject,
     }),

@@ -15,6 +15,11 @@ The command palette opens any page or record from the keyboard. Press `Cmd+K` (m
 command mode. Type to filter, use the arrow keys to choose, and press `Enter` to run the item.
 `Cmd+Enter` or `Ctrl+Enter` opens a page or record in a new tab.
 
+Without a mode, the palette also lists the pages you opened recently in the current project
+under **Recent**; select **Clear recent pages** to forget them. Type a qubit, such as `Q05`,
+`q5`, `qubit 12`, or `12`, to open its qubit page on the active chip: the chip of the current
+page or URL, otherwise the chip that the **Chip** page opens by default.
+
 In an empty search field, type a prefix to switch to a mode:
 
 | Prefix | Searches |
