@@ -135,6 +135,8 @@ GOOD_FIT = {"estimated_amplitude": 0.05, "rabi_rate": 0.012, "f0": 4.251, "r2": 
 class _ScriptedExperiment:
     """Returns one scripted ``measure_qubit_resonance`` result per call, in order."""
 
+    readout_duration = 1024.0
+
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self.responses = responses
         self.calls: list[dict[str, Any]] = []
@@ -287,6 +289,83 @@ class TestAdaptiveRetry:
         assert raw["rabi_rate"] == pytest.approx(omega, rel=0.2)
         frequency = result.output_parameters["coarse_qubit_frequency"].value
         assert frequency == pytest.approx(4.262, abs=0.002)
+
+
+class TestSnapshotsWithoutRetryParameters:
+    """Snapshots recorded before the retry gate lack min_r2 and retry_power_offsets_db."""
+
+    def test_run_falls_back_to_the_declared_defaults(self, monkeypatch) -> None:
+        exp = _ScriptedExperiment([{**GOOD_FIT, "r2": 0.1}])
+        task = _amplitude_task(monkeypatch, exp)
+        del task.run_parameters["min_r2"]
+        del task.run_parameters["retry_power_offsets_db"]
+
+        raw, result = _run_and_postprocess(task)
+
+        assert [call["control_amplitude"] for call in exp.calls] == pytest.approx(
+            [0.07, 0.07 * 10**0.5, 0.7]
+        )
+        assert raw["min_r2"] == 0.5
+        assert result.warnings[0].code == "low_fit_r2"
+
+    def test_resolve_restores_missing_defaults_and_keeps_recorded_values(self, monkeypatch) -> None:
+        exp = _ScriptedExperiment([GOOD_FIT])
+        task = _amplitude_task(monkeypatch, exp)
+        del task.run_parameters["retry_power_offsets_db"]
+        task.run_parameters["min_r2"].value = 0.8
+
+        task.resolve_run_parameters(cast("QubexBackend", object()), "0")
+
+        assert task.run_parameters["retry_power_offsets_db"].get_value() == [10.0, 20.0]
+        assert task.run_parameters["min_r2"].get_value() == 0.8
+
+    def test_resolve_then_run_uses_defaults_for_both_missing_parameters(self, monkeypatch) -> None:
+        exp = _ScriptedExperiment([GOOD_FIT])
+        task = _amplitude_task(monkeypatch, exp)
+        del task.run_parameters["min_r2"]
+        del task.run_parameters["retry_power_offsets_db"]
+
+        task.resolve_run_parameters(cast("QubexBackend", object()), "0")
+        raw, result = _run_and_postprocess(task)
+
+        assert task.run_parameters["min_r2"].get_value() == 0.5
+        assert len(exp.calls) == 1
+        assert raw["fit_accepted"] is True
+        assert result.warnings == []
+
+
+def test_a_passing_raw_fit_beats_a_better_detrended_fit_at_the_sweep_edge(monkeypatch) -> None:
+    high = float(CheckControlAmplitude()._build_frequency_range(4.25)[-1])
+    exp = _ScriptedExperiment([{**GOOD_FIT, "r2": 0.70}])
+    task = _amplitude_task(monkeypatch, exp)
+    detrended = (0.90, high - 0.001, 0.012, 0.06, go.Figure())
+    monkeypatch.setattr(task, "_detrended_fit", lambda *_args: detrended)
+
+    raw, result = _run_and_postprocess(task)
+
+    assert len(exp.calls) == 1
+    assert raw["fit_method"] == "raw"
+    assert raw["fit_accepted"] is True
+    assert raw["r2"] == 0.70
+    assert result.output_parameters["coarse_qubit_frequency"].value == 4.251
+    assert result.output_parameters["coarse_control_amplitude"].value == 0.07
+
+
+def test_a_failing_detrended_fit_is_kept_over_a_worse_failing_raw_fit(monkeypatch) -> None:
+    high = float(CheckControlAmplitude()._build_frequency_range(4.25)[-1])
+    exp = _ScriptedExperiment([{**GOOD_FIT, "r2": 0.2}])
+    task = _amplitude_task(monkeypatch, exp)
+    task.run_parameters["retry_power_offsets_db"].value = []
+    monkeypatch.setattr(
+        task, "_detrended_fit", lambda *_args: (0.90, high - 0.001, 0.012, 0.06, go.Figure())
+    )
+
+    raw, _ = _run_and_postprocess(task)
+
+    assert raw["fit_method"] == "detrended"
+    assert raw["fit_accepted"] is False
+    assert raw["r2"] == 0.90
+    assert "sweep edge" in raw["fit_reason"]
 
 
 def test_the_detrended_fit_rescales_amplitude_and_figure_for_its_attempt(monkeypatch) -> None:

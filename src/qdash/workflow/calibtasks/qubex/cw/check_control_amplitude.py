@@ -50,6 +50,8 @@ FIT_EDGE_MARGIN_GHZ = 0.003
 # Retry amplitudes this close (relative) to one already measured are skipped.
 AMPLITUDE_RTOL = 1e-3
 LOW_FIT_R2 = "low_fit_r2"
+# Run parameters added after snapshots of this task were first recorded.
+SNAPSHOT_DEFAULTED_RUN_PARAMETERS = ("retry_power_offsets_db", "min_r2")
 
 
 @dataclass(frozen=True)
@@ -399,6 +401,21 @@ class CheckControlAmplitude(QubexTask):
                     warnings.append(edge)
         return warnings
 
+    def _run_value(self, name: str) -> Any:
+        """A run parameter's value, or its declared default when the snapshot lacks it."""
+        parameter = self.run_parameters.get(name)
+        if parameter is None:
+            parameter = self.run_spec[name].create_model()
+        return None if parameter.value is None else parameter.get_value()
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        """Restore run parameters that snapshots recorded before they existed lack."""
+        super().resolve_run_parameters(backend, qid)
+        for name in SNAPSHOT_DEFAULTED_RUN_PARAMETERS:
+            if name not in self.run_parameters:
+                self.run_parameters[name] = self.run_spec[name].create_model()
+
     def _evaluate_attempt(
         self,
         measured: Mapping[str, Any],
@@ -408,38 +425,59 @@ class CheckControlAmplitude(QubexTask):
         min_r2: float,
         label: str,
     ) -> _AttemptFit:
-        """Pick the raw or edge-detrended fit of one measurement and gate it."""
-        method: Literal["raw", "detrended"] = "raw"
-        r2 = _finite(measured.get("r2"))
-        f0 = _finite(measured.get("f0"))
-        rabi_rate = _finite(measured.get("rabi_rate"))
-        estimated = _finite(measured.get("estimated_amplitude"))
-        fig = measured.get("fig")
+        """Pick the raw or edge-detrended fit of one measurement and gate it.
+
+        A fit that passes the gate always wins over one that fails it, so a
+        better-R² detrended fit pinned at the sweep edge never replaces a passing
+        raw fit. Between two passing or two failing fits, the detrended one wins
+        only when it improves R² by at least ``DETREND_MIN_R2_GAIN``.
+        """
+        raw_r2 = _finite(measured.get("r2"))
+        raw_f0 = _finite(measured.get("f0"))
+        raw_estimated = _finite(measured.get("estimated_amplitude"))
+        raw = _AttemptFit(
+            control_amplitude=amplitude,
+            method="raw",
+            r2=raw_r2,
+            f0=raw_f0,
+            rabi_rate=_finite(measured.get("rabi_rate")),
+            estimated_amplitude=raw_estimated,
+            fig=measured.get("fig"),
+            **self._verdict(raw_r2, raw_f0, raw_estimated, sweep, min_r2),
+        )
 
         detrended = self._detrended_fit(measured, amplitude, target_rabi_rate, label)
-        if detrended is not None:
-            d_r2, d_f0, d_rabi, d_estimated, d_fig = detrended
-            if (
-                d_f0 is not None
-                and d_estimated is not None
-                and (r2 is None or d_r2 > r2 + DETREND_MIN_R2_GAIN)
-            ):
-                method = "detrended"
-                r2, f0, rabi_rate, estimated = d_r2, d_f0, d_rabi, d_estimated
-                fig = d_fig if d_fig is not None else fig
-
-        reason = self._rejection_reason(r2, f0, estimated, sweep, min_r2)
-        return _AttemptFit(
+        if detrended is None:
+            return raw
+        d_r2, d_f0, d_rabi, d_estimated, d_fig = detrended
+        candidate = _AttemptFit(
             control_amplitude=amplitude,
-            method=method,
-            r2=r2,
-            f0=f0,
-            rabi_rate=rabi_rate,
-            estimated_amplitude=estimated,
-            fig=fig,
-            accepted=reason is None,
-            reason=reason or "passed",
+            method="detrended",
+            r2=d_r2,
+            f0=d_f0,
+            rabi_rate=d_rabi,
+            estimated_amplitude=d_estimated,
+            fig=d_fig if d_fig is not None else raw.fig,
+            **self._verdict(d_r2, d_f0, d_estimated, sweep, min_r2),
         )
+        if candidate.accepted != raw.accepted:
+            return candidate if candidate.accepted else raw
+        if raw.r2 is None or d_r2 >= raw.r2 + DETREND_MIN_R2_GAIN:
+            return candidate
+        return raw
+
+    @classmethod
+    def _verdict(
+        cls,
+        r2: float | None,
+        f0: float | None,
+        estimated_amplitude: float | None,
+        sweep: np.ndarray,
+        min_r2: float,
+    ) -> dict[str, Any]:
+        """The ``accepted`` and ``reason`` fields of an attempt fit."""
+        reason = cls._rejection_reason(r2, f0, estimated_amplitude, sweep, min_r2)
+        return {"accepted": reason is None, "reason": reason or "passed"}
 
     @staticmethod
     def _detrended_fit(
@@ -534,11 +572,11 @@ class CheckControlAmplitude(QubexTask):
             f"readout_amplitude={readout_amplitude:.6f}"
         )
 
-        target_rabi_rate = float(self.run_parameters["target_rabi_rate"].get_value())
-        min_r2 = float(self.run_parameters["min_r2"].get_value())
-        offsets = self.run_parameters["retry_power_offsets_db"].value
+        target_rabi_rate = float(self._run_value("target_rabi_rate"))
+        min_r2 = float(self._run_value("min_r2"))
+        offsets = self._run_value("retry_power_offsets_db")
         amplitudes = retry_amplitudes(
-            coarse_control_amplitude, [] if offsets is None else list(cast("Any", offsets))
+            coarse_control_amplitude, [] if offsets is None else list(offsets)
         )
 
         # `measure_qubit_resonance` does not accept readout_frequency, so we
