@@ -39,7 +39,7 @@ from qdash.api.services.calibration_session_links import (
     agent_session_parents,
     resolve_execution_relations,
 )
-from qdash.api.services.execution_service import execution_summary
+from qdash.api.services.execution import execution_summary
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import (
     CalibrationRunKind,

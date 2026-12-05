@@ -361,7 +361,7 @@ class CalibrationSessionLifecycle:
     def _lock_reconciler(self) -> Callable[[str], None]:
         if self._reconcile_locks is not None:
             return self._reconcile_locks
-        from qdash.api.services.execution_service import ExecutionService
+        from qdash.api.services.execution import ExecutionService
         from qdash.repository.execution_history import MongoExecutionHistoryRepository
         from qdash.repository.execution_lock import MongoExecutionLockRepository
 

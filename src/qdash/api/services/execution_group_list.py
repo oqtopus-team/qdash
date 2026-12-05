@@ -17,13 +17,13 @@ from qdash.api.schemas.execution_group import ListExecutionGroupsResponse
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
 from qdash.api.services.agent_session_group_summary import EPOCH
 from qdash.api.services.calibration_session_groups import resolve_chip_calibration_groups
+from qdash.api.services.execution import day_window
 from qdash.api.services.execution_group_rows import (
     MAX_LIST_CHILDREN,
     PageEntry,
     RowKind,
     page_items,
 )
-from qdash.api.services.execution_service import day_window
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 
 if TYPE_CHECKING:

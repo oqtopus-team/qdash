@@ -64,7 +64,7 @@ from qdash.api.services.agent_session_gate import (
     load_agent_session,
     reject_calibration_child,
 )
-from qdash.api.services.execution_service import execution_summary
+from qdash.api.services.execution import execution_summary
 from qdash.api.services.run_ledger import (
     DISPATCH_STALE_AFTER,
     PipelineDispatch,
@@ -97,7 +97,7 @@ from qdash.repository.run_ledger import NOTE_RUN_KEY
 if TYPE_CHECKING:
     from pymongo.results import UpdateResult
 
-    from qdash.api.services.execution_service import ExecutionService
+    from qdash.api.services.execution import ExecutionService
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
 __all__ = [

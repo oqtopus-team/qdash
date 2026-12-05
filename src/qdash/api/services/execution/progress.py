@@ -1,0 +1,180 @@
+"""Progress of a calibration pipeline run, assembled from the executions of its steps."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from qdash.api.schemas.execution import PipelineProgress, PipelineStepProgress
+from qdash.api.services.execution.reconciliation import reconcile_with_prefect
+from qdash.api.services.execution.responses import fetch_execution_tasks
+from qdash.datamodel.execution import ExecutionStatusModel
+from qdash.datamodel.step_record import (
+    PLAN_RECORDS_TRANSFORMS,
+    read_transform_record,
+    step_keys,
+)
+
+if TYPE_CHECKING:
+    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+    from qdash.repository.execution_history import MongoExecutionHistoryRepository
+    from qdash.repository.execution_lock import MongoExecutionLockRepository
+
+_OPEN_STEP_STATUSES = frozenset(
+    {
+        ExecutionStatusModel.RUNNING.value,
+        ExecutionStatusModel.SCHEDULED.value,
+        ExecutionStatusModel.CANCELLING.value,
+    }
+)
+
+
+def by_index_ids(by_index: dict[int, ExecutionHistoryDocument]) -> set[str]:
+    """Execution ids of a pipeline's started steps."""
+    return {doc.execution_id for doc in by_index.values()}
+
+
+def _step_id(entry: dict[str, Any]) -> str | None:
+    step_id = entry.get("step_id")
+    return step_id if isinstance(step_id, str) else None
+
+
+class PipelineProgressReader:
+    """Reads the pipeline run an execution is a step of."""
+
+    def __init__(
+        self,
+        history_repo: MongoExecutionHistoryRepository,
+        lock_repo: MongoExecutionLockRepository,
+    ) -> None:
+        self._history_repo = history_repo
+        self._lock_repo = lock_repo
+
+    def progress(
+        self, project_id: str, execution: ExecutionHistoryDocument
+    ) -> PipelineProgress | None:
+        """The whole pipeline run this execution is a step of, or None.
+
+        Steps are the executions sharing ``note.flow_run_id``; the plan comes
+        from ``note.pipeline`` written by the calibration-pipeline flow.
+        """
+        note = execution.note or {}
+        plan = note.get("pipeline")
+        flow_run_id = note.get("flow_run_id")
+        if not isinstance(plan, dict) or not isinstance(flow_run_id, str) or not flow_run_id:
+            return None
+        planned = plan.get("steps")
+        if not isinstance(planned, list) or not planned:
+            return None
+
+        siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
+        reconcile_with_prefect(siblings)
+        by_index: dict[int, ExecutionHistoryDocument] = {}
+        for doc in siblings:
+            index = (doc.note or {}).get("step_index")
+            if isinstance(index, int) and index not in by_index:
+                by_index[index] = doc
+
+        entries: list[dict[str, Any]] = [entry for entry in planned if isinstance(entry, dict)]
+        keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
+        # Runs recorded before transform steps had executions mark none in their plan.
+        records_transforms = plan.get(PLAN_RECORDS_TRANSFORMS) is True
+
+        steps: list[PipelineStepProgress] = []
+        any_open = False
+        last_terminal: str | None = None
+        for entry, key in zip(entries, keys, strict=True):
+            index = int(entry.get("index", 0))
+            kind = str(entry.get("kind") or "calibration")
+            started = by_index.get(index)
+            base = PipelineStepProgress(
+                index=index,
+                name=str(entry.get("name") or ""),
+                step_id=_step_id(entry),
+                key=key,
+                type=str(entry.get("type") or ""),
+                kind=kind,
+                status="pending",
+            )
+            if started is None:
+                if kind == "transform" and not records_transforms:
+                    base.status = "not_recorded"
+                steps.append(base)
+                continue
+            if started.status in _OPEN_STEP_STATUSES:
+                any_open = True
+            else:
+                last_terminal = started.status
+            if kind == "transform":
+                # No tasks: the execution's status and recorded outcome are the step's result.
+                steps.append(
+                    base.model_copy(
+                        update={
+                            "execution_id": started.execution_id,
+                            "status": started.status,
+                            "transform": read_transform_record(started.note),
+                        }
+                    )
+                )
+                continue
+            tasks = fetch_execution_tasks(project_id, started.execution_id)
+            finished = [t for t in tasks if t.status in ("completed", "failed")]
+            figures = [path for t in finished for path in (t.figure_path or [])]
+            steps.append(
+                base.model_copy(
+                    update={
+                        "execution_id": started.execution_id,
+                        "status": started.status,
+                        "task_total": len(tasks),
+                        "task_finished": len(finished),
+                        "task_failed": sum(1 for t in finished if t.status == "failed"),
+                        "figure_paths": figures,
+                    }
+                )
+            )
+
+        root = min(by_index.items(), key=lambda item: item[0])[1] if by_index else execution
+        status = self._run_status(project_id, by_index, steps, any_open, last_terminal)
+        if status != ExecutionStatusModel.RUNNING.value:
+            # The run ended: a step it never reached was skipped, and has no execution.
+            for step in steps:
+                if step.status == "pending":
+                    step.status = "skipped"
+
+        return PipelineProgress(
+            name=str(plan.get("name") or execution.name),
+            flow_run_id=flow_run_id,
+            root_execution_id=root.execution_id,
+            status=status,
+            steps=steps,
+        )
+
+    def _run_status(
+        self,
+        project_id: str,
+        by_index: dict[int, ExecutionHistoryDocument],
+        steps: list[PipelineStepProgress],
+        any_open: bool,
+        last_terminal: str | None,
+    ) -> str:
+        """The run's overall status from its steps and, between steps, the project lock."""
+        if any_open:
+            return ExecutionStatusModel.RUNNING.value
+        if last_terminal in (
+            ExecutionStatusModel.FAILED.value,
+            ExecutionStatusModel.CANCELLED.value,
+        ):
+            return last_terminal
+        if any(s.status == "pending" for s in steps):
+            # Between steps the flow still holds the project lock as the root
+            # execution; without it the run died before finishing the plan.
+            lock = self._lock_repo.get_lock_status(project_id)
+            latest = self._history_repo.find_latest_by_project(project_id)
+            held_by_run = (
+                bool(lock) and latest is not None and latest.execution_id in by_index_ids(by_index)
+            )
+            return (
+                ExecutionStatusModel.RUNNING.value
+                if held_by_run
+                else ExecutionStatusModel.FAILED.value
+            )
+        return last_terminal or ExecutionStatusModel.COMPLETED.value

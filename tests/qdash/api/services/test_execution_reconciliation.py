@@ -8,13 +8,14 @@ from uuid import uuid4
 
 import pytest
 
-import qdash.api.services.execution_service as execution_service
+import qdash.api.services.execution.reconciliation as reconciliation
+import qdash.api.services.execution.service as execution_service
 from qdash.api.services.calibration_session_lifecycle import CalibrationSessionLifecycle
+from qdash.api.services.execution import RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS
 from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,
     ORPHAN_LOCK_GRACE_SECONDS,
 )
-from qdash.api.services.execution_service import RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
@@ -36,7 +37,7 @@ from tests.qdash.api.services.test_execution_service import (
 def _stub_prefect(monkeypatch: Any, runs: list[Any]) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        execution_service, "get_client", _make_get_client(_FakeSyncClient(runs), calls)
+        reconciliation, "get_client", _make_get_client(_FakeSyncClient(runs), calls)
     )
     return calls
 
@@ -198,7 +199,7 @@ def test_an_open_execution_is_kept_when_prefect_cannot_be_read(
     execution.start_at = now() - timedelta(days=1)
     execution.save()
     _claim("exec-1")
-    monkeypatch.setattr(execution_service, "get_client", _make_get_client(_RaisingSyncClient(), []))
+    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(_RaisingSyncClient(), []))
 
     _make_service().reconcile_project_locks(PROJECT_ID)
 

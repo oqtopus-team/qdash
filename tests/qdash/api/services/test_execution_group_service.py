@@ -23,11 +23,11 @@ from qdash.api.schemas.agent_session import (
 from qdash.api.services.agent_execution_links import link_for_execution
 from qdash.api.services.agent_intervention import AgentInterventionService
 from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import (
     MAX_LIST_CHILDREN,
     ExecutionGroupService,
 )
-from qdash.api.services.execution_service import ExecutionService
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentAutonomy,
