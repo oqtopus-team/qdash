@@ -18,6 +18,9 @@ import {
   type PageScope,
   type PaletteView,
 } from "@/components/layout/command-palette/paletteState";
+import { QubitJumpGroup } from "@/components/layout/command-palette/QubitJumpGroup";
+import { parseQubitQuery } from "@/components/layout/command-palette/qubitJump";
+import { RecentGroup, useRecordRecentPage } from "@/components/layout/command-palette/RecentGroup";
 import { ResourcesView } from "@/components/layout/command-palette/ResourcesView";
 import { openKeyboardShortcutsHelp } from "@/components/layout/keyboardShortcuts";
 import { getNavigationSections } from "@/components/layout/navigation";
@@ -59,7 +62,7 @@ export function GlobalCommandPalette() {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuth();
-  const { canEdit, projects } = useProject();
+  const { canEdit, projectId, projects } = useProject();
   const [shortcut, setShortcut] = useState("Ctrl K");
   const [state, dispatch] = useReducer(paletteReducer, initialPaletteState);
   // Focus is inside the palette when it hands off to the shortcuts dialog, so remember what had
@@ -76,6 +79,8 @@ export function GlobalCommandPalette() {
     canEdit,
     isAdmin: user?.system_role === "admin",
   });
+  const qubitId = parseQubitQuery(state.search);
+  useRecordRecentPage(pathname, projectId);
 
   useEffect(() => {
     setShortcut(isMacPlatform() ? "⌘K" : "Ctrl K");
@@ -170,7 +175,16 @@ export function GlobalCommandPalette() {
       case null:
         return (
           <>
+            {qubitId !== null && (
+              <QubitJumpGroup
+                qubitId={qubitId}
+                search={state.search}
+                pathname={pathname}
+                actions={actions}
+              />
+            )}
             {pageScope && <PageContextGroups scope={pageScope} actions={actions} />}
+            <RecentGroup pathname={pathname} projectId={projectId} actions={actions} />
             <CommandGroups
               pathname={pathname}
               actions={actions}
