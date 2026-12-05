@@ -21,20 +21,24 @@ import { QuantumLoader } from "@/components/ui/QuantumLoader";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useTimeRange } from "@/hooks/useTimeRange";
-import { useAnalysisUrlState } from "@/hooks/useUrlState";
+import { useAnalysisUrlState } from "@/hooks/url-state";
 import { formatDateTime } from "@/lib/utils/datetime";
 import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
-import { plotSeries, summarizeUnitMismatch, tableFields, toDisplayPoint } from "./displayPoint";
+import {
+  type RawTimeSeriesPoint,
+  plotSeries,
+  summarizeUnitMismatch,
+  tableFields,
+  toDisplayPoint,
+} from "./displayPoint";
 import { UnitMismatchNotice } from "./UnitMismatchNotice";
 
-interface TimeSeriesDataPoint {
+/** A point as the time-series API returns it, before unit conversion for display. */
+interface TimeSeriesApiPoint extends RawTimeSeriesPoint {
   calibrated_at: string;
-  value: number | string;
-  error?: number;
-  unit?: string;
   description?: string;
 }
 
@@ -266,7 +270,7 @@ export function TimeSeriesView() {
     const tableRows: TimeSeriesTableRow[] = [];
     Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        (dataPoints as TimeSeriesDataPoint[]).forEach((point) => {
+        (dataPoints as TimeSeriesApiPoint[]).forEach((point) => {
           tableRows.push({
             qid,
             time: formatDateTime(point.calibrated_at),
@@ -289,7 +293,7 @@ export function TimeSeriesView() {
 
     Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        const series = plotSeries(dataPoints as TimeSeriesDataPoint[], currentMetricConfig);
+        const series = plotSeries(dataPoints as TimeSeriesApiPoint[], currentMetricConfig);
         if (series) qidData[qid] = series;
       }
     });
@@ -324,7 +328,7 @@ export function TimeSeriesView() {
     const firstEntry = Object.entries(timeseriesResponse.data.data)[0];
     let metaInfo = { unit: "a.u.", description: "" };
     if (firstEntry && Array.isArray(firstEntry[1]) && firstEntry[1].length > 0) {
-      const firstPoint = firstEntry[1][0] as TimeSeriesDataPoint;
+      const firstPoint = firstEntry[1][0] as TimeSeriesApiPoint;
       metaInfo = {
         unit: firstPoint.unit || "a.u.",
         description: firstPoint.description || "",
@@ -352,7 +356,7 @@ export function TimeSeriesView() {
     const tableRows: TimeSeriesTableRow[] = [];
     Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        (dataPoints as TimeSeriesDataPoint[]).forEach((point) => {
+        (dataPoints as TimeSeriesApiPoint[]).forEach((point) => {
           tableRows.push({
             qid,
             time: formatDateTime(point.calibrated_at),
@@ -375,7 +379,7 @@ export function TimeSeriesView() {
 
     Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
       if (Array.isArray(dataPoints)) {
-        const series = plotSeries(dataPoints as TimeSeriesDataPoint[], secondaryMetricConfig);
+        const series = plotSeries(dataPoints as TimeSeriesApiPoint[], secondaryMetricConfig);
         if (series) qidData[qid] = series;
       }
     });
@@ -419,7 +423,7 @@ export function TimeSeriesView() {
     const firstEntry = Object.entries(secondaryTimeseriesResponse.data.data)[0];
     let metaInfo = { unit: "a.u.", description: "" };
     if (firstEntry && Array.isArray(firstEntry[1]) && firstEntry[1].length > 0) {
-      const firstPoint = firstEntry[1][0] as TimeSeriesDataPoint;
+      const firstPoint = firstEntry[1][0] as TimeSeriesApiPoint;
       metaInfo = {
         unit: firstPoint.unit || "a.u.",
         description: firstPoint.description || "",

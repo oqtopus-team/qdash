@@ -16,7 +16,7 @@ import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useCorrelationUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
+import { useCorrelationUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import {
   isPercentageMetric,
   type MetricType,

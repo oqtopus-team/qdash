@@ -11,9 +11,9 @@ import {
   type SessionReturnContext,
   calibrationSessionDetailHref,
   executionListHref,
-  executionViewParsers,
   runAnchorId,
 } from "@/lib/executionArea";
+import { executionViewParsers } from "@/hooks/url-state";
 import { isExecutionCancellable } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
