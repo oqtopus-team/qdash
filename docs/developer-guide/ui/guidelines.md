@@ -81,6 +81,14 @@ radios precede their text; radio groups share a name. Do not combine `choice-fie
 Use matching DaisyUI size steps for inputs, selects, and buttons; do not force their height.
 React-Select uses `useSelectStyles` or `getDaisySelectStyles`, without call-site height overrides.
 
+## Validate Forms with React Hook Form and Zod
+
+Build a form with more than one field with React Hook Form and a Zod schema passed through
+`zodResolver` from `@hookform/resolvers/zod`. Mirror the backend schema's limits, such as
+required fields, lengths, and numeric ranges, so the form rejects what the API would reject.
+Show field errors next to their inputs. Check a new or changed form with
+`expectNoA11yViolations()`, as described in [Check Accessibility](./testing.md#check-accessibility).
+
 ## Draw Charts from One Theme
 
 Use `ui/src/components/charts/Plot.tsx` and `ui/src/lib/chartTheme.ts`. Set chart-specific axes,

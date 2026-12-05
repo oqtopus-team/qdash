@@ -11,6 +11,7 @@ from pymongo import MongoClient
 from pymongo.database import Database
 
 from qdash.api.lib.auth_cache import clear_auth_caches
+from qdash.api.middleware.timing import RequestDbTimingListener
 from qdash.dbmodel.document_models import document_models
 from qdash.dbmodel.odm import init_odm
 
@@ -39,6 +40,7 @@ def get_mongo_client() -> MongoClient[Any]:
             port=mongo_port,
             username=os.getenv("MONGO_INITDB_ROOT_USERNAME"),
             password=os.getenv("MONGO_INITDB_ROOT_PASSWORD"),
+            event_listeners=[RequestDbTimingListener()],
         )
     return _client
 

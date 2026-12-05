@@ -17,6 +17,7 @@ from qdash.api.app.router_registry import register_routers
 from qdash.api.db.session import lifespan
 from qdash.api.lib.errors import register_error_handlers
 from qdash.api.middleware.request_id import RequestIdMiddleware
+from qdash.api.middleware.timing import ServerTimingMiddleware
 from qdash.config import Settings, get_settings, resolve_api_cors_origins
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.dashboard import MetricScriptPanelConfig
@@ -155,6 +156,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Added before RequestIdMiddleware so it runs inside it and its slow-request log
+    # carries the request ID.
+    app.add_middleware(ServerTimingMiddleware)
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     register_routers(app)

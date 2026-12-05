@@ -20,21 +20,28 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 
 Read `docs/developer-guide/architecture.md` and the more specific docs under `docs/developer-guide/` before making broad changes.
 
-## High-Value References
+## When to Read What
 
-- Setup: `docs/developer-guide/setup.md`
-- Development flow and commits: `docs/developer-guide/development-flow.md`
-- API design: `docs/developer-guide/api/design.md`
-- API testing: `docs/developer-guide/api/testing.md`
-- UI guidelines: `docs/developer-guide/ui/guidelines.md`
-- UI architecture: `docs/developer-guide/ui/architecture.md`
-- UI testing: `docs/developer-guide/ui/testing.md`
-- UI design policy: `docs/developer-guide/ui/design-policy.md`
-- Workflow quickstart: `docs/developer-guide/workflow/quickstart.md`
-- Workflow architecture: `docs/developer-guide/workflow/engine-architecture.md`
-- Workflow testing: `docs/developer-guide/workflow/testing.md`
-- Documentation guidelines: `docs/developer-guide/docs-guidelines.md`
-- Database collections: `docs/reference/database-structure.md`
+Before editing an area, read its `AGENTS.md` and the guides listed for the task. Area guides
+add rules to this file; they do not replace it.
+
+| Area or task trigger | Read first |
+| --- | --- |
+| Any file under `ui/` | `ui/AGENTS.md`, `docs/developer-guide/ui/guidelines.md` |
+| UI tests, accessibility checks | `docs/developer-guide/ui/testing.md` |
+| Any file under `src/qdash/api/` | `src/qdash/api/AGENTS.md`, `docs/developer-guide/api/structure.md` |
+| New or changed routes, schemas, operation IDs | `docs/developer-guide/api/design.md` |
+| Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
+| Task parameters, specs, or parameter overrides | `docs/developer-guide/workflow/parameter-resolution.md` |
+| Physical quantities, unit fields, unit conversion | `docs/developer-guide/conventions/units.md` |
+| Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
+| Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
+| Any file under `packages/pi-qcaleval/` | `packages/pi-qcaleval/AGENTS.md` |
+| MongoDB collections, documents, migrations | `docs/reference/database-structure.md` |
+| Branches, commits, checks, pushes | `docs/developer-guide/development-flow.md` |
+| Any page under `docs/` | `docs/developer-guide/docs-guidelines.md` |
+
+First-time setup is in `docs/developer-guide/setup.md`.
 
 ## Generated Code
 
@@ -85,6 +92,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
 - Docs build: `task build-docs`
+- Optional local CodeQL (GitHub Code Quality) check: `nix develop .#codeql -c task code-quality-local`
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
@@ -96,8 +104,12 @@ regardless of change size, including documentation-only changes.
 - Ruff line length is 100. The project uses Ruff for linting and formatting.
 - Type checking uses Astral's `ty` (`task ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
 - Tests use pytest. Many tests are designed to run in memory without MongoDB.
+- The test tasks run pytest-xdist with `--dist loadgroup`, so tests must not depend on order or on sharing a process. A module that uses a `scope="module"` fixture sets `pytestmark = pytest.mark.xdist_group("<name>")` (enforced by `tests/test_xdist_groups.py`).
+- Ruff enforces rules agents often trip on: annotate functions (`ANN`); no `assert` in production code (`S101`); no `print` (`T20`); no commented-out code (`ERA`); pass logging arguments with `%s` instead of f-strings (`G`); chain re-raised errors with `raise ... from err` (`B904`, `TRY`); and FastAPI, pytest-style, and naming rules (`FAST`, `PT`, `N`). Fix the code rather than adding `# noqa`.
+- Prefer structured contract types (Pydantic models, dataclasses, `TypedDict`, `Protocol`) over untyped `dict` values across repository, service, and workflow boundaries.
 - Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
-- Trust typed schemas and Beanie documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
+- Persistence uses the synchronous PyMongo + Pydantic ODM in `qdash.dbmodel.odm`. Import ODM primitives from there; Ruff `TID251` bans direct `bunnet` imports.
+- Trust typed schemas and ODM documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
 - In API and workflow services, re-raise `HTTPException` before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
 - Suppress a `ty` diagnostic only with a rule-scoped `# ty: ignore[<rule>]`, such as `# ty: ignore[missing-attribute]`. `ty` does not honor mypy-style `# type: ignore[<code>]`, and Ruff rule `PGH003` rejects a blanket `# type: ignore`.
 
@@ -112,6 +124,10 @@ regardless of change size, including documentation-only changes.
 - Do not treat Radix as a wholesale DaisyUI replacement. Prefer DaisyUI for buttons, cards, inputs, badges, tables, and semantic colors; add a headless primitive only when the interaction behavior requires it.
 - Use TanStack Query for server state and `nuqs` for URL query state when matching existing patterns.
 - Derive values from props, URL params, or query data instead of mirroring them with `useState` and `useEffect`.
+- Build multi-field forms with React Hook Form and a Zod schema through `@hookform/resolvers/zod`; mirror the backend schema's validation limits.
+- When adding or changing a dialog, form, icon-only button, or other interactive structure, assert `expectNoA11yViolations()` from `@/test/a11y` in its Vitest test.
+- Vitest runs `*.test.tsx` in `happy-dom` and `*.test.ts` in Node. Add `// @vitest-environment happy-dom` to a `.test.ts` file only when it needs the DOM or `renderHook`. Advance fake timers instead of waiting in real time.
+- Keep `knip` clean, and do not add blanket lint, type, or `knip` suppressions.
 - Avoid light-theme-only classes such as `bg-*-50` and `text-*-800`/`text-*-900`. Use DaisyUI semantic colors, or a translucent tint with `text-base-content`, so dark themes keep readable contrast.
 - Do not erase types with `as unknown as`; align code with the generated OpenAPI client and SDK types.
 - Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/developer-guide/ui/guidelines.md`.
@@ -152,6 +168,8 @@ regardless of change size, including documentation-only changes.
 - Keep edits scoped to the requested area.
 - Keep modules cohesive. Split a file by responsibility before it grows past about 800 to 1,000 lines.
 - Keep comments and tests signal-rich: no `# Step N` narration, ASCII divider banners, `# Arrange / # Act / # Assert` boilerplate, or comments that restate JSX. Comment on why, not what.
+- `tests/infra/test_code_quality_guardrails.py` ratchets per-file debt in `_FILE_LINE_LIMIT_BASELINE` and `_AS_UNKNOWN_AS_BASELINE`. Never raise a baseline; when you split a file or remove casts, lower or delete its entry in the same change.
+- Keep `task check` output warning-free. Fix the cause of Python deprecation warnings, React warnings, and `knip` findings instead of adding blanket ignores or filters.
 - If changing API contracts, update tests and regenerate the client.
 - If changing UI behavior, add or adjust Vitest tests where practical and run the relevant UI checks.
 - If changing workflow or repository behavior, run the matching Python tests.
