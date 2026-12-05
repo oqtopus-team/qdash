@@ -197,6 +197,11 @@ def test_retry_amplitudes_cap_at_the_drive_ceiling_and_skip_repeats() -> None:
     assert retry_amplitudes(0.07, []) == [0.07]
 
 
+def test_retry_amplitudes_saturate_huge_offsets_without_overflow() -> None:
+    assert retry_amplitudes(0.005, [10000.0]) == [0.005, 1.0]
+    assert retry_amplitudes(0.005, [10.0, 10000.0]) == pytest.approx([0.005, 0.005 * 10**0.5, 1.0])
+
+
 class TestAdaptiveRetry:
     def test_an_accepted_first_attempt_stops_immediately(self, monkeypatch) -> None:
         exp = _ScriptedExperiment([GOOD_FIT])

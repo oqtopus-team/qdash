@@ -1664,9 +1664,9 @@
       },
       {
         "class_name": "CheckAdaptiveChevron",
-        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude.",
+        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
         "documentation": {
-          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude.",
+          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy and CheckControlAmplitude."
           ],
@@ -1734,6 +1734,15 @@
             "unit": "ns",
             "value": 1024,
             "value_type": "float"
+          },
+          "retry_power_offsets_db": {
+            "description": "Drive-power offsets in dB above coarse_control_amplitude, tried in order only while no attempt passes validation. Amplitudes are capped at 1.0 a.u. and repeated amplitudes are skipped. Empty measures once.",
+            "unit": "dB",
+            "value": [
+              10.0,
+              20.0
+            ],
+            "value_type": "list"
           },
           "shots": {
             "description": "Number of shots for adaptive chevron search and final sweeps",
