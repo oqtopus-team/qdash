@@ -5,6 +5,6 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { AgentChatSessionSummaryContextAnyOf } from './agentChatSessionSummaryContextAnyOf';
+import type { AgentChatContext } from './agentChatContext';
 
-export type AgentChatSessionSummaryContext = AgentChatSessionSummaryContextAnyOf | null;
+export type AgentChatSessionSummaryContext = AgentChatContext | null;

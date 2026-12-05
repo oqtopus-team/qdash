@@ -1,0 +1,34 @@
+# QDash Workflow
+
+This package holds the Prefect workflow engine and calibration tasks. Follow the
+repository-root `AGENTS.md` for shared policies, checks, and commits. Read
+[engine architecture](../../../docs/developer-guide/workflow/engine-architecture.md),
+[parameter resolution](../../../docs/developer-guide/workflow/parameter-resolution.md), and
+[workflow testing](../../../docs/developer-guide/workflow/testing.md) before changing tasks or
+the engine.
+
+## Calibration tasks
+
+- The API reads task metadata from source: `src/qdash/api/lib/task_catalog/` parses
+  `calibtasks/` with `ast` without importing it. Keep task names, `TaskDocumentation`, and
+  parameter specs as literal declarations or recognized helper calls. Moving them behind an
+  unrecognized factory silently drops them from the catalog.
+- Run `task generate-task-catalog` after editing declarations and review
+  `calibtasks/task_catalog.json`.
+- Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
+  `qdash.datamodel.parameter_spec` and the `ParameterDef` registry in
+  `calibtasks/qubex/params.py`; do not repeat a parameter's unit, type, or description.
+- Store values in the canonical units in
+  [Units](../../../docs/developer-guide/conventions/units.md). Convert to and from Qubex
+  units only at the backend boundary.
+- Keep hardware calls in the run phase and publication policy in the engine.
+
+## Tests
+
+- The fake backend in `engine/backend/fake/fake_qubex/` is split by domain (measurement,
+  calibration, characterization, two-qubit, simulation). Add fake behavior to the module that
+  owns its domain, and keep each module under its line limit.
+- Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`
+  fixture sets `pytestmark = pytest.mark.xdist_group("<name>")`.
+
+Run `task test-workflow` while iterating and the full `task check` before pushing.

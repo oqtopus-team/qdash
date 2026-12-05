@@ -123,6 +123,7 @@ const developerSidebar = [
             text: "Datetime Handling",
             link: "/developer-guide/conventions/datetime",
           },
+          { text: "Unit Handling", link: "/developer-guide/conventions/units" },
           { text: "Logging", link: "/developer-guide/conventions/logging" },
           {
             text: "Credential Scanning",

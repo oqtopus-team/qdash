@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@oqtopus-team/qdash-sdk": "workspace:*",
-    "smol-toml": "^1.9.1"
+    "smol-toml": "^1.4.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
@@ -49,8 +49,8 @@
     "test": "rm -rf .test-dist && tsc --noEmit false --outDir .test-dist && node --test tests/*.test.mjs; status=$?; rm -rf .test-dist; exit $status"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "typebox": "^1.0.55",
     "typescript": "^5.8.0"

@@ -12,11 +12,10 @@ Key features:
 
 import logging
 from datetime import datetime
-from typing import Any, Literal, TypedDict, cast
-
-from bunnet import SortDirection
+from typing import Any, Literal, TypedDict
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import (
     ActivityDocument,
     ParameterVersionDocument,
@@ -221,10 +220,7 @@ class MongoParameterVersionRepository:
             Parameter version or None
 
         """
-        return cast(
-            "ParameterVersionDocument | None",
-            ParameterVersionDocument.find_one({"entity_id": entity_id}).run(),
-        )
+        return ParameterVersionDocument.find_one({"entity_id": entity_id}).run()
 
     def get_version_history(
         self,
@@ -291,7 +287,7 @@ class MongoParameterVersionRepository:
             The specific version, or None if not found
 
         """
-        doc = ParameterVersionDocument.find_one(
+        return ParameterVersionDocument.find_one(
             {
                 "project_id": project_id,
                 "parameter_name": parameter_name,
@@ -299,7 +295,6 @@ class MongoParameterVersionRepository:
                 "version": version,
             }
         ).run()
-        return cast("ParameterVersionDocument | None", doc)
 
     def get_by_execution(
         self,
@@ -373,7 +368,7 @@ class MongoParameterVersionRepository:
             Number of parameter versions
 
         """
-        return cast("int", ParameterVersionDocument.find({"project_id": project_id}).count())
+        return ParameterVersionDocument.find({"project_id": project_id}).count()
 
     def get_recent(
         self,
@@ -1014,7 +1009,7 @@ class MongoProvenanceRelationRepository:
             Number of relations
 
         """
-        return cast("int", ProvenanceRelationDocument.find({"project_id": project_id}).count())
+        return ProvenanceRelationDocument.find({"project_id": project_id}).count()
 
     def count_by_type(self, project_id: str) -> dict[str, int]:
         """Count relations by type for a project.
@@ -1030,14 +1025,19 @@ class MongoProvenanceRelationRepository:
             Counts by relation type
 
         """
-        counts: dict[str, int] = {}
-        for rel_type in ProvenanceRelationType:
-            count = ProvenanceRelationDocument.find(
-                {"project_id": project_id, "relation_type": rel_type.value}
-            ).count()
-            if count > 0:
-                counts[rel_type.value] = count
-        return counts
+        rows = ProvenanceRelationDocument.get_collection().aggregate(
+            [
+                {"$match": {"project_id": project_id}},
+                {"$group": {"_id": "$relation_type", "count": {"$sum": 1}}},
+            ]
+        )
+        stored = {row["_id"]: row["count"] for row in rows}
+        # Known types only, in declaration order, as when each type was counted separately.
+        return {
+            rel_type.value: stored[rel_type.value]
+            for rel_type in ProvenanceRelationType
+            if stored.get(rel_type.value, 0) > 0
+        }
 
 
 class MongoActivityRepository:
@@ -1094,9 +1094,7 @@ class MongoActivityRepository:
         """
         activity_id = ActivityDocument.generate_activity_id(execution_id, task_id)
 
-        existing = cast(
-            "ActivityDocument | None", ActivityDocument.find_one({"activity_id": activity_id}).run()
-        )
+        existing = ActivityDocument.find_one({"activity_id": activity_id}).run()
         if existing is not None:
             existing.task_name = task_name
             existing.task_type = task_type
@@ -1138,9 +1136,7 @@ class MongoActivityRepository:
             Activity or None
 
         """
-        return cast(
-            "ActivityDocument | None", ActivityDocument.find_one({"activity_id": activity_id}).run()
-        )
+        return ActivityDocument.find_one({"activity_id": activity_id}).run()
 
     def get_by_execution(
         self,
@@ -1187,4 +1183,4 @@ class MongoActivityRepository:
             Number of activities
 
         """
-        return cast("int", ActivityDocument.find({"project_id": project_id}).count())
+        return ActivityDocument.find({"project_id": project_id}).count()

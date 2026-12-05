@@ -44,7 +44,7 @@ A first `ConfigureAll` step can set the layout for the pipeline and its workers.
 layout follows runtime settings and `QUBEX_CONFIGURATION_MODE`.
 GitHub synchronization follows `config/app/workflow.yaml` and only applies to Qubex. Credentials
 alone do not enable it. Measurement-only calls do not disable step-level pull/push.
-Internal callers needing different policy use checked context and `SessionSettings` through
+Internal callers needing different policy use checked context and `RuntimeSettings` through
 `service/_internal/runs.py`; workers never pull or push.
 
 ### Step History
@@ -55,7 +55,7 @@ Execution detail shows **Step outcome** for these records. A saved workflow with
 `run()` calls lists all executions; aggregate per-step progress is currently available only for
 the system pipeline flow, whose source-independent plan has one step sequence.
 
-Runtime custom transforms receive their own history-only Execution. `execution_service`,
+Runtime custom transforms receive their own history-only Execution. `execution_record`,
 `get_parameter()` and `get_stage_result()` no longer expose the preceding measurement
 Execution during a transform. Read earlier step outputs from the supplied `StepContext`
 (for example `ctx.get_step_result(step_id)`) instead. Built-in filters and schedulers already
@@ -109,7 +109,7 @@ See [Cancellation](./engine-architecture.md#cancellation).
 
 ## Source and Tests
 
-- `src/qdash/api/services/flow_service/`: files, dispatch, source inspection
+- `src/qdash/api/services/flow/`: files, dispatch, source inspection
 - `src/qdash/api/services/flow_schedule_service.py`: schedules
 - `src/qdash/workflow/deployment_service.py`: registration
 - `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract

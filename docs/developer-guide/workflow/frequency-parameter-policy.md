@@ -40,18 +40,26 @@ Repeating spectroscopy resets the drive to resonance; optimize readout again whe
 
 ## EF and FH frequency and configuration
 
-EF and FH keep measured and operating frequencies separate too. Run `ConfigureEF` in the same
-worker session before dependent tasks. The default layout is `ge-ef-cr`; FH requires `ge-ef-fh`.
+EF and FH keep measured and operating frequencies separate too. Set the layout with
+`ConfigureAll` in a pipeline or `ConfigureEF` in the same worker session. EF supports
+`ge-ef-cr` and `ge-ef-fh`. FH requires `ge-ef-fh`. Standalone runs of `CheckEFChevron` and
+`CheckFHChevron` select `ge-ef-cr` and `ge-ef-fh`, respectively.
 Run ordinary `Configure` to restore `ge-cr-cr` before CR work.
 
-Adaptive EF Chevron publishes `ef_frequency`, `control_frequency_ef`, and anharmonicity.
-Adaptive FH Chevron publishes `fh_frequency` and `control_frequency_fh` and requires calibrated
-GE HPI and EF pi pulses. Missing search frequencies use Qubex-derived seeds, not persisted
-anharmonicity. Qubex's `x180()` can prefer existing note pulses over restored HPI/PI inputs;
-a new execution does not clear those notes.
+Both EF chevron tasks publish `ef_frequency`, `control_frequency_ef`, and anharmonicity.
+Both FH chevron tasks publish `fh_frequency` and `control_frequency_fh` and require calibrated
+GE HPI and EF pi pulses. When the configured transition frequency is absent, the chevron tasks
+derive the center from the GE drive for EF and from the GE and EF drives for FH. Qubex's
+`x180()` can prefer existing note pulses over restored HPI or pi inputs.
 
-Adaptive FH Chevron checks the FH frequency against the stored EF resonance when available.
-It also estimates EC, EJ1, and EJ2 from the final FH measurement and the GE and EF resonances.
+The fixed tasks accept `center_frequency` in GHz and a normalized `drive_amplitude`. They
+record the effective settings in task history and retain figures when a resonance estimate
+falls outside the measured sweep. Set `update_calibration_parameters=False` on the task call
+to retain the result without publishing it to current calibration. The **Qubit Health Check**
+template (`qubit_health_check`) uses this setting for its final EF chevron.
+
+Both FH chevron tasks check the FH frequency against the stored EF resonance when available
+and estimate EC, EJ1, and EJ2 from the FH measurement and the GE and EF resonances.
 A fresh run can use a calibrated drive frequency for a missing resonance if that drive
 frequency was resolved without an explicit override. A snapshot re-execution requires both
 recorded resonances to estimate the energies, since history stores effective drive values.

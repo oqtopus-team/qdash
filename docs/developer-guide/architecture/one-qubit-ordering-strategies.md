@@ -21,7 +21,7 @@ Use topology member-slot order rather than assuming qubit IDs encode MUX members
 order by MUX parity. Round scheduling uses checkerboard ordering by default; `use_checkerboard`
 selects the built-in policy. MUX-group scheduling can accept a custom strategy.
 
-The scheduler applies ordering within A, B, and MIXED stages. A strategy must not merge stages or
+The scheduler applies ordering within each module-conflict stage. A strategy must not merge stages or
 introduce qubits that the caller did not select.
 
 ## Add a Strategy

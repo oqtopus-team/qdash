@@ -20,6 +20,7 @@ import type { MuxTaskStartAt } from './muxTaskStartAt';
 import type { MuxTaskTaskId } from './muxTaskTaskId';
 import type { MuxTaskTaskType } from './muxTaskTaskType';
 import type { MuxTaskUpstreamId } from './muxTaskUpstreamId';
+import type { TaskWarning } from './taskWarning';
 
 /**
  * Task information for mux display.
@@ -42,4 +43,6 @@ export interface MuxTask {
   end_at?: MuxTaskEndAt;
   elapsed_time?: MuxTaskElapsedTime;
   task_type?: MuxTaskTaskType;
+  /** Borderline quality warnings the task reported; empty for clean or older results. */
+  warnings?: TaskWarning[];
 }

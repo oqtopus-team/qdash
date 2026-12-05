@@ -10,7 +10,9 @@ import pytest
 from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.agent.contracts import ChatRequest, TaskChatTarget, TaskContext, TaskContextBundle
 from qdash.agent.prompts.task_chat import build_language_instruction
-from qdash.api.services import pi_chat_service
+from qdash.api.services import pi_chat
+from qdash.api.services.pi_runtime_legacy import translate
+from qdash.api.services.task_chat_opening import task_opening_message
 
 _IMAGES_SENT = {
     "experiment_figure": True,
@@ -23,7 +25,7 @@ _IMAGES_SENT = {
 @pytest.fixture(autouse=True)
 def no_stored_user_instructions(monkeypatch: pytest.MonkeyPatch) -> None:
     """Task-context tests run without the user-settings database."""
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
 
 
 def _config() -> AgentConfig:
@@ -85,7 +87,7 @@ async def _collect(
     async def ensure_agent_session(_username: str, _session_id: str) -> None:
         return None
 
-    monkeypatch.setattr(pi_chat_service, "ensure_agent_session", ensure_agent_session)
+    monkeypatch.setattr(pi_chat.streaming, "ensure_agent_session", ensure_agent_session)
 
     async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
         captured["auth"] = auth
@@ -96,18 +98,18 @@ async def _collect(
             for line in lines:
                 yield json.dumps(line)
 
-        async for event in pi_chat_service.translate(_lines(), extra_result=extra_result):
+        async for event in translate(_lines(), extra_result=extra_result):
             yield event
 
-    monkeypatch.setattr(pi_chat_service, "stream_payload", fake_stream_payload)
+    monkeypatch.setattr(pi_chat.streaming, "stream_payload", fake_stream_payload)
 
     events = [
         _parse(sse)
-        async for sse in pi_chat_service.stream(
+        async for sse in pi_chat.stream(
             request or _request(),
             _config(),
             username="alice",
-            auth=pi_chat_service.QDashAuth("alice-token", "alice-project"),
+            auth=pi_chat.QDashAuth("alice-token", "alice-project"),
             task=_bundle(),
             images_sent=_IMAGES_SENT,
         )
@@ -122,7 +124,7 @@ def _parse(sse: str) -> tuple[str, dict[str, Any]]:
 
 class TestTaskOpeningMessage:
     def test_carries_context_task_and_figure_counts(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="Is this trustworthy?",
@@ -134,7 +136,7 @@ class TestTaskOpeningMessage:
         assert prompt.endswith("## Your task\n\nIs this trustworthy?")
 
     def test_tells_the_model_to_answer_from_the_provided_context(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="hi",
@@ -146,7 +148,7 @@ class TestTaskOpeningMessage:
         assert "Do not re-fetch this result" in prompt
 
     def test_does_not_request_the_blocks_json_schema(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="hi",
@@ -156,7 +158,7 @@ class TestTaskOpeningMessage:
         assert "valid JSON object" not in prompt
 
     def test_no_longer_demands_a_review_block(self) -> None:
-        prompt = pi_chat_service.task_opening_message(
+        prompt = task_opening_message(
             bundle=_bundle(),
             config=_config(),
             user_message="hi",
@@ -176,16 +178,16 @@ class TestStream:
             raise RuntimeError("database unavailable")
 
         runtime = pytest.fail
-        monkeypatch.setattr(pi_chat_service, "ensure_agent_session", fail)
-        monkeypatch.setattr(pi_chat_service, "stream_payload", runtime)
+        monkeypatch.setattr(pi_chat.streaming, "ensure_agent_session", fail)
+        monkeypatch.setattr(pi_chat.streaming, "stream_payload", runtime)
 
         events = [
             _parse(sse)
-            async for sse in pi_chat_service.stream(
+            async for sse in pi_chat.stream(
                 _request(),
                 _config(),
                 username="alice",
-                auth=pi_chat_service.QDashAuth("alice-token", "alice-project"),
+                auth=pi_chat.QDashAuth("alice-token", "alice-project"),
                 task=_bundle(),
                 images_sent=_IMAGES_SENT,
             )
@@ -220,7 +222,7 @@ class TestStream:
         ]
         assert payload["thinking_level"] == "off"
         assert captured["step"] == "run_chat"
-        assert captured["auth"] == pi_chat_service.QDashAuth("alice-token", "alice-project")
+        assert captured["auth"] == pi_chat.QDashAuth("alice-token", "alice-project")
         assert "alice-token" not in json.dumps(payload)
 
     @pytest.mark.asyncio
@@ -267,11 +269,11 @@ class TestStream:
 
         events = [
             _parse(sse)
-            async for sse in pi_chat_service.stream(
+            async for sse in pi_chat.stream(
                 request,
                 _config(),
                 username="alice",
-                auth=pi_chat_service.QDashAuth("alice-token", "alice-project"),
+                auth=pi_chat.QDashAuth("alice-token", "alice-project"),
                 task=_bundle(),
                 images_sent=_IMAGES_SENT,
             )
@@ -320,8 +322,8 @@ async def test_investigation_opening_replaces_only_the_first_message(
         captured["extra_result"] = extra_result
         yield "event: result\ndata: {}\n\n"
 
-    monkeypatch.setattr(pi_chat_service, "ensure_agent_session", ensure_agent_session)
-    monkeypatch.setattr(pi_chat_service, "stream_payload", fake_stream_payload)
+    monkeypatch.setattr(pi_chat.streaming, "ensure_agent_session", ensure_agent_session)
+    monkeypatch.setattr(pi_chat.streaming, "stream_payload", fake_stream_payload)
     request = ChatRequest(
         message="Investigate why execution e1 failed.",
         session_id="session-1",
@@ -329,11 +331,11 @@ async def test_investigation_opening_replaces_only_the_first_message(
     )
     _ = [
         event
-        async for event in pi_chat_service.stream(
+        async for event in pi_chat.stream(
             request,
             _config(),
             username="alice",
-            auth=pi_chat_service.QDashAuth("alice-token", "alice-project"),
+            auth=pi_chat.QDashAuth("alice-token", "alice-project"),
             opening_message="# Investigate a failure\n...",
         )
     ]

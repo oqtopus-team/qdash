@@ -83,32 +83,6 @@ import plotly.io as _plotly_io  # noqa: E402
 _plotly_io.renderers.default = ""
 
 
-def _patched_command(self: Any, command: dict[str, Any] | str, **kwargs: Any) -> dict[str, Any]:
-    """Patch mongomock's command method to support Bunnet's buildInfo call."""
-    if isinstance(command, str):
-        command = {command: 1}
-    if "ping" in command:
-        return {"ok": 1.0}
-    if "buildInfo" in command:
-        # Return mock MongoDB version info for Bunnet initialization
-        return {
-            "version": "6.0.0",
-            "versionArray": [6, 0, 0, 0],
-            "ok": 1.0,
-        }
-    if "create" in command:
-        # Support collection creation
-        return {"ok": 1.0}
-    if "listIndexes" in command:
-        # Support index listing
-        return {"cursor": {"firstBatch": [], "id": 0, "ns": ""}, "ok": 1.0}
-    if "createIndexes" in command:
-        # Support index creation
-        return {"ok": 1.0}
-    # Default: return ok for other commands
-    return {"ok": 1.0}
-
-
 def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any = None) -> list[str]:
     """Create IndexModel indexes as MongoDB does, keeping ``partialFilterExpression``.
 
@@ -137,7 +111,7 @@ def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any =
 
 @pytest.fixture
 def init_db() -> Generator[Database[Any], None, None]:
-    """Initialize Bunnet with in-memory mongomock database.
+    """Initialize the ODM with an in-memory mongomock database.
 
     This fixture sets up an in-memory MongoDB using mongomock,
     eliminating the need for a real MongoDB instance.
@@ -158,11 +132,7 @@ def init_db() -> Generator[Database[Any], None, None]:
     client: mongomock.MongoClient[dict[str, Any]] = mongomock.MongoClient()
     db_name = "qdash_test"
 
-    # Patch mongomock's command method to support Bunnet
-    with (
-        patch.object(mongomock.Database, "command", _patched_command),
-        patch.object(mongomock.Collection, "create_indexes", _patched_create_indexes),
-    ):
+    with patch.object(mongomock.Collection, "create_indexes", _patched_create_indexes):
         set_test_client(client, db_name=db_name)
         db = client[db_name]
         yield db

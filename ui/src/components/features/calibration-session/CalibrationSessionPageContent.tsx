@@ -6,6 +6,7 @@ import { Info } from "lucide-react";
 import Link from "next/link";
 import { useQueryStates } from "nuqs";
 
+import { useGetAgentConfig } from "@/client/agent/agent";
 import {
   getGetCalibrationSessionQueryKey,
   useGetCalibrationSession,
@@ -57,6 +58,7 @@ import type {
 import { CalibrationSearchProgress } from "./CalibrationSearchProgress";
 import { CalibrationSessionAuditTimeline } from "./CalibrationSessionAuditTimeline";
 import { CloseCalibrationSessionButton } from "./CloseCalibrationSessionButton";
+import { RunTriagePanel, triageActive } from "./RunTriagePanel";
 
 /** How often an open session is read again while the page shows it. */
 const REFRESH_MS = 15_000;
@@ -149,16 +151,26 @@ function ExecutionLinks({
   );
 }
 
+/** What a run's Agent triage panel needs from the page. */
+interface TriageContext {
+  projectId: string | null;
+  username: string | null | undefined;
+  agentEnabled: boolean;
+  onChanged: () => void;
+}
+
 /** One run: its launch, then each planned step and the execution it ran in. */
 function PipelineRunItem({
   run,
   executionLink,
   targeted,
+  triage,
 }: {
   run: CalibrationPipelineRunResponse;
   executionLink: ExecutionLink;
   /** Whether the link that opened the page pointed at this run. */
   targeted: boolean;
+  triage: TriageContext;
 }) {
   const dispatch = dispatchStatusStyle(run.dispatch_status);
   const steps = run.pipeline?.steps ?? [];
@@ -231,6 +243,7 @@ function PipelineRunItem({
           executionLink={executionLink}
         />
       )}
+      <RunTriagePanel run={run} {...triage} />
     </li>
   );
 }
@@ -315,11 +328,18 @@ export function CalibrationSessionPageContent({
         ? sessionReturn.list
         : undefined,
     );
+  const { data: agentConfigResponse } = useGetAgentConfig();
+  const agentEnabled = agentConfigResponse?.data?.enabled === true;
   const session = useGetCalibrationSession(calibrationSessionId, {
     query: {
       queryKey: [...getGetCalibrationSessionQueryKey(calibrationSessionId), projectId],
       enabled: projectId !== null,
-      refetchInterval: (query) => (query.state.data?.data.status === "open" ? REFRESH_MS : false),
+      // A closed session is still read while a triage of one of its runs works.
+      refetchInterval: (query) => {
+        const detail = query.state.data?.data;
+        const triaging = (detail?.pipeline_runs ?? []).some((run) => triageActive(run.triage));
+        return detail?.status === "open" || triaging ? REFRESH_MS : false;
+      },
     },
     request: projectId ? projectRequest(projectId) : undefined,
   });
@@ -499,6 +519,12 @@ export function CalibrationSessionPageContent({
                     run={run}
                     executionLink={executionLink}
                     targeted={run.run_id === targetRunId}
+                    triage={{
+                      projectId,
+                      username,
+                      agentEnabled,
+                      onChanged: () => void session.refetch(),
+                    }}
                   />
                 ))}
               </ul>

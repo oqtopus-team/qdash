@@ -1,6 +1,5 @@
 from typing import Any
 
-# ruff: noqa
 from qdash.workflow.calibtasks.base import BaseTask
 
 

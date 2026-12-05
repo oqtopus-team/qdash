@@ -122,8 +122,8 @@ not mean the whole session succeeded.
 | `packages/pi-qdash/extensions/lib/agent-loop.ts` | Model-loop context and step checks |
 | `packages/pi-qdash/extensions/tools/agent-loop.ts` | Shared loop tools |
 | `src/qdash/api/services/agent_session_gate.py` | Atomic execution barrier |
-| `src/qdash/api/services/agent_intervention_service.py` | Expert responses and resume |
-| `src/qdash/api/services/agent_session_audit.py` | Audit projection |
+| `src/qdash/api/services/agent_intervention/` | Expert responses and resume |
+| `src/qdash/api/services/agent_session/audit.py` | Audit projection (records in `audit_records.py`, events in `audit_events.py` and `audit_commit_events.py`) |
 | `clients/python/src/qdash/client/services/agent_runner.py` | Fixed-plan runner |
 
 Run `task ci-pi-packages`, `task ci-agent-runtime`, and the affected agent-session API tests.

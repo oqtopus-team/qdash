@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.fake_qubex.simulation import FakeExperiment
+from qdash.workflow.engine.backend.fake.fake_qubex.simulation import FakeExperiment
 
 
 def test_fake_explicit_lifetimes_are_preserved() -> None:
@@ -19,7 +19,7 @@ def test_fake_zx90_accepts_explicit_cr_parameters_and_x180(monkeypatch) -> None:
     exp = FakeExperiment()
     x180 = object()
     monkeypatch.setattr(
-        "qdash.workflow.engine.backend.fake_qubex.two_qubit._simulation_dependencies",
+        "qdash.workflow.engine.backend.fake.fake_qubex.two_qubit._simulation_dependencies",
         lambda: (_ for _ in ()).throw(ImportError),
     )
 
@@ -46,7 +46,7 @@ def test_fake_backend_passes_session_configuration_to_experiment(monkeypatch) ->
     experiment = MagicMock()
     factory = MagicMock(return_value=experiment)
     monkeypatch.setattr(
-        "qdash.workflow.engine.backend.fake_qubex.FakeExperiment",
+        "qdash.workflow.engine.backend.fake.fake_qubex.FakeExperiment",
         factory,
     )
     backend = FakeBackend(

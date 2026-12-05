@@ -6,6 +6,8 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -13,6 +15,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.raw_data import extract_state_classifier_raw_data
 from qdash.workflow.calibtasks.qubex.validation import (
@@ -52,51 +55,37 @@ class EFReadoutClassification(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",), unit="GHz"
-        ),
-        "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",), unit="GHz"
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "ef_hpi_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "ef_hpi_duration": InputParameterSpec.required_database(unit="ns"),
-        "readout_amplitude": InputParameterSpec.required_database(unit="a.u."),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",), unit="GHz"
-        ),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.control_frequency_ef.required(fallback_parameter_names=("ef_frequency",)),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.ef_hpi_amplitude,
+        params.ef_hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Shots per prepared state",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "average_ef_readout_fidelity": OutputParameterSpec(
-            unit="a.u.", description="Average three-state readout fidelity"
-        ),
-        "ef_readout_fidelity_g": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared ground state"
-        ),
-        "ef_readout_fidelity_e": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared excited state"
-        ),
-        "ef_readout_fidelity_f": OutputParameterSpec(
-            unit="a.u.", description="Readout fidelity for prepared second-excited state"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.average_ef_readout_fidelity,
+        params.ef_readout_fidelity_g,
+        params.ef_readout_fidelity_e,
+        params.ef_readout_fidelity_f,
+    )
 
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:

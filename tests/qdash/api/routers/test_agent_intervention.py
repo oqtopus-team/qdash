@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -29,7 +31,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.session_calls: list[dict[str, Any]] = []
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         lifecycle = str(kwargs.get("text", "")).startswith("Agent session ")
         if lifecycle:

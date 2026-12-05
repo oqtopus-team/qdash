@@ -48,7 +48,8 @@ Replace `0` with the intended MUX, or assign `qids = ["0", "1"]` instead.
 
 ## Run Box Setup Before Spectroscopy
 
-On QuEL-1 or QuEL-3, select **Box Setup** to run **CorrectCaptureDelay** once per selected MUX.
+On QuEL-1 or QuEL-3, select **Box Setup** to configure the selected MUXes with **ConfigureAll**
+and then run **CorrectCaptureDelay** once per selected MUX.
 Supply `mux_ids` in the source or **Execute**, then inspect the result before spectroscopy.
 
 ## Choose Tasks and Execution Order

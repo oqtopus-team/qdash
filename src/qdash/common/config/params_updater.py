@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +15,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.units import convert_param_value_for_yaml
 from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
@@ -53,12 +53,12 @@ def _load_param_file_map() -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, dict):
-        raise ValueError("workflow.params_updater.parameter_file_map must be a mapping")
+        raise ValueError("workflow.params_updater.parameter_file_map must be a mapping")  # noqa: TRY004 - invalid config data; callers expect ValueError
 
     result: dict[str, str] = {}
     for parameter_name, file_name in value.items():
         if not isinstance(parameter_name, str) or not isinstance(file_name, str):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - invalid config data; callers expect ValueError
                 "workflow.params_updater.parameter_file_map must map strings to strings"
             )
         result[parameter_name] = _validate_yaml_file_name(file_name)
@@ -71,12 +71,12 @@ def _load_extra_file_map() -> dict[str, list[str]]:
     if value is None:
         return {}
     if not isinstance(value, dict):
-        raise ValueError("workflow.params_updater.extra_file_map must be a mapping")
+        raise ValueError("workflow.params_updater.extra_file_map must be a mapping")  # noqa: TRY004 - invalid config data; callers expect ValueError
 
     result: dict[str, list[str]] = {}
     for parameter_name, file_names in value.items():
         if not isinstance(parameter_name, str) or not isinstance(file_names, list):
-            raise ValueError("workflow.params_updater.extra_file_map must map strings to lists")
+            raise ValueError("workflow.params_updater.extra_file_map must map strings to lists")  # noqa: TRY004 - invalid config data; callers expect ValueError
         if not all(isinstance(file_name, str) for file_name in file_names):
             raise ValueError("workflow.params_updater.extra_file_map values must be string lists")
         result[parameter_name] = [_validate_yaml_file_name(file_name) for file_name in file_names]
@@ -230,9 +230,7 @@ class YamlParamsUpdater:
                 stack.enter_context(self._file_lock(params_dir / (name + ".lock")))
             snapshot = self.snapshot(qid, mapped)
             try:
-                self.update(qid, mapped)
-                if self.verify(qid, mapped) != targets:
-                    raise RuntimeError("Backend verification did not cover all target files")
+                self._update_and_verify(qid, mapped, targets)
                 yield
             except Exception:
                 try:
@@ -240,6 +238,11 @@ class YamlParamsUpdater:
                 except Exception as exc:
                     raise RuntimeError("Manual update failed and YAML rollback failed") from exc
                 raise
+
+    def _update_and_verify(self, qid: str, mapped: dict[str, Any], targets: set[str]) -> None:
+        self.update(qid, mapped)
+        if self.verify(qid, mapped) != targets:
+            raise RuntimeError("Backend verification did not cover all target files")
 
     def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
         """Capture mapped files, using None for files that do not yet exist."""
@@ -299,6 +302,7 @@ class YamlParamsUpdater:
                     self._yaml_key(file_name, label),
                     self._yaml_value(file_name, value),
                     unit=self._yaml_unit(file_name, param),
+                    param_unit=self._param_unit(param),
                     record=record,
                 ):
                     updated_files.add(file_name)
@@ -338,10 +342,13 @@ class YamlParamsUpdater:
                 section = data.get("data") if isinstance(data, dict) else None
                 yaml_key = self._yaml_key(file_name, label)
                 actual = section.get(yaml_key) if isinstance(section, dict) else None
-                if not self._values_equal(actual, expected):
+                expected_yaml = self._converted_value(
+                    file_name, expected, self._param_unit(param), self._file_unit(data)
+                )
+                if not self._values_equal(actual, expected_yaml):
                     raise ValueError(
                         f"Backend verification failed for {file_name}:{yaml_key}: "
-                        f"expected {expected!r}, got {actual!r}"
+                        f"expected {expected_yaml!r}, got {actual!r}"
                     )
                 verified.add(file_name)
         return verified
@@ -369,7 +376,7 @@ class YamlParamsUpdater:
                     tmp_path = Path(tmp_fp.name)
                     tmp_fp.write(content)
                 try:
-                    os.replace(tmp_path, file_path)
+                    tmp_path.replace(file_path)
                 finally:
                     with contextlib.suppress(FileNotFoundError):
                         tmp_path.unlink()
@@ -460,7 +467,7 @@ class YamlParamsUpdater:
                 tmp_path = Path(tmp_fp.name)
                 cleanup.callback(tmp_path.unlink, missing_ok=True)
                 self._yaml.dump(data, tmp_fp)
-            os.replace(tmp_path, file_path)
+            tmp_path.replace(file_path)
 
     def _resolve_file_names(self, output_parameters: dict[str, Any]) -> set[str]:
         file_names: set[str] = set()
@@ -491,8 +498,38 @@ class YamlParamsUpdater:
         """
         if file_name not in self._mux_file_names:
             return None
-        unit = param.get("unit") if isinstance(param, dict) else getattr(param, "unit", None)
+        return self._param_unit(param)
+
+    @staticmethod
+    def _param_unit(param: Any) -> str | None:
+        if isinstance(param, ParameterModel):
+            unit: Any = param.unit
+        elif isinstance(param, dict):
+            unit = param.get("unit")
+        else:
+            unit = getattr(param, "unit", None)
         return unit if isinstance(unit, str) and unit.strip() else None
+
+    @staticmethod
+    def _file_unit(data: Any) -> str | None:
+        meta = data.get("meta") if isinstance(data, dict) else None
+        unit = meta.get("unit") if isinstance(meta, dict) else None
+        return str(unit) if unit else None
+
+    def _converted_value(
+        self,
+        file_name: str,
+        value: float | int | str,
+        param_unit: str | None,
+        file_unit: str | None,
+    ) -> float | int | str:
+        """Return the value as written to ``file_name``.
+
+        MUX files keep the task unit and declare it in ``meta.unit`` instead.
+        """
+        if file_name in self._mux_file_names:
+            return value
+        return convert_param_value_for_yaml(value, param_unit, file_unit)
 
     @staticmethod
     def _coerce_value(value: Any) -> float | int | str | None:
@@ -503,9 +540,13 @@ class YamlParamsUpdater:
             with contextlib.suppress(Exception):
                 value = value.item()
 
+        # bool is an int subclass; never write True as 1.0 into a params file.
+        if isinstance(value, bool):
+            return None
+
         if isinstance(value, (int, float)):
             numeric = float(value)
-            if numeric != numeric:  # NaN guard
+            if not math.isfinite(numeric):
                 return None
             return numeric
 
@@ -535,11 +576,13 @@ class YamlParamsUpdater:
         value: float | int | str,
         *,
         unit: str | None = None,
+        param_unit: str | None = None,
         record: ParamsApplyRecord | None = None,
     ) -> bool:
         """Create or update a mapped YAML file under a lock with an atomic write.
 
-        A file without ``meta.unit`` gets ``unit`` when one is given. With a
+        A file without ``meta.unit`` gets ``unit`` when one is given. The value
+        is converted from ``param_unit`` to the unit the file is read in. With a
         ``record``, the replaced value is recorded after the write lands.
         """
         lock_path = file_path.with_suffix(file_path.suffix + ".lock")
@@ -568,6 +611,7 @@ class YamlParamsUpdater:
 
             meta = data.get("meta")
             existing_unit = meta.get("unit") if isinstance(meta, dict) else None
+            value = self._converted_value(file_path.name, value, param_unit, self._file_unit(data))
             if unit is not None and unit != "" and existing_unit and str(existing_unit) != unit:
                 raise ValueError(
                     f"{file_path.name} declares meta.unit={existing_unit!r}, "

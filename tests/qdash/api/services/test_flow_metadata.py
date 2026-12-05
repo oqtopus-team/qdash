@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.execution_plan import resolve_execution_plan
-from qdash.api.services.flow_service.flow_metadata import (
+from qdash.api.services.flow.execution_plan import resolve_execution_plan
+from qdash.api.services.flow.flow_metadata import (
     declared_session_name,
     is_flow_decorator,
 )
-from qdash.api.services.flow_service.plan_preview import build_execution_plan
-from qdash.api.services.flow_service.target_defaults import (
+from qdash.api.services.flow.plan_preview import build_execution_plan
+from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
 )
-from qdash.api.services.flow_service.validation import validate_flow_code
+from qdash.api.services.flow.validation import validate_flow_code
 from qdash.api.services.manual_round_checks import ChipRoundModel
 
 HEADER = """
@@ -136,7 +136,7 @@ return session.run(targets=targets, steps=[TwoQubitCalibration()], name=flow_nam
     response = build_execution_plan(
         flow_name="my_flow",
         chip_id="chip-1",
-        updated_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 11, 1, tzinfo=UTC),
         code=manual,
         function_name="my_flow",
         parameters={},

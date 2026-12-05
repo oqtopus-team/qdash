@@ -181,6 +181,7 @@ def _dependency_root(module: str) -> SourceRoot | None:
                     "direct_url.json" if revision is not None and revision != "" else None
                 )
             except ValueError:
+                # Malformed direct_url.json: the revision stays unknown.
                 pass
     return SourceRoot(
         name=module,

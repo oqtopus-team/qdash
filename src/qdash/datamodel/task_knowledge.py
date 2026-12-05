@@ -463,7 +463,7 @@ def _build_registry(json_path: Path) -> dict[str, TaskKnowledge]:
     """Build the task knowledge registry from the generated JSON file."""
     raw = json.loads(json_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError("task-knowledge.json must contain an object")
+        raise ValueError("task-knowledge.json must contain an object")  # noqa: TRY004 - invalid registry data; callers expect ValueError
     if "schema_version" in raw or "tasks" in raw:
         version = raw.get("schema_version")
         if version != TASK_KNOWLEDGE_SCHEMA_VERSION:
@@ -474,7 +474,7 @@ def _build_registry(json_path: Path) -> dict[str, TaskKnowledge]:
     registry: dict[str, TaskKnowledge] = {}
     for name, data in raw.items():
         if not isinstance(data, dict):
-            raise ValueError(f"task-knowledge entry {name!r} must contain an object")
+            raise ValueError(f"task-knowledge entry {name!r} must contain an object")  # noqa: TRY004 - invalid registry data; callers expect ValueError
         registry[name] = TaskKnowledge(**data)
     logger.info("Loaded %d task knowledge entries from %s", len(registry), json_path)
     return registry

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +20,7 @@ import {
   type ModelRef,
 } from "@earendil-works/pi-durable";
 import { fitImages } from "@earendil-works/pi-durable/images/fit";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
@@ -165,6 +165,8 @@ export interface SessionRequest extends StoreTarget {
   userInstructions?: string;
   /** What the user has open in QDash while chatting from the sidebar; rebuilt every turn. */
   pageContext?: PageContext;
+  /** Offer no QDash write tool this turn (a read-only post-run triage); see buildQDashExtension. */
+  readOnly?: boolean;
 }
 
 /** What `chatSystemPrompt` returns. */
@@ -283,6 +285,7 @@ export class SharedRuntime {
       connection: QDashConnection,
       userInstructions?: string,
       pageContext?: PageContext,
+      options?: { readOnly?: boolean },
     ) => ChatRegistry,
     private readonly toolNames: string[],
     /** The same tools the chat registry adapts, for running outside a conversation. */
@@ -294,7 +297,7 @@ export class SharedRuntime {
     private readonly skills: readonly SkillSummary[] = [],
     /** The chat.yaml the models were built from, for the chat model menus. */
     private readonly chatYaml: string = "",
-    /** Shared Photon image processor for tool outputs and user-attached images. */
+    /** Shared pi-images processor for tool outputs and user-attached images. */
     private readonly imageProcessor?: ImageProcessor,
   ) {}
 
@@ -439,7 +442,7 @@ export class SharedRuntime {
       askUserTool,
       ...(skills.length ? [buildSkillTool(skills)] : []),
     ]);
-    const imageProcessor = createBoundedImageProcessor(await createNodePhotonImages());
+    const imageProcessor = createBoundedImageProcessor(await createNodePiImages());
     const chatParts: ChatRegistryParts = {
       extensions,
       modelRuntime,
@@ -455,7 +458,8 @@ export class SharedRuntime {
       connection: QDashConnection,
       userInstructions?: string,
       pageContext?: PageContext,
-    ) => buildChatRegistryFor(chatParts, connection, userInstructions, pageContext);
+      options?: { readOnly?: boolean },
+    ) => buildChatRegistryFor(chatParts, connection, userInstructions, pageContext, options);
     const toolNames = [
       ...qdashToolNames,
       "render_chart",
@@ -837,6 +841,7 @@ export class SharedRuntime {
     options: {
       userInstructions?: string;
       pageContext?: PageContext;
+      readOnly?: boolean;
       settings?: Pick<HarnessSettings, "compaction">;
     } = {},
   ): Promise<{
@@ -882,6 +887,7 @@ export class SharedRuntime {
         connection,
         options.userInstructions,
         options.pageContext,
+        { readOnly: options.readOnly === true },
       );
       closeTools = closeRegistry;
       harness = await Harness.open(
@@ -932,6 +938,7 @@ export class SharedRuntime {
     const opened = await this.openStore(request.ownerId, request.storeSessionId ?? request.sessionId, auth, {
       userInstructions: request.userInstructions,
       pageContext: request.pageContext,
+      readOnly: request.readOnly === true,
       settings: {
         compaction: {
           enabled: true,

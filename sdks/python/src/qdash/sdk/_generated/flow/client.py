@@ -15,6 +15,7 @@ from ..types.get_flow_response import GetFlowResponse
 from ..types.list_flow_schedules_response import ListFlowSchedulesResponse
 from ..types.list_flows_response import ListFlowsResponse
 from ..types.move_flow_response import MoveFlowResponse
+from ..types.run_triage_config import RunTriageConfig
 from ..types.save_flow_response import SaveFlowResponse
 from ..types.schedule_flow_response import ScheduleFlowResponse
 from ..types.update_schedule_response import UpdateScheduleResponse
@@ -583,6 +584,7 @@ class FlowClient:
         parameters: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         calibration_session_id: typing.Optional[str] = OMIT,
         idempotency_key: typing.Optional[str] = OMIT,
+        triage: typing.Optional[RunTriageConfig] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecuteFlowResponse:
         """
@@ -592,7 +594,8 @@ class FlowClient:
         (refused before launch if that session cannot take it); otherwise an automatic session
         created for it. Every step execution of the run
         carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-        return the recorded run instead of starting another.
+        return the recorded run instead of starting another. ``triage`` opts the run into a
+        post-run Agent triage of its failed and borderline tasks.
 
         Parameters
         ----------
@@ -609,6 +612,9 @@ class FlowClient:
 
         idempotency_key : typing.Optional[str]
             A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run.
+
+        triage : typing.Optional[RunTriageConfig]
+            Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -638,6 +644,7 @@ class FlowClient:
             parameters=parameters,
             calibration_session_id=calibration_session_id,
             idempotency_key=idempotency_key,
+            triage=triage,
             request_options=request_options,
         )
         return _response.data
@@ -1464,6 +1471,7 @@ class AsyncFlowClient:
         parameters: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         calibration_session_id: typing.Optional[str] = OMIT,
         idempotency_key: typing.Optional[str] = OMIT,
+        triage: typing.Optional[RunTriageConfig] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecuteFlowResponse:
         """
@@ -1473,7 +1481,8 @@ class AsyncFlowClient:
         (refused before launch if that session cannot take it); otherwise an automatic session
         created for it. Every step execution of the run
         carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-        return the recorded run instead of starting another.
+        return the recorded run instead of starting another. ``triage`` opts the run into a
+        post-run Agent triage of its failed and borderline tasks.
 
         Parameters
         ----------
@@ -1490,6 +1499,9 @@ class AsyncFlowClient:
 
         idempotency_key : typing.Optional[str]
             A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run.
+
+        triage : typing.Optional[RunTriageConfig]
+            Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1527,6 +1539,7 @@ class AsyncFlowClient:
             parameters=parameters,
             calibration_session_id=calibration_session_id,
             idempotency_key=idempotency_key,
+            triage=triage,
             request_options=request_options,
         )
         return _response.data

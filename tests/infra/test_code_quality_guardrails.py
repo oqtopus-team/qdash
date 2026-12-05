@@ -68,28 +68,13 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/qdash-connection.ts": 1336,
     "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
     "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1247,
-    "src/qdash/api/lib/metrics_pdf.py": 1230,
-    "src/qdash/api/metric_runtime/sdk.py": 1074,
-    "src/qdash/api/services/agent_chat_session_service.py": 1533,
-    "src/qdash/api/services/agent_intervention_service.py": 1794,
-    "src/qdash/api/services/agent_session_audit.py": 1081,
-    "src/qdash/api/services/agent_session_service.py": 1676,
-    "src/qdash/api/services/evaluation_service.py": 1439,
-    "src/qdash/api/services/forum_service.py": 1551,
-    "src/qdash/api/services/note_service.py": 1230,
-    "src/qdash/api/services/pi_chat_service.py": 1041,
-    "src/qdash/api/services/provenance_service.py": 1337,
-    "src/qdash/api/services/reanalysis_service.py": 1008,
     "src/qdash/datamodel/calibration_pipeline.py": 1277,
     "src/qdash/dbmodel/migration.py": 2489,
     "src/qdash/repository/protocols.py": 1227,
     "src/qdash/repository/provenance.py": 1190,
-    "src/qdash/workflow/calibtasks/qubex/base.py": 1089,
-    "src/qdash/workflow/engine/backend/fake_qubex/measurement.py": 1024,
-    "src/qdash/workflow/engine/backend/fake_qubex/simulation.py": 1116,
-    "src/qdash/workflow/engine/backend/fake_qubex/two_qubit.py": 1112,
-    "src/qdash/workflow/engine/scheduler/one_qubit_scheduler.py": 1202,
-    "src/qdash/workflow/service/_internal/session.py": 1765,
+    "src/qdash/workflow/engine/backend/fake/fake_qubex/measurement.py": 1024,
+    "src/qdash/workflow/engine/backend/fake/fake_qubex/simulation.py": 1116,
+    "src/qdash/workflow/engine/backend/fake/fake_qubex/two_qubit.py": 1112,
     "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
     "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1061,
     "ui/src/components/features/dashboards/DashboardPageContent.tsx": 1131,
@@ -101,6 +86,9 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
 }
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
+
+# macOS Finder drops .DS_Store into directories it opens; it is not a skill entry.
+_IGNORED_SKILL_ENTRIES = frozenset({".DS_Store"})
 
 
 def _relative(path: Path) -> str:
@@ -178,6 +166,34 @@ def test_production_source_file_line_limits() -> None:
     assert not violations, (
         "These modules grew past their line limit. Split the module by responsibility "
         "into focused modules instead of growing a monolith:\n" + "\n".join(violations)
+    )
+
+
+def test_claude_skills_match_agent_skills() -> None:
+    """Every shared skill in `.agents/skills/` is linked once into `.claude/skills/`."""
+    agent_skills = REPO_ROOT / ".agents/skills"
+    claude_skills = REPO_ROOT / ".claude/skills"
+    expected = {
+        path.name: path.resolve()
+        for path in agent_skills.iterdir()
+        if path.is_dir() and (path / "SKILL.md").is_file()
+    }
+    entries = sorted(p for p in claude_skills.iterdir() if p.name not in _IGNORED_SKILL_ENTRIES)
+    problems = []
+    for entry in entries:
+        target = expected.get(entry.name)
+        if not entry.is_symlink():
+            problems.append(f"{entry.name}: not a symlink")
+        elif target is None:
+            problems.append(f"{entry.name}: no matching skill in .agents/skills/")
+        elif entry.resolve() != target:
+            problems.append(f"{entry.name}: resolves to {entry.resolve()}, expected {target}")
+    linked = {entry.name for entry in entries}
+    problems.extend(f"{name}: missing link" for name in sorted(expected.keys() - linked))
+
+    assert not problems, (
+        "Claude Code loads skills from `.claude/skills/`. Link each skill with "
+        "`ln -s ../../.agents/skills/<name> .claude/skills/<name>`:\n" + "\n".join(problems)
     )
 
 

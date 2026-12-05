@@ -33,19 +33,28 @@ step leaves two entries instead of one overwriting the other::
 from __future__ import annotations
 
 import traceback
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from qdash.datamodel.task_call import StepCalls, TaskCall
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import (
+        CallResultDict,
+        FailedCallResultDict,
+        SkippedCallResultDict,
+        SkipReason,
+        SuccessCallResultDict,
+        TargetCallSummaryDict,
+        TargetResultsMap,
+    )
 
-SUCCESS = "success"
-FAILED = "failed"
-SKIPPED = "skipped"
-NOT_MUX_REPRESENTATIVE = "not_mux_representative"
-STOPPED_AFTER_FAILURE = "stopped_after_failure"
+SUCCESS: Final = "success"
+FAILED: Final = "failed"
+SKIPPED: Final = "skipped"
+NOT_MUX_REPRESENTATIVE: Final = "not_mux_representative"
+STOPPED_AFTER_FAILURE: Final = "stopped_after_failure"
 
 _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 
@@ -64,44 +73,130 @@ def format_exception_details(e: BaseException) -> str:
     return "".join(traceback.format_exception(type(e), e, e.__traceback__))
 
 
-def _call_entry(call: TaskCall, status: str, **fields: Any) -> dict[str, Any]:
-    entry: dict[str, Any] = {
+def _success_entry(call: TaskCall, result: Mapping[str, Any]) -> SuccessCallResultDict:
+    output = {key: value for key, value in result.items() if key not in _RESULT_KEYS}
+    task_id = result.get("task_id")
+    if task_id is None:
+        return {
+            "call_id": call.resolved_call_id,
+            "name": call.name,
+            "status": SUCCESS,
+            "output": output,
+        }
+    return {
         "call_id": call.resolved_call_id,
         "name": call.name,
-        "status": status,
+        "status": SUCCESS,
+        "task_id": task_id,
+        "output": output,
     }
-    entry.update({key: value for key, value in fields.items() if value is not None})
+
+
+def _failed_entry(
+    call: TaskCall, task_id: Any, error: str, error_details: str | None = None
+) -> FailedCallResultDict:
+    entry: FailedCallResultDict
+    if task_id is None:
+        entry = {
+            "call_id": call.resolved_call_id,
+            "name": call.name,
+            "status": FAILED,
+            "error": error,
+        }
+    else:
+        entry = {
+            "call_id": call.resolved_call_id,
+            "name": call.name,
+            "status": FAILED,
+            "task_id": task_id,
+            "error": error,
+        }
+    if error_details is not None:
+        entry["error_details"] = error_details
     return entry
 
 
-def _success_entry(call: TaskCall, result: Mapping[str, Any]) -> dict[str, Any]:
-    output = {key: value for key, value in result.items() if key not in _RESULT_KEYS}
-    return _call_entry(call, SUCCESS, task_id=result.get("task_id"), output=output)
-
-
-def _failure_entry(call: TaskCall, exc: BaseException, target: str) -> dict[str, Any]:
+def _failure_entry(call: TaskCall, exc: BaseException, target: str) -> FailedCallResultDict:
     task_ids = getattr(exc, "qdash_task_ids", None) or {}
-    return _call_entry(
-        call,
-        FAILED,
-        task_id=task_ids.get(target),
-        error=str(exc),
-        error_details=format_exception_details(exc),
-    )
+    return _failed_entry(call, task_ids.get(target), str(exc), format_exception_details(exc))
 
 
-def summarize_target(calls: list[dict[str, Any]]) -> dict[str, Any]:
+def _skipped_entry(
+    call: TaskCall, reason: SkipReason, after_call_id: str | None = None
+) -> SkippedCallResultDict:
+    entry: SkippedCallResultDict = {
+        "call_id": call.resolved_call_id,
+        "name": call.name,
+        "status": SKIPPED,
+        "reason": reason,
+    }
+    if after_call_id is not None:
+        entry["after_call_id"] = after_call_id
+    return entry
+
+
+def summarize_target(calls: list[CallResultDict]) -> TargetCallSummaryDict:
     """The target's result: its calls in order and an overall status."""
-    failures = [call for call in calls if call["status"] == FAILED]
-    result: dict[str, Any] = {"status": FAILED if failures else SUCCESS, "calls": calls}
+    failures: list[FailedCallResultDict] = [call for call in calls if call["status"] == FAILED]
+    result: TargetCallSummaryDict = {"status": FAILED if failures else SUCCESS, "calls": calls}
     if failures:
         result["error"] = "; ".join(
-            f"{call['call_id']} ({call['name']}): {call.get('error', '')}" for call in failures
+            f"{call['call_id']} ({call['name']}): {call['error']}" for call in failures
         )
-        details = [call["error_details"] for call in failures if call.get("error_details")]
+        details = [detail for call in failures if (detail := call.get("error_details", ""))]
         if details:
             result["error_details"] = "\n\n".join(details)
     return result
+
+
+def _call_entry(result: TargetCallSummaryDict, call_id: str) -> CallResultDict | None:
+    return next((entry for entry in result["calls"] if entry["call_id"] == call_id), None)
+
+
+def _mux_member_failure(
+    session: ExecutionRuntime,
+    call: TaskCall,
+    target: str,
+    plan: StepCalls,
+    representative: tuple[str, TargetCallSummaryDict] | None,
+) -> FailedCallResultDict | None:
+    """The failure a skipped MUX call leaves on a member, or ``None`` when it goes on.
+
+    The run the representative distributed to the member decides. Without one, the
+    member fails when the representative failed this call, or never ran it because
+    an earlier call stopped it. A representative outside this run leaves only the
+    distributed run to go by.
+    """
+    rep_qid, rep_entry = None, None
+    if representative is not None:
+        rep_qid, rep_result = representative
+        rep_entry = _call_entry(rep_result, call.resolved_call_id)
+        if rep_entry is not None and rep_entry["status"] == SKIPPED:
+            # The representative did not run this call here, so any distributed
+            # run on record belongs to an earlier execution of it.
+            if rep_entry["reason"] != STOPPED_AFTER_FAILURE:
+                return None
+            after = rep_entry.get("after_call_id", "")
+            cause = _call_entry(rep_result, after)
+            error = f"MUX representative {rep_qid} skipped after failure of {after}"
+            if cause is not None and cause["status"] == FAILED:
+                error = f"{error}: {cause['error']}"
+            return _failed_entry(call, None, error)
+    distributed = session.distributed_task_run(call.name, target, plan.invocation(call))
+    if distributed is not None:
+        if distributed.failed:
+            return _failed_entry(
+                call, distributed.task_id, f"MUX distribution failed: {distributed.error}"
+            )
+        return None
+    if rep_entry is not None and rep_entry["status"] == FAILED:
+        # The representative failed before distributing this call to the member.
+        return _failed_entry(
+            call,
+            rep_entry.get("task_id"),
+            f"MUX representative {rep_qid} failed: {rep_entry['error']}",
+        )
+    return None
 
 
 def run_target_calls(
@@ -111,21 +206,24 @@ def run_target_calls(
     logger: Any,
     *,
     skip_call: Callable[[TaskCall, str], bool] | None = None,
-) -> dict[str, Any]:
+    representative: Callable[[], tuple[str, TargetCallSummaryDict] | None] | None = None,
+) -> TargetCallSummaryDict:
     """Run the step's calls on one target, in order, and return its result.
 
     A failed call stops the target's later calls when the plan says so (see
     ``StepCalls.stops_after_failure``); the skipped calls stay in the result.
     ``skip_call`` marks calls a target does not run, such as a MUX task on a
-    qubit that is not the MUX representative.
+    qubit that is not the MUX representative. ``representative`` returns the MUX
+    representative's qid and result when it ran earlier in the same group.
+    A skipped MUX call is recorded as failed, and stops later calls under the
+    same policy, when the representative's run distributed to this target failed,
+    or when the representative failed or stopped before distributing it.
     """
-    calls: list[dict[str, Any]] = []
+    calls: list[CallResultDict] = []
     stopped_by: str | None = None
     for call in plan.calls:
         if stopped_by is not None:
-            calls.append(
-                _call_entry(call, SKIPPED, reason=STOPPED_AFTER_FAILURE, after_call_id=stopped_by)
-            )
+            calls.append(_skipped_entry(call, STOPPED_AFTER_FAILURE, stopped_by))
             continue
         try:
             skipped = skip_call is not None and skip_call(call, target)
@@ -133,17 +231,41 @@ def run_target_calls(
             # The call cannot run on this target at all (for example a MUX task
             # on a standalone qubit): record it as failed, never on guessed hardware.
             entry = _failure_entry(call, exc, target)
-            logger.error(f"Cannot run {call.name} ({call.resolved_call_id}) for {target}: {exc}")
+            logger.exception("Cannot run %s (%s) for %s", call.name, call.resolved_call_id, target)
             calls.append(entry)
             if plan.stops_after_failure(call):
                 stopped_by = call.resolved_call_id
             continue
         if skipped:
+            failure = None
+            if plan.stops_after_failure(call):
+                failure = _mux_member_failure(
+                    session,
+                    call,
+                    target,
+                    plan,
+                    representative() if representative is not None else None,
+                )
+            if failure is not None:
+                # The representative ran this call for the whole MUX and it did not
+                # succeed for this target, so stop here as the representative does.
+                logger.warning(
+                    "MUX task %s (%s) failed for %s: %s",
+                    call.name,
+                    call.resolved_call_id,
+                    target,
+                    failure["error"],
+                )
+                calls.append(failure)
+                stopped_by = call.resolved_call_id
+                continue
             logger.info(
-                f"Skipping MUX task {call.name} ({call.resolved_call_id}) for {target} "
-                "(not MUX representative)"
+                "Skipping MUX task %s (%s) for %s (not MUX representative)",
+                call.name,
+                call.resolved_call_id,
+                target,
             )
-            calls.append(_call_entry(call, SKIPPED, reason=NOT_MUX_REPRESENTATIVE))
+            calls.append(_skipped_entry(call, NOT_MUX_REPRESENTATIVE))
             continue
         try:
             result = session.execute_task(
@@ -154,9 +276,13 @@ def run_target_calls(
             )
         except Exception as exc:
             entry = _failure_entry(call, exc, target)
-            logger.error(
-                f"Failed to execute {call.name} ({call.resolved_call_id}) for {target}:\n"
-                f"{entry.get('error_details', '')}"
+            # error_details already holds the formatted traceback.
+            logger.error(  # noqa: TRY400
+                "Failed to execute %s (%s) for %s:\n%s",
+                call.name,
+                call.resolved_call_id,
+                target,
+                entry.get("error_details", ""),
             )
             calls.append(entry)
             if plan.stops_after_failure(call):
@@ -199,26 +325,26 @@ def run_batch_calls(
     qids: list[str],
     plan: StepCalls,
     logger: Any,
-) -> dict[str, dict[str, Any]]:
+) -> TargetResultsMap:
     """Run each call once over the batch of qubits and return per-qubit results.
 
     Every call waits for the whole batch. A qubit whose call failed with a
     stopping policy leaves the batch for the rest of the step; the others go on.
     """
-    calls_by_qid: dict[str, list[dict[str, Any]]] = {qid: [] for qid in qids}
+    calls_by_qid: dict[str, list[CallResultDict]] = {qid: [] for qid in qids}
     stopped_by: dict[str, str] = {}
     for call in plan.calls:
         active = [qid for qid in qids if qid not in stopped_by]
         for qid in qids:
             if qid in stopped_by:
                 calls_by_qid[qid].append(
-                    _call_entry(
-                        call, SKIPPED, reason=STOPPED_AFTER_FAILURE, after_call_id=stopped_by[qid]
-                    )
+                    _skipped_entry(call, STOPPED_AFTER_FAILURE, stopped_by[qid])
                 )
         if not active:
             continue
-        logger.info(f"Running batch call {call.resolved_call_id} ({call.name}) for qids={active}")
+        logger.info(
+            "Running batch call %s (%s) for qids=%s", call.resolved_call_id, call.name, active
+        )
         try:
             results = session.execute_task_batch(
                 call.name,
@@ -231,7 +357,7 @@ def run_batch_calls(
                 calls_by_qid[qid].append(_failure_entry(call, exc, qid))
                 if plan.stops_after_failure(call):
                     stopped_by[qid] = call.resolved_call_id
-            logger.error(f"Batch call {call.resolved_call_id} failed: {exc}")
+            logger.exception("Batch call %s failed", call.resolved_call_id)
             continue
         for qid in active:
             result = results.get(qid)
@@ -244,11 +370,10 @@ def run_batch_calls(
                 calls_by_qid[qid].append(_success_entry(call, result))
                 continue
             calls_by_qid[qid].append(
-                _call_entry(
+                _failed_entry(
                     call,
-                    FAILED,
-                    task_id=result.get("task_id"),
-                    error=str(result.get("error") or result.get("message") or result.get("status")),
+                    result.get("task_id"),
+                    str(result.get("error") or result.get("message") or result.get("status")),
                 )
             )
             if plan.stops_after_failure(call):
@@ -262,17 +387,23 @@ def call_results(target_result: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [call for call in calls if isinstance(call, dict)] if isinstance(calls, list) else []
 
 
-def latest_call_output(target_result: Mapping[str, Any], task_name: str) -> dict[str, Any]:
+def latest_call_output(
+    target_result: Mapping[str, Any], task_name: str, *, fallback_task_name: str | None = None
+) -> dict[str, Any]:
     """Output of the target's last call of ``task_name``, empty when it did not succeed.
 
     This is the "latest by task" view the built-in steps' metrics use. It never
     falls back to an earlier call of the task when the last one failed.
+    A fallback task is used only when the preferred task has no call.
     """
-    for call in reversed(call_results(target_result)):
-        if call.get("name") != task_name:
-            continue
-        if call.get("status") != SUCCESS:
-            return {}
-        output = call.get("output")
-        return dict(output) if isinstance(output, dict) else {}
+    calls = call_results(target_result)
+    task_names = (task_name,) if fallback_task_name is None else (task_name, fallback_task_name)
+    for name in task_names:
+        for call in reversed(calls):
+            if call.get("name") != name:
+                continue
+            if call.get("status") != SUCCESS:
+                return {}
+            output = call.get("output")
+            return dict(output) if isinstance(output, dict) else {}
     return {}

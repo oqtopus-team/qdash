@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -15,6 +17,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -56,79 +59,63 @@ class CheckCKP(QubexTask):
 
     # ``filtered_ckp_experiment`` normalizes IQ data with the stored Rabi fit,
     # and builds the |1> preparation pulse from the calibrated HPI pulse.
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated GE control frequency",
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
         ),
-        "readout_frequency": InputParameterSpec.required_database(
-            unit="GHz", greater_than=0, description="Readout-frequency sweep center"
+        params.readout_frequency.required(greater_than=0).with_description(
+            "Readout-frequency sweep center"
         ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Reference readout amplitude",
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Reference readout amplitude"
         ),
-        "hpi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.", greater_than=0, description="Calibrated half-pi pulse amplitude"
+        params.hpi_amplitude.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse amplitude"
         ),
-        "hpi_duration": InputParameterSpec.required_database(
-            unit="ns", greater_than=0, description="Calibrated half-pi pulse duration"
+        params.hpi_duration.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse duration"
         ),
         # Qubex normalizes CKP IQ data with the persisted Rabi fit.
         **required_rabi_normalization_inputs(),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "qubit_detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="list",
             default=None,
             description="Qubit-frequency offsets. Uses Qubex's CKP default when unset.",
         ),
         "resonator_detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="list",
             default=None,
             description="Readout-frequency offsets. Uses Qubex's CKP default when unset.",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.", value_type="int", default=1024, description="Shots per CKP point"
+            unit=Unit.au, value_type="int", default=1024, description="Shots per CKP point"
         ),
         "interval": RunParameterSpec(
-            unit="ns", value_type="int", default=153600, description="Shot interval"
+            unit=Unit.ns, value_type="int", default=153600, description="Shot interval"
         ),
         "target_min_qubit_detuning": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=-0.02,
             description="Target minimum Stark-shift detuning during rough search",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "resonator_frequency": OutputParameterSpec(
-            unit="GHz", description="Ground-state readout-resonator frequency (ωr_g)"
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.resonator_frequency.with_description(
+            "Ground-state readout-resonator frequency (ωr_g)"
         ),
-        "readout_frequency": OutputParameterSpec(
-            unit="GHz", description="Photon-limited optimal readout frequency"
-        ),
-        "purcell_filter_frequency": OutputParameterSpec(
-            unit="GHz", description="Purcell-filter resonance frequency (ωp)"
-        ),
-        "resonator_purcell_filter_coupling": OutputParameterSpec(
-            unit="MHz", description="Resonator--Purcell-filter coupling (J)"
-        ),
-        "purcell_filter_linewidth": OutputParameterSpec(
-            unit="MHz", description="Purcell-filter linewidth (κ)"
-        ),
-        "dispersive_shift": OutputParameterSpec(unit="MHz", description="Dispersive shift (χ)"),
-        "critical_photon_number": OutputParameterSpec(
-            unit="a.u.", description="Estimated critical photon number"
-        ),
-    }
+        params.readout_frequency.with_description("Photon-limited optimal readout frequency"),
+        params.purcell_filter_frequency,
+        params.resonator_purcell_filter_coupling,
+        params.purcell_filter_linewidth,
+        params.dispersive_shift,
+        params.critical_photon_number,
+    )
 
     def _optional_sweep(self, name: str) -> np.ndarray | None:
         parameter = self.run_parameters[name]

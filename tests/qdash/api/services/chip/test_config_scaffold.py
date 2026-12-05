@@ -347,7 +347,7 @@ def test_skew_template_is_only_created_for_quel1(scaffolder, tree, backend):
     # Follow the template instructions to verify the commented example is usable YAML.
     example = skew.read_text().replace("box_setting: {}", "box_setting:")
     example = "\n".join(
-        line[2:] if line.startswith("# ") else line
+        line.removeprefix("# ")
         for line in example.splitlines()
         if not line.startswith("# ")
         or line.startswith(

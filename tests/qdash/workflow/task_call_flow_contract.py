@@ -155,13 +155,13 @@ def worker_spec_contract() -> dict[str, Any]:
     from qdash.datamodel.task_call import normalize_calls
     from qdash.workflow.service._internal.settings import (
         ReservationScope,
-        SessionSettings,
+        RuntimeSettings,
         SnapshotSource,
         WorkerLease,
     )
 
     spec = WorkerSpec(
-        settings=SessionSettings(
+        settings=RuntimeSettings(
             username="alice",
             chip_id="64Q",
             project_id="project-1",

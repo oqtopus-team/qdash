@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { Type } from "typebox";
 
@@ -139,7 +139,7 @@ async function runToolTurn(extensions, imageProcessor, { codingTools = false } =
   }
 }
 
-const processorPromise = createNodePhotonImages({ idleMs: 100 });
+const processorPromise = createNodePiImages({ idleMs: 100 });
 
 test("small valid PNG passes through buildChatRegistry unchanged and stays intact for transcript readers", async () => {
   const processor = await processorPromise;
@@ -358,7 +358,7 @@ test("declaredImageDimensions parses PNG, JPEG, GIF, WebP, and BMP headers witho
   assert.equal(declaredImageDimensions(Buffer.from("II*\x00not-tiff-bomb", "latin1")), undefined);
 });
 
-test("createBoundedImageProcessor rejects decompression bombs and unknown formats before invoking Photon", async () => {
+test("createBoundedImageProcessor rejects decompression bombs and unknown formats before invoking the inner processor", async () => {
   let innerCalls = 0;
   const spyInner = {
     async prepare() {
@@ -389,7 +389,7 @@ test("createBoundedImageProcessor rejects decompression bombs and unknown format
   assert.equal(innerCalls, 1);
 });
 
-test("bounded Photon processor omits 30000x30000 PNG bombs in fitInputContent and buildChatRegistry without allocating pixels", async () => {
+test("bounded pi-images processor omits 30000x30000 PNG bombs in fitInputContent and buildChatRegistry without allocating pixels", async () => {
   const processor = createBoundedImageProcessor(await processorPromise);
   const bombBase64 = makePngHeader(30000, 30000).toString("base64");
 

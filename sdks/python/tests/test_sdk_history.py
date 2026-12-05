@@ -465,8 +465,8 @@ def test_task_results_list_maps_every_filter() -> None:
 @pytest.mark.parametrize(
     ("kwargs", "error", "match"),
     [
-        ({"start_from": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),
-        ({"start_to": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),
+        ({"start_from": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),  # noqa: DTZ001 - naive on purpose
+        ({"start_to": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),  # noqa: DTZ001 - naive on purpose
         ({"start_from": dt.date(2026, 11, 24)}, TypeError, "start_from"),
         ({"start_from": "2026-11-24T00:00:00Z"}, TypeError, "start_from"),
         (

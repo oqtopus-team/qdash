@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { PipelineStepTypeInfoDefaultStepId } from './pipelineStepTypeInfoDefaultStepId';
+import type { PipelineStepTypeInfoKind } from './pipelineStepTypeInfoKind';
 import type { PipelineStepTypeInfoTaskScope } from './pipelineStepTypeInfoTaskScope';
 import type { TaskCall } from './taskCall';
 
@@ -14,7 +15,7 @@ import type { TaskCall } from './taskCall';
  */
 export interface PipelineStepTypeInfo {
   type: string;
-  kind: string;
+  kind: PipelineStepTypeInfoKind;
   description: string;
   /** Any one of these must come from an earlier step. */
   requires: string[];

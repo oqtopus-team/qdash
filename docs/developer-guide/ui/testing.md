@@ -110,7 +110,4 @@ Fix the cause rather than adding blanket type or lint suppressions.
 Other advisories and failed registry requests fail the check. Exceptions expire within 14 days;
 renewal needs a new assessment and maintainer approval.
 
-The current `picomatch` exception, GHSA-fc5q-39xc-vjpf, expires on 2026-12-02 at 00:00 UTC.
-Its extglob ReDoS risk is limited to patterns from checked-in tooling configuration; a malicious
-pattern could stall a tool run. Next.js's bundled copy uses the fixed `images.remotePatterns`
-configuration. Remove the exception when a patched version is installed or this exposure changes.
+No exception is active: `AUDIT_EXCEPTIONS` is empty, so any advisory fails the check.

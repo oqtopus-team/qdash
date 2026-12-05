@@ -1,8 +1,7 @@
 """Resonator frequency estimation from spectroscopy data.
 
-This module provides functions to estimate resonator frequencies from
-2D power-frequency spectroscopy data by detecting peaks in high-power
-and low-power regions and scoring them to identify genuine resonances.
+This module estimates resonator frequencies from 2D power-frequency spectroscopy data by
+detecting peaks in high- and low-power regions and scoring them to identify genuine resonances.
 """
 
 from __future__ import annotations
@@ -26,6 +25,9 @@ from scipy.signal import find_peaks as scipy_find_peaks
 from qdash.analysis.spectroscopy.bare_shift import BareShiftBoundary
 from qdash.analysis.spectroscopy.mux import qid_for_sorted_slot
 
+# Readout resonators bare-shift across several bins; Purcell filters stay within two.
+MIN_BARE_SHIFT_X_SPAN = 3
+
 
 class Peak(NamedTuple):
     """Represents a detected peak with position and prominence."""
@@ -38,7 +40,7 @@ class Peak(NamedTuple):
 class PeakGroup:
     """A group of related peaks in the high-power region."""
 
-    def __init__(self, peaks: Sequence[Peak]):
+    def __init__(self, peaks: Sequence[Peak]) -> None:
         self.peaks = list(peaks)
 
     @functools.cached_property
@@ -66,7 +68,7 @@ class Resonance:
         low_power_peak: Peak | None,
         complementary_peaks: list[Peak] | None = None,
         representative_x: int | None = None,
-    ):
+    ) -> None:
         self.high_power_peaks = high_power_peaks
         self.low_power_peak = low_power_peak
         self.complementary_peaks = complementary_peaks or []
@@ -567,15 +569,22 @@ def _deduplicate_nearby_resonances(
 
 def _diverse_resonance_score(
     resonance: Resonance,
-) -> tuple[bool, bool, bool, float, float, float]:
+) -> tuple[bool, bool, bool, bool, float, float, float]:
+    """Rank candidates; a bare shift outranks sharpness so a Purcell filter cannot win.
+
+    The shift is a ranking key, not a filter, so chips without filters still rank.
+    """
     high_power_prominence = (
         resonance.high_power_prominence if resonance.has_high_power_peaks else 0.0
     )
     high_power_x_span_capped = (
         min(max(resonance.high_power_x_span, 0), 12) if resonance.has_high_power_peaks else 0.0
     )
+    # high_power_x_span is -inf without high-power peaks, so they never count as shifting.
+    has_bare_shift = resonance.high_power_x_span >= MIN_BARE_SHIFT_X_SPAN
     return (
         resonance.has_high_power_peaks,
+        has_bare_shift,
         resonance.has_adjacent_low_power_peak,
         resonance.has_low_power_peak,
         high_power_prominence,
@@ -723,13 +732,12 @@ def _select_resonances(
         refill_candidates = sorted(rejected, key=_refill_resonance_score, reverse=True)
         selected_ids = {id(resonance) for resonance in selected}
         selected_next = selected[:]
-        rejected_next: list[Resonance] = []
 
         for resonance in refill_candidates:
             if id(resonance) in selected_ids:
                 continue
 
-            trial_selected, trial_rejected = _deduplicate_nearby_resonances(
+            trial_selected, _ = _deduplicate_nearby_resonances(
                 [*selected_next, resonance],
                 config.group_resonances_conf.x_distance_max,
             )
@@ -739,12 +747,8 @@ def _select_resonances(
             ):
                 selected_next = trial_selected
                 selected_ids = {id(item) for item in selected_next}
-                rejected_next.extend(trial_rejected)
-            else:
-                rejected_next.append(resonance)
 
         selected = selected_next
-        rejected = rejected_next
 
     selected = sorted(selected, key=attrgetter("score"), reverse=True)[: config.num_resonators]
     selected_ids = {id(resonance) for resonance in selected}
@@ -905,14 +909,16 @@ def estimate_optimal_powers(
     minimum_usable_power: float,
     *,
     boundary_offset_db: float = 5.0,
+    fallback_low_power: float | None = None,
 ) -> list[float]:
-    """Estimate optimal powers below each local bare-shift boundary."""
-
-    def compute_power(boundary_low_power: float) -> float:
-        target_power = max(boundary_low_power - boundary_offset_db, minimum_usable_power)
-        return float(ys[_arg_closest(ys, target_power)])
-
-    return [compute_power(boundary.low_power) for boundary in local_boundaries]
+    """Estimate optimal powers below local boundaries; unresolved ones are capped at the fallback."""
+    cap = float("inf") if fallback_low_power is None else fallback_low_power
+    powers: list[float] = []
+    for b in local_boundaries:
+        low_power = b.low_power if b.high_power_min is not None else min(b.low_power, cap)
+        target_power = max(low_power - boundary_offset_db, minimum_usable_power)
+        powers.append(float(ys[_arg_closest(ys, target_power)]))
+    return powers
 
 
 def estimate_resonator_frequency(
@@ -998,7 +1004,6 @@ def estimate_resonator_frequency_from_figure(
     return estimate_resonator_frequency(xs, ys, zs, config)
 
 
-# Default color palette for marking peaks
 MARKER_COLORS = [
     "#636EFA",  # blue
     "#EF553B",  # red

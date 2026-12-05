@@ -4,6 +4,7 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -38,37 +39,37 @@ class CheckWaveform(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for waveform measurement",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Shot interval for waveform measurement",
         ),
         "readout_amplitude": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=None,
             description="Readout pulse amplitude. Uses qubex default when unset.",
         ),
         "readout_duration": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout pulse duration. Uses qubex default when unset.",
         ),
         "readout_pre_margin": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout pre-margin. Uses qubex default when unset.",
         ),
         "readout_post_margin": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="Readout post-margin. Uses qubex default when unset.",

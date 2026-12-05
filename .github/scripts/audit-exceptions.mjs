@@ -13,22 +13,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_EXCEPTION_DAYS = 14;
 const GHSA_ID = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
 
-export const AUDIT_EXCEPTIONS = [
-  {
-    id: "GHSA-fc5q-39xc-vjpf",
-    package: "picomatch",
-    url: "https://github.com/advisories/GHSA-fc5q-39xc-vjpf",
-    approved: "2026-11-18T00:00:00Z",
-    expires: "2026-12-02T00:00:00Z",
-    owner: "QDash repository maintainers",
-    reason:
-      "No patched picomatch release exists. The UI reaches picomatch only through dev tooling " +
-      "(Knip, Vite, Vitest) whose glob patterns come from checked-in configuration.",
-    removeWhen:
-      "A patched picomatch release is installed, or picomatch starts receiving patterns " +
-      "from users, requests, or other untrusted input.",
-  },
-];
+export const AUDIT_EXCEPTIONS = [];
 
 function parseTime(value, field, id) {
   const time = Date.parse(value);

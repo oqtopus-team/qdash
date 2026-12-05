@@ -151,6 +151,10 @@ vi.mock("@/client/auth/auth", () => ({
   useGetCurrentUser: () => ({ data: { data: { username: "alice" } } }),
 }));
 
+vi.mock("@/client/agent/agent", () => ({
+  useGetAgentConfig: () => ({ data: { data: { enabled: false } } }),
+}));
+
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({
     data: { data: { chips: [{ chip_id: "chip-a", size: 64 }] } },

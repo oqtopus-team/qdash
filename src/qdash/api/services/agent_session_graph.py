@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.schemas.execution_group import (
@@ -55,6 +54,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
@@ -65,16 +65,24 @@ MAX_SESSION_GRAPH_NODES = 1000
 MAX_TEXT = 500
 
 SESSION_GRAPH_NOTES = [
-    "A live read of the session's records, collected one after another. It is not a "
-    "snapshot: a status can change while it is read. The session audit offers a "
-    "consistency-checked read and an export.",
-    "The session's status is its own; each measurement's status is its real execution's. "
-    "A session between measurements or waiting for an expert holds no hardware.",
-    "Sequence edges are temporal: the next measurement dispatched. Evidence, next-action, "
-    "retry, escalation, and follow-up edges come from references in the records; no "
-    "scientific dependency is inferred from time.",
-    "Decision text and intervention summaries are agent statements; guidance is an expert "
-    "statement. Neither grants scope beyond the session policy.",
+    (
+        "A live read of the session's records, collected one after another. It is not a "
+        "snapshot: a status can change while it is read. The session audit offers a "
+        "consistency-checked read and an export."
+    ),
+    (
+        "The session's status is its own; each measurement's status is its real execution's. "
+        "A session between measurements or waiting for an expert holds no hardware."
+    ),
+    (
+        "Sequence edges are temporal: the next measurement dispatched. Evidence, next-action, "
+        "retry, escalation, and follow-up edges come from references in the records; no "
+        "scientific dependency is inferred from time."
+    ),
+    (
+        "Decision text and intervention summaries are agent statements; guidance is an expert "
+        "statement. Neither grants scope beyond the session policy."
+    ),
 ]
 
 
@@ -116,24 +124,19 @@ class SessionGraphRecords:
                 detail=f"Agent session '{session_id}' not found",
             )
         scope = {"project_id": project_id, "session_id": session_id}
-        stored = cast("list[AgentActionDocument]", AgentActionDocument.find(scope).run())
+        stored = AgentActionDocument.find(scope).run()
         actions = sorted(with_pending(session, stored), key=action_key)
         stored_ids = {a.action_id for a in stored}
-        interventions = cast(
-            "list[AgentInterventionDocument]", AgentInterventionDocument.find(scope).run()
-        )
+        interventions = AgentInterventionDocument.find(scope).run()
         pending_intervention = (session.pending_intervention or {}).get("intervention")
         if pending_intervention and pending_intervention.get("intervention_id") not in {
             i.intervention_id for i in interventions
         }:
             with suppress(ValueError):
                 interventions.append(AgentInterventionDocument.model_validate(pending_intervention))
-        decisions = cast(
-            "list[AgentDecisionDocument]",
-            AgentDecisionDocument.find(
-                scope, sort=[("recorded_at", SortDirection.ASCENDING)]
-            ).run(),
-        )
+        decisions = AgentDecisionDocument.find(
+            scope, sort=[("recorded_at", SortDirection.ASCENDING)]
+        ).run()
 
         chip_links = resolve_chip_links(project_id, session.chip_id)
         own = {a.action_id for a in actions}
@@ -149,16 +152,13 @@ class SessionGraphRecords:
 
         held = {link.action_id: link.execution_id for link in records.links}
         if held:
-            docs = cast(
-                "list[ExecutionHistoryDocument]",
-                ExecutionHistoryDocument.find(
-                    {
-                        "project_id": project_id,
-                        "chip_id": session.chip_id,
-                        "execution_id": {"$in": sorted(set(held.values()))},
-                    }
-                ).run(),
-            )
+            docs = ExecutionHistoryDocument.find(
+                {
+                    "project_id": project_id,
+                    "chip_id": session.chip_id,
+                    "execution_id": {"$in": sorted(set(held.values()))},
+                }
+            ).run()
             by_id = {doc.execution_id: doc for doc in docs}
             records.executions = {
                 action_id: by_id[execution_id]
@@ -194,22 +194,19 @@ class SessionGraphRecords:
 
         by_action = {a.action_id: a for a in actions}
         if records.executions:
-            results = cast(
-                "list[TaskResultHistoryDocument]",
-                TaskResultHistoryDocument.find(
-                    {
-                        "project_id": project_id,
-                        "chip_id": session.chip_id,
-                        "execution_id": {
-                            "$in": sorted({e.execution_id for e in records.executions.values()})
-                        },
+            results = TaskResultHistoryDocument.find(
+                {
+                    "project_id": project_id,
+                    "chip_id": session.chip_id,
+                    "execution_id": {
+                        "$in": sorted({e.execution_id for e in records.executions.values()})
                     },
-                    sort=[
-                        ("end_at", SortDirection.ASCENDING),
-                        ("task_id", SortDirection.ASCENDING),
-                    ],
-                ).run(),
-            )
+                },
+                sort=[
+                    ("end_at", SortDirection.ASCENDING),
+                    ("task_id", SortDirection.ASCENDING),
+                ],
+            ).run()
             by_key: dict[tuple[str, str, str], TaskResultHistoryDocument] = {}
             for result in results:
                 # Ascending end_at, so the latest result of a task on a qubit wins, as the
@@ -225,13 +222,10 @@ class SessionGraphRecords:
 
         task_ids = sorted({result.task_id for result in records.task_results.values()})
         if task_ids:
-            records.evaluations = cast(
-                "list[EvaluationDocument]",
-                EvaluationDocument.find(
-                    {"project_id": project_id, "task_id": {"$in": task_ids}},
-                    sort=[("requested_at", SortDirection.ASCENDING)],
-                ).run(),
-            )
+            records.evaluations = EvaluationDocument.find(
+                {"project_id": project_id, "task_id": {"$in": task_ids}},
+                sort=[("requested_at", SortDirection.ASCENDING)],
+            ).run()
         return records
 
 

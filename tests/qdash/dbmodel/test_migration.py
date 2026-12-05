@@ -1,5 +1,3 @@
-from typing import cast
-
 import pytest
 from pymongo.errors import DuplicateKeyError
 
@@ -152,13 +150,13 @@ def test_rename_agent_candidate_set_commits_without_the_old_collection_is_a_no_o
 def _forum_post(post_id) -> ForumPostDocument:
     doc = ForumPostDocument.find_one({"_id": post_id}).run()
     assert doc is not None
-    return cast("ForumPostDocument", doc)
+    return doc
 
 
 def _forum_counter(project_id: str) -> ForumCounterDocument:
     doc = ForumCounterDocument.find_one({"project_id": project_id}).run()
     assert doc is not None
-    return cast("ForumCounterDocument", doc)
+    return doc
 
 
 def test_backfill_forum_thread_numbers_assigns_roots_replies_and_counter(init_db):
@@ -242,7 +240,7 @@ def test_backfill_forum_thread_numbers_blocks_duplicate_existing_root_numbers(in
     try:
         second.insert()
     except DuplicateKeyError:
-        ForumPostDocument.get_motor_collection().insert_one(second.model_dump(by_alias=True))
+        ForumPostDocument.get_collection().insert_one(second.model_dump(by_alias=True))
 
     dry_run = migrate_backfill_forum_thread_numbers()
 
@@ -278,7 +276,7 @@ def test_migrate_forum_status_moves_closed_and_legacy_labels(init_db):
         title="Plain thread",
         content="root",
     ).insert()
-    collection = ForumPostDocument.get_motor_collection()
+    collection = ForumPostDocument.get_collection()
     collection.update_one({"_id": closed.id}, {"$set": {"is_closed": True}})
     collection.update_one({"_id": plain.id}, {"$unset": {"status": ""}})
 

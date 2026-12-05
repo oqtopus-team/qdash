@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 
 if TYPE_CHECKING:
     from qdash.api.services.slack_notification_service import SlackNotificationService

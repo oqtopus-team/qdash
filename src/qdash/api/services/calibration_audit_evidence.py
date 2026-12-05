@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from qdash.api.services.audit_timeline import utc
 from qdash.api.services.calibration_audit_records import (
     TASK_FIELDS,
+    AuditTaskProjection,
     CalibrationAuditRecords,
     run_dispatch_status,
     task_facts,
@@ -32,6 +33,8 @@ from qdash.dbmodel.calibration_session import (
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from qdash.api.schemas.calibration_pipeline import ResolvedPipelineTargets
     from qdash.api.schemas.calibration_session import (
         CalibrationConclusionModel,
@@ -97,16 +100,13 @@ def check_run_decision(
     experiment's target must be among the qubits the validated spec targets. A directed
     coupling target must also match the spec's two-qubit steps (see ``_pair_target_problem``).
     """
-    decision = cast(
-        "CalibrationDecisionDocument | None",
-        CalibrationDecisionDocument.find_one(
-            {
-                "project_id": session.project_id,
-                "calibration_session_id": session.calibration_session_id,
-                "decision_id": decision_id,
-            }
-        ).run(),
-    )
+    decision = CalibrationDecisionDocument.find_one(
+        {
+            "project_id": session.project_id,
+            "calibration_session_id": session.calibration_session_id,
+            "decision_id": decision_id,
+        }
+    ).run()
     if decision is None or decision.experiment is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -139,19 +139,20 @@ def check_evidence_tasks(
     session: CalibrationSessionDocument,
     task_ids: list[str],
     experiment: CalibrationExperimentPlanModel | None,
-) -> list[dict[str, Any]]:
+) -> list[AuditTaskProjection]:
     """The cited task results, in citation order; each must be on the session's chip.
 
     With an experiment, each must also be on the experiment's target.
     """
     if not task_ids:
         return []
-    found = {
-        str(doc["task_id"]): doc
-        for doc in TaskResultHistoryDocument.get_motor_collection().find(
+    cited = cast(
+        "Iterable[AuditTaskProjection]",
+        TaskResultHistoryDocument.get_collection().find(
             {"project_id": session.project_id, "task_id": {"$in": task_ids}}, TASK_FIELDS
-        )
-    }
+        ),
+    )
+    found = {str(doc["task_id"]): doc for doc in cited}
     foreign = [
         task_id
         for task_id in task_ids
@@ -226,7 +227,7 @@ def check_conclusion(
 def evidence_snapshot(
     records: CalibrationAuditRecords,
     run_ids: list[str],
-    tasks: list[dict[str, Any]],
+    tasks: list[AuditTaskProjection],
     decision_ids: list[str],
     experiment: CalibrationExperimentPlanModel | None,
 ) -> dict[str, Any]:

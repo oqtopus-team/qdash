@@ -8,6 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.units import Unit  # noqa: TC001 - Pydantic resolves this runtime annotation
+from qdash.common.units.metrics import resolve_metric_storage_unit
 
 
 class EvaluationConfig(BaseModel):
@@ -49,7 +51,7 @@ class MetricMetadata(BaseModel):
     """Metadata for a single metric."""
 
     title: str
-    unit: str
+    unit: Unit
     scale: float
     description: str | None = None
     evaluation: EvaluationConfig
@@ -68,7 +70,7 @@ class CdfGroup(BaseModel):
 
     id: str
     title: str
-    unit: str
+    unit: Unit
     metrics: list[str]
 
 
@@ -111,3 +113,22 @@ def get_qubit_metric_metadata(metric_key: str) -> MetricMetadata | None:
 def get_coupling_metric_metadata(metric_key: str) -> MetricMetadata | None:
     """Get metadata for a coupling metric."""
     return load_metrics_config().coupling_metrics.get(metric_key)
+
+
+def metric_storage_units(metrics: dict[str, MetricMetadata]) -> dict[str, Unit | None]:
+    """Map each metric to the raw API unit its ``unit`` and ``scale`` imply.
+
+    ``None`` marks a metric whose stored values are returned without unit conversion.
+    """
+    return {
+        key: resolve_metric_storage_unit(metadata.unit, metadata.scale)
+        for key, metadata in metrics.items()
+    }
+
+
+def get_metric_storage_unit(metric_key: str) -> Unit | None:
+    """Return the raw API unit of a qubit or coupling metric, or ``None`` if it has none."""
+    metadata = get_qubit_metric_metadata(metric_key) or get_coupling_metric_metadata(metric_key)
+    if metadata is None:
+        return None
+    return resolve_metric_storage_unit(metadata.unit, metadata.scale)

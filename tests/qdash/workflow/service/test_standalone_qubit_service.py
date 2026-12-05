@@ -19,7 +19,7 @@ from qdash.workflow.service.targets import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3"]}
 KNOWN = ["0", "1", "2", "3", "5", "6", "12", "17", "20"]
@@ -51,44 +51,47 @@ def _plan() -> StepCalls:
     return StepCalls(step_id="check", calls=(TaskCall(name="CheckRabi"),))
 
 
-def _session(mapping: MuxMapping, backend_name: str = "fake") -> ExecutionRuntime:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+def _session(mapping: MuxMapping | None, backend_name: str = "fake") -> ExecutionRuntime:
+    """An owner runtime; ``None`` leaves the MUX mapping to be resolved on first use."""
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    session = ExecutionRuntime(
-        SessionSettings(
+    return ExecutionRuntime(
+        RuntimeSettings(
             username="alice",
             chip_id="chip-x",
             project_id="project-1",
             backend_name=backend_name,
             github=GitHubPolicy.disabled(),
-        )
+        ),
+        mux_mapping=mapping,
     )
-    session._mux_mapping = mapping
-    return session
 
 
-def test_calib_session_refuses_mux_tasks_on_standalone_before_running() -> None:
-    session = _session(_mapping())
+def test_runtime_topology_refuses_mux_tasks_on_standalone_before_running() -> None:
+    from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
+
+    topology = RuntimeTopology(project_id="project-1", chip_id="chip-x", mux_mapping=_mapping())
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match=r"standalone qubits \['6', '20'\]"):
-            session._reject_mux_task_on_standalone("CheckResonatorSpectroscopy", ["0", "6", "20"])
-        session._reject_mux_task_on_standalone("CheckResonatorSpectroscopy", ["0", "12"])
+            topology.reject_mux_task_on_standalone(
+                "CheckResonatorSpectroscopy", ["0", "6", "20"], "fake"
+            )
+        topology.reject_mux_task_on_standalone("CheckResonatorSpectroscopy", ["0", "12"], "fake")
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
-        session._reject_mux_task_on_standalone("CheckRabi", ["6"])
+        topology.reject_mux_task_on_standalone("CheckRabi", ["6"], "fake")
 
 
 def test_worker_spec_rejects_owner_mapping_failure_before_worker_creation() -> None:
-    session = _session(_mapping())
-    session._mux_mapping = None
+    session = _session(None)
     session.execution_id = "owner-execution"
     with (
         patch(
-            "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
             side_effect=[MuxMappingError("Topology unavailable"), _no_mux_mapping()],
         ) as resolve_mapping,
-        patch("qdash.workflow.service._internal.session.WorkerSpec") as worker_spec,
+        patch("qdash.workflow.service._internal.runtime.runtime.WorkerSpec") as worker_spec,
     ):
         with pytest.raises(MuxMappingError, match="Topology unavailable"):
             session.worker_spec()
@@ -100,15 +103,14 @@ def test_worker_spec_rejects_owner_mapping_failure_before_worker_creation() -> N
 
 def test_owner_mapping_failure_is_final_for_late_worker_specs() -> None:
     """A failure seen earlier (e.g. a whole-chip scope) is not retried by worker_spec."""
-    session = _session(_mapping())
-    session._mux_mapping = None
+    session = _session(None)
     session.execution_id = "owner-execution"
     with (
         patch(
-            "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
             side_effect=[MuxMappingError("Topology unavailable"), _mapping()],
         ) as resolve_mapping,
-        patch("qdash.workflow.service._internal.session.WorkerSpec") as worker_spec,
+        patch("qdash.workflow.service._internal.runtime.runtime.WorkerSpec") as worker_spec,
     ):
         # A non-qubex owner tolerates the failure by reserving the whole chip.
         assert session.resource_scope({"qid": "0"}).exclusive
@@ -127,7 +129,7 @@ def test_worker_spec_pins_the_owner_mapping() -> None:
     session = _session(_mapping())
     session.execution_id = "owner-execution"
     with patch(
-        "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+        "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
         side_effect=AssertionError("the owner's mapping is already resolved"),
     ):
         spec = session.worker_spec()
@@ -140,15 +142,15 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     """A worker without its owner's mapping is refused before any backend exists."""
     from pydantic import ValidationError
 
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import (
         GitHubPolicy,
-        SessionSettings,
+        RuntimeSettings,
         WorkerLease,
         WorkerSpec,
     )
 
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="alice",
         chip_id="chip-x",
         project_id="project-1",
@@ -164,21 +166,21 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
 
 
 def _reserved_session(mapping: MuxMapping) -> tuple[ExecutionRuntime, MagicMock]:
-    """A session holding a whole-chip reservation, with a mocked orchestrator."""
+    """A session holding a whole-chip reservation, with a mocked runner."""
     from qdash.common.execution_resources import ExecutionResourceScope
 
     session = _session(mapping, backend_name="qubex")
-    session._lock_acquired = True
-    session._reserved_scope = ExecutionResourceScope("chip-x", exclusive=True)
-    orchestrator = MagicMock()
-    orchestrator.run_task.return_value = {"task_id": "t-1"}
-    orchestrator.run_task_batch.return_value = {}
-    session._orchestrator = orchestrator
-    return session, orchestrator
+    session._reservation.lock_acquired = True
+    session._reservation.reserved_scope = ExecutionResourceScope("chip-x", exclusive=True)
+    runner = MagicMock()
+    runner.run_task.return_value = {"task_id": "t-1"}
+    runner.run_task_batch.return_value = {}
+    session._runner = runner
+    return session, runner
 
 
 def test_whole_chip_reservation_refuses_unknown_qubits_before_dispatch() -> None:
-    session, orchestrator = _reserved_session(_mapping())
+    session, runner = _reserved_session(_mapping())
 
     with pytest.raises(MuxMappingError, match=r"targets \['999'\] are not defined"):
         session.execute_task("CheckRabi", "999")
@@ -191,12 +193,12 @@ def test_whole_chip_reservation_refuses_unknown_qubits_before_dispatch() -> None
     with pytest.raises(MuxMappingError, match="not defined"):
         session.execute_task("CheckRabi", "")
 
-    orchestrator.run_task.assert_not_called()
-    orchestrator.run_task_batch.assert_not_called()
+    runner.run_task.assert_not_called()
+    runner.run_task_batch.assert_not_called()
 
 
 def test_whole_chip_reservation_still_runs_known_and_system_targets() -> None:
-    session, orchestrator = _reserved_session(_mapping())
+    session, runner = _reserved_session(_mapping())
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
         session.execute_task("CheckRabi", "Q06")  # standalone, normalized qid format
@@ -210,8 +212,21 @@ def test_whole_chip_reservation_still_runs_known_and_system_targets() -> None:
     session.execute_task("ConfigureAll", "", parameters={"run": {"mux_ids": [9]}})
     session.execute_task("CheckStatus", "")
 
-    assert orchestrator.run_task.call_count == 6
-    assert orchestrator.run_task_batch.call_count == 2
+    assert runner.run_task.call_count == 6
+    assert runner.run_task_batch.call_count == 2
+
+
+def test_mux_task_on_standalone_qubits_is_refused_before_dispatch() -> None:
+    session, runner = _reserved_session(_mapping())
+
+    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
+        with pytest.raises(MuxMappingError, match=r"standalone qubits \['6'\]"):
+            session.execute_task("CheckResonatorSpectroscopy", "6")
+        with pytest.raises(MuxMappingError, match=r"standalone qubits \['6', '20'\]"):
+            session.execute_task_batch("CheckResonatorSpectroscopy", ["0", "6", "20"])
+
+    runner.run_task.assert_not_called()
+    runner.run_task_batch.assert_not_called()
 
 
 @pytest.mark.parametrize("mux_ids", [[7], [9, 7], [-1], "9"])
@@ -219,33 +234,33 @@ def test_configure_all_rejects_mux_ids_outside_the_topology_before_dispatch(
     mux_ids: Any,
 ) -> None:
     """A whole-chip reservation alone must not let an undefined MUX reach the boxes."""
-    session, orchestrator = _reserved_session(_mapping())
+    session, runner = _reserved_session(_mapping())
 
     with pytest.raises(MuxMappingError):
         session.execute_task("ConfigureAll", "", parameters={"run": {"mux_ids": mux_ids}})
 
-    orchestrator.run_task.assert_not_called()
+    runner.run_task.assert_not_called()
 
 
 def test_configure_all_keeps_its_default_selection() -> None:
     """Without mux_ids (or with []), ConfigureAll keeps its own default and a chip lock."""
-    session, orchestrator = _reserved_session(_mapping())
+    session, runner = _reserved_session(_mapping())
 
     session.execute_task("ConfigureAll", "")
     session.execute_task("ConfigureAll", "", parameters={"run": {"mux_ids": []}})
 
-    assert orchestrator.run_task.call_count == 2
+    assert runner.run_task.call_count == 2
 
 
 def test_legacy_unbounded_chip_skips_membership_checks() -> None:
-    session, orchestrator = _reserved_session(MuxMapping.legacy())
+    session, runner = _reserved_session(MuxMapping.legacy())
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
         session.execute_task("CheckRabi", "999")
         session.execute_task_batch("CheckCrossResonance", ["998-999"])
 
-    orchestrator.run_task.assert_called_once()
-    orchestrator.run_task_batch.assert_called_once()
+    runner.run_task.assert_called_once()
+    runner.run_task_batch.assert_called_once()
 
 
 # ------------------------------------------------------------------ targets
@@ -478,6 +493,8 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
     assert result["status"] == "failed"
     statuses = [call["status"] for call in result["calls"]]
     assert statuses == ["failed", "success"]
-    assert "standalone qubit 6" in result["calls"][0]["error"]
+    failed = result["calls"][0]
+    assert failed["status"] == "failed"
+    assert "standalone qubit 6" in failed["error"]
     session.execute_task.assert_called_once()
     assert session.execute_task.call_args.args[:2] == ("CheckRabi", "6")

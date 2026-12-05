@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -19,10 +19,7 @@ PROJECT_ID = "proj-1"
 
 def _reload_lock(project_id: str = PROJECT_ID) -> ExecutionLockDocument | None:
     """Reload the ExecutionLockDocument for the given project_id from the database."""
-    return cast(
-        "ExecutionLockDocument | None",
-        ExecutionLockDocument.find_one({"project_id": project_id}).run(),
-    )
+    return ExecutionLockDocument.find_one({"project_id": project_id}).run()
 
 
 def test_lock_with_execution_id_stores_locked_and_owner(init_db: object) -> None:
@@ -225,7 +222,7 @@ def test_expansion_to_another_chip_checks_and_retains_both_scopes(
 
 
 def test_legacy_record_without_claims_preserves_ownership(init_db: object) -> None:
-    collection = ExecutionLockDocument.get_motor_collection()
+    collection = ExecutionLockDocument.get_collection()
     collection.insert_one({"project_id": PROJECT_ID, "locked": True, "execution_id": "A"})
     repo = MongoExecutionLockRepository()
     assert not repo.try_lock(PROJECT_ID, "B", "chip-1", ("mux:0",), False)
@@ -249,7 +246,7 @@ def test_reacquisition_does_not_trust_stale_owner_snapshot(
     stale_read.run.return_value = stale_owner
     monkeypatch.setattr(ExecutionLockDocument, "find_one", lambda *args, **kwargs: stale_read)
     assert not repo.try_lock(PROJECT_ID, "A", "chip-1", ("mux:0",), False)
-    raw = ExecutionLockDocument.get_motor_collection().find_one({"project_id": PROJECT_ID})
+    raw = ExecutionLockDocument.get_collection().find_one({"project_id": PROJECT_ID})
     assert raw is not None
     assert [claim["execution_id"] for claim in raw["claims"]] == ["B"]
 
@@ -379,14 +376,14 @@ def test_interleaved_acquisitions_by_one_owner_leave_one_claim(
 ) -> None:
     """Two requests of one owner racing to claim the same scope record a single claim."""
     repo = MongoExecutionLockRepository()
-    collection = ExecutionLockDocument.get_motor_collection()
+    collection = ExecutionLockDocument.get_collection()
     real_update_one = collection.update_one
     raced: list[bool] = []
 
     class _Interleaving:
         """Runs the competing request just before the first request's own write lands."""
 
-        def update_one(self, *args: object, **kwargs: object) -> object:
+        def update_one(self, *args: Any, **kwargs: Any) -> object:
             if kwargs.get("upsert") and not raced:
                 raced.append(True)
                 assert repo.try_lock(PROJECT_ID, "exec-1", "chip-1", ("mux:0",), False)
@@ -396,7 +393,7 @@ def test_interleaved_acquisitions_by_one_owner_leave_one_claim(
             return getattr(collection, name)
 
     monkeypatch.setattr(
-        ExecutionLockDocument, "get_motor_collection", classmethod(lambda _cls: _Interleaving())
+        ExecutionLockDocument, "get_collection", classmethod(lambda _cls: _Interleaving())
     )
     # The project's record must exist for the race to meet the unique index.
     collection.insert_one({"project_id": PROJECT_ID, "locked": False, "claims": []})

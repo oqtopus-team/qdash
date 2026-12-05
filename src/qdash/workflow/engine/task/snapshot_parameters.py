@@ -134,8 +134,8 @@ def reconstruct_param(model_cls: type[_ModelT], key: str, value: Any) -> _ModelT
         if isinstance(value, dict):
             return model_cls(**value)
         return model_cls.model_validate({"value": value})
-    except (TypeError, ValueError) as e:
-        logger.error("Invalid snapshot parameter %s=%r: %s", key, value, e)
+    except (TypeError, ValueError):
+        logger.exception("Invalid snapshot parameter %s=%r", key, value)
         return None
 
 

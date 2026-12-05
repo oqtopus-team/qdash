@@ -25,7 +25,7 @@ prompts, and holds the shared contracts.
 ## Flow
 
 1. `POST /agent/chat/stream` with `task` builds a `TaskContextBundle` through `AgentRuntime`.
-2. `api/services/pi_chat_service.py` renders it into the opening message and figures and
+2. `api/services/pi_chat/streaming.py` renders it into the opening message and figures and
    proxies the turn to the Pi Agent Runtime as SSE.
 3. Issue and forum AI replies and issue knowledge extraction run one planner turn the same
-   way (`pi_chat_service.thread_reply`, `pi_chat_service.complete_once`).
+   way (`pi_chat.thread_reply`, `pi_chat.complete_once`).

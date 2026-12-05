@@ -167,10 +167,7 @@ class CooldownService:
     def _set_chip_current_cooldown(
         *, project_id: str, chip_id: str, cooldown_id: str | None
     ) -> None:
-        chip = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         if chip is None:
             return
         chip.current_cooldown_id = cooldown_id
@@ -182,10 +179,7 @@ class CooldownService:
         cls, *, project_id: str, chip_id: str, cooldown_id: str
     ) -> None:
         """Clear chip.current_cooldown_id only if it currently points to ``cooldown_id``."""
-        chip = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         if chip is None:
             return
         if getattr(chip, "current_cooldown_id", None) != cooldown_id:

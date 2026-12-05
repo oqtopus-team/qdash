@@ -925,9 +925,12 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
             { signal, maxTokens: outputBudget(model) },
           ),
       );
+      // Usage rides on the tool result, failed or not: Pi counts toolResult usage in the footer and
+      // session stats, and agent-runtime reads it from the result. pi.appendUsage() would count it twice.
+      const usage = answers.usage ? { usage: answers.usage } : {};
       if (answers.missing.length === questions.length) {
         const error = Object.values(answers.errors)[0];
-        return failure(spec, error ?? "the model answered none of the questions");
+        return { ...failure(spec, error ?? "the model answered none of the questions"), ...usage };
       }
       return {
         content: [{ type: "text", text: JSON.stringify(answers.diagnosis, null, 2) }],
@@ -945,7 +948,7 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
           prompts,
           ...(examplesUsed ? { examples_used: examplesUsed } : {}),
         },
-        ...(answers.usage ? { usage: answers.usage } : {}),
+        ...usage,
       };
     },
   });

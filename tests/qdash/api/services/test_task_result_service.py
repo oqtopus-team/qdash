@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
+
+import pytest
 
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.note import NoteModel
@@ -107,6 +109,7 @@ def _doc(task_id: str, qid: str, end_at: datetime) -> _TaskResultDoc:
         source_task_id=None,
         # Results recorded before task calls have no invocation.
         invocation=None,
+        warnings=[],
         user_note=NoteModel(),
     )
 
@@ -119,7 +122,7 @@ def _service(repo: _TaskResultRepo) -> TaskResultService:
 
 
 def test_get_latest_results_keeps_latest_per_qid_and_fills_missing() -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     # qid "0" has two rows (newest first, as the repo returns latest-per-group);
     # qid "1" has one; qid "2" (from _ChipRepo.get_qubit_ids) has none.
     docs = [
@@ -145,7 +148,7 @@ def test_get_latest_results_keeps_latest_per_qid_and_fills_missing() -> None:
 
 
 def test_get_latest_results_coupling_uses_coupling_ids() -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     doc = _doc("c01", "0-1", now)
     doc.task_type = "coupling"
     repo = _TaskResultRepo([doc])
@@ -160,7 +163,7 @@ def test_get_latest_results_coupling_uses_coupling_ids() -> None:
 
 
 def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     docs = [
         _doc("failed-q0", "0", now),
         _doc("failed-q1", "1", now - timedelta(minutes=5)),
@@ -184,7 +187,7 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
         def sort(self, sort: list[tuple[str, Any]]) -> _Finder:
             self.rows = sorted(
                 self.rows,
-                key=lambda doc: (doc.start_at or datetime.min, doc.task_id),
+                key=lambda doc: (doc.start_at or datetime.min.replace(tzinfo=UTC), doc.task_id),
                 reverse=True,
             )
             return self
@@ -252,7 +255,7 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
 def test_list_task_results_selects_one_call_by_its_identity(monkeypatch: Any) -> None:
     from qdash.datamodel.task_invocation import TaskInvocation
 
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     coarse = _doc("coarse-q0", "0", now)
     fine = _doc("fine-q0", "0", now - timedelta(minutes=1))
     coarse.invocation = TaskInvocation(step_id="ramsey", call_id="ramsey_coarse")
@@ -335,7 +338,7 @@ def test_create_figures_zip_maps_container_calib_data_path(tmp_path, monkeypatch
 
 
 def test_get_timeseries_filters_by_tag() -> None:
-    now = datetime(2026, 5, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 5, tzinfo=UTC)
     repo = _TaskResultRepo([])
 
     _service(repo).get_timeseries(
@@ -352,3 +355,165 @@ def test_get_timeseries_filters_by_tag() -> None:
     assert repo.last_query["project_id"] == "proj-1"
     assert repo.last_query["chip_id"] == "chip-1"
     assert repo.last_query["output_parameter_names"] == "t1"
+
+
+def _timeseries_row(qid: str, parameter: str, data: dict[str, Any]) -> _TaskResultDoc:
+    return _TaskResultDoc(
+        qid=qid,
+        output_parameters={parameter: data},
+        start_at=datetime(2026, 5, 5, tzinfo=UTC),
+    )
+
+
+def test_get_timeseries_normalizes_metric_records_to_the_raw_unit() -> None:
+    stored = {"value": -0.23, "error": 0.002, "unit": "GHz"}
+    repo = _TaskResultRepo(
+        [
+            _timeseries_row("0", "qubit_anharmonicity", {"value": -0.21, "unit": "GHz"}),
+            _timeseries_row("0", "qubit_anharmonicity", stored),
+            _timeseries_row("1", "qubit_anharmonicity", {"value": -200.0, "unit": ""}),
+            _timeseries_row("1", "qubit_anharmonicity", {"value": 3.0, "unit": "ns"}),
+        ]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(
+            chip_id="chip-1", tag=None, parameter="qubit_anharmonicity", project_id="proj-1"
+        )
+        .data
+    )
+
+    assert [(p.value, p.unit) for p in data["0"]] == [
+        (pytest.approx(-210.0), "MHz"),
+        (pytest.approx(-230.0), "MHz"),
+    ]
+    assert data["0"][1].error == pytest.approx(2.0)
+    # Unlabeled and incompatible records are returned as stored.
+    assert [(p.value, p.unit) for p in data["1"]] == [(-200.0, ""), (3.0, "ns")]
+    assert stored == {"value": -0.23, "error": 0.002, "unit": "GHz"}
+
+
+def test_get_timeseries_normalizes_coupling_metrics() -> None:
+    repo = _TaskResultRepo(
+        [_timeseries_row("0-1", "static_zz_interaction", {"value": -0.00002, "unit": "GHz"})]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(
+            chip_id="chip-1", tag=None, parameter="static_zz_interaction", project_id="proj-1"
+        )
+        .data
+    )
+
+    point = data["0-1"][0]
+    assert (point.value, point.unit) == (pytest.approx(-20.0), "kHz")
+
+
+def test_get_timeseries_keeps_non_metric_parameters_as_stored() -> None:
+    repo = _TaskResultRepo(
+        [_timeseries_row("0", "control_amplitude", {"value": 250.0, "unit": "MHz"})]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(
+            chip_id="chip-1", tag=None, parameter="control_amplitude", project_id="proj-1"
+        )
+        .data
+    )
+
+    assert (data["0"][0].value, data["0"][0].unit) == (250.0, "MHz")
+
+
+@pytest.mark.parametrize(
+    ("parameter", "qid", "legacy", "new", "expected"),
+    [
+        ("qubit_anharmonicity", "0", -0.33, -310.0, (-330.0, -310.0, "MHz")),
+        ("qubit_qubit_coupling_strength", "0-1", 0.005, 4.0, (5.0, 4.0, "MHz")),
+        ("static_zz_interaction", "0-1", 0.0001, 80.0, (100.0, 80.0, "kHz")),
+    ],
+)
+def test_get_timeseries_reads_legacy_ghz_records_in_the_new_storage_unit(
+    parameter: str, qid: str, legacy: float, new: float, expected: tuple[float, float, str]
+) -> None:
+    legacy_value, new_value, unit = expected
+    repo = _TaskResultRepo(
+        [
+            _timeseries_row(qid, parameter, {"value": legacy, "unit": "GHz"}),
+            _timeseries_row(qid, parameter, {"value": new, "unit": unit}),
+        ]
+    )
+
+    data = (
+        _service(repo)
+        .get_timeseries(chip_id="chip-1", tag=None, parameter=parameter, project_id="proj-1")
+        .data
+    )
+
+    assert [(p.value, p.unit) for p in data[qid]] == [
+        (pytest.approx(legacy_value), unit),
+        (pytest.approx(new_value), unit),
+    ]
+
+
+def _stored_task_result(**fields: Any) -> Any:
+    """A task result document parsed from a raw Mongo row, as the ODM loads it."""
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    row: dict[str, Any] = {
+        "project_id": "proj-1",
+        "username": "alice",
+        "task_id": "task-1",
+        "name": "CheckRabi",
+        "upstream_id": "",
+        "status": "completed",
+        "message": "",
+        "input_parameters": {},
+        "output_parameters": {},
+        "output_parameter_names": [],
+        "note": {},
+        "figure_path": [],
+        "start_at": None,
+        "end_at": None,
+        "elapsed_time": None,
+        "task_type": "qubit",
+        "system_info": {},
+        "qid": "0",
+        "execution_id": "exec-1",
+        "tags": [],
+        "chip_id": "chip-1",
+        **fields,
+    }
+    return TaskResultHistoryDocument.model_validate(row)
+
+
+def test_task_result_schemas_expose_warnings(init_db: Any) -> None:
+    from qdash.api.services.task_result_service import _document_to_task_result
+
+    doc = _stored_task_result(
+        warnings=[
+            {"code": "frequency_near_window_edge", "message": "Fit sits at the scan edge"},
+            {"code": "amplitude_saturated", "message": "Amplitude hit the upper bound"},
+        ]
+    )
+
+    result = _document_to_task_result(doc).model_dump(mode="json")
+    item = TaskResultService._document_to_list_item(doc).model_dump(mode="json")
+
+    expected = [
+        {"code": "frequency_near_window_edge", "message": "Fit sits at the scan edge"},
+        {"code": "amplitude_saturated", "message": "Amplitude hit the upper bound"},
+    ]
+    assert result["warnings"] == expected
+    assert item["warnings"] == expected
+
+
+def test_task_result_schemas_read_legacy_rows_without_warnings_as_empty(init_db: Any) -> None:
+    from qdash.api.services.task_result_service import _document_to_task_result
+
+    doc = _stored_task_result()
+
+    assert _document_to_task_result(doc).warnings == []
+    assert TaskResultService._document_to_list_item(doc).warnings == []

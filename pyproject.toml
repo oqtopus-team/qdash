@@ -8,10 +8,10 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "bunnet>=1.3.0",
     "httpx>=0.27.0",
     "numpy>=1.26.0",
     "pendulum>=3.1.0",
+    "pint>=0.24",
     "pydantic>=2.8.0",
     "pymongo>=4.18.3",
     "qdash-api",
@@ -35,7 +35,7 @@ line-length = 100
 # The SDK's generated package is checked by scripts/generate_python_sdk.py --check, not linted.
 exclude = ["tools", "scripts", "postgres_data", "sdks/python/src/qdash/sdk/_generated"]
 src = ["src", "clients/python/src", "sdks/python/src"]
-target-version = "py310"
+target-version = "py311"
 lint.unfixable = ["F401"]
 lint.select = [
     "E",   # pycodestyle errors
@@ -55,27 +55,56 @@ lint.select = [
     "PLW", # pylint warning
     "RUF", # ruff-specific rules
     "S",   # flake8-bandit (security)
-    "PGH003",  # blanket-type-ignore
+    "PGH",  # pygrep-hooks (blanket type-ignore / noqa)
+    "A",   # flake8-builtins
+    "ASYNC", # flake8-async
+    "DTZ", # flake8-datetimez
+    "FURB", # refurb
+    "ISC", # flake8-implicit-str-concat
+    "LOG", # flake8-logging
+    "NPY", # NumPy-specific rules
+    "PTH", # flake8-use-pathlib
+    "PLR0124", # comparison-with-itself (also GitHub Code Quality py/comparison-of-identical-expressions)
+    "FAST", # FastAPI
+    "PT",  # flake8-pytest-style
+    "T20", # flake8-print
+    "TRY", # tryceratops
+    "N",   # pep8-naming
+    "ERA", # eradicate (commented-out code)
+    "G",   # flake8-logging-format
+    "ANN", # flake8-annotations
+    "TID251", # banned-api (ODM import boundary)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
-    "B904",  # raise-without-from-inside-except (TODO: fix in exception handling task)
-    "B008",  # function-call-in-default-argument (FastAPI Depends pattern)
-    "B007",  # unused-loop-control-variable (minor style issue)
-    "B012",  # return-in-finally (intentional in specific cases)
     "B027",  # empty-method-without-abstract-decorator (intentional default impl)
-    "RET505", # superfluous-else-return (style preference)
-    "RET506", # superfluous-else-raise (style preference)
-    "SIM102", # collapsible-if (readability preference)
-    "SIM108", # if-else-block-instead-of-if-exp (readability preference)
-    "PERF401", # manual-list-comprehension (readability over micro-optimization)
-    "PERF402", # manual-list-copy (readability over micro-optimization)
     "PLW0603", # global-statement (used for singletons/caching)
     "PLC0415", # import-outside-top-level (intentional lazy imports for optional deps/circular refs)
     "RUF003",  # ambiguous-unicode-character-comment (Japanese comments)
-    "RUF012",  # mutable-class-default (Pydantic models)
-    "S101",    # assert (used for runtime checks)
+    "TRY003",  # raise-vanilla-args (descriptive messages at raise sites are preferred)
+    "PT018",   # pytest-composite-assertion (readability preference)
+    "N806",    # non-lowercase-variable-in-function (physics names such as T1, T2, X, Y, Z)
+    "N818",    # error-suffix-on-exception-name (renaming existing exceptions would break callers)
+    "ANN401",  # any-type (Any is legitimate at unvalidated JSON, Mongo, and dynamic boundaries)
 ]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency and parameter markers are evaluated once by design.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.params.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Security",
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"bunnet".msg = "Import ODM primitives from qdash.dbmodel.odm instead of bunnet directly."
 
 [tool.ruff.lint.per-file-ignores]
 "src/qdash/workflow/service/calib_service.py" = ["E402"]  # Circular import avoidance
@@ -83,32 +112,26 @@ lint.ignore = [
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports
 "src/qdash/api/routers/auth.py" = ["S106"]  # "bearer" is standard token type
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type
-"clients/python/src/qdash/client/services/models.py" = ["TC003", "S105"]  # Generated file; keep source untouched
+"clients/python/src/qdash/client/services/models.py" = ["TC003", "S105", "ERA001", "N815"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
+"src/qdash/api/metric_runtime/templates/*.py" = ["ANN"]  # User-script templates import only qdash_metrics
+"src/qdash/workflow/templates/**" = ["ERA001"]  # User-facing templates ship commented-out overrides to uncomment
+"clients/python/src/qdash/client/services/agent_cli.py" = ["T201"]  # CLI output
+"sdks/python/src/qdash/sdk/_cli.py" = ["T201"]  # CLI output
+"sdks/python/examples/**" = ["T201", "ERA001"]  # Example scripts; opt-in cells ship commented out
+"docs/demos/**" = ["T201", "S101"]  # Demo scripts print results and assert sanity checks
 "tests/**" = [
-    "ANN201",
-    "ANN205",
-    "ANN401",
-    "CPY001",
-    "D",
-    "PLC1901",
-    "PLR2004",
-    "PLR6301",
+    "ANN",  # Test functions and fixtures stay unannotated
     "S101",
+    "T201",
     "S106",  # Test data passwords
     "S108",  # /tmp usage in tests is acceptable
     "RUF002", # Japanese in docstrings
 ]
 "{clients,sdks}/python/tests/**" = [
-    "ANN201",
-    "ANN205",
-    "ANN401",
-    "CPY001",
-    "D",
-    "PLC1901",
-    "PLR2004",
-    "PLR6301",
+    "ANN",
     "S101",
+    "T201",
     "S106",  # Test data passwords
     "S108",
     "RUF002",
@@ -131,7 +154,7 @@ exclude = [
     "docs",
     "src/qdash/workflow/user_flows",
     "src/qdash/api/metric_runtime/templates",
-    "src/qdash/workflow/engine/backend/fake_qubex",
+    "src/qdash/workflow/engine/backend/fake/fake_qubex",
 ]
 
 # Fern's generated client is type checked, without the compatibility diagnostics its
@@ -233,7 +256,7 @@ dev = [
     "pytest-asyncio==1.3.0",
     "pytest-mock==3.15.1",
     "pytest-xdist==3.8.0",
-    "ty==0.0.115",
+    "ty==1.0.0",
     "mongomock==4.3.0",
     "go-task-bin>=3.41.0",
     "pyyaml==6.0.3",

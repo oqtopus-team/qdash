@@ -38,8 +38,8 @@ from qdash.api.schemas.forum import (
     ListForumPostsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services import pi_chat_service
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services import pi_chat
+from qdash.api.services.forum import ForumService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -435,9 +435,9 @@ async def forum_ai_reply_stream(
 
         yield sse_event("status", {"step": "run_chat", "message": "AIが応答中..."})
         result: dict[str, Any] | None = None
-        async for event in pi_chat_service.thread_reply(
+        async for event in pi_chat.thread_reply(
             username=ctx.user.username,
-            auth=pi_chat_service.QDashAuth(credentials.credentials, ctx.project_id),
+            auth=pi_chat.QDashAuth(credentials.credentials, ctx.project_id),
             config=config,
             scope="forum",
             instruction=_FORUM_REPLY_INSTRUCTION,
@@ -475,7 +475,7 @@ async def forum_ai_reply_stream(
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 

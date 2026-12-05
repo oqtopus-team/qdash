@@ -12,6 +12,7 @@ import { useExecutionAvailability } from "@/hooks/useExecutionAvailability";
 import { useFlowExecutionPlan } from "@/hooks/useFlowExecutionPlan";
 import { useToast } from "@/components/ui/Toast";
 
+import { useGetAgentConfig } from "@/client/agent/agent";
 import { useGetCurrentUser } from "@/client/auth/auth";
 import {
   deleteFlow,
@@ -171,6 +172,9 @@ export function WorkflowEditorPageContent() {
   const openOutputPanel = useCallback(() => setIsBottomPanelOpen(true), []);
   const execution = useWorkflowExecution({ onRunStopped: openOutputPanel });
   const { executeMutation, cancelMutation } = execution;
+  // Post-run Agent triage is offered only when the server's Agent is enabled.
+  const { data: agentConfigResponse } = useGetAgentConfig();
+  const agentEnabled = agentConfigResponse?.data?.enabled === true;
 
   // Fetch all flows for sidebar
   const { data: flowsData } = useListFlows();
@@ -744,7 +748,8 @@ export function WorkflowEditorPageContent() {
             plan={executionPlan}
             hasUnsavedChanges={execDoc.isDirty}
             disabledReason={executeDisabledReason}
-            onConfirm={(targetOverride) => {
+            agentEnabled={agentEnabled}
+            onConfirm={(targetOverride, triage) => {
               if (executeDisabledReason || !execDoc.name) return;
               setExecuteTarget(null);
               executeMutation.mutate({
@@ -757,6 +762,7 @@ export function WorkflowEditorPageContent() {
                   // the worker when it starts.
                   ...(execDoc.chipId ? { idempotency_key: createRequestId() } : {}),
                   target_override: targetOverride,
+                  ...(triage ? { triage } : {}),
                   parameters: {
                     username: execDoc.username,
                     chip_id: execDoc.chipId,

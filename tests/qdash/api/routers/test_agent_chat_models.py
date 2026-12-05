@@ -23,7 +23,8 @@ from qdash.agent.config import (
 )
 from qdash.agent.contracts import ChatRequest
 from qdash.api.routers import agent
-from qdash.api.services import pi_chat_service
+from qdash.api.routers.agent import chat as agent_chat_routes
+from qdash.api.services import pi_chat
 
 OPENAI = ModelConfig(provider="openai", name="gpt-6-sol", reasoning_effort="medium")
 QWEN = ModelConfig(
@@ -67,8 +68,8 @@ def _serve(monkeypatch: pytest.MonkeyPatch, available: list[ModelConfig] | Excep
             raise available
         return {_pair(model) for model in available}
 
-    monkeypatch.setattr(pi_chat_service, "available_chat_models", answer)
-    monkeypatch.setattr(agent, "load_agent_config", _config)
+    monkeypatch.setattr(pi_chat, "available_chat_models", answer)
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", _config)
 
 
 async def _get_config() -> dict[str, Any]:
@@ -112,7 +113,7 @@ async def test_config_offers_available_models_in_declared_order_default_first(
     assert _names(config["chat_models"]) == [model.name for model in offered]
     # The menus label this model as the default, and a chat without a choice runs it.
     assert config["model"]["name"] == offered[0].name
-    chosen = await agent._config_with_chat_model(_config(), ChatRequest(message="hi"))
+    chosen = await agent_chat_routes._config_with_chat_model(_config(), ChatRequest(message="hi"))
     assert _pair(chosen.model) == _pair(offered[0])
 
 
@@ -124,7 +125,7 @@ async def test_config_offers_no_model_when_no_key_is_set(monkeypatch: pytest.Mon
     assert config["chat_models"] == []
     assert config["model"] is None
     with pytest.raises(NoChatModelAvailableError, match="No chat model is available"):
-        await agent._config_with_chat_model(_config(), ChatRequest(message="hi"))
+        await agent_chat_routes._config_with_chat_model(_config(), ChatRequest(message="hi"))
 
 
 @pytest.mark.asyncio
@@ -136,7 +137,7 @@ async def test_config_keeps_every_model_when_the_runtime_cannot_be_asked(
 
     assert _names(config["chat_models"]) == [model.name for model in MODELS]
     assert config["model"]["name"] == OPENAI.name
-    chosen = await agent._config_with_chat_model(_config(), ChatRequest(message="hi"))
+    chosen = await agent_chat_routes._config_with_chat_model(_config(), ChatRequest(message="hi"))
     assert _pair(chosen.model) == _pair(OPENAI)
 
 
@@ -147,9 +148,9 @@ async def test_an_explicit_choice_is_kept_without_asking_the_runtime(
     async def never() -> set[tuple[str, str]]:
         raise AssertionError("an explicit choice needs no availability")
 
-    monkeypatch.setattr(pi_chat_service, "available_chat_models", never)
+    monkeypatch.setattr(pi_chat, "available_chat_models", never)
     request = ChatRequest(message="hi", model_override=ANTHROPIC)
-    chosen = await agent._config_with_chat_model(_config(), request)
+    chosen = await agent_chat_routes._config_with_chat_model(_config(), request)
     assert _pair(chosen.model) == _pair(ANTHROPIC)
 
 
@@ -196,7 +197,7 @@ async def test_runtime_availability_is_read_as_names_and_flags_only(
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "runtime-token")
     monkeypatch.setattr(httpx, "AsyncClient", client)
 
-    available = await pi_chat_service.available_chat_models()
+    available = await pi_chat.available_chat_models()
 
     assert available == {("anthropic", "claude-opus-5-5"), _pair(DEEPSEEK)}
     assert [(r.method, r.url.path) for r in seen] == [("GET", "/chat-models")]
