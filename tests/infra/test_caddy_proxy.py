@@ -866,6 +866,8 @@ def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: 
             sock.sendall(
                 f"POST {CHAT_STREAM} HTTP/1.1\r\nHost: localhost:5714\r\n"
                 "Connection: close\r\n"
+                # As browsers send it; the stream must still arrive uncompressed.
+                "Accept-Encoding: gzip, zstd\r\n"
                 "Authorization: Bearer user-token\r\nX-Project-Id: project-1\r\n"
                 f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
                 + body
@@ -873,7 +875,9 @@ def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: 
             # The first event arrives while the API still holds the stream open.
             received = read_until(sock, b"data: first\n\n", diagnostics=diagnostics)
             assert b"200 OK" in received.split(b"\r\n", 1)[0]
-            assert b"text/event-stream" in received.lower()
+            headers = received.split(b"\r\n\r\n", 1)[0].lower()
+            assert b"text/event-stream" in headers
+            assert b"content-encoding" not in headers
             assert not seen.release_stream.is_set()
 
             with seen.lock:

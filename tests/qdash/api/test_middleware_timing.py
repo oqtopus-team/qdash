@@ -42,6 +42,22 @@ def _failed(command_name: str, duration_micros: int) -> monitoring.CommandFailed
     )
 
 
+def _http_scope(path: str) -> dict[str, Any]:
+    return {"type": "http", "method": "GET", "path": path, "headers": []}
+
+
+async def _receive() -> dict[str, Any]:
+    return {"type": "http.request", "body": b""}
+
+
+async def _discard(message: Any) -> None:
+    return None
+
+
+def _slow_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == "qdash.api.middleware.timing"]
+
+
 def _app(*, slow_request_ms: float = 0.0, simulated_db_micros: int = 0) -> FastAPI:
     """App whose routes report the IDs they saw and feed commands to the listener."""
     app = FastAPI()
@@ -147,6 +163,52 @@ class TestServerTimingMiddleware:
         assert record.db_queries == 2
         assert record.db_ms == 2.0
         assert record.total_ms >= 0
+
+    @pytest.mark.asyncio
+    async def test_logs_a_slow_start_before_the_body_fails(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        warned_at_start: list[bool] = []
+
+        async def failing_stream(scope: Any, receive: Any, send: Any) -> None:
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            warned_at_start.append(bool(_slow_records(caplog)))
+            raise RuntimeError("stream broke")
+
+        middleware = ServerTimingMiddleware(failing_stream, slow_request_ms=1e-9)
+        with (
+            caplog.at_level(logging.WARNING, logger="qdash.api.middleware.timing"),
+            pytest.raises(RuntimeError, match="stream broke"),
+        ):
+            await middleware(_http_scope("/stream"), _receive, _discard)
+
+        assert warned_at_start == [True]
+        assert len(_slow_records(caplog)) == 1
+
+    @pytest.mark.asyncio
+    async def test_log_matches_the_header_when_a_stream_queries_after_start(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        listener = RequestDbTimingListener()
+        sent: list[dict[str, Any]] = []
+
+        async def querying_stream(scope: Any, receive: Any, send: Any) -> None:
+            listener.succeeded(_succeeded("find", 1_000))
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            listener.succeeded(_succeeded("find", 5_000))
+            await send({"type": "http.response.body", "body": b"data: x\n\n"})
+
+        async def record(message: Any) -> None:
+            sent.append(message)
+
+        middleware = ServerTimingMiddleware(querying_stream, slow_request_ms=1e-9)
+        with caplog.at_level(logging.WARNING, logger="qdash.api.middleware.timing"):
+            await middleware(_http_scope("/stream"), _receive, record)
+
+        header = dict(sent[0]["headers"])[b"server-timing"].decode()
+        assert 'db;dur=1.0;desc="queries=1"' in header
+        record_: Any = _slow_records(caplog)[0]
+        assert (record_.db_queries, record_.db_ms) == (1, 1.0)
 
     def test_does_not_log_when_disabled(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.WARNING, logger="qdash.api.middleware.timing"):

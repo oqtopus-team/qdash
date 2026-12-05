@@ -118,14 +118,11 @@ class ServerTimingMiddleware:
         stats = DbQueryStats()
         token = DB_QUERY_STATS_CTX_VAR.set(stats)
         start = time.perf_counter()
-        status_code: int | None = None
-        total_ms = 0.0
 
         async def send_with_timing(message: Message) -> None:
-            nonlocal status_code, total_ms
             if message["type"] == "http.response.start":
-                status_code = int(message["status"])
                 total_ms = (time.perf_counter() - start) * 1000.0
+                # One snapshot for the header and the log: a stream can query again later.
                 with _stats_lock:
                     count, db_ms = stats.count, stats.duration_ms
                 value = f'app;dur={total_ms:.1f}, db;dur={db_ms:.1f};desc="queries={count}"'
@@ -134,6 +131,8 @@ class ServerTimingMiddleware:
                 headers[SERVER_TIMING_HEADER] = (
                     f"{existing}, {value}" if existing is not None else value
                 )
+                # Logged now, so a slow-starting stream is reported before it ends or fails.
+                self._warn_if_slow(scope, int(message["status"]), total_ms, count, db_ms)
             await send(message)
 
         try:
@@ -141,20 +140,24 @@ class ServerTimingMiddleware:
         finally:
             DB_QUERY_STATS_CTX_VAR.reset(token)
 
-        if status_code is not None and 0 < self.slow_request_ms < total_ms:
-            logger.warning(
-                "Slow request %s %s took %.1f ms (%d db queries, %.1f ms)",
-                scope["method"],
-                scope["path"],
-                total_ms,
-                stats.count,
-                stats.duration_ms,
-                extra={
-                    "method": scope["method"],
-                    "path": scope["path"],
-                    "status_code": status_code,
-                    "total_ms": round(total_ms, 1),
-                    "db_queries": stats.count,
-                    "db_ms": round(stats.duration_ms, 1),
-                },
-            )
+    def _warn_if_slow(
+        self, scope: Scope, status_code: int, total_ms: float, db_queries: int, db_ms: float
+    ) -> None:
+        if not 0 < self.slow_request_ms < total_ms:
+            return
+        logger.warning(
+            "Slow request %s %s took %.1f ms (%d db queries, %.1f ms)",
+            scope["method"],
+            scope["path"],
+            total_ms,
+            db_queries,
+            db_ms,
+            extra={
+                "method": scope["method"],
+                "path": scope["path"],
+                "status_code": status_code,
+                "total_ms": round(total_ms, 1),
+                "db_queries": db_queries,
+                "db_ms": round(db_ms, 1),
+            },
+        )
