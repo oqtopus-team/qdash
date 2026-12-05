@@ -543,6 +543,154 @@ def test_low_power_mapping_replaces_mean_saturated_by_high_power_crosstalk(
     assert published["resonator_frequency"].value == 10.20
 
 
+class CrosstalkAmbiguousExperiment(FakeExperiment):
+    """Q01 and Q02 drive crosstalk into each other's resonator at -15 dB and above."""
+
+    crosstalk_floor_db = -15.0
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        frequencies = result["frequency_range"]
+        readout = round(kwargs["readout_frequency"], 6)
+        crosstalk = (target, readout) in {("Q01", 10.30), ("Q02", 10.10)}
+        rows = []
+        for power in result["power_range"]:
+            phases = self._rng.normal(0.0, 0.02, frequencies.size)
+            if TRUE_RESONATOR[target] == readout:
+                phases += 0.5 / (1.0 + ((frequencies - F01[target]) / 0.05) ** 2)
+            elif crosstalk and power >= self.crosstalk_floor_db:
+                phases += 0.4 / (1.0 + ((frequencies - F01[target]) / 0.05) ** 2)
+            rows.append(phases)
+        return {**result, "data": np.vstack(rows)}
+
+
+def _measured_powers(exp: FakeExperiment) -> list[list[float]]:
+    """The distinct power_range of each measurement pass, in call order."""
+    passes: list[list[float]] = []
+    for _target, kwargs in exp.calls:
+        powers = np.asarray(kwargs["power_range"], dtype=float).tolist()
+        if not passes or passes[-1] != powers:
+            passes.append(powers)
+    return passes
+
+
+def test_clean_mapping_does_not_retry_at_lower_power(monkeypatch) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+
+    task.run(backend, "0")
+
+    assert len(exp.calls) == 16
+    assert _measured_powers(exp) == [[-15.0, 0.0]]
+
+
+def test_crosstalk_ambiguity_retries_at_lower_power_until_resolved(monkeypatch) -> None:
+    exp = CrosstalkAmbiguousExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    figure_powers: list[list[float]] = []
+    create_figure = check_resonator_qubit_mapping.create_mapping_grid_figure
+
+    def recording_figure(*args: Any, **kwargs: Any) -> Any:
+        figure_powers.append(kwargs["powers"])
+        return create_figure(*args, **kwargs)
+
+    monkeypatch.setattr(
+        check_resonator_qubit_mapping, "create_mapping_grid_figure", recording_figure
+    )
+
+    run_result = task.run(backend, "0")
+
+    assert _measured_powers(exp) == [[-15.0, 0.0], [-25.0]]  # stops before -35 dB
+    assert len(exp.calls) == 32
+    raw = run_result.raw_result
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0, 0.0])
+    assert figure_powers == [[-25.0, -15.0, 0.0]]
+    assert len(raw["traces_by_power"]) == 3
+    assert "Q01@C0@-25dB" in raw["spectroscopy"]
+    # The highest-power grid stays last: Q02 shows crosstalk on C0 only above -25 dB.
+    q02_on_c0 = [np.max(grid[2][0]) for grid in raw["traces_by_power"]]
+    assert q02_on_c0[0] < 0.2 < q02_on_c0[-1]
+
+
+def test_missing_dip_ambiguity_does_not_retry_at_lower_power(monkeypatch) -> None:
+    # Q00 responds only on C0, which the much stronger Q01 claims.
+    exp = FakeExperiment(
+        {("Q00", 10.10): 0.3, ("Q01", 10.10): 2.0, ("Q02", 10.30): 0.5, ("Q03", 10.40): 0.5}
+    )
+    task, backend = _make_task(monkeypatch, exp)
+
+    outcome = task.run(backend, "0").raw_result["mapping"].outcomes["0"]
+
+    assert (outcome.status, outcome.candidate_position) == ("ambiguous", None)
+    assert _measured_powers(exp) == [[-15.0, 0.0]]
+
+
+def test_explicit_drive_power_does_not_retry_at_lower_power(monkeypatch) -> None:
+    exp = CrosstalkAmbiguousExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["drive_power"].value = -15.0
+
+    mapping = task.run(backend, "0").raw_result["mapping"]
+
+    assert mapping.outcomes["1"].status == "ambiguous"
+    assert _measured_powers(exp) == [[-15.0]]
+
+
+def test_empty_retry_offsets_disable_lower_power_retry(monkeypatch) -> None:
+    exp = CrosstalkAmbiguousExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["retry_lower_power_offsets_db"].value = []
+
+    mapping = task.run(backend, "0").raw_result["mapping"]
+
+    assert mapping.outcomes["1"].status == "ambiguous"
+    assert _measured_powers(exp) == [[-15.0, 0.0]]
+
+
+def test_retry_powers_are_floored_and_skip_measured_powers(monkeypatch) -> None:
+    task, _backend = _make_task(monkeypatch, FakeExperiment())
+    task.run_parameters["retry_lower_power_offsets_db"].value = [-15.0, -10.0, -50.0, -60.0]
+
+    assert task._retry_powers(np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
+
+
+@pytest.mark.parametrize("offset", [0.0, 5.0, float("nan"), float("-inf")])
+def test_non_negative_or_non_finite_retry_offset_fails_before_measuring(
+    monkeypatch, offset: float
+) -> None:
+    exp = FakeExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["retry_lower_power_offsets_db"].value = [-10.0, offset]
+
+    with pytest.raises(ValueError, match="retry_lower_power_offsets_db must be finite"):
+        task.run(backend, "0")
+    assert exp.calls == []
+
+
+def test_close_distinct_retry_powers_keep_separate_spectroscopy_keys(monkeypatch) -> None:
+    exp = CrosstalkAmbiguousExperiment()
+    exp.crosstalk_floor_db = -np.inf  # stays ambiguous, so every retry power is measured
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["retry_lower_power_offsets_db"].value = [-10.00001, -10.00002]
+
+    spectroscopy = task.run(backend, "0").raw_result["spectroscopy"]
+
+    assert {"Q01@C0@-25.00001dB", "Q01@C0@-25.00002dB"} <= set(spectroscopy)
+    assert len(spectroscopy) == 48
+
+
+def test_snapshot_without_retry_offsets_uses_default_retry(monkeypatch) -> None:
+    exp = CrosstalkAmbiguousExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    del task.run_parameters["retry_lower_power_offsets_db"]
+
+    task.run(backend, "0")
+
+    assert _measured_powers(exp) == [[-15.0, 0.0], [-25.0]]
+
+
 def test_extract_traces_reads_every_power_row() -> None:
     rows = np.array([[0.1, 0.2, 0.3], [1.1, 1.2, 1.3]])
     result = {"frequency_range": [4.0, 4.02, 4.04], "data": np.exp(1j * rows)}
