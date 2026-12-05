@@ -39,6 +39,7 @@
     "@tanstack/markdown": "^1.2.1",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-table": "^9.1.2",
+    "@tanstack/react-virtual": "^3.14.32",
     "@types/dagre": "^0.7.54",
     "@xyflow/react": "^12.11.2",
     "axios": "^1.18.1",
