@@ -17,12 +17,12 @@ import { after, before, test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 
-import { resolvePipelinePlanPreview } from "../../packages/pi-qdash/extensions/lib/pipeline-plan-preview.ts";
-import { canonicalArgs } from "../../packages/pi-qdash/extensions/lib/write-approval.ts";
-import { gateDialogMessage } from "../../packages/pi-qdash/extensions/lib/write-gate.ts";
+import { resolvePipelinePlanPreview } from "../../packages/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { canonicalArgs } from "../../packages/pi-qdash/extensions/lib/approval/write-approval.ts";
+import { gateDialogMessage } from "../../packages/pi-qdash/extensions/lib/approval/write-gate.ts";
 import { startFakeAgentQDash } from "../../packages/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
 import { inZone } from "../../packages/pi-qdash/tests/helpers/time-zone.mjs";
-import { bundledExtensions } from "../src/bundled-extensions.ts";
+import { bundledExtensions } from "../src/config/bundled-extensions.ts";
 import { decideApproval } from "../validation/fake-loop/approval.ts";
 import { evaluateScenario, numberForms } from "../validation/fake-loop/evaluate.ts";
 import { GUARD_MESSAGES, guardToolCall } from "../validation/fake-loop/guard-extension.ts";

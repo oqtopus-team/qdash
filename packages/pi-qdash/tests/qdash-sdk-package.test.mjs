@@ -71,8 +71,8 @@ test("the extension's own sources import nothing from the client", () => {
 });
 
 test("pi-qdash builds its SDK sessions from the connection's session, with the same settings", async () => {
-  const { sdkSession, sdkSessionFactory } = await import("../.test-dist/lib/sdk-session.js");
-  const { QDashConnection } = await import("../.test-dist/lib/qdash-connection.js");
+  const { sdkSession, sdkSessionFactory } = await import("../.test-dist/lib/connection/sdk-session.js");
+  const { QDashConnection } = await import("../.test-dist/lib/connection/qdash-connection.js");
   const options = {
     baseUrl: "https://qdash.example/api",
     apiToken: "t",

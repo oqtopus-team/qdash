@@ -51,8 +51,8 @@ Keep arbitrary execution out of the runtime and never add QDash credentials to t
 
 | File | Responsibility |
 | --- | --- |
-| `agent-runtime/src/exec-env.ts` | Workspace lifecycle |
-| `agent-runtime/src/exec-relay.ts` | Socket relay |
+| `agent-runtime/src/workspace/exec-env.ts` | Workspace lifecycle |
+| `agent-runtime/src/workspace/exec-relay.ts` | Socket relay |
 | `agent-runtime/exec/protocol.ts` | Connection validation |
 | `agent-runtime/exec/server.ts` | Owner identity and daemon supervision |
 | `compose.yaml` | Container isolation and volumes |

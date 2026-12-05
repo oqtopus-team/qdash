@@ -10,11 +10,11 @@ import type {
   AgentModelIdentity,
   AgentSessionAuditResponse,
   QDashConnection,
-} from "../lib/qdash-connection.js";
+} from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/abort.js";
-import { hostModelIdentity } from "../lib/host-model.js";
+import { withAbort } from "../lib/connection/abort.js";
+import { hostModelIdentity } from "../lib/connection/host-model.js";
 import {
   actionOfCall,
   buildAgentLoopContext,
@@ -26,13 +26,13 @@ import {
   sessionOwnerRefusal,
   SETTLED_EXECUTION_STATUSES,
   type AgentLoopContext,
-} from "../lib/agent-loop.js";
-import { qdashWebUrl } from "../lib/links.js";
-import { toTextToolResult } from "../lib/results.js";
-import { serverTimestampText } from "../lib/server-time.js";
-import { pollUntilSettled, WAIT_AGENT_INTERVENTION } from "../lib/waits.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
-import { errorText, sdkStatusCode } from "../lib/errors.js";
+} from "../lib/session/agent-loop.js";
+import { qdashWebUrl } from "../lib/render/links.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { serverTimestampText } from "../lib/connection/server-time.js";
+import { pollUntilSettled, WAIT_AGENT_INTERVENTION } from "../lib/session/waits.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
+import { errorText, sdkStatusCode } from "../lib/connection/errors.js";
 
 /**
  * Tools of the model-driven calibration loop in an agent session.

@@ -19,7 +19,7 @@ const serverScript = (path, phase) => `
   import { AssistantEntry, createRegistry, defineExtension, defineTool, Harness, UserEntry } from "@earendil-works/pi-durable";
   import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
   import { Type } from "typebox";
-  import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat-control.ts";
+  import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat/chat-control.ts";
 
   const path = ${JSON.stringify(path)};
   const phase = ${JSON.stringify(phase)};

@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { figureAnalysisText } from "../.test-dist/lib/figure-analysis.js";
-import { figureResultText, mediaTypeForPath } from "../.test-dist/lib/figures.js";
-import { plainBox, simpleBox, stripAnsi } from "../.test-dist/lib/render.js";
+import { figureAnalysisText } from "../.test-dist/lib/figures/figure-analysis.js";
+import { figureResultText, mediaTypeForPath } from "../.test-dist/lib/figures/figures.js";
+import { plainBox, simpleBox, stripAnsi } from "../.test-dist/lib/render/render.js";
 
 /** The box figures.ts and figure-analysis.ts each drew before they shared `plainBox`. */
 function previousPlainBox(title, body) {

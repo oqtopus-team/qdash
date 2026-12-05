@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { storedTurn, storedTurnFinal } from "../src/chat-control.ts";
+import { storedTurn, storedTurnFinal } from "../src/chat/chat-control.ts";
 
 // Submission records as the store keeps them; IDs grow in creation order.
 const input = (id, requestId, fields) => ({ id, conversationId: 0, type: "input", requestId, ...fields });

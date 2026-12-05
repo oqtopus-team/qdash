@@ -10,7 +10,7 @@ import {
   evidenceSummary,
   figureCount,
   figureRecord,
-} from "../src/evaluate.ts";
+} from "../src/context/evaluate.ts";
 
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n" + "x".repeat(80), "latin1").toString("base64");
 
@@ -305,7 +305,7 @@ test("evidence summary tolerates missing or partial details", () => {
   });
 });
 
-import { evidenceContext, evidenceSweeps, hostRecord, plannerInstruction, plannerOutcome, recordFromDetails, sweepRangeFormat } from "../src/evaluate.ts";
+import { evidenceContext, evidenceSweeps, hostRecord, plannerInstruction, plannerOutcome, recordFromDetails, sweepRangeFormat } from "../src/context/evaluate.ts";
 
 test("the context names the task, target and status, and the task's message, never the metrics", () => {
   assert.equal(
@@ -530,7 +530,7 @@ test("the sweep gives the status question its range format, unless the knowledge
   assert.deepEqual(bareCall.args.criteria, { range_format: "(<min time_range>, <max time_range>) [ns]" });
 });
 
-import { previewEvaluationPrompts } from "../src/evaluate.ts";
+import { previewEvaluationPrompts } from "../src/context/evaluate.ts";
 
 const PREVIEW_IDENTITY = `${REFERENCE.knowledge}\n${JSON.stringify({ parameters: REFERENCE.criteria.parameters, statuses: REFERENCE.criteria.statuses })}`;
 
@@ -593,7 +593,7 @@ test("a prompt preview runs the evaluator dry with the task's reference and exam
   await assert.rejects(previewEvaluationPrompts({ taskName: "  " }, d), (error) => error instanceof EvaluationError && error.status === 400);
 });
 
-import { draftKnowledge } from "../src/evaluate.ts";
+import { draftKnowledge } from "../src/context/evaluate.ts";
 
 const DRAFT = {
   name: "CheckRabi",

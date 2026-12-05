@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
+import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
 import {
   cancelledApprovalMessage,
   canonicalArgs,
@@ -20,9 +20,9 @@ import {
   requireWriteApproval,
   recordGateApproval,
   unserializableArgsMessage,
-} from "../.test-dist/lib/write-approval.js";
+} from "../.test-dist/lib/approval/write-approval.js";
 import qdashExtension from "../.test-dist/qdash.js";
-import { gateDialogMessage } from "../.test-dist/lib/write-gate.js";
+import { gateDialogMessage } from "../.test-dist/lib/approval/write-gate.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
 
 const FORGED = [true, "true", "yes", 1, { approved: true }];

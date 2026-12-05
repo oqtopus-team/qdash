@@ -4,10 +4,10 @@ import test from "node:test";
 
 import { QDashTimeoutError } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
-import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
-import { WAIT_EXECUTION } from "../.test-dist/lib/waits.js";
+import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
+import { WAIT_EXECUTION } from "../.test-dist/lib/session/waits.js";
 
 // The ZX90 search skill's model-visible contracts for a long, active-session loop. The first
 // tests pin the skill's statements about the tools to the code; the last ones pin how the skill

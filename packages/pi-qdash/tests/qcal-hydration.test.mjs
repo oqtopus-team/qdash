@@ -5,8 +5,8 @@ import {
   hydrateEvaluationArgs,
   isImageData,
   selectEvaluationFigures,
-} from "../.test-dist/lib/qcal-hydration.js";
-import { branchMessagesNewestFirst, installQcalHydration } from "../.test-dist/lib/qcal-hydration-hook.js";
+} from "../.test-dist/lib/qcal/qcal-hydration.js";
+import { branchMessagesNewestFirst, installQcalHydration } from "../.test-dist/lib/qcal/qcal-hydration-hook.js";
 
 const png = (fill) => Buffer.from(`\x89PNG\r\n\x1a\n${fill.repeat(80)}`, "latin1").toString("base64");
 const RABI = png("r");
