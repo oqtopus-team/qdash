@@ -24,7 +24,8 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
   tool policy, including Code Mode), `durable/` (pi-durable tool runs and waits), `context/`
   (prompt, page, knowledge, figure, and evaluation context), `presentation/` (event and view
   translation), `workspace/` (Agent workspace connection), `config/` (models, profiles,
-  classifiers, bundled packages), and `server/` (request auth and HTTP helpers).
+  classifiers, bundled packages), and `server/` (request auth, HTTP helpers, and the route
+  handlers `server.ts` binds).
 - `exec/` is the Agent workspace server (the `agent-exec` container). `src/workspace/` is the
   runtime's client side of it; `exec/protocol.ts` is shared by both.
 - `metric-runner/` is a separate container that runs the API's metric scripts. It is not part
