@@ -7,6 +7,7 @@ sampled when running resonator-frequency estimation.
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -81,13 +82,25 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
     """Detects the bare-shift boundary by tracking the high-frequency FFT energy.
 
     The estimator computes the mean of the high-frequency FFT bins for each
-    power row, then picks the first local minimum whose value sits below
-    ``strength_limit``. Powers above this index are treated as the "high
-    power" region (curved response); the picked row itself is used as the
-    low-power sample.
+    power row, ordered from low to high power. Walking upward in power, it
+    tracks the running minimum and stops at the first valley whose value sits
+    below ``strength_limit`` and is followed by a rise to at least
+    ``rise_ratio`` times that minimum. That rise is the punch-out ridge;
+    smaller bumps are treated as noise on the low-power slope. A curve that
+    never rises enough uses its global minimum below ``strength_limit``, and
+    a curve that never drops below ``strength_limit`` uses the last row.
+
+    Powers above the picked index are treated as the "high power" region
+    (curved response); the picked row itself is used as the low-power sample.
     """
 
     strength_limit: float
+    rise_ratio: float = 1.25
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.rise_ratio) or self.rise_ratio <= 1.0:
+            msg = f"rise_ratio must be a finite number greater than 1.0, got {self.rise_ratio}"
+            raise ValueError(msg)
 
     @override
     def estimate_bare_shift_boundary(
@@ -126,17 +139,21 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
         self,
         high_frequency_strength: npt.NDArray[np.float64],
     ) -> int:
-        arr = np.concatenate(([float("inf")], high_frequency_strength, [float("inf")]))
+        if len(high_frequency_strength) == 0:
+            msg = "high_frequency_strength must not be empty"
+            raise ValueError(msg)
 
-        diffs = np.diff(arr)
-        is_local_min = np.logical_and((diffs < 0)[:-1], (diffs > 0)[1:])
+        best_idx = 0
+        best_val = float(high_frequency_strength[0])
+        for i, raw_val in enumerate(high_frequency_strength):
+            val = float(raw_val)
+            if val <= best_val:
+                best_idx, best_val = i, val
+            elif best_val < self.strength_limit and val >= best_val * self.rise_ratio:
+                return best_idx
 
-        is_strength_less_than_limit = high_frequency_strength < self.strength_limit
-        candidates = np.logical_and(is_local_min, is_strength_less_than_limit)
-
-        if np.any(candidates):
-            return int(np.argmax(candidates))
-
+        if best_val < self.strength_limit:
+            return best_idx
         return len(high_frequency_strength) - 1
 
     @staticmethod
