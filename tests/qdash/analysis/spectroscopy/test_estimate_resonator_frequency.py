@@ -74,6 +74,43 @@ def test_estimate_optimal_powers_does_not_go_below_minimum_usable_power() -> Non
     assert optimal_powers == [-30.0]
 
 
+def test_estimate_optimal_powers_caps_unresolved_local_boundary_to_fallback() -> None:
+    ys = [-60.0, -55.0, -50.0, -45.0, -40.0, -35.0, -30.0, -25.0, -20.0, -5.0, 0.0]
+    local_boundary = BareShiftBoundary(low_power=0.0, high_power_min=None, high_power_max=None)
+
+    optimal_powers = estimate_optimal_powers(
+        ys,
+        [local_boundary],
+        minimum_usable_power=-40.0,
+        fallback_low_power=-20.0,
+    )
+
+    assert optimal_powers == [-25.0]
+
+
+def test_estimate_optimal_powers_ignores_fallback_for_resolved_local_boundary() -> None:
+    ys = [-60.0, -55.0, -50.0, -45.0, -40.0, -35.0, -30.0, -25.0, -20.0, -15.0, -10.0]
+    local_boundary = BareShiftBoundary(low_power=-15.0, high_power_min=-10.0, high_power_max=0.0)
+
+    optimal_powers = estimate_optimal_powers(
+        ys,
+        [local_boundary],
+        minimum_usable_power=-40.0,
+        fallback_low_power=-20.0,
+    )
+
+    assert optimal_powers == [-20.0]
+
+
+def test_estimate_optimal_powers_without_fallback_keeps_unresolved_low_power() -> None:
+    ys = [-60.0, -55.0, -50.0, -45.0, -40.0, -35.0, -30.0, -25.0, -20.0, -5.0, 0.0]
+    local_boundary = BareShiftBoundary(low_power=0.0, high_power_min=None, high_power_max=None)
+
+    optimal_powers = estimate_optimal_powers(ys, [local_boundary], minimum_usable_power=-40.0)
+
+    assert optimal_powers == [-5.0]
+
+
 def test_resonance_score_prefers_wider_high_power_x_span() -> None:
     narrow = Resonance(
         high_power_peaks=PeakGroup(

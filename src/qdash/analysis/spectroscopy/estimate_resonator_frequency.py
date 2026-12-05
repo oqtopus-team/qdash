@@ -1,8 +1,7 @@
 """Resonator frequency estimation from spectroscopy data.
 
-This module provides functions to estimate resonator frequencies from
-2D power-frequency spectroscopy data by detecting peaks in high-power
-and low-power regions and scoring them to identify genuine resonances.
+This module estimates resonator frequencies from 2D power-frequency spectroscopy data by
+detecting peaks in high- and low-power regions and scoring them to identify genuine resonances.
 """
 
 from __future__ import annotations
@@ -910,14 +909,16 @@ def estimate_optimal_powers(
     minimum_usable_power: float,
     *,
     boundary_offset_db: float = 5.0,
+    fallback_low_power: float | None = None,
 ) -> list[float]:
-    """Estimate optimal powers below each local bare-shift boundary."""
-
-    def compute_power(boundary_low_power: float) -> float:
-        target_power = max(boundary_low_power - boundary_offset_db, minimum_usable_power)
-        return float(ys[_arg_closest(ys, target_power)])
-
-    return [compute_power(boundary.low_power) for boundary in local_boundaries]
+    """Estimate optimal powers below local boundaries; unresolved ones are capped at the fallback."""
+    cap = float("inf") if fallback_low_power is None else fallback_low_power
+    powers: list[float] = []
+    for b in local_boundaries:
+        low_power = b.low_power if b.high_power_min is not None else min(b.low_power, cap)
+        target_power = max(low_power - boundary_offset_db, minimum_usable_power)
+        powers.append(float(ys[_arg_closest(ys, target_power)]))
+    return powers
 
 
 def estimate_resonator_frequency(
@@ -1003,7 +1004,6 @@ def estimate_resonator_frequency_from_figure(
     return estimate_resonator_frequency(xs, ys, zs, config)
 
 
-# Default color palette for marking peaks
 MARKER_COLORS = [
     "#636EFA",  # blue
     "#EF553B",  # red
