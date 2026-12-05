@@ -5,6 +5,11 @@ WORKDIR /app
 # Isolate pi's config/package directory from any global ~/.pi/agent.
 ENV PI_CODING_AGENT_DIR=/app/.pi-agent
 ENV AGENT_WORK_DIR=/app/workspace
+ENV AGENT_STATE_DIR=/app/state
+# Written once per deployment by the agent-runtime-auth service (compose.yaml).
+ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
+# The Agent workspace (agent-exec). Set it empty in .env to offer no workspace.
+ENV AGENT_EXEC_SOCKET=/run/agent-exec/exec.sock
 
 # The runtime, pi packages, TypeScript client, and TypeScript SDK share the repository lockfile.
 COPY package.json bun.lock ./
@@ -27,7 +32,7 @@ COPY agent-runtime/exec ./exec
 COPY ui/src/lib/agentUiSpec.ts /app/ui/src/lib/agentUiSpec.ts
 # The agent dir and workspace are written at runtime (models.json, agent files),
 # so hand /app to the unprivileged user the base image ships before dropping root.
-RUN mkdir -p $PI_CODING_AGENT_DIR $AGENT_WORK_DIR /app/state && chown -R bun:bun /app
+RUN mkdir -p $PI_CODING_AGENT_DIR $AGENT_WORK_DIR $AGENT_STATE_DIR && chown -R bun:bun /app
 USER bun
 
 CMD ["bun", "src/server.ts"]
