@@ -359,7 +359,7 @@ _PAYLOAD: RuntimeChatPayload = {
 
 
 async def _stream_payload() -> list[Any]:
-    from qdash.api.services.pi_chat_service import QDashAuth, stream_payload
+    from qdash.api.services.pi_chat import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
     return [_parse(sse) async for sse in stream_payload(_PAYLOAD, step="run_chat", auth=auth)]

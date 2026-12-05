@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.pi_evaluation_service import (
     EvaluationRuntimeError,
     evaluate_task_result,

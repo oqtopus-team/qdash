@@ -485,7 +485,7 @@ def test_summary_keeps_the_triage_summary_section():
 @pytest.mark.asyncio
 async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
     from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
 
     sent: list[dict[str, Any]] = []
@@ -494,7 +494,7 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
         sent.append({"username": username, "opening": opening_message, "headers": auth.headers()})
         yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}]})
 
-    monkeypatch.setattr(pi_chat_service, "stream", stream)
+    monkeypatch.setattr(pi_chat, "stream", stream)
     create_chat_session("owner", "triage-chat-1", _run())
 
     answer = await run_triage_chat(

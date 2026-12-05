@@ -368,7 +368,7 @@ class TestReadOnlyTurns:
     async def test_the_chat_turn_asks_the_runtime_for_no_write_tools(self, monkeypatch):
         from qdash.agent.config import AgentConfig
         from qdash.agent.contracts import ChatRequest
-        from qdash.api.services import pi_chat_service
+        from qdash.api.services import pi_chat
 
         sent: list[dict[str, Any]] = []
 
@@ -376,13 +376,13 @@ class TestReadOnlyTurns:
             sent.append(payload)
             yield ""
 
-        monkeypatch.setattr(pi_chat_service, "stream_payload", capture)
-        monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+        monkeypatch.setattr(pi_chat.streaming, "stream_payload", capture)
+        monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
         request = ChatRequest(message="Triage", session_id="s1", request_id="r1", reattach=True)
-        auth = pi_chat_service.QDashAuth(access_token="token", project_id="lab-a")
+        auth = pi_chat.QDashAuth(access_token="token", project_id="lab-a")
 
         for read_only in (True, False):
-            async for _ in pi_chat_service.stream(
+            async for _ in pi_chat.stream(
                 request, AgentConfig(enabled=True), username="owner", auth=auth, read_only=read_only
             ):
                 pass

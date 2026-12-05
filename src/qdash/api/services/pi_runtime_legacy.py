@@ -24,7 +24,7 @@ from qdash.api.services.runtime_presentation import STREAM_LOST, evaluation_for_
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterable
 
-    from qdash.api.services.pi_chat_service import EvaluationRecorder
+    from qdash.api.services.pi_chat import EvaluationRecorder
 
 logger = logging.getLogger(__name__)
 

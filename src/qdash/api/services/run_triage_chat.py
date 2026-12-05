@@ -69,7 +69,7 @@ async def run_triage_chat(chat: TriageChat) -> str:
     from qdash.agent.config import NoChatModelAvailableError, select_chat_model
     from qdash.agent.contracts import ChatRequest
     from qdash.agent.contracts.models import ChatTurnStart
-    from qdash.api.services import chat_turn_runs, pi_chat_service
+    from qdash.api.services import chat_turn_runs, pi_chat
     from qdash.api.services.chat_transcript import transcript_digest
     from qdash.dbmodel.agent_chat_session import AgentChatMessage
 
@@ -77,7 +77,7 @@ async def run_triage_chat(chat: TriageChat) -> str:
     available: set[tuple[str, str]] | None = None
     if config.chat_models:
         try:
-            available = await pi_chat_service.available_chat_models()
+            available = await pi_chat.available_chat_models()
         except Exception as exc:
             logger.warning("chat model availability unavailable: %s", exc)
     try:
@@ -96,10 +96,10 @@ async def run_triage_chat(chat: TriageChat) -> str:
             digest=transcript_digest([AgentChatMessage(role="user", content=chat.message)]),
         ),
     )
-    auth = pi_chat_service.QDashAuth(access_token=chat.access_token, project_id=chat.project_id)
+    auth = pi_chat.QDashAuth(access_token=chat.access_token, project_id=chat.project_id)
 
     def source(current: ChatRequest) -> Any:
-        return pi_chat_service.stream(
+        return pi_chat.stream(
             current,
             chat_config,
             username=chat.username,
@@ -113,7 +113,7 @@ async def run_triage_chat(chat: TriageChat) -> str:
     async for chunk in chat_turn_runs.stream_turn(
         request, username=chat.username, project_id=chat.project_id, source=source
     ):
-        parsed = pi_chat_service.parse_sse(chunk)
+        parsed = pi_chat.parse_sse(chunk)
         if parsed is None:
             continue
         name, data = parsed

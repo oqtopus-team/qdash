@@ -8,7 +8,7 @@ Server-Sent Events (SSE) while saving each turn independently of the browser con
 | Layer | Responsibility |
 | --- | --- |
 | Agent Runtime | Durable model and tool execution, presentation events, and answer blocks |
-| `pi_chat_service.py` | Authenticated HTTP bridge and contract negotiation |
+| `pi_chat/` | Authenticated HTTP bridge, turn control, and contract negotiation |
 | `runtime_presentation.py` | Envelope validation, SSE relay, and evaluation recording |
 | `chat_turn_runs.py` | Background stream and server-side chat recording |
 | Chat UI | Live rendering, reconnecting, and explicit stop requests |

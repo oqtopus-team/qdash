@@ -45,7 +45,7 @@ from qdash.api.services.knowledge_draft_service import (
     KnowledgeDraft,
     KnowledgeDraftStore,
 )
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.task_service import knowledge_response
 
 router = APIRouter()

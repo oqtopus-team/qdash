@@ -2,7 +2,7 @@
 
 from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.agent.contracts.models import ChatRequest
-from qdash.api.services import pi_chat_service
+from qdash.api.services import pi_chat
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.user import UserDocument
 
@@ -91,10 +91,10 @@ def test_a_chat_turn_carries_the_users_instructions_and_only_theirs(test_client)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
     request = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
 
-    assert pi_chat_service._request_payload(request, config, "alice")["user_instructions"] == (
+    assert pi_chat.request_payload(request, config, "alice")["user_instructions"] == (
         "Use tables for numbers."
     )
-    assert "user_instructions" not in pi_chat_service._request_payload(request, config, "bob")
+    assert "user_instructions" not in pi_chat.request_payload(request, config, "bob")
 
 
 def test_system_prompt_shows_the_runtime_text_and_the_users_part(test_client, monkeypatch):
@@ -109,7 +109,7 @@ def test_system_prompt_shows_the_runtime_text_and_the_users_part(test_client, mo
             "tools": ["ask_user"],
         }
 
-    monkeypatch.setattr(pi_chat_service, "system_prompt", fake_system_prompt)
+    monkeypatch.setattr(pi_chat, "system_prompt", fake_system_prompt)
 
     shown = test_client.get("/agent/system-prompt", headers=alice).json()
 
@@ -125,7 +125,7 @@ def test_system_prompt_reports_an_unreachable_runtime(test_client, monkeypatch):
     async def down(username: str):
         raise ConnectionError("runtime down")
 
-    monkeypatch.setattr(pi_chat_service, "system_prompt", down)
+    monkeypatch.setattr(pi_chat, "system_prompt", down)
 
     assert test_client.get("/agent/system-prompt", headers=alice).status_code == 503
 
@@ -136,7 +136,7 @@ def test_skills_list_what_the_runtime_loaded(test_client, monkeypatch):
     async def fake_skills():
         return {"skills": [{"name": "qdash-characterization", "description": "Remeasure T1."}]}
 
-    monkeypatch.setattr(pi_chat_service, "skills", fake_skills)
+    monkeypatch.setattr(pi_chat, "skills", fake_skills)
 
     shown = test_client.get("/agent/skills", headers=alice)
 
@@ -152,7 +152,7 @@ def test_skills_report_an_unreachable_runtime(test_client, monkeypatch):
     async def down():
         raise ConnectionError("runtime down")
 
-    monkeypatch.setattr(pi_chat_service, "skills", down)
+    monkeypatch.setattr(pi_chat, "skills", down)
 
     assert test_client.get("/agent/skills", headers=alice).status_code == 503
     assert test_client.get("/agent/skills").status_code in {401, 403}
