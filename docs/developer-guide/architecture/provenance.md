@@ -50,7 +50,7 @@ that the linked value was used; exact lineage would also require effective-value
 | File | Responsibility |
 | --- | --- |
 | `src/qdash/dbmodel/provenance.py` | Documents and stable IDs |
-| `src/qdash/repository/provenance.py` | Version writes and traversal |
+| `src/qdash/repository/provenance/` | Version writes (`parameter_version.py`), relations and traversal (`relation.py`), activities (`activity.py`) |
 | `src/qdash/workflow/engine/task/provenance_recorder.py` | Task recording |
 
 Run `uv run pytest tests/qdash/workflow/engine/task/test_provenance_recorder.py` for recorder

@@ -67,11 +67,8 @@ _DEFAULT_LINE_LIMIT = 1000
 _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/qdash-connection.ts": 1336,
     "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
-    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1247,
-    "src/qdash/datamodel/calibration_pipeline.py": 1277,
     "src/qdash/dbmodel/migration.py": 2489,
     "src/qdash/repository/protocols.py": 1227,
-    "src/qdash/repository/provenance.py": 1190,
     "src/qdash/workflow/engine/backend/fake/fake_qubex/measurement.py": 1024,
     "src/qdash/workflow/engine/backend/fake/fake_qubex/simulation.py": 1116,
     "src/qdash/workflow/engine/backend/fake/fake_qubex/two_qubit.py": 1112,
