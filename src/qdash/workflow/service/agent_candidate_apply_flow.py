@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 from uuid import UUID
 
 from prefect import flow, get_run_logger
@@ -159,10 +159,9 @@ def _commit_chip_id(
     """The commit's chip, falling back to its session's chip for commits that lack one."""
     if commit.chip_id or session_id is None or session_id == "":
         return commit.chip_id
-    session = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    session = AgentSessionDocument.find_one(
+        {"project_id": project_id, "session_id": session_id}
+    ).run()
     return session.chip_id if session is not None else ""
 
 
@@ -393,10 +392,7 @@ def _owns_rollback(attempt: _ApplyAttempt, logger: Any) -> bool:
     the record says is applied. Reconciliation failing this same attempt leaves the
     rollback to this run.
     """
-    current = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one(attempt.fence()).run(),
-    )
+    current = AgentCandidateCommitDocument.find_one(attempt.fence()).run()
     if current is None:
         logger.warning(
             "Agent candidate %s was retried under another dispatch; its files stay as written",
@@ -486,12 +482,9 @@ def _finalize_agent_candidate_apply_hook(
             if dispatch_token is not None
             else {"backend_operation_id": flow_run_id}
         )
-        commit = cast(
-            "AgentCandidateCommitDocument | None",
-            AgentCandidateCommitDocument.find_one(
-                {"project_id": project_id, "commit_id": commit_id, **attempt}
-            ).run(),
-        )
+        commit = AgentCandidateCommitDocument.find_one(
+            {"project_id": project_id, "commit_id": commit_id, **attempt}
+        ).run()
         if commit is None:
             _logger.info("%s: commit %s belongs to another attempt", hook_name, commit_id)
             return

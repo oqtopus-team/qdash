@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from datetime import timedelta
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -57,7 +57,7 @@ def _overtake(run_id: str = "cpr-1") -> None:
 
 
 def _agent_sessions() -> list[AgentSessionDocument]:
-    return cast("list[AgentSessionDocument]", AgentSessionDocument.find({}).to_list())
+    return AgentSessionDocument.find({}).to_list()
 
 
 def _auto_recover_run() -> None:

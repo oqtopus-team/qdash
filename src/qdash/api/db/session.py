@@ -59,7 +59,7 @@ def get_database() -> Database[Any]:
 
 
 def init_db(database: Database[Any] | None = None) -> None:
-    """Initialize Bunnet with given or default database.
+    """Initialize the ODM with given or default database.
 
     Parameters
     ----------

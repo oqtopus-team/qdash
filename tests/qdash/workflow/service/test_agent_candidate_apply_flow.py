@@ -1,6 +1,6 @@
 """Tests for worker-side agent candidate backend application."""
 
-from typing import Any, cast
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -320,14 +320,11 @@ def _run_granted() -> agent_candidate_apply_flow.AgentCandidateApplyResult:
 def _lock_count() -> int:
     from qdash.dbmodel.agent_session import AgentBackendApplyLockDocument
 
-    return cast("int", AgentBackendApplyLockDocument.find({}).count())
+    return AgentBackendApplyLockDocument.find({}).count()
 
 
 def _saved_granted() -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": "commit-granted"}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": "commit-granted"}).run()
     assert saved is not None
     return saved
 
@@ -526,10 +523,7 @@ def _hold_lease(commit_id: str, token: str) -> None:
 
 
 def _saved(commit_id: str) -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run()
     assert saved is not None
     return saved
 

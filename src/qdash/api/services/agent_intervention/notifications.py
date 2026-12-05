@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from pymongo import ReturnDocument
 
@@ -188,27 +188,24 @@ class InterventionSlackDelivery:
         if not self._notifier.is_enabled():
             return 0
         timestamp = now()
-        docs = cast(
-            "list[AgentInterventionDocument]",
-            AgentInterventionDocument.find(
-                {
-                    "$or": [
-                        {
-                            "notification.status": "pending",
-                            "$or": [
-                                {"notification.next_attempt_at": None},
-                                {"notification.next_attempt_at": {"$lte": timestamp}},
-                            ],
-                        },
-                        {
-                            "notification.status": "sending",
-                            "notification.lease_until": {"$lt": timestamp},
-                        },
-                    ]
-                },
-                limit=limit,
-            ).run(),
-        )
+        docs = AgentInterventionDocument.find(
+            {
+                "$or": [
+                    {
+                        "notification.status": "pending",
+                        "$or": [
+                            {"notification.next_attempt_at": None},
+                            {"notification.next_attempt_at": {"$lte": timestamp}},
+                        ],
+                    },
+                    {
+                        "notification.status": "sending",
+                        "notification.lease_until": {"$lt": timestamp},
+                    },
+                ]
+            },
+            limit=limit,
+        ).run()
         for doc in docs:
             self.deliver(doc.intervention_id)
         return len(docs)

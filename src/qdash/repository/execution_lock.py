@@ -7,7 +7,6 @@ lock operations.
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import cast
 
 from qdash.common.execution_resources import ExecutionResourceScope, scopes_conflict
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
@@ -96,10 +95,7 @@ class MongoExecutionLockRepository:
 
     def list_claims(self, project_id: str) -> list[LockClaimInfo]:
         """List outstanding owned claims with their age, for stale-claim reconciliation."""
-        doc = cast(
-            "ExecutionLockDocument | None",
-            ExecutionLockDocument.find_one({"project_id": project_id}).run(),
-        )
+        doc = ExecutionLockDocument.find_one({"project_id": project_id}).run()
         if doc is None or not doc.locked:
             return []
         fallback = _aware(doc.system_info.updated_at)
@@ -126,10 +122,7 @@ class MongoExecutionLockRepository:
 
     def has_conflict(self, project_id: str, scope: ExecutionResourceScope) -> bool:
         """Inspect current claims without acquiring a lock or creating a record."""
-        doc = cast(
-            "ExecutionLockDocument | None",
-            ExecutionLockDocument.find_one({"project_id": project_id}).run(),
-        )
+        doc = ExecutionLockDocument.find_one({"project_id": project_id}).run()
         if doc is None:
             return False
         if not doc.claims:

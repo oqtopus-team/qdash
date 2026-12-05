@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
@@ -71,16 +71,13 @@ def _stuck_apply(
 
 
 def _saved(commit_id: str = "commit-1") -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run()
     assert saved is not None
     return saved
 
 
 def _leases() -> int:
-    return cast("int", AgentBackendApplyLockDocument.find({}).count())
+    return AgentBackendApplyLockDocument.find({}).count()
 
 
 def _prefect(states: dict[str, str | None]) -> Any:

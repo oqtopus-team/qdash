@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -167,10 +167,7 @@ def _adopt(identity: CalibrationRunIdentity, **overrides: Any) -> CalibrationRun
 
 
 def _bound() -> str | None:
-    run = cast(
-        "CalibrationPipelineRunDocument | None",
-        CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run(),
-    )
+    run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
     assert run is not None
     return run.flow_run_id
 
@@ -305,10 +302,7 @@ class TestAdoptRecordedRun:
 class TestLateSettlement:
     @staticmethod
     def _claim() -> CalibrationPipelineRunDocument:
-        run = cast(
-            "CalibrationPipelineRunDocument | None",
-            CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run(),
-        )
+        run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
         assert run is not None
         return run
 

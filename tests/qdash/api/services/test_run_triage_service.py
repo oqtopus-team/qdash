@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from typing_extensions import override
@@ -222,7 +222,7 @@ def _lobster_tasks() -> None:
 
 
 def _triage(run_id: str = "cpr-1") -> RunTriageState:
-    run = cast("RunDocument | None", RunDocument.find_one({"run_id": run_id}).run())
+    run = RunDocument.find_one({"run_id": run_id}).run()
     assert run is not None
     assert run.triage is not None
     return run.triage

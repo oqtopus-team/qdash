@@ -12,7 +12,7 @@ from qdash.dbmodel.odm import Document
 class UserAvatarDocument(UserAvatarModel, Document):
     """Chosen avatar of one user; see :class:`UserAvatarModel` for the fields."""
 
-    # Bunnet assigns Document.model_config without a ClassVar annotation, so ty reads it as
+    # Document assigns model_config without a ClassVar annotation, so ty reads it as
     # an instance attribute once a BaseModel subclass precedes Document in the bases.
     model_config = ConfigDict(from_attributes=True)  # ty: ignore[incompatible-attribute-override]
 

@@ -15,7 +15,7 @@ Test each behavior at the lowest layer that proves it.
 ## Test an Endpoint
 
 `tests/conftest.py` provides a fresh in-memory database through `init_db` and the FastAPI
-`test_client`. Fixtures inserting Bunnet documents must depend on one of these fixtures.
+`test_client`. Fixtures inserting ODM documents must depend on one of these fixtures.
 Use route paths without `/api`.
 
 Create a user, project, and membership, then send matching bearer and `X-Project-Id` headers.

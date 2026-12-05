@@ -178,10 +178,7 @@ def _session(sessions: AgentSessionService, *, max_actions: int = 10) -> str:
 
 
 def _state(session_id: str) -> AgentSessionDocument:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -26,9 +26,7 @@ def intervention_collection() -> Collection[dict[str, Any]]:
 
 def find_intervention(query: Mapping[str, Any]) -> AgentInterventionDocument | None:
     """The one intervention matching ``query``, or None."""
-    return cast(
-        "AgentInterventionDocument | None", AgentInterventionDocument.find_one(dict(query)).run()
-    )
+    return AgentInterventionDocument.find_one(dict(query)).run()
 
 
 def reload_intervention(intervention_id: str) -> AgentInterventionDocument:

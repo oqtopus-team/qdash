@@ -47,7 +47,7 @@ class ProjectExecutionCounterDocument(Document):
         if collection.find_one(key, {"_id": 1}) is None:
             legacy = ExecutionCounterDocument.get_motor_collection()
             highest = legacy.find_one(key, {"index": 1}, sort=[("index", -1)])
-            initial_index = int(highest["index"]) if highest else -1
+            initial_index = int(highest["index"]) if highest is not None else -1
             # Also account for retained history if legacy counters were removed.
             pattern = rf"^{re.escape(date)}-([0-9]+)$"
             for name in ("execution_history", "task_result_history"):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
@@ -67,17 +67,14 @@ def qubit_round_rejection(
     cap = session.policy.max_rounds_per_qubit
     if cap is None or body.action_type != AgentActionType.RUN_TASK:
         return None
-    actions = cast(
-        "list[AgentActionDocument]",
-        AgentActionDocument.find(
-            {
-                "project_id": project_id,
-                "session_id": session.session_id,
-                "action_type": AgentActionType.RUN_TASK.value,
-                "decision": AgentActionDecision.AUTHORIZED.value,
-            }
-        ).run(),
-    )
+    actions = AgentActionDocument.find(
+        {
+            "project_id": project_id,
+            "session_id": session.session_id,
+            "action_type": AgentActionType.RUN_TASK.value,
+            "decision": AgentActionDecision.AUTHORIZED.value,
+        }
+    ).run()
     for qid in dict.fromkeys(body.qids):
         used = sum(1 for action in actions if qid in action.qids)
         if used >= cap:

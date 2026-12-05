@@ -158,12 +158,9 @@ def page_items(
     )
     executions = {
         doc.execution_id: doc
-        for doc in cast(
-            "list[ExecutionHistoryDocument]",
-            ExecutionHistoryDocument.find(
-                {"project_id": project_id, "execution_id": {"$in": execution_ids}}
-            ).run(),
-        )
+        for doc in ExecutionHistoryDocument.find(
+            {"project_id": project_id, "execution_id": {"$in": execution_ids}}
+        ).run()
     }
     sessions: dict[str, AgentSessionDocument] = {}
     actions: dict[str, list[AgentActionDocument]] = {}
@@ -171,9 +168,9 @@ def page_items(
     decisions: Counter[str] = Counter()
     if session_ids:
         scope = {"project_id": project_id, "session_id": {"$in": session_ids}}
-        for session in cast("list[AgentSessionDocument]", AgentSessionDocument.find(scope).run()):
+        for session in AgentSessionDocument.find(scope).run():
             sessions[session.session_id] = session
-        for action in cast("list[AgentActionDocument]", AgentActionDocument.find(scope).run()):
+        for action in AgentActionDocument.find(scope).run():
             actions.setdefault(action.session_id, []).append(action)
         for session in sessions.values():
             # Actions counted by the session but not written to their collection yet.

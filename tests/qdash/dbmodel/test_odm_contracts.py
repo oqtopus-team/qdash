@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from bson import ObjectId
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from pymongo import IndexModel
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
@@ -79,9 +79,9 @@ _MODELS = {model.__name__: model for model in document_models()}
 # tests/conftest.py). Text-index options such as ``default_language`` are not compared.
 _COMPARED_INDEX_OPTIONS = ("unique", "sparse", "partialFilterExpression", "expireAfterSeconds")
 
-# Declared indexes that Bunnet never creates. It merges a model's indexes keyed by their
-# sorted field names, so of two indexes over the same fields (in any order or direction) only
-# the last declared one is created. Two of the dropped indexes are unique.
+# Declared indexes that init_odm never creates, as Bunnet never did. A model's indexes are
+# keyed by their sorted field names, so of two indexes over the same fields (in any order or
+# direction) only the last declared one is created. Two of the dropped indexes are unique.
 _SHADOWED_INDEXES: dict[str, list[tuple[str, int]]] = {
     "ChipHistoryDocument": [("project_id", 1), ("chip_id", 1), ("recorded_date", 1)],
     "TargetNoteDocument": [
@@ -160,8 +160,8 @@ def test_shadowed_indexes_are_declared_on_their_models() -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "Bunnet drops indexes whose field set repeats an earlier index. A backend that "
-        "creates them changes production indexes, so remove this marker deliberately."
+        "init_odm drops indexes whose field set repeats an earlier index. Creating them "
+        "changes production indexes, so remove this marker deliberately."
     ),
 )
 @pytest.mark.parametrize("model_name", sorted(_SHADOWED_INDEXES))
@@ -267,6 +267,7 @@ def test_datetimes_are_stored_as_naive_utc_and_loaded_by_field_type(
     assert loaded_execution is not None
     # A plain datetime field reads back naive; TimezoneAwareDatetime makes it UTC-aware.
     assert loaded_cryostat.commissioned_at == expected_naive
+    assert loaded_cryostat.commissioned_at is not None
     assert loaded_cryostat.commissioned_at.tzinfo is None
     assert loaded_execution.start_at == datetime(2026, 1, 2, 0, 0, tzinfo=UTC)
 
@@ -538,6 +539,41 @@ def test_aggregate_returns_raw_rows_or_projection_models(
     ]
 
 
+def test_find_to_list_validates_only_the_rows_within_its_length(
+    init_db: Database[Any],
+) -> None:
+    _cryostat("a").insert()
+    init_db["cryostat"].insert_one({"project_id": "p1", "cryo_id": "z", "status": 123})
+    query = {"project_id": "p1"}
+
+    first = CryostatDocument.find(query).sort("cryo_id").to_list(1)
+
+    assert [doc.cryo_id for doc in first] == ["a"]
+    with pytest.raises(ValidationError):
+        CryostatDocument.find(query).sort("cryo_id").to_list()
+
+
+def test_projected_aggregate_to_list_validates_only_the_rows_within_its_length(
+    init_db: Database[Any],
+) -> None:
+    init_db["cryostat"].insert_many(
+        [
+            {"project_id": "p1", "cryo_id": "a", "n": 1},
+            {"project_id": "p1", "cryo_id": "z", "n": "not a count"},
+        ]
+    )
+    pipeline: list[dict[str, Any]] = [
+        {"$sort": {"cryo_id": 1}},
+        {"$project": {"_id": 0, "id": "$cryo_id", "count": "$n"}},
+    ]
+
+    first = CryostatDocument.aggregate(pipeline, projection_model=_StatusCount).to_list(1)
+
+    assert first == [_StatusCount(id="a", count=1)]
+    with pytest.raises(ValidationError):
+        CryostatDocument.aggregate(pipeline, projection_model=_StatusCount).to_list()
+
+
 def test_model_count_counts_the_whole_collection(cryostats: list[CryostatDocument]) -> None:
     assert CryostatDocument.count() == 4
 
@@ -579,6 +615,53 @@ def test_save_sets_declared_fields_and_preserves_undeclared_ones(
     assert raw["legacy_field"] == {"keep": 1}
     assert raw["decommissioned_at"] is None
     assert init_db["cryostat"].count_documents({}) == 1
+
+
+def test_save_with_an_unstored_id_upserts_under_that_id(init_db: Database[Any]) -> None:
+    doc_id = ObjectId()
+    doc = _cryostat("c1", id=doc_id)
+
+    doc.save()
+
+    assert doc.id == doc_id
+    assert _raw(init_db, CryostatDocument, doc_id)["cryo_id"] == "c1"
+    assert init_db["cryostat"].count_documents({}) == 1
+
+
+def test_save_reads_the_stored_document_back_into_the_instance(
+    init_db: Database[Any],
+) -> None:
+    doc = _cryostat("c1", commissioned_at=datetime(2026, 1, 2, 9, 0, tzinfo=JST))
+    doc.insert()
+    assert doc.commissioned_at is not None
+    assert doc.commissioned_at.tzinfo is not None
+
+    doc.save()
+
+    assert doc.commissioned_at == datetime(2026, 1, 2, 0, 0)  # noqa: DTZ001
+
+
+def test_save_raises_duplicate_key_error_on_a_unique_conflict(init_db: Database[Any]) -> None:
+    _cryostat("c1").insert()
+    duplicate = _cryostat("c1")
+
+    with pytest.raises(DuplicateKeyError):
+        duplicate.save()
+
+    assert duplicate.id is None
+    assert init_db["cryostat"].count_documents({}) == 1
+
+
+def test_set_updates_the_stored_fields_and_the_instance(init_db: Database[Any]) -> None:
+    doc = _cryostat("c1", name="Old")
+    doc.insert()
+    init_db["cryostat"].update_one({"_id": doc.id}, {"$set": {"location": "Lab B"}})
+
+    doc.set({"name": "New", "status": "maintenance"})
+
+    raw = _raw(init_db, CryostatDocument, doc.id)
+    assert (raw["name"], raw["status"]) == ("New", "maintenance")
+    assert (doc.name, doc.status, doc.location) == ("New", "maintenance", "Lab B")
 
 
 def test_replace_one_is_an_optimistic_lock(init_db: Database[Any]) -> None:

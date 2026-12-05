@@ -28,7 +28,7 @@ def make_standalone_agent_session(project_id: str, session_id: str) -> None:
             "$unset": {"records_runs": ""},
         },
     )
-    if parent:
+    if parent is not None and parent != "":
         CalibrationSessionDocument.get_motor_collection().delete_one(
             {"project_id": project_id, "calibration_session_id": parent, "origin": "automatic"}
         )

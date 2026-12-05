@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
@@ -44,10 +44,9 @@ def _dispositions(project_id: str, session_id: str) -> dict[str, list[Dispositio
     attempts (or its own action reference) name; QDash checked those references when the
     intervention was opened.
     """
-    interventions = cast(
-        "list[AgentInterventionDocument]",
-        AgentInterventionDocument.find({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    interventions = AgentInterventionDocument.find(
+        {"project_id": project_id, "session_id": session_id}
+    ).run()
     covered: dict[str, list[Disposition]] = {}
     for item in interventions:
         response = item.response

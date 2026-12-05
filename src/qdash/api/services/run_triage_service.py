@@ -164,15 +164,11 @@ class RunTriageService:
     @staticmethod
     def gate_results(run: RunDocument) -> list[GateTaskResult]:
         """Every task result of the run's step executions, as the gate reads them."""
-        executions = cast(
-            "list[ExecutionHistoryDocument]",
-            ExecutionHistoryDocument.find(execution_scope_of_run(run)).run(),
-        )
+        executions = ExecutionHistoryDocument.find(execution_scope_of_run(run)).run()
         execution_ids = [execution.execution_id for execution in executions]
         if not execution_ids:
             return []
-        docs = cast(
-            "list[TaskResultHistoryDocument]",
+        docs = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": run.project_id,
@@ -181,7 +177,7 @@ class RunTriageService:
                 }
             )
             .sort([("start_at", SortDirection.ASCENDING)])
-            .run(),
+            .run()
         )
         return [
             GateTaskResult(
@@ -464,12 +460,11 @@ class RunTriageService:
                 {"requested_at": {"$gt": requested_at}},
                 {"requested_at": requested_at, "run_id": {"$gt": run_id}},
             ]
-        runs = cast(
-            "list[RunDocument]",
+        runs = (
             RunDocument.find(query)
             .sort([("requested_at", SortDirection.ASCENDING), ("run_id", SortDirection.ASCENDING)])
             .limit(limit)
-            .run(),
+            .run()
         )
         # A short page reached the newest pending run: the next call starts over.
         self._cursor = (runs[-1].requested_at, runs[-1].run_id) if len(runs) == limit else None
@@ -619,7 +614,7 @@ def authorized_token(username: str, project_id: str) -> str:
     from qdash.api.schemas.auth import User
     from qdash.dbmodel.user import UserDocument
 
-    user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+    user = UserDocument.find_one({"username": username}).run()
     if user is None or user.disabled:
         raise TriageRefusedError(f"User {username} no longer exists or is disabled")
     if not user.access_token:
@@ -662,7 +657,7 @@ def fail_stale_triages() -> int:
 
 
 def _load(run_id: str) -> RunDocument | None:
-    return cast("RunDocument | None", RunDocument.find_one({"run_id": run_id}).run())
+    return RunDocument.find_one({"run_id": run_id}).run()
 
 
 def _claimed_run(raw: Mapping[str, Any] | None, attempt_id: str) -> RunDocument | None:
@@ -701,16 +696,13 @@ async def _settle_cancelled_claim(pending: asyncio.Future[RunDocument | None]) -
 
 
 def _session_run(project_id: str, calibration_session_id: str, run_id: str) -> RunDocument:
-    run = cast(
-        "RunDocument | None",
-        RunDocument.find_one(
-            {
-                "project_id": project_id,
-                "calibration_session_id": calibration_session_id,
-                "run_id": run_id,
-            }
-        ).run(),
-    )
+    run = RunDocument.find_one(
+        {
+            "project_id": project_id,
+            "calibration_session_id": calibration_session_id,
+            "run_id": run_id,
+        }
+    ).run()
     if run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

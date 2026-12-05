@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -216,7 +216,7 @@ def list_actions(*, project_id: str, session_id: str) -> ListAgentActionsRespons
         {"project_id": project_id, "session_id": session_id},
         sort=[("created_at", SortDirection.ASCENDING)],
     )
-    docs = cast("list[AgentActionDocument]", query.run())
+    docs = query.run()
     refreshed = [refresh_action_execution(doc) for doc in docs]
     return ListAgentActionsResponse(
         items=[action_response(doc) for doc in refreshed],

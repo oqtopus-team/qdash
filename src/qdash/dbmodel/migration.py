@@ -49,7 +49,7 @@ import logging
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from pymongo import ASCENDING, MongoClient, ReturnDocument
 from pymongo.database import Database
@@ -509,9 +509,7 @@ def migrate_metric_notes_to_target_notes(dry_run: bool = True) -> dict[str, Any]
         )
         model = QubitDocument if target_type == "qubit" else CouplingDocument
         target_doc = model.find_one(
-            model.project_id == project_id,
-            model.chip_id == chip_id,
-            model.qid == target_id,
+            {"project_id": project_id, "chip_id": chip_id, "qid": target_id}
         ).run()
         target_info = {
             "project_id": project_id,
@@ -606,9 +604,7 @@ def migrate_metric_notes_to_latest_cooldown_target_notes(
         )
         model = QubitDocument if target_type == "qubit" else CouplingDocument
         target_doc = model.find_one(
-            model.project_id == project_id,
-            model.chip_id == chip_id,
-            model.qid == target_id,
+            {"project_id": project_id, "chip_id": chip_id, "qid": target_id}
         ).run()
         target_info = {
             "project_id": project_id,
@@ -876,7 +872,8 @@ def migrate_forum_status(dry_run: bool = True) -> dict[str, Any]:
 
     for doc in docs:
         current_status = doc.get("status")
-        labels = doc.get("labels") if isinstance(doc.get("labels"), list) else []
+        stored_labels = doc.get("labels")
+        labels = stored_labels if isinstance(stored_labels, list) else []
         normalized_labels: list[str] = []
         has_resolved_label = False
         labels_changed = False
@@ -1013,7 +1010,8 @@ def migrate_backfill_user_id(dry_run: bool = True) -> dict[str, Any]:
             docs = list(collection.find(query, {username_field: 1}))
             collection_stats["matched"] += len(docs)
             for doc in docs:
-                username = doc.get(username_field)
+                # The query only matches string usernames.
+                username = cast("str", doc.get(username_field))
                 user_id = username_to_user_id.get(username)
                 if not user_id:
                     unresolved[username] = unresolved.get(username, 0) + 1

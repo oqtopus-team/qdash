@@ -58,7 +58,7 @@ def load_source_doc(
                     f"(chip_id={chip_id}, qid={qid}, name={task_name})."
                 ),
             )
-        return cast("TaskResultHistoryDocument", doc)
+        return doc
 
     doc = TaskResultHistoryDocument.find_one(
         {"project_id": project_id, "chip_id": chip_id, "name": task_name, "qid": qid},
@@ -72,7 +72,7 @@ def load_source_doc(
                 f"in project {project_id}."
             ),
         )
-    return cast("TaskResultHistoryDocument", doc)
+    return doc
 
 
 def load_raw_figure(doc: TaskResultHistoryDocument) -> go.Figure:

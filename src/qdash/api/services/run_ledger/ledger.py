@@ -298,10 +298,7 @@ class RunLedger:
         try:
             insert_run(doc)
         except DuplicateKeyError:
-            found = cast(
-                "RunDocument | None",
-                RunDocument.find_one({"project_id": project_id, "run_id": run_id}).run(),
-            )
+            found = RunDocument.find_one({"project_id": project_id, "run_id": run_id}).run()
             if (
                 found is None
                 or found.calibration_session_id != calibration_session_id
@@ -392,10 +389,7 @@ class RunLedger:
             and run.calibration_session_id is not None
         ):
             self._sessions.recover_reservations(run.project_id, run.calibration_session_id)
-            fresh = cast(
-                "RunDocument | None",
-                RunDocument.find_one({"project_id": run.project_id, "run_id": run.run_id}).run(),
-            )
+            fresh = RunDocument.find_one({"project_id": run.project_id, "run_id": run.run_id}).run()
             if fresh is not None:
                 run = fresh
         return _Found(run=run, legacy=legacy)

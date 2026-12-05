@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
@@ -61,15 +61,12 @@ def sessions_collection() -> Collection[dict[str, Any]]:
     return AgentChatSessionDocument.get_motor_collection()
 
 
-def find_one(*criteria: Mapping[str, Any] | bool) -> AgentChatSessionDocument | None:
-    return cast(
-        "AgentChatSessionDocument | None", AgentChatSessionDocument.find_one(*criteria).run()
-    )
+def find_one(*criteria: Mapping[str, Any]) -> AgentChatSessionDocument | None:
+    return AgentChatSessionDocument.find_one(*criteria).run()
 
 
 def find_limited(query: Mapping[str, Any]) -> list[AgentChatSessionDocument]:
-    docs = AgentChatSessionDocument.find(query).limit(RECLAIM_LIMIT).to_list()
-    return cast("list[AgentChatSessionDocument]", docs)
+    return AgentChatSessionDocument.find(query).limit(RECLAIM_LIMIT).to_list()
 
 
 def reload(doc_id: ObjectId | None) -> AgentChatSessionDocument:

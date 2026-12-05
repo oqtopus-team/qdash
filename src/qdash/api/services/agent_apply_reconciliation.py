@@ -22,7 +22,7 @@ starts after its attempt was failed is refused by the same fence and writes noth
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -69,18 +69,15 @@ def reconcile_unsettled_applies(
     """
     current = at or now()
     collection = AgentCandidateCommitDocument.get_motor_collection()
-    docs = cast(
-        "list[dict[str, Any]]",
-        list(
-            collection.find(
-                {
-                    "backend_status": {"$in": list(UNSETTLED_APPLY_STATUSES)},
-                    "backend_dispatch_token": {"$nin": [None, ""]},
-                }
-            )
-            .sort("backend_requested_at", 1)
-            .limit(APPLY_SWEEP_BATCH)
-        ),
+    docs = list(
+        collection.find(
+            {
+                "backend_status": {"$in": list(UNSETTLED_APPLY_STATUSES)},
+                "backend_dispatch_token": {"$nin": [None, ""]},
+            }
+        )
+        .sort("backend_requested_at", 1)
+        .limit(APPLY_SWEEP_BATCH)
     )
     flow_run_ids = sorted({op for doc in docs if (op := _operation_id(doc)) is not None})
     states: Mapping[str, str | None] | None = dict[str, str | None]()
@@ -233,8 +230,7 @@ def _fail(doc: dict[str, Any], reason: str) -> bool:
 def _session_chip(project_id: str, session_id: object) -> str:
     if not isinstance(session_id, str) or session_id == "":
         return ""
-    session = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    session = AgentSessionDocument.find_one(
+        {"project_id": project_id, "session_id": session_id}
+    ).run()
     return session.chip_id if session is not None else ""

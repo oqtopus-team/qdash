@@ -1,7 +1,7 @@
 """Tests for task API routes."""
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -736,8 +736,8 @@ def _recorded() -> tuple[int, int]:
     from qdash.dbmodel.calibration_session import CalibrationSessionDocument
     from qdash.dbmodel.run import RunDocument
 
-    sessions = cast("int", CalibrationSessionDocument.find_all().count())
-    runs = cast("int", RunDocument.find_all().count())
+    sessions = CalibrationSessionDocument.find_all().count()
+    runs = RunDocument.find_all().count()
     return sessions, runs
 
 

@@ -110,7 +110,7 @@ def to_bson(value: Any) -> Any:
 
 
 def raw_document(doc: Any) -> dict[str, Any]:
-    """A Bunnet document as a raw MongoDB document, without its database ids."""
+    """An ODM document as a raw MongoDB document, without its database ids."""
     return cast("dict[str, Any]", to_bson(doc.model_dump(exclude={"id", "revision_id"})))
 
 
@@ -413,10 +413,7 @@ def load_agent_session(project_id: str, session_id: str) -> AgentSessionDocument
 
     A ``pending`` calibration admission is decided first, from the calibration session.
     """
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run()
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -548,17 +545,14 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
     release_abandoned_reservations(project_id, session_id)
     scope = {"project_id": project_id, "session_id": session_id}
     operations: list[dict[str, Any]] = []
-    actions = cast(
-        "list[AgentActionDocument]",
-        AgentActionDocument.find(
-            {
-                **scope,
-                "action_type": AgentActionType.RUN_TASK.value,
-                "decision": AgentActionDecision.AUTHORIZED.value,
-                "execution_status": {"$nin": sorted(SETTLED_EXECUTION_STATUSES)},
-            }
-        ).run(),
-    )
+    actions = AgentActionDocument.find(
+        {
+            **scope,
+            "action_type": AgentActionType.RUN_TASK.value,
+            "decision": AgentActionDecision.AUTHORIZED.value,
+            "execution_status": {"$nin": sorted(SETTLED_EXECUTION_STATUSES)},
+        }
+    ).run()
     for action in actions:
         refreshed = refresh_action_execution(action)
         if refreshed.execution_status in SETTLED_EXECUTION_STATUSES:

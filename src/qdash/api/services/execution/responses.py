@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict
 
 from qdash.api.schemas.execution import (
     ExecutionAgentSessionLink,
@@ -76,8 +76,7 @@ def _elapsed(seconds: float | None) -> timedelta | None:
 
 def fetch_execution_tasks(project_id: str, execution_id: str) -> list[Task]:
     """The task results recorded under one execution, oldest start first."""
-    task_docs = cast(
-        "list[TaskResultHistoryDocument]",
+    task_docs = (
         TaskResultHistoryDocument.find(
             {
                 "project_id": project_id,
@@ -85,7 +84,7 @@ def fetch_execution_tasks(project_id: str, execution_id: str) -> list[Task]:
             }
         )
         .sort([("start_at", SortDirection.ASCENDING)])
-        .run(),
+        .run()
     )
     return [
         Task(

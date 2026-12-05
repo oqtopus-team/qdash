@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from qdash.api.services.agent_parameter_update.authority import action_label
 from qdash.api.services.agent_parameter_update.evidence import review_evidence
@@ -97,12 +97,9 @@ def downstream_refusal(
     anywhere in the session (whatever task the step repeats), and waits for the committed
     and applied update of the other granted tasks it depends on.
     """
-    commits = cast(
-        "list[AgentCandidateCommitDocument]",
-        AgentCandidateCommitDocument.find(
-            {"project_id": session.project_id, "session_id": session.session_id}
-        ).run(),
-    )
+    commits = AgentCandidateCommitDocument.find(
+        {"project_id": session.project_id, "session_id": session.session_id}
+    ).run()
     in_flight = [
         commit.commit_id
         for commit in commits
@@ -139,18 +136,15 @@ def paused_session_overlap(
     from qdash.api.services.agent_session_gate import load_agent_session
     from qdash.datamodel.agent_session import AgentSessionStatus
 
-    paused = cast(
-        "list[AgentSessionDocument]",
-        AgentSessionDocument.find(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "created_by": username,
-                "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
-                "policy.qids": {"$in": qids},
-            }
-        ).run(),
-    )
+    paused = AgentSessionDocument.find(
+        {
+            "project_id": project_id,
+            "chip_id": chip_id,
+            "created_by": username,
+            "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
+            "policy.qids": {"$in": qids},
+        }
+    ).run()
     for doc in paused:
         # Loading applies the expiry, so an expired pause does not block.
         current = load_agent_session(project_id, doc.session_id)

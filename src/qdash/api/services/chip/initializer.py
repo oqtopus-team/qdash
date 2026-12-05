@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from pymongo.errors import DuplicateKeyError
 
@@ -292,12 +292,9 @@ class ChipInitializer:
     @classmethod
     def ensure_qubit_document(cls, *, project_id: str, chip_id: str, qid: str) -> QubitDocument:
         """Return a qubit row, creating a topology-valid empty row when missing."""
-        doc = cast(
-            "QubitDocument | None",
-            QubitDocument.find_one(
-                {"project_id": project_id, "chip_id": chip_id, "qid": qid}
-            ).run(),
-        )
+        doc = QubitDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "qid": qid}
+        ).run()
         if doc is not None:
             return doc
 
@@ -326,12 +323,9 @@ class ChipInitializer:
         cls, *, project_id: str, chip_id: str, coupling_id: str
     ) -> CouplingDocument:
         """Return a coupling row, creating a topology-valid empty row when missing."""
-        doc = cast(
-            "CouplingDocument | None",
-            CouplingDocument.find_one(
-                {"project_id": project_id, "chip_id": chip_id, "qid": coupling_id}
-            ).run(),
-        )
+        doc = CouplingDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "qid": coupling_id}
+        ).run()
         if doc is not None:
             return doc
 

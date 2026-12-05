@@ -356,7 +356,7 @@ D = TypeVar("D", bound=_HashedDecision)
 class DecisionLedger(Generic[D]):
     """Append-only decisions of one scope, with a quota and idempotent recording.
 
-    ``document`` is the Bunnet document class; its collection has unique indexes on (scope,
+    ``document`` is the ODM document class; its collection has unique indexes on (scope,
     idempotency key) and (scope, quota slot), so the quota check and the record are one insert.
     """
 

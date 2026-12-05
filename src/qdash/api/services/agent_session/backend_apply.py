@@ -6,7 +6,7 @@ racing pause.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -57,12 +57,9 @@ _RESTORED_FIELDS = (
 def _commit_document(
     project_id: str, session_id: str, commit_id: str
 ) -> AgentCandidateCommitDocument:
-    commit = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one(
-            {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
-        ).run(),
-    )
+    commit = AgentCandidateCommitDocument.find_one(
+        {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
+    ).run()
     if commit is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -172,12 +169,14 @@ async def apply_candidate_to_backend(
     reservation = {"commit_id": commit_id, "backend_dispatch_token": token}
     commits = AgentCandidateCommitDocument.get_motor_collection()
 
+    restored = {field: previous.get(field) for field in _RESTORED_FIELDS}
+
     def restore() -> None:
         """Return an unconfirmed reservation to the previous apply state."""
         commits.update_one(
             {**reservation, "backend_dispatch_confirmed": False},
             {
-                "$set": {field: previous.get(field) for field in _RESTORED_FIELDS}
+                "$set": restored
                 | {"backend_dispatch_token": None, "backend_dispatch_confirmed": None},
             },
         )
