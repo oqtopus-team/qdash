@@ -55,8 +55,8 @@ command that syncs each affected workspace after the failing check output. It do
 
 While you work, `task check-fast` checks only the files changed on your branch, including
 staged, unstaged, and untracked files, in seconds. Python files get Ruff, ty, and the test
-files that match them, such as `tests/qdash/api/services/test_execution_service.py` for
-`src/qdash/api/services/execution_service.py`. Files under `ui/` get the UI typecheck, lint, format
+files that match them, such as `tests/qdash/api/services/test_execution_reconciliation.py` for
+`src/qdash/api/services/execution_reconciliation.py`. Files under `ui/` get the UI typecheck, lint, format
 check, and the Vitest tests that import them. A changed TypeScript package runs its own task.
 `task check-fast -- --dry-run` prints the checks without running them, and
 `task check-fast -- --base origin/main` compares with another branch. It does not replace

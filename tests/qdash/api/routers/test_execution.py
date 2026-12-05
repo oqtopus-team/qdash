@@ -405,7 +405,7 @@ def pin_activity_now(monkeypatch: pytest.MonkeyPatch):
 
     def pin(moment: datetime) -> None:
         monkeypatch.setattr(
-            "qdash.api.services.execution_service._activity_now",
+            "qdash.api.services.execution.activity._activity_now",
             moment.astimezone,
         )
 
@@ -820,7 +820,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -869,7 +869,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -905,9 +905,9 @@ class TestCancelExecution:
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
         with (
-            patch("qdash.api.services.execution_service.get_client", return_value=async_cm),
+            patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm),
             patch(
-                "qdash.api.services.execution_service.mark_executions_cancelling_by_flow_run_id",
+                "qdash.api.services.execution.cancellation.mark_executions_cancelling_by_flow_run_id",
                 side_effect=RuntimeError("boom"),
             ),
         ):
@@ -955,7 +955,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -984,7 +984,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
