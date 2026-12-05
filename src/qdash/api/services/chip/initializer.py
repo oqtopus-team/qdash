@@ -202,15 +202,15 @@ class ChipInitializer:
             qubit_documents = cls._generate_qubit_documents(
                 topology_qubits, username, chip_id, project_id
             )
-            for qubit_doc in qubit_documents:
-                qubit_doc.insert()
+            if qubit_documents:
+                QubitDocument.insert_many(qubit_documents)
 
             # Generate and insert individual coupling documents
             coupling_documents = cls._generate_coupling_documents(
                 bi_edges, username, chip_id, project_id
             )
-            for coupling_doc in coupling_documents:
-                coupling_doc.insert()
+            if coupling_documents:
+                CouplingDocument.insert_many(coupling_documents)
 
             logger.info(
                 "Successfully created chip %s for user %s (project=%s) with topology %s",
@@ -223,6 +223,16 @@ class ChipInitializer:
             logger.exception("Error creating chip %s", chip_id)
             raise
         return chip
+
+    @staticmethod
+    def _existing_qids(
+        document: type[QubitDocument] | type[CouplingDocument], project_id: str, chip_id: str
+    ) -> set[str]:
+        """The ``qid`` of every stored row of the chip, read without the calibration data."""
+        rows = document.get_collection().find(
+            {"project_id": project_id, "chip_id": chip_id}, {"_id": 0, "qid": 1}
+        )
+        return {row["qid"] for row in rows}
 
     @classmethod
     def ensure_topology_documents(
@@ -246,10 +256,7 @@ class ChipInitializer:
             msg = f"Size {size} does not match topology num_qubits {topology.num_qubits}"
             raise ValueError(msg)
 
-        existing_qubits = {
-            doc.qid
-            for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
-        }
+        existing_qubits = cls._existing_qids(QubitDocument, project_id, chip_id)
         missing_qubits = [
             doc
             for doc in cls._generate_qubit_documents(
@@ -260,13 +267,10 @@ class ChipInitializer:
             )
             if doc.qid not in existing_qubits
         ]
-        for doc in missing_qubits:
-            doc.insert()
+        if missing_qubits:
+            QubitDocument.insert_many(missing_qubits)
 
-        existing_couplings = {
-            doc.qid
-            for doc in CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
-        }
+        existing_couplings = cls._existing_qids(CouplingDocument, project_id, chip_id)
         missing_couplings = [
             doc
             for doc in cls._generate_coupling_documents(
@@ -277,8 +281,8 @@ class ChipInitializer:
             )
             if doc.qid not in existing_couplings
         ]
-        for doc in missing_couplings:
-            doc.insert()
+        if missing_couplings:
+            CouplingDocument.insert_many(missing_couplings)
 
         if missing_qubits or missing_couplings:
             logger.info(

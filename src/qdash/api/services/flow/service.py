@@ -100,17 +100,17 @@ class FlowService:
         """Validate, store and deploy a flow, then upsert its metadata."""
         return await self._library.save_flow(request, username, project_id)
 
-    async def list_flows(self, username: str, project_id: str) -> ListFlowsResponse:
+    def list_flows(self, username: str, project_id: str) -> ListFlowsResponse:
         """List the flows stored for a project."""
-        return await self._library.list_flows(username, project_id)
+        return self._library.list_flows(username, project_id)
 
-    async def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
+    def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
-        return await self._library.get_flow(name, username, project_id)
+        return self._library.get_flow(name, username, project_id)
 
-    async def move_flow(self, name: str, project_id: str, folder: str) -> MoveFlowResponse:
+    def move_flow(self, name: str, project_id: str, folder: str) -> MoveFlowResponse:
         """Move a Flow to another folder; only the stored metadata changes."""
-        return await self._library.move_flow(name, project_id, folder)
+        return self._library.move_flow(name, project_id, folder)
 
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
         """Delete a flow's deployment, source file and metadata."""
@@ -251,7 +251,7 @@ class FlowService:
             result, f"Flow '{name}' execution started successfully", calibration_run
         )
 
-    async def get_execution_plan(
+    def get_execution_plan(
         self, name: str, username: str, project_id: str, chip_id: str | None
     ) -> FlowExecutionPlanResponse:
         """Preview what the saved source states about its execution on one chip.
@@ -319,19 +319,19 @@ class FlowService:
                 detail=f"Coupling pairs not found on chip '{chip_id}': {', '.join(unknown)}",
             )
 
-    async def list_templates(self, backend: str | None = None) -> list[FlowTemplate]:
+    def list_templates(self, backend: str | None = None) -> list[FlowTemplate]:
         """List the available flow templates, optionally only those for one backend."""
         return self._templates.list_templates(backend)
 
-    async def get_template(self, template_id: str) -> FlowTemplateWithCode:
+    def get_template(self, template_id: str) -> FlowTemplateWithCode:
         """Return one flow template together with its source."""
         return self._templates.get_template(template_id)
 
-    async def list_helper_files(self) -> list[str]:
+    def list_helper_files(self) -> list[str]:
         """List the helper modules importable from a user flow."""
         return self._templates.list_helper_files()
 
-    async def get_helper_file(self, filename: str) -> str:
+    def get_helper_file(self, filename: str) -> str:
         """Return the source of one helper module."""
         return self._templates.get_helper_file(filename)
 

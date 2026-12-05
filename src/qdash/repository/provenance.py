@@ -1025,14 +1025,19 @@ class MongoProvenanceRelationRepository:
             Counts by relation type
 
         """
-        counts: dict[str, int] = {}
-        for rel_type in ProvenanceRelationType:
-            count = ProvenanceRelationDocument.find(
-                {"project_id": project_id, "relation_type": rel_type.value}
-            ).count()
-            if count > 0:
-                counts[rel_type.value] = count
-        return counts
+        rows = ProvenanceRelationDocument.get_collection().aggregate(
+            [
+                {"$match": {"project_id": project_id}},
+                {"$group": {"_id": "$relation_type", "count": {"$sum": 1}}},
+            ]
+        )
+        stored = {row["_id"]: row["count"] for row in rows}
+        # Known types only, in declaration order, as when each type was counted separately.
+        return {
+            rel_type.value: stored[rel_type.value]
+            for rel_type in ProvenanceRelationType
+            if stored.get(rel_type.value, 0) > 0
+        }
 
 
 class MongoActivityRepository:
