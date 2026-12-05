@@ -173,10 +173,7 @@ def _latest_cooldown_for_chip(*, project_id: str, chip_id: str) -> Any | None:
     from qdash.dbmodel.chip import ChipDocument
     from qdash.dbmodel.cooldown import CooldownDocument
 
-    chip = ChipDocument.find_one(
-        ChipDocument.project_id == project_id,
-        ChipDocument.chip_id == chip_id,
-    ).run()
+    chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
     current_cooldown_id = getattr(chip, "current_cooldown_id", None)
     if current_cooldown_id:
         current = CooldownDocument.find_one(
@@ -299,11 +296,13 @@ def migrate_legacy_target_notes_to_comments(dry_run: bool = True) -> dict[str, A
         scope_fields: dict[str, Any],
     ) -> Any:
         target_note = TargetNoteDocument.find_one(
-            TargetNoteDocument.project_id == project_id,
-            TargetNoteDocument.chip_id == chip_id,
-            TargetNoteDocument.target_type == target_type,
-            TargetNoteDocument.target_id == target_id,
-            TargetNoteDocument.scope_key == scope_fields["scope_key"],
+            {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "scope_key": scope_fields["scope_key"],
+            }
         ).run()
         if target_note is not None:
             return target_note
@@ -394,8 +393,7 @@ def migrate_legacy_target_notes_to_comments(dry_run: bool = True) -> dict[str, A
             stats["targets"].append(target_info)
 
     for global_note in TargetNoteDocument.find(
-        TargetNoteDocument.scope_key == "global",
-        TargetNoteDocument.scope_source == "legacy_global",
+        {"scope_key": "global", "scope_source": "legacy_global"}
     ).run():
         scope_fields = scope_fields_for_legacy_target(
             project_id=global_note.project_id,
@@ -642,11 +640,13 @@ def migrate_metric_notes_to_latest_cooldown_target_notes(
         target_info["cooldown_id"] = cooldown.cooldown_id
         scope_key = f"cooldown:{cooldown.cooldown_id}"
         existing_target_note = TargetNoteDocument.find_one(
-            TargetNoteDocument.project_id == project_id,
-            TargetNoteDocument.chip_id == chip_id,
-            TargetNoteDocument.target_type == target_type,
-            TargetNoteDocument.target_id == target_id,
-            TargetNoteDocument.scope_key == scope_key,
+            {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "scope_key": scope_key,
+            }
         ).run()
         existing_note = (
             existing_target_note.note if existing_target_note is not None else NoteModel()

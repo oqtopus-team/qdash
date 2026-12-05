@@ -149,9 +149,7 @@ class EvaluationService:
         run = lifecycle.find_run(run_id)
         if run is None:
             return
-        pending = EvaluationDocument.find(
-            EvaluationDocument.run_id == run_id, EvaluationDocument.status == "pending"
-        ).to_list()
+        pending = EvaluationDocument.find({"run_id": run_id, "status": "pending"}).to_list()
         semaphore = asyncio.Semaphore(self._concurrency)
         model: dict[str, str] | None = None
         thinking: str | None = None
@@ -371,7 +369,7 @@ class EvaluationService:
             refreshed = lifecycle.find_run(run.run_id)
             if refreshed is not None:
                 run = refreshed
-        evaluations = EvaluationDocument.find(EvaluationDocument.run_id == run.run_id).to_list()
+        evaluations = EvaluationDocument.find({"run_id": run.run_id}).to_list()
         return run_summary(run, evaluations)
 
     def list_runs(
@@ -442,7 +440,7 @@ class EvaluationService:
         run = self._require_run(project_id, run_id)
         if self._reconcile_run(run):
             run = self._require_run(project_id, run_id)
-        evaluations = EvaluationDocument.find(EvaluationDocument.run_id == run_id).to_list()
+        evaluations = EvaluationDocument.find({"run_id": run_id}).to_list()
         evaluations.sort(key=lambda doc: natural_key(doc.qid))
         figures = self._figures_of(project_id, [doc.task_id for doc in evaluations])
         return EvaluationRunDetailResponse(
@@ -465,9 +463,7 @@ class EvaluationService:
     def list_for_task(self, *, project_id: str, task_id: str) -> list[EvaluationItem]:
         """Every evaluation of one task result, newest first."""
         docs = (
-            EvaluationDocument.find(
-                EvaluationDocument.project_id == project_id, EvaluationDocument.task_id == task_id
-            )
+            EvaluationDocument.find({"project_id": project_id, "task_id": task_id})
             .sort([("requested_at", SortDirection.DESCENDING)])
             .to_list()
         )
@@ -486,8 +482,7 @@ class EvaluationService:
     ) -> EvaluationItem:
         """Record a person's judgement; `agree=None` with no note clears it."""
         doc = EvaluationDocument.find_one(
-            EvaluationDocument.project_id == project_id,
-            EvaluationDocument.evaluation_id == evaluation_id,
+            {"project_id": project_id, "evaluation_id": evaluation_id}
         ).run()
         if doc is None:
             raise HTTPException(
@@ -515,7 +510,7 @@ class EvaluationService:
         if run.status != "running":
             return self.summarize(run)
         completed_at = now()
-        for doc in EvaluationDocument.find(EvaluationDocument.run_id == run_id).to_list():
+        for doc in EvaluationDocument.find({"run_id": run_id}).to_list():
             if doc.status in {"pending", "running"}:
                 doc.status = "cancelled"
                 doc.error = "cancelled by user"
@@ -537,7 +532,7 @@ class EvaluationService:
         if active is not None and not active.done():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="run is still active")
         retried = 0
-        for doc in EvaluationDocument.find(EvaluationDocument.run_id == run_id).to_list():
+        for doc in EvaluationDocument.find({"run_id": run_id}).to_list():
             if doc.status not in {"failed", "interrupted", "cancelled"}:
                 continue
             doc.status = "pending"
@@ -563,8 +558,7 @@ class EvaluationService:
     ) -> tuple[bytes, str]:
         """Return a snapshotted figure only when the evaluation references its hash."""
         doc = EvaluationDocument.find_one(
-            EvaluationDocument.project_id == project_id,
-            EvaluationDocument.evaluation_id == evaluation_id,
+            {"project_id": project_id, "evaluation_id": evaluation_id}
         ).run()
         if doc is None or doc.input is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="figure not found")
@@ -583,9 +577,7 @@ class EvaluationService:
         return lifecycle.reconcile_run(run, owned=run.run_id in self._background)
 
     def _require_run(self, project_id: str, run_id: str) -> EvaluationRunDocument:
-        run = EvaluationRunDocument.find_one(
-            EvaluationRunDocument.project_id == project_id, EvaluationRunDocument.run_id == run_id
-        ).run()
+        run = EvaluationRunDocument.find_one({"project_id": project_id, "run_id": run_id}).run()
         if not isinstance(run, EvaluationRunDocument):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f"evaluation run {run_id} not found"

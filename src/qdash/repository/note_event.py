@@ -55,10 +55,7 @@ class MongoNoteEventRepository:
         skip: int = 0,
     ) -> list[NoteEventDocument]:
         return list(
-            NoteEventDocument.find(
-                NoteEventDocument.project_id == project_id,
-                NoteEventDocument.chip_id == chip_id,
-            )
+            NoteEventDocument.find({"project_id": project_id, "chip_id": chip_id})
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)
             .limit(limit)
@@ -76,9 +73,7 @@ class MongoNoteEventRepository:
     ) -> list[NoteEventDocument]:
         return list(
             NoteEventDocument.find(
-                NoteEventDocument.project_id == project_id,
-                NoteEventDocument.scope == scope,
-                NoteEventDocument.target_id == target_id,
+                {"project_id": project_id, "scope": scope, "target_id": target_id}
             )
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)

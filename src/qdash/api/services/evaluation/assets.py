@@ -40,8 +40,7 @@ def store_assets(project_id: str, record: EvaluationRecord) -> None:
             logger.warning("discarding evaluation figure with a mismatched SHA-256")
             continue
         existing = EvaluationAssetDocument.find_one(
-            EvaluationAssetDocument.project_id == project_id,
-            EvaluationAssetDocument.sha256 == sha256,
+            {"project_id": project_id, "sha256": sha256}
         ).run()
         if existing is None:
             # Another worker may persist the same content-addressed image first.
@@ -57,8 +56,5 @@ def store_assets(project_id: str, record: EvaluationRecord) -> None:
 
 def load_asset(project_id: str, sha256: str) -> EvaluationAssetDocument | None:
     """The stored figure of the project with this SHA-256, if any."""
-    asset = EvaluationAssetDocument.find_one(
-        EvaluationAssetDocument.project_id == project_id,
-        EvaluationAssetDocument.sha256 == sha256,
-    ).run()
+    asset = EvaluationAssetDocument.find_one({"project_id": project_id, "sha256": sha256}).run()
     return asset if isinstance(asset, EvaluationAssetDocument) else None

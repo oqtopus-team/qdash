@@ -59,9 +59,7 @@ def find_chat_turn(
 ) -> AgentChatTurnDocument | None:
     """The admission record of one chat turn, if its first request stored one."""
     turn = AgentChatTurnDocument.find_one(
-        AgentChatTurnDocument.username == username,
-        AgentChatTurnDocument.session_id == session_id,
-        AgentChatTurnDocument.request_id == request_id,
+        {"username": username, "session_id": session_id, "request_id": request_id}
     ).run()
     return turn if isinstance(turn, AgentChatTurnDocument) else None
 
@@ -109,9 +107,7 @@ def record_chat_evaluation(
         return None
     if call_key is not None:
         run_id, evaluation_id = call_key.ids(project_id, username)
-        stored = EvaluationDocument.find_one(
-            EvaluationDocument.evaluation_id == evaluation_id
-        ).run()
+        stored = EvaluationDocument.find_one({"evaluation_id": evaluation_id}).run()
         if stored is not None:
             return same_chat_call(stored, project_id, run_id)
     else:
@@ -174,15 +170,13 @@ def record_chat_evaluation(
     try:
         run.insert()
     except DuplicateKeyError:
-        existing_run = EvaluationRunDocument.find_one(EvaluationRunDocument.run_id == run_id).run()
+        existing_run = EvaluationRunDocument.find_one({"run_id": run_id}).run()
         if existing_run is None or existing_run.project_id != project_id:
             raise
     try:
         evaluation.insert()
     except DuplicateKeyError:
-        stored = EvaluationDocument.find_one(
-            EvaluationDocument.evaluation_id == evaluation_id
-        ).run()
+        stored = EvaluationDocument.find_one({"evaluation_id": evaluation_id}).run()
         if stored is None:
             raise
         return same_chat_call(stored, project_id, run_id)

@@ -380,10 +380,7 @@ class ChipService:
     def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
         doc = cast(
             "ChipDocument | None",
-            ChipDocument.find_one(
-                ChipDocument.project_id == project_id,
-                ChipDocument.chip_id == chip_id,
-            ).run(),
+            ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run(),
         )
         if doc is None:
             raise HTTPException(status_code=404, detail="Chip not found")
@@ -394,9 +391,7 @@ class ChipService:
         return cast(
             "ChipNoteDocument | None",
             ChipNoteDocument.find_one(
-                ChipNoteDocument.project_id == project_id,
-                ChipNoteDocument.chip_id == chip_id,
-                ChipNoteDocument.scope_key == scope_key,
+                {"project_id": project_id, "chip_id": chip_id, "scope_key": scope_key}
             ).run(),
         )
 
