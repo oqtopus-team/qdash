@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalCommandPalette } from "@/components/layout/GlobalCommandPalette";
+import { subscribeOpenKeyboardShortcutsHelp } from "@/components/layout/keyboardShortcuts";
 import { AVAILABLE_THEMES } from "@/constants/themes";
 
 const push = vi.fn();
@@ -131,6 +132,21 @@ describe("GlobalCommandPalette", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Page link copied"));
     expect(writeText).toHaveBeenCalledWith(window.location.href);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes and opens the shortcuts help dialog with focus returning to its opener", async () => {
+    const onOpenHelp = vi.fn();
+    const unsubscribe = subscribeOpenKeyboardShortcutsHelp(onOpenHelp);
+    try {
+      render(<GlobalCommandPalette />);
+      const opener = screen.getByRole("button", { name: "Open navigation search" });
+      fireEvent.click(opener);
+      fireEvent.click(screen.getByRole("option", { name: /Keyboard shortcuts/ }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(onOpenHelp).toHaveBeenCalledWith(opener));
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("keeps the palette open and reports a clipboard failure", async () => {
