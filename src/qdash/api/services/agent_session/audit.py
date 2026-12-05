@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.schemas.agent_session import (
@@ -46,6 +45,7 @@ from qdash.api.services.audit_timeline import (
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import model_label
 from qdash.dbmodel.agent_session import AgentDecisionDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -228,13 +228,10 @@ class AgentSessionAuditService:
     def list_decisions(self, *, project_id: str, session_id: str) -> ListAgentDecisionsResponse:
         """A session's decisions, oldest first."""
         load_agent_session(project_id, session_id)
-        docs = cast(
-            "list[AgentDecisionDocument]",
-            AgentDecisionDocument.find(
-                {"project_id": project_id, "session_id": session_id},
-                sort=[("recorded_at", SortDirection.ASCENDING)],
-            ).run(),
-        )
+        docs = AgentDecisionDocument.find(
+            {"project_id": project_id, "session_id": session_id},
+            sort=[("recorded_at", SortDirection.ASCENDING)],
+        ).run()
         return ListAgentDecisionsResponse(
             items=[self._decision_response(doc) for doc in docs], total=len(docs)
         )

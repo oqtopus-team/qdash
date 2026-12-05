@@ -57,7 +57,7 @@ class _FakeDocument:
     def find(self, *_args: Any, **_kwargs: Any) -> SimpleNamespace:
         return SimpleNamespace(run=lambda: list(self.records))
 
-    def get_motor_collection(self) -> _FakeCollection:
+    def get_collection(self) -> _FakeCollection:
         return self.collection
 
 

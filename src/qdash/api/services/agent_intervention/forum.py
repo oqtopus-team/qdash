@@ -39,10 +39,9 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from bunnet import SortDirection
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -68,6 +67,7 @@ from qdash.datamodel.agent_session import (
 from qdash.dbmodel.agent_session import AgentInterventionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument, ForumPostDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
@@ -214,7 +214,7 @@ class AgentInterventionForumService:
         if doc is None or doc.forum_thread is None:
             return
         state = doc.forum_thread
-        if state.post_id:
+        if state.post_id is not None and state.post_id != "":
             # A crash after the link was stored but before the attempt was finished.
             self._finish(
                 intervention_id,
@@ -299,12 +299,9 @@ class AgentInterventionForumService:
     @staticmethod
     def _existing_thread(doc: AgentInterventionDocument) -> ForumPostDocument | None:
         """The thread an earlier attempt inserted, archived or not."""
-        return cast(
-            "ForumPostDocument | None",
-            ForumPostDocument.find_one(
-                {"project_id": doc.project_id, "agent_intervention_id": doc.intervention_id}
-            ).run(),
-        )
+        return ForumPostDocument.find_one(
+            {"project_id": doc.project_id, "agent_intervention_id": doc.intervention_id}
+        ).run()
 
     def _insert_thread(self, doc: AgentInterventionDocument) -> ForumPostDocument:
         chip_id, target_type, target_id = normalize_forum_target(
@@ -346,14 +343,11 @@ class AgentInterventionForumService:
     def sweep(self, *, limit: int = 20) -> int:
         """Attempt every due thread; used by the API's background sweeper."""
         timestamp = now()
-        docs = cast(
-            "list[AgentInterventionDocument]",
-            AgentInterventionDocument.find(
-                self._due_filter(timestamp),
-                sort=[("forum_thread.next_attempt_at", SortDirection.ASCENDING)],
-                limit=limit,
-            ).run(),
-        )
+        docs = AgentInterventionDocument.find(
+            self._due_filter(timestamp),
+            sort=[("forum_thread.next_attempt_at", SortDirection.ASCENDING)],
+            limit=limit,
+        ).run()
         for doc in docs:
             self.ensure_thread(doc.intervention_id)
         return len(docs)

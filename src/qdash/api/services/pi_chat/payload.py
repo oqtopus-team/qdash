@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from qdash.api.services.agent_chat import RuntimeTarget
 from qdash.api.services.pi_chat.config import thinking_level
@@ -33,7 +33,7 @@ def user_instructions(username: str) -> str | None:
     """The user's own Agent instructions, when they set any (chat only)."""
     from qdash.dbmodel.user import UserDocument
 
-    user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+    user = UserDocument.find_one({"username": username}).run()
     return ((user.agent_instructions or "").strip() or None) if user is not None else None
 
 

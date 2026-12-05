@@ -8,7 +8,6 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "bunnet>=1.3.0",
     "httpx>=0.27.0",
     "numpy>=1.26.0",
     "pendulum>=3.1.0",
@@ -74,6 +73,7 @@ lint.select = [
     "ERA", # eradicate (commented-out code)
     "G",   # flake8-logging-format
     "ANN", # flake8-annotations
+    "TID251", # banned-api (ODM import boundary)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
@@ -102,6 +102,9 @@ extend-immutable-calls = [
     "fastapi.Form",
     "fastapi.Security",
 ]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"bunnet".msg = "Import ODM primitives from qdash.dbmodel.odm instead of bunnet directly."
 
 [tool.ruff.lint.per-file-ignores]
 "src/qdash/workflow/service/calib_service.py" = ["E402"]  # Circular import avoidance

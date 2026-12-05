@@ -10,7 +10,6 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.schemas.metrics import (
@@ -29,6 +28,7 @@ from qdash.common.units.metrics import (
     resolve_metric_storage_unit,
 )
 from qdash.common.utils.datetime import local_now, now, to_datetime
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from io import BytesIO

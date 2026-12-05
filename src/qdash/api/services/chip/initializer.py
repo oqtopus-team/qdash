@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from pymongo.errors import DuplicateKeyError
 
@@ -237,10 +237,7 @@ class ChipInitializer:
 
         Existing rows are left untouched so calibration data and notes are preserved.
         """
-        chip = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found")
 
@@ -251,10 +248,7 @@ class ChipInitializer:
 
         existing_qubits = {
             doc.qid
-            for doc in QubitDocument.find(
-                QubitDocument.project_id == project_id,
-                QubitDocument.chip_id == chip_id,
-            ).run()
+            for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
         }
         missing_qubits = [
             doc
@@ -271,10 +265,7 @@ class ChipInitializer:
 
         existing_couplings = {
             doc.qid
-            for doc in CouplingDocument.find(
-                CouplingDocument.project_id == project_id,
-                CouplingDocument.chip_id == chip_id,
-            ).run()
+            for doc in CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
         }
         missing_couplings = [
             doc
@@ -301,21 +292,13 @@ class ChipInitializer:
     @classmethod
     def ensure_qubit_document(cls, *, project_id: str, chip_id: str, qid: str) -> QubitDocument:
         """Return a qubit row, creating a topology-valid empty row when missing."""
-        doc = cast(
-            "QubitDocument | None",
-            QubitDocument.find_one(
-                QubitDocument.project_id == project_id,
-                QubitDocument.chip_id == chip_id,
-                QubitDocument.qid == qid,
-            ).run(),
-        )
+        doc = QubitDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "qid": qid}
+        ).run()
         if doc is not None:
             return doc
 
-        chip = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found")
         _, topology = cls._load_topology(chip.topology_id, chip.size)
@@ -340,21 +323,13 @@ class ChipInitializer:
         cls, *, project_id: str, chip_id: str, coupling_id: str
     ) -> CouplingDocument:
         """Return a coupling row, creating a topology-valid empty row when missing."""
-        doc = cast(
-            "CouplingDocument | None",
-            CouplingDocument.find_one(
-                CouplingDocument.project_id == project_id,
-                CouplingDocument.chip_id == chip_id,
-                CouplingDocument.qid == coupling_id,
-            ).run(),
-        )
+        doc = CouplingDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "qid": coupling_id}
+        ).run()
         if doc is not None:
             return doc
 
-        chip = ChipDocument.find_one(
-            ChipDocument.project_id == project_id,
-            ChipDocument.chip_id == chip_id,
-        ).run()
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found")
         _, topology = cls._load_topology(chip.topology_id, chip.size)

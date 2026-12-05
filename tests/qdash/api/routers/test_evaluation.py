@@ -682,11 +682,11 @@ def test_stale_run_is_marked_interrupted_and_can_retry(test_client, service):
         "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
     ).json()
     run_id = created["run"]["run_id"]
-    doc = EvaluationDocument.find_one(EvaluationDocument.run_id == run_id).run()
+    doc = EvaluationDocument.find_one({"run_id": run_id}).run()
     assert doc is not None
     doc.requested_at = datetime.now(UTC) - timedelta(days=30)
     doc.save()
-    run = EvaluationRunDocument.find_one(EvaluationRunDocument.run_id == run_id).run()
+    run = EvaluationRunDocument.find_one({"run_id": run_id}).run()
     assert run is not None
     run.heartbeat_at = datetime.now(UTC) - timedelta(days=30)
     run.save()
@@ -707,7 +707,7 @@ def test_evaluation_figure_is_served_from_the_snapshot(test_client, service):
         "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
     ).json()
     run_id = created["run"]["run_id"]
-    doc = EvaluationDocument.find_one(EvaluationDocument.run_id == run_id).run()
+    doc = EvaluationDocument.find_one({"run_id": run_id}).run()
     assert doc is not None
     record = {
         **RECORD,

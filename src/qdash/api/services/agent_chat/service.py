@@ -34,9 +34,7 @@ class AgentChatSessionService:
 
     def list_sessions(self, *, username: str) -> ListAgentChatSessionsResponse:
         docs = (
-            AgentChatSessionDocument.find(
-                AgentChatSessionDocument.username == username, store.VISIBLE
-            )
+            AgentChatSessionDocument.find({"username": username}, store.VISIBLE)
             .sort("-updated_at")
             .to_list()
         )

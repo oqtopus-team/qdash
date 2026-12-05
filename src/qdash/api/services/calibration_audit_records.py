@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.audit_timeline import scalar, scalar_parameters, utc
@@ -25,6 +24,7 @@ from qdash.dbmodel.calibration_session import (
     CalibrationSessionDocument,
 )
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
@@ -110,12 +110,9 @@ class AuditTaskProjection(TypedDict):
 
 def load_session(project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
     """The calibration session of the project, or 404."""
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one(
-            {"project_id": project_id, "calibration_session_id": calibration_session_id}
-        ).run(),
-    )
+    doc = CalibrationSessionDocument.find_one(
+        {"project_id": project_id, "calibration_session_id": calibration_session_id}
+    ).run()
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -204,36 +201,27 @@ class CalibrationAuditRecords:
         scope = {"project_id": project_id, "calibration_session_id": session.calibration_session_id}
         self.session = session
         # An agent action's run is audited through its agent session.
-        self.runs = cast(
-            "list[CalibrationPipelineRunDocument]",
-            CalibrationPipelineRunDocument.find(
-                {**scope, "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}},
-                sort=[
-                    ("requested_at", SortDirection.ASCENDING),
-                    ("run_id", SortDirection.ASCENDING),
-                ],
-            ).run(),
-        )
-        self.decisions = cast(
-            "list[CalibrationDecisionDocument]",
-            CalibrationDecisionDocument.find(
-                scope,
-                sort=[
-                    ("recorded_at", SortDirection.ASCENDING),
-                    ("quota_slot", SortDirection.ASCENDING),
-                ],
-            ).run(),
-        )
-        self.agents = cast(
-            "list[AgentSessionDocument]",
-            AgentSessionDocument.find(
-                scope,
-                sort=[
-                    ("created_at", SortDirection.ASCENDING),
-                    ("session_id", SortDirection.ASCENDING),
-                ],
-            ).run(),
-        )
+        self.runs = CalibrationPipelineRunDocument.find(
+            {**scope, "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}},
+            sort=[
+                ("requested_at", SortDirection.ASCENDING),
+                ("run_id", SortDirection.ASCENDING),
+            ],
+        ).run()
+        self.decisions = CalibrationDecisionDocument.find(
+            scope,
+            sort=[
+                ("recorded_at", SortDirection.ASCENDING),
+                ("quota_slot", SortDirection.ASCENDING),
+            ],
+        ).run()
+        self.agents = AgentSessionDocument.find(
+            scope,
+            sort=[
+                ("created_at", SortDirection.ASCENDING),
+                ("session_id", SortDirection.ASCENDING),
+            ],
+        ).run()
         # Step executions of each run: those the worker stamped with the run, or, for a run
         # recorded before the stamp existed, those of its flow run.
         by_id = {run.run_id: run for run in self.runs}
@@ -256,7 +244,7 @@ class CalibrationAuditRecords:
                 )
             executions = cast(
                 "Iterable[AuditExecutionProjection]",
-                ExecutionHistoryDocument.get_motor_collection().find(
+                ExecutionHistoryDocument.get_collection().find(
                     {"project_id": project_id, "chip_id": chip_id, "$or": run_clauses},
                     {
                         "_id": 0,
@@ -297,7 +285,7 @@ class CalibrationAuditRecords:
         if clauses:
             tasks = cast(
                 "Iterable[AuditTaskProjection]",
-                TaskResultHistoryDocument.get_motor_collection().find(
+                TaskResultHistoryDocument.get_collection().find(
                     {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
                     TASK_FIELDS,
                     sort=[("start_at", 1), ("task_id", 1)],

@@ -1,6 +1,6 @@
 """Tests for worker-side agent candidate backend application."""
 
-from typing import Any, cast
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -320,14 +320,11 @@ def _run_granted() -> agent_candidate_apply_flow.AgentCandidateApplyResult:
 def _lock_count() -> int:
     from qdash.dbmodel.agent_session import AgentBackendApplyLockDocument
 
-    return cast("int", AgentBackendApplyLockDocument.find({}).count())
+    return AgentBackendApplyLockDocument.find({}).count()
 
 
 def _saved_granted() -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": "commit-granted"}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": "commit-granted"}).run()
     assert saved is not None
     return saved
 
@@ -526,10 +523,7 @@ def _hold_lease(commit_id: str, token: str) -> None:
 
 
 def _saved(commit_id: str) -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run()
     assert saved is not None
     return saved
 
@@ -646,7 +640,7 @@ def test_a_terminal_hook_without_a_token_matches_the_recorded_operation(init_db)
     """A run of an older deployment, sent no token, is matched by its flow run ID."""
     _insert_commit("commit-legacy", "applying")
     _hold_lease("commit-legacy", "token-1")
-    AgentCandidateCommitDocument.get_motor_collection().update_one(
+    AgentCandidateCommitDocument.get_collection().update_one(
         {"commit_id": "commit-legacy"}, {"$set": {"backend_operation_id": "another-flow-run"}}
     )
 
@@ -654,7 +648,7 @@ def test_a_terminal_hook_without_a_token_matches_the_recorded_operation(init_db)
     assert _saved("commit-legacy").backend_status == "applying"
     assert _lock_count() == 1
 
-    AgentCandidateCommitDocument.get_motor_collection().update_one(
+    AgentCandidateCommitDocument.get_collection().update_one(
         {"commit_id": "commit-legacy"}, {"$set": {"backend_operation_id": "flow-run-1"}}
     )
     agent_candidate_apply_flow._on_apply_crashed(None, _flow_run("commit-legacy"), None)
@@ -690,7 +684,7 @@ def test_an_apply_settled_by_reconciliation_mid_write_undoes_its_write(
     def verify_after_reconciliation(*args: Any) -> Any:
         # The flow run is followed by the ID it recorded when it started applying.
         assert _saved_granted().backend_operation_id == flow_run_id
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
+        AgentCandidateCommitDocument.get_collection().update_one(
             {"commit_id": "commit-granted", "backend_status": "applying"},
             {"$set": {"backend_status": "failed", "backend_error": "crashed"}},
         )
@@ -721,7 +715,7 @@ def test_a_superseded_run_never_rolls_back_the_retry_that_applied(
 
     def verify_after_retry_applied(*args: Any) -> Any:
         # Reconciliation failed this attempt; a retry wrote the same value and settled it.
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
+        AgentCandidateCommitDocument.get_collection().update_one(
             {"commit_id": "commit-granted"},
             {"$set": {"backend_dispatch_token": retry, "backend_status": "applied"}},
         )
@@ -744,7 +738,7 @@ def test_a_duplicate_run_of_the_same_attempt_never_fails_the_run_applying_it(ini
     """Run B shares Run A's token, but Run A recorded itself; B's hook leaves A's apply alone."""
     _insert_commit("commit-dup", "applying")
     _hold_lease("commit-dup", "token-1")
-    AgentCandidateCommitDocument.get_motor_collection().update_one(
+    AgentCandidateCommitDocument.get_collection().update_one(
         {"commit_id": "commit-dup"}, {"$set": {"backend_operation_id": "run-a"}}
     )
     run_b = _flow_run("commit-dup", dispatch_token="token-1")

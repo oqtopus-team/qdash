@@ -179,7 +179,7 @@ def test_a_question_reopened_by_a_response_the_stop_beat_is_closed_on_the_next_r
     intervention_id = _pause(interventions, session_id)
     _stop(sessions, session_id)
     # A response that was being recorded lost the session to the stop and rolled back.
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": intervention_id}, {"$set": {"status": "open"}}
     )
     [item] = interventions.list_interventions(project_id=PROJECT, session_id=session_id).items
@@ -211,7 +211,7 @@ def test_an_expired_session_is_reported_as_ended_not_stopped(
     sessions: AgentSessionService,
 ) -> None:
     session_id = _session(sessions)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(minutes=1)}}
     )
     result = _stop(sessions, session_id)

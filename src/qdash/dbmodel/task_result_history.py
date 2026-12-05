@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -19,6 +18,7 @@ from qdash.datamodel.task import (
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class TaskResultHistoryDocument(Document):
@@ -282,10 +282,9 @@ class TaskResultHistoryDocument(Document):
     def upsert_document(
         cls, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> "TaskResultHistoryDocument":
-        doc = cast(
-            "TaskResultHistoryDocument | None",
-            cls.find_one({"project_id": execution_model.project_id, "task_id": task.task_id}).run(),
-        )
+        doc = cls.find_one(
+            {"project_id": execution_model.project_id, "task_id": task.task_id}
+        ).run()
         if doc is None:
             doc = cls.from_datamodel(task=task, execution_model=execution_model)
             doc.save()

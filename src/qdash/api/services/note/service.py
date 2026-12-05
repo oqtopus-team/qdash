@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from starlette.exceptions import HTTPException
 
@@ -39,11 +39,8 @@ if TYPE_CHECKING:
 
 
 def _find_task_result(*, project_id: str, task_id: str) -> TaskResultHistoryDocument:
-    query = TaskResultHistoryDocument.find_one(
-        TaskResultHistoryDocument.project_id == project_id,
-        TaskResultHistoryDocument.task_id == task_id,
-    )
-    doc = cast("TaskResultHistoryDocument | None", query.run())
+    query = TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id})
+    doc = query.run()
     if doc is None:
         raise HTTPException(status_code=404, detail="Task result not found")
     return doc

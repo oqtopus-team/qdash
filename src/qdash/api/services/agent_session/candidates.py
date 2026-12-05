@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.schemas.agent_session import (
@@ -33,6 +32,7 @@ from qdash.dbmodel.agent_session import (
     AgentCandidateCommitDocument,
     AgentCandidateSetCommitDocument,
 )
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:

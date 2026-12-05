@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
@@ -58,18 +58,15 @@ TEARDOWN_LEASE = timedelta(minutes=5)
 
 def sessions_collection() -> Collection[dict[str, Any]]:
     """The raw session collection, for conditional writes that must not race a delete."""
-    return AgentChatSessionDocument.get_motor_collection()
+    return AgentChatSessionDocument.get_collection()
 
 
-def find_one(*criteria: Mapping[str, Any] | bool) -> AgentChatSessionDocument | None:
-    return cast(
-        "AgentChatSessionDocument | None", AgentChatSessionDocument.find_one(*criteria).run()
-    )
+def find_one(*criteria: Mapping[str, Any]) -> AgentChatSessionDocument | None:
+    return AgentChatSessionDocument.find_one(*criteria).run()
 
 
 def find_limited(query: Mapping[str, Any]) -> list[AgentChatSessionDocument]:
-    docs = AgentChatSessionDocument.find(query).limit(RECLAIM_LIMIT).to_list()
-    return cast("list[AgentChatSessionDocument]", docs)
+    return AgentChatSessionDocument.find(query).limit(RECLAIM_LIMIT).to_list()
 
 
 def reload(doc_id: ObjectId | None) -> AgentChatSessionDocument:
@@ -84,8 +81,7 @@ def find_session(
 ) -> AgentChatSessionDocument | None:
     """A session that is not deleted; a pending branch only with ``pending``."""
     return find_one(
-        AgentChatSessionDocument.username == username,
-        AgentChatSessionDocument.session_id == session_id,
+        {"username": username, "session_id": session_id},
         LIVE if pending else VISIBLE,
     )
 

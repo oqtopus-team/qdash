@@ -29,12 +29,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentModelIdentity
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -356,7 +356,7 @@ D = TypeVar("D", bound=_HashedDecision)
 class DecisionLedger(Generic[D]):
     """Append-only decisions of one scope, with a quota and idempotent recording.
 
-    ``document`` is the Bunnet document class; its collection has unique indexes on (scope,
+    ``document`` is the ODM document class; its collection has unique indexes on (scope,
     idempotency key) and (scope, quota slot), so the quota check and the record are one insert.
     """
 

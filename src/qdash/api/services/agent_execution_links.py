@@ -194,7 +194,7 @@ def _find_executions(
     found = list(
         cast(
             "Iterable[ExecutionLinkProjection]",
-            ExecutionHistoryDocument.get_motor_collection().find(
+            ExecutionHistoryDocument.get_collection().find(
                 {
                     "project_id": project_id,
                     "chip_id": chip_id,
@@ -347,7 +347,7 @@ def resolve_chip_links(project_id: str, chip_id: str) -> ChipLinks:
     links = ChipLinks()
     sessions = cast(
         "Iterable[AgentSessionInfoProjection]",
-        AgentSessionDocument.get_motor_collection().find(
+        AgentSessionDocument.get_collection().find(
             {"project_id": project_id, "chip_id": chip_id}, {"_id": 0, **_SESSION_FIELDS}
         ),
     )
@@ -361,7 +361,7 @@ def resolve_chip_links(project_id: str, chip_id: str) -> ChipLinks:
     actions = list(
         cast(
             "Iterable[AgentActionLinkProjection]",
-            AgentActionDocument.get_motor_collection().find(
+            AgentActionDocument.get_collection().find(
                 {
                     **_measurement_query(project_id),
                     "session_id": {"$in": sorted(links.session_created)},
@@ -383,7 +383,7 @@ def keys_on_other_chips(project_id: str, chip_id: str, keys: Iterable[str]) -> s
     if not wanted:
         return set()
     found: set[str] = set()
-    for doc in ExecutionHistoryDocument.get_motor_collection().find(
+    for doc in ExecutionHistoryDocument.get_collection().find(
         {
             "project_id": project_id,
             "chip_id": {"$ne": chip_id},
@@ -411,7 +411,7 @@ def link_for_execution(
     candidates = list(
         cast(
             "Iterable[AgentActionLinkProjection]",
-            AgentActionDocument.get_motor_collection().find(
+            AgentActionDocument.get_collection().find(
                 {
                     **_measurement_query(project_id),
                     "$or": [
@@ -427,7 +427,7 @@ def link_for_execution(
         session_ids = sorted({str(a["session_id"]) for a in candidates})
         found_sessions = cast(
             "Iterable[AgentSessionInfoProjection]",
-            AgentSessionDocument.get_motor_collection().find(
+            AgentSessionDocument.get_collection().find(
                 {
                     "project_id": project_id,
                     "chip_id": execution.chip_id,
@@ -458,7 +458,7 @@ def link_for_execution(
     session_id = tagged[len(AGENT_SESSION_TAG_PREFIX) :]
     if not session_id:
         return None
-    session = AgentSessionDocument.get_motor_collection().find_one(
+    session = AgentSessionDocument.get_collection().find_one(
         {"project_id": project_id, "session_id": session_id},
         {"_id": 0, "status": 1, "expires_at": 1},
     )

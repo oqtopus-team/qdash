@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import httpx
 from pydantic import ValidationError
@@ -45,12 +45,9 @@ logger = logging.getLogger(__name__)
 
 
 def _find_session(username: str, session_id: str) -> AgentChatSessionDocument | None:
-    """Find one persisted session from synchronous Bunnet code."""
-    query = AgentChatSessionDocument.find_one(
-        AgentChatSessionDocument.username == username,
-        AgentChatSessionDocument.session_id == session_id,
-    )
-    return cast("AgentChatSessionDocument | None", query.run())
+    """Find one persisted session from synchronous ODM code."""
+    query = AgentChatSessionDocument.find_one({"username": username, "session_id": session_id})
+    return query.run()
 
 
 def _ensure_agent_session(username: str, session_id: str) -> None:

@@ -4,7 +4,6 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -415,10 +414,8 @@ class TestFlowExecutionRunRecording:
         )
 
         return (
-            cast("int", CalibrationSessionDocument.find({"project_id": "test_project"}).count()),
-            cast(
-                "int", CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count()
-            ),
+            CalibrationSessionDocument.find({"project_id": "test_project"}).count(),
+            CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count(),
         )
 
     @pytest.mark.parametrize(
@@ -558,7 +555,7 @@ class TestFlowExecutionTriage:
         ):
             response = test_client.post("/flows/test_flow/execute", headers=headers, json=body)
         # Each launch claims the chip; the next one in a test is a new launch.
-        ExecutionLockDocument.get_motor_collection().delete_many({})
+        ExecutionLockDocument.get_collection().delete_many({})
         return response, create_flow_run
 
     def test_enabled_triage_is_recorded_pending(self, test_client, auth_headers, sample_flow):
@@ -678,9 +675,9 @@ class TestFlowExecutionOnBusyHardware:
         from qdash.dbmodel.run import RunDocument
 
         return (
-            cast("int", CalibrationSessionDocument.find_all().count()),
-            cast("int", RunDocument.find_all().count()),
-            cast("int", ExecutionHistoryDocument.find_all().count()),
+            CalibrationSessionDocument.find_all().count(),
+            RunDocument.find_all().count(),
+            ExecutionHistoryDocument.find_all().count(),
         )
 
     @pytest.mark.parametrize("options", [{}, {"idempotency_key": "tool-call-busy"}])

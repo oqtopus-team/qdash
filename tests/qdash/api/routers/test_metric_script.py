@@ -329,7 +329,7 @@ CONFLICT = "Script was changed by another save; reload it before saving"
 
 def _stored(script_id: str) -> dict[str, Any] | None:
     """The raw stored script document."""
-    stored: dict[str, Any] | None = MetricScriptDocument.get_motor_collection().find_one(
+    stored: dict[str, Any] | None = MetricScriptDocument.get_collection().find_one(
         {"script_id": script_id}
     )
     return stored
@@ -560,9 +560,7 @@ def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> 
 
 
 def _stored_doc(script_id: str) -> MetricScriptDocument:
-    doc = cast(
-        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
-    )
+    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
     assert doc is not None
     return doc
 

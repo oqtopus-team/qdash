@@ -14,9 +14,9 @@ from qdash.dbmodel.forum import ForumCounterDocument, ForumPostDocument
 def thread_number_seed(project_id: str) -> int:
     """Return a safe current counter value for an existing project."""
     root_filter = {"project_id": project_id, "parent_id": None}
-    root_count = ForumPostDocument.get_motor_collection().count_documents(root_filter)
+    root_count = ForumPostDocument.get_collection().count_documents(root_filter)
     max_docs = list(
-        ForumPostDocument.get_motor_collection().aggregate(
+        ForumPostDocument.get_collection().aggregate(
             [
                 {"$match": {**root_filter, "number": {"$type": "int"}}},
                 {"$group": {"_id": None, "max_number": {"$max": "$number"}}},
@@ -41,7 +41,7 @@ def next_thread_number(project_id: str) -> int:
                 time.sleep(0.01 * (attempt + 1))
                 continue
 
-        result = ForumCounterDocument.get_motor_collection().find_one_and_update(
+        result = ForumCounterDocument.get_collection().find_one_and_update(
             {"project_id": project_id},
             {"$inc": {"value": 1}},
             return_document=ReturnDocument.AFTER,
@@ -59,7 +59,7 @@ def ensure_root_thread_number(doc: ForumPostDocument) -> int:
         return doc.number
 
     new_number = next_thread_number(doc.project_id)
-    result = ForumPostDocument.get_motor_collection().find_one_and_update(
+    result = ForumPostDocument.get_collection().find_one_and_update(
         {
             "_id": doc.id,
             "project_id": doc.project_id,

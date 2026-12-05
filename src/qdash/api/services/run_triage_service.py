@@ -33,7 +33,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 
@@ -63,6 +62,7 @@ from qdash.datamodel.run_triage import (
     RunTriageStatus,
 )
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
@@ -128,7 +128,7 @@ class RunTriageService:
         """
         timestamp = now()
         attempt_id = new_attempt_id()
-        claimed = RunDocument.get_motor_collection().find_one_and_update(
+        claimed = RunDocument.get_collection().find_one_and_update(
             {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
             {
                 "$set": {
@@ -146,7 +146,7 @@ class RunTriageService:
     def skip_unfinished(run_id: str, end: RunFlowEndState) -> bool:
         """Close a pending triage of a cancelled or crashed run without evaluating it."""
         timestamp = now()
-        result = RunDocument.get_motor_collection().update_one(
+        result = RunDocument.get_collection().update_one(
             {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
             {
                 "$set": {
@@ -164,15 +164,11 @@ class RunTriageService:
     @staticmethod
     def gate_results(run: RunDocument) -> list[GateTaskResult]:
         """Every task result of the run's step executions, as the gate reads them."""
-        executions = cast(
-            "list[ExecutionHistoryDocument]",
-            ExecutionHistoryDocument.find(execution_scope_of_run(run)).run(),
-        )
+        executions = ExecutionHistoryDocument.find(execution_scope_of_run(run)).run()
         execution_ids = [execution.execution_id for execution in executions]
         if not execution_ids:
             return []
-        docs = cast(
-            "list[TaskResultHistoryDocument]",
+        docs = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": run.project_id,
@@ -181,7 +177,7 @@ class RunTriageService:
                 }
             )
             .sort([("start_at", SortDirection.ASCENDING)])
-            .run(),
+            .run()
         )
         return [
             GateTaskResult(
@@ -464,12 +460,11 @@ class RunTriageService:
                 {"requested_at": {"$gt": requested_at}},
                 {"requested_at": requested_at, "run_id": {"$gt": run_id}},
             ]
-        runs = cast(
-            "list[RunDocument]",
+        runs = (
             RunDocument.find(query)
             .sort([("requested_at", SortDirection.ASCENDING), ("run_id", SortDirection.ASCENDING)])
             .limit(limit)
-            .run(),
+            .run()
         )
         # A short page reached the newest pending run: the next call starts over.
         self._cursor = (runs[-1].requested_at, runs[-1].run_id) if len(runs) == limit else None
@@ -619,7 +614,7 @@ def authorized_token(username: str, project_id: str) -> str:
     from qdash.api.schemas.auth import User
     from qdash.dbmodel.user import UserDocument
 
-    user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+    user = UserDocument.find_one({"username": username}).run()
     if user is None or user.disabled:
         raise TriageRefusedError(f"User {username} no longer exists or is disabled")
     if not user.access_token:
@@ -645,7 +640,7 @@ def authorized_token(username: str, project_id: str) -> str:
 def fail_stale_triages() -> int:
     """Record ``failed`` for triages claimed longer than ``TRIAGE_STALE_AFTER`` ago."""
     timestamp = now()
-    result = RunDocument.get_motor_collection().update_many(
+    result = RunDocument.get_collection().update_many(
         {
             "triage.status": {"$in": list(_ACTIVE)},
             "triage.started_at": {"$lt": timestamp - TRIAGE_STALE_AFTER},
@@ -662,7 +657,7 @@ def fail_stale_triages() -> int:
 
 
 def _load(run_id: str) -> RunDocument | None:
-    return cast("RunDocument | None", RunDocument.find_one({"run_id": run_id}).run())
+    return RunDocument.find_one({"run_id": run_id}).run()
 
 
 def _claimed_run(raw: Mapping[str, Any] | None, attempt_id: str) -> RunDocument | None:
@@ -701,16 +696,13 @@ async def _settle_cancelled_claim(pending: asyncio.Future[RunDocument | None]) -
 
 
 def _session_run(project_id: str, calibration_session_id: str, run_id: str) -> RunDocument:
-    run = cast(
-        "RunDocument | None",
-        RunDocument.find_one(
-            {
-                "project_id": project_id,
-                "calibration_session_id": calibration_session_id,
-                "run_id": run_id,
-            }
-        ).run(),
-    )
+    run = RunDocument.find_one(
+        {
+            "project_id": project_id,
+            "calibration_session_id": calibration_session_id,
+            "run_id": run_id,
+        }
+    ).run()
     if run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -730,7 +722,7 @@ def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunDoc
     )
     # Stored as a date, not JSON text, so the stale check compares it.
     stored = {**state.model_dump(mode="json"), "started_at": timestamp}
-    claimed = RunDocument.get_motor_collection().find_one_and_update(
+    claimed = RunDocument.get_collection().find_one_and_update(
         {
             "run_id": run_id,
             "$or": [
@@ -773,13 +765,13 @@ class _Attempt:
             f"triage.{name}": value.value if isinstance(value, RunTriageStatus) else value
             for name, value in fields.items()
         }
-        result = RunDocument.get_motor_collection().update_one(
+        result = RunDocument.get_collection().update_one(
             self._held([expected.value]), {"$set": values}
         )
         return int(result.matched_count) == 1
 
     def fail(self, error: str) -> None:
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             self._held(_ACTIVE),
             {
                 "$set": {

@@ -6,7 +6,7 @@ racing pause or stop.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -42,12 +42,9 @@ if TYPE_CHECKING:
 
 def _dispatchable_action(project_id: str, session_id: str, action_id: str) -> AgentActionDocument:
     """The action to dispatch, refused unless it is an authorized run_task."""
-    action = cast(
-        "AgentActionDocument | None",
-        AgentActionDocument.find_one(
-            {"project_id": project_id, "session_id": session_id, "action_id": action_id}
-        ).run(),
-    )
+    action = AgentActionDocument.find_one(
+        {"project_id": project_id, "session_id": session_id, "action_id": action_id}
+    ).run()
     if action is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent action {action_id} not found"
@@ -124,7 +121,7 @@ async def execute_action(
     input_overrides = typed_overrides(task, action.parameter_overrides)
 
     token = str(uuid4())
-    actions = AgentActionDocument.get_motor_collection()
+    actions = AgentActionDocument.get_collection()
     reserved = actions.find_one_and_update(
         {
             "project_id": project_id,

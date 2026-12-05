@@ -100,16 +100,13 @@ def check_run_decision(
     experiment's target must be among the qubits the validated spec targets. A directed
     coupling target must also match the spec's two-qubit steps (see ``_pair_target_problem``).
     """
-    decision = cast(
-        "CalibrationDecisionDocument | None",
-        CalibrationDecisionDocument.find_one(
-            {
-                "project_id": session.project_id,
-                "calibration_session_id": session.calibration_session_id,
-                "decision_id": decision_id,
-            }
-        ).run(),
-    )
+    decision = CalibrationDecisionDocument.find_one(
+        {
+            "project_id": session.project_id,
+            "calibration_session_id": session.calibration_session_id,
+            "decision_id": decision_id,
+        }
+    ).run()
     if decision is None or decision.experiment is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -151,7 +148,7 @@ def check_evidence_tasks(
         return []
     cited = cast(
         "Iterable[AuditTaskProjection]",
-        TaskResultHistoryDocument.get_motor_collection().find(
+        TaskResultHistoryDocument.get_collection().find(
             {"project_id": session.project_id, "task_id": {"$in": task_ids}}, TASK_FIELDS
         ),
     )

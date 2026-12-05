@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.agent_session_gate import autonomous_session_refusal
@@ -26,6 +25,7 @@ from qdash.dbmodel.agent_session import (
     AgentDecisionDocument,
     AgentSessionDocument,
 )
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -113,13 +113,10 @@ def update_authority(session: AgentSessionDocument, username: str) -> AgentParam
 
 
 def session_decisions(project_id: str, session_id: str) -> list[AgentDecisionDocument]:
-    return cast(
-        "list[AgentDecisionDocument]",
-        AgentDecisionDocument.find(
-            {"project_id": project_id, "session_id": session_id},
-            sort=[("recorded_at", SortDirection.ASCENDING)],
-        ).run(),
-    )
+    return AgentDecisionDocument.find(
+        {"project_id": project_id, "session_id": session_id},
+        sort=[("recorded_at", SortDirection.ASCENDING)],
+    ).run()
 
 
 def record_baseline(

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict
 
 from qdash.datamodel.agent_session import AgentActionType
 from qdash.dbmodel.agent_session import AgentActionDocument
@@ -142,16 +142,13 @@ class PlanHistory:
     @classmethod
     def load(cls, session: AgentSessionDocument, checkpoint: AgentPlanCheckpoint) -> PlanHistory:
         """Read the session's actions from QDash."""
-        actions = cast(
-            "list[AgentActionDocument]",
-            AgentActionDocument.find(
-                {
-                    "project_id": session.project_id,
-                    "session_id": session.session_id,
-                    "action_type": AgentActionType.RUN_TASK.value,
-                }
-            ).run(),
-        )
+        actions = AgentActionDocument.find(
+            {
+                "project_id": session.project_id,
+                "session_id": session.session_id,
+                "action_type": AgentActionType.RUN_TASK.value,
+            }
+        ).run()
         return cls(checkpoint, actions)
 
     def node_visits(self, checkpoint: AgentPlanCheckpoint) -> dict[str, int]:

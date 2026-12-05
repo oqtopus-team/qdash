@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -194,7 +194,7 @@ def _run(
 
 
 def _release_locks() -> None:
-    ExecutionLockDocument.get_motor_collection().delete_many({})
+    ExecutionLockDocument.get_collection().delete_many({})
 
 
 def _step_execution(
@@ -208,7 +208,7 @@ def _step_execution(
 ) -> None:
     """An execution the pipeline flow records for one calibration step (replacing the row
     QDash pre-created for it, as the flow's adoption does)."""
-    ExecutionHistoryDocument.get_motor_collection().delete_many(
+    ExecutionHistoryDocument.get_collection().delete_many(
         {"project_id": project_id, "execution_id": execution_id}
     )
     ExecutionHistoryDocument(
@@ -704,10 +704,7 @@ POLICY = {"qids": ["0"], "allowed_tasks": ["CheckRabi"]}
 
 
 def _session_doc(session_id: str) -> CalibrationSessionDocument:
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
-    )
+    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc
 
@@ -716,7 +713,7 @@ def _age_reservations(session_id: str, minutes: int = 10) -> None:
     """Make every pending reservation of the session older than a request takes."""
     doc = _session_doc(session_id)
     for index in range(len(doc.pending_children)):
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": session_id},
             {"$set": {f"pending_children.{index}.reserved_at": now() - timedelta(minutes=minutes)}},
         )
@@ -938,7 +935,7 @@ class TestPipelineStartReservation:
     def test_a_crashed_request_before_launch_is_recovered_as_not_started(self, test_client, lab):
         session_id = _create_session(test_client)
         old = now() - timedelta(minutes=30)
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": session_id},
             {
                 "$inc": {"child_count": 1},
@@ -1074,7 +1071,7 @@ class TestEndedAgentInFlight:
     def test_an_ended_session_dispatching_a_measurement_blocks_the_close(self, test_client, lab):
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": agent_id}, {"$set": {"status": AgentSessionStatus.COMPLETED.value}}
         )
         # It passed the gate before the end and has no execution yet.
@@ -1100,7 +1097,7 @@ class TestEndedAgentInFlight:
 
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": agent_id}, {"$set": {"expires_at": now() - timedelta(minutes=1)}}
         )
         _agent_action(agent_id, "queued", operation_id="flow-run-q")
@@ -1111,7 +1108,7 @@ class TestEndedAgentInFlight:
         expired = AgentSessionDocument.find_one({"session_id": agent_id}).run()
         assert expired is not None and expired.status == AgentSessionStatus.EXPIRED
 
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": f"action-{agent_id}"}, {"$set": {"execution_status": "completed"}}
         )
         closed = test_client.post(close, headers=_headers(), json={})
@@ -1119,16 +1116,13 @@ class TestEndedAgentInFlight:
 
 
 def _agent_doc(session_id: str) -> AgentSessionDocument:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 
 
 def _only_agent() -> AgentSessionDocument:
-    [agent] = cast("list[AgentSessionDocument]", AgentSessionDocument.find_all().to_list())
+    [agent] = AgentSessionDocument.find_all().to_list()
     return agent
 
 
@@ -1243,7 +1237,7 @@ class TestAgentAdmission:
             expires_at=now() + timedelta(hours=1),
             calibration_session_id=session_id,
         ).insert()
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": "legacy"},
             {"$unset": {"calibration_admission": "", "calibration_reservation_id": ""}},
         )
@@ -1526,7 +1520,7 @@ class TestRunTriageTrigger:
 
     def test_a_launch_time_triage_still_pending_is_refused(self, test_client, lab):
         session_id, run_id = self._launched(test_client)
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {"run_id": run_id},
             {"$set": {"triage": {"config": {"enabled": True}, "status": "pending"}}},
         )

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
-
-from bunnet import SortDirection
+from typing import TYPE_CHECKING
 
 from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -32,42 +31,32 @@ class MongoCooldownRepository:
         )
 
     def get(self, *, project_id: str, cooldown_id: str) -> CooldownDocument | None:
-        return cast(
-            "CooldownDocument | None",
-            CooldownDocument.find_one(
-                CooldownDocument.project_id == project_id,
-                CooldownDocument.cooldown_id == cooldown_id,
-            ).run(),
-        )
+        return CooldownDocument.find_one(
+            {"project_id": project_id, "cooldown_id": cooldown_id}
+        ).run()
 
     def find_active_for_chip(self, *, project_id: str, chip_id: str) -> CooldownDocument | None:
         """Return the chip's currently-active cool-down (ended_at is None)."""
-        return cast(
-            "CooldownDocument | None",
-            CooldownDocument.find_one(
-                {
-                    "project_id": project_id,
-                    "chip_ids": chip_id,
-                    "ended_at": None,
-                }
-            ).run(),
-        )
+        return CooldownDocument.find_one(
+            {
+                "project_id": project_id,
+                "chip_ids": chip_id,
+                "ended_at": None,
+            }
+        ).run()
 
     def find_for_timestamp(
         self, *, project_id: str, chip_id: str, when: datetime
     ) -> CooldownDocument | None:
         """Find which cool-down the chip was in at the given timestamp."""
-        return cast(
-            "CooldownDocument | None",
-            CooldownDocument.find_one(
-                {
-                    "project_id": project_id,
-                    "chip_ids": chip_id,
-                    "started_at": {"$lte": when},
-                    "$or": [{"ended_at": None}, {"ended_at": {"$gte": when}}],
-                }
-            ).run(),
-        )
+        return CooldownDocument.find_one(
+            {
+                "project_id": project_id,
+                "chip_ids": chip_id,
+                "started_at": {"$lte": when},
+                "$or": [{"ended_at": None}, {"ended_at": {"$gte": when}}],
+            }
+        ).run()
 
     def insert(self, doc: CooldownDocument) -> CooldownDocument:
         doc.insert()

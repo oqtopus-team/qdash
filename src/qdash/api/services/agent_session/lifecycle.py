@@ -6,7 +6,6 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
@@ -48,6 +47,7 @@ from qdash.datamodel.calibration_session import (
 )
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.repository.calibration_run import (
     automatic_objective,
     insert_or_load_automatic_session,
@@ -294,7 +294,7 @@ def stop_session(
             status_before=session.status,
             state_version=session.state_version + 1,
         )
-        updated = AgentSessionDocument.get_motor_collection().find_one_and_update(
+        updated = AgentSessionDocument.get_collection().find_one_and_update(
             {
                 "project_id": project_id,
                 "session_id": session_id,

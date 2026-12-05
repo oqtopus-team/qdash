@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.services.reanalysis.inline_figure import MARKED_FIGURE_ROLE, RAW_FIGURE_ROLE
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ def load_source_doc(
                     f"(chip_id={chip_id}, qid={qid}, name={task_name})."
                 ),
             )
-        return cast("TaskResultHistoryDocument", doc)
+        return doc
 
     doc = TaskResultHistoryDocument.find_one(
         {"project_id": project_id, "chip_id": chip_id, "name": task_name, "qid": qid},
@@ -72,7 +72,7 @@ def load_source_doc(
                 f"in project {project_id}."
             ),
         )
-    return cast("TaskResultHistoryDocument", doc)
+    return doc
 
 
 def load_raw_figure(doc: TaskResultHistoryDocument) -> go.Figure:

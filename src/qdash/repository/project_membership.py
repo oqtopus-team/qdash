@@ -1,6 +1,6 @@
 """Project membership repository implementation."""
 
-from typing import Any, cast
+from typing import Any
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -33,9 +33,7 @@ class MongoProjectMembershipRepository:
         Returns:
             ProjectMembershipDocument if found, None otherwise
         """
-        return cast(
-            "ProjectMembershipDocument | None", ProjectMembershipDocument.find_one(query).run()
-        )
+        return ProjectMembershipDocument.find_one(query).run()
 
     def find_for_user(
         self,

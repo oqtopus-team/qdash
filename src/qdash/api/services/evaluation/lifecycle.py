@@ -18,7 +18,7 @@ HEARTBEAT_SECONDS = max(5, int(os.environ.get("EVALUATION_HEARTBEAT_SECONDS", "3
 
 def find_run(run_id: str) -> EvaluationRunDocument | None:
     """The run with this ID, in any project."""
-    run = EvaluationRunDocument.find_one(EvaluationRunDocument.run_id == run_id).run()
+    run = EvaluationRunDocument.find_one({"run_id": run_id}).run()
     return run if isinstance(run, EvaluationRunDocument) else None
 
 
@@ -46,7 +46,7 @@ def refresh_run(run_id: str) -> None:
     run = find_run(run_id)
     if run is None:
         return
-    evaluations = EvaluationDocument.find(EvaluationDocument.run_id == run_id).to_list()
+    evaluations = EvaluationDocument.find({"run_id": run_id}).to_list()
     run.total = len(evaluations)
     run.completed_count = sum(1 for doc in evaluations if doc.status == "completed")
     run.failed_count = sum(1 for doc in evaluations if doc.status == "failed")

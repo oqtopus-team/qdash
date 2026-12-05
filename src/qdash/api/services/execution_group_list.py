@@ -11,8 +11,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from bunnet import SortDirection
-
 from qdash.api.schemas.execution_group import ListExecutionGroupsResponse
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
 from qdash.api.services.agent_session_group_summary import EPOCH
@@ -25,6 +23,7 @@ from qdash.api.services.execution_group_rows import (
     page_items,
 )
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -91,7 +90,7 @@ def list_execution_groups(
 
     grouped_ids = sorted(set(links.by_execution) | set(calib.execution_session))
     base = _chip_query(project_id, chip_id, window)
-    collection = ExecutionHistoryDocument.get_motor_collection()
+    collection = ExecutionHistoryDocument.get_collection()
     total_executions = collection.count_documents(base)
     ungrouped = {**base, "execution_id": {"$nin": grouped_ids}}
     ungrouped_total = collection.count_documents(ungrouped)

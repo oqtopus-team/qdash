@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -71,18 +71,13 @@ def flows() -> Iterator[FakePrefect]:
 
 
 def _session(session_id: str) -> CalibrationSessionDocument:
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
-    )
+    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc
 
 
 def _only_run(session_id: str) -> RunDocument:
-    [run] = cast(
-        "list[RunDocument]", RunDocument.find({"calibration_session_id": session_id}).to_list()
-    )
+    [run] = RunDocument.find({"calibration_session_id": session_id}).to_list()
     return run
 
 
@@ -96,7 +91,7 @@ def _launch(test_client, key: str, flow_run_id: str) -> str:
 
 
 def _only_run_by_key(key: str) -> RunDocument:
-    [run] = cast("list[RunDocument]", RunDocument.find({"idempotency_key": key}).to_list())
+    [run] = RunDocument.find({"idempotency_key": key}).to_list()
     return run
 
 
@@ -170,7 +165,7 @@ class TestWholeFlowRun:
 
     def test_a_flow_run_prefect_does_not_report_never_closes_however_old(self, test_client, flows):
         session_id = _launch(test_client, "gone", "fr-gone")
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"calibration_session_id": session_id},
             {"$set": {"updated_at": now() - timedelta(days=30)}},
         )
@@ -204,13 +199,13 @@ class TestDispatchOutcomes:
         assert any("unknown dispatch outcome" in r for r in check.waiting_on)
 
         # A launch still in flight blocks too, and so does its stale form (unknown).
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run.run_id},
             {"$set": {"status": RunDispatchStatus.DISPATCHING.value, "updated_at": now()}},
         )
         [check] = _sweep()
         assert any("is being dispatched" in r for r in check.waiting_on)
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run.run_id}, {"$set": {"updated_at": now() - timedelta(hours=1)}}
         )
         [check] = _sweep()
@@ -255,23 +250,19 @@ def _agent_session(
     created = test_client.post("/agent-sessions", headers=_headers(), json=body)
     assert created.status_code == 201, created.text
     agent_id = str(created.json()["session_id"])
-    agent = cast(
-        "AgentSessionDocument | None", AgentSessionDocument.find_one({"session_id": agent_id}).run()
-    )
+    agent = AgentSessionDocument.find_one({"session_id": agent_id}).run()
     assert agent is not None and agent.calibration_session_id is not None
     return agent_id, agent.calibration_session_id
 
 
 def _set_agent(agent_id: str, **fields: Any) -> None:
-    AgentSessionDocument.get_motor_collection().update_one(
-        {"session_id": agent_id}, {"$set": fields}
-    )
+    AgentSessionDocument.get_collection().update_one({"session_id": agent_id}, {"$set": fields})
 
 
 def _settle_action(agent_id: str) -> None:
     from qdash.dbmodel.agent_session import AgentActionDocument
 
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": f"action-{agent_id}"}, {"$set": {"execution_status": "completed"}}
     )
 
@@ -310,10 +301,9 @@ class TestAutomaticAgentSessionParent:
         [check] = _sweep()
         assert not check.closed
         assert any("is queued" in r for r in check.waiting_on)
-        assert (
-            AgentSessionDocument.find_one({"session_id": agent_id}).run().status
-            == AgentSessionStatus.EXPIRED
-        )
+        expired = AgentSessionDocument.find_one({"session_id": agent_id}).run()
+        assert expired is not None
+        assert expired.status == AgentSessionStatus.EXPIRED
         _settle_action(agent_id)
         [check] = _sweep()
         assert check.closed
@@ -535,7 +525,7 @@ class TestRecoveryAndIdempotence:
 
         session_id = _launch(test_client, "many", "fr-many-0")
         base = now() - timedelta(hours=2)
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"calibration_session_id": session_id}, {"$set": {"requested_at": base}}
         )
         for index in range(1, MAX_DETAIL_CHILDREN + 1):
@@ -636,7 +626,7 @@ class TestLegacySessions:
         assert _session("cs-auto-legacy-silent").status == CalibrationSessionStatus.OPEN
 
     def test_a_session_recorded_before_origins_is_manual_and_never_closed(self, test_client, flows):
-        CalibrationSessionDocument.get_motor_collection().insert_one(
+        CalibrationSessionDocument.get_collection().insert_one(
             {
                 "calibration_session_id": "cs-old-manual",
                 "project_id": "lab-a",

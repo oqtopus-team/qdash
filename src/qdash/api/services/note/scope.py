@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from qdash.common.utils.datetime import ensure_timezone, format_iso, now
 from qdash.datamodel.note import NoteModel
@@ -117,10 +117,7 @@ def apply_scope(
 
 
 def _current_cooldown(*, project_id: str, chip_id: str) -> CooldownDocument | None:
-    chip = ChipDocument.find_one(
-        ChipDocument.project_id == project_id,
-        ChipDocument.chip_id == chip_id,
-    ).run()
+    chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
     if chip is None:
         return None
     cooldown_id = chip.current_cooldown_id
@@ -129,7 +126,7 @@ def _current_cooldown(*, project_id: str, chip_id: str) -> CooldownDocument | No
     query = CooldownDocument.find_one(
         {"project_id": project_id, "cooldown_id": cooldown_id, "chip_ids": chip_id}
     )
-    return cast("CooldownDocument | None", query.run())
+    return query.run()
 
 
 def _cooldown_scope(cooldown: CooldownDocument, source: str) -> MetricNoteScope:

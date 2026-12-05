@@ -454,7 +454,7 @@ def test_dispatch_error_text_is_not_copied_into_the_audit(
 ) -> None:
     session = _session(sessions)
     action = _submit(sessions, session.session_id, key="a-1")
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action.action_id},
         {
             "$set": {
@@ -628,7 +628,7 @@ def test_decision_snapshot_stays_frozen_while_current_status_moves(
         evidence_action_ids=[action.action_id],
         next_action="repeat",
     )
-    ExecutionHistoryDocument.get_motor_collection().update_one(
+    ExecutionHistoryDocument.get_collection().update_one(
         {"execution_id": "execution-1"}, {"$set": {"status": "completed"}}
     )
     result = audit.export_audit(project_id=PROJECT, session_id=session.session_id)
@@ -756,7 +756,7 @@ def test_legacy_session_shows_known_facts_and_marks_missing_metadata(
 ) -> None:
     """A session recorded before audits existed is not given decisions or actors it lacks."""
     session = _session(sessions)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         # An older record held a free-text model_name the agent supplied; it is not an
         # identity and is not shown as one.
@@ -952,7 +952,7 @@ def test_a_late_result_with_an_earlier_time_restarts_paging_instead_of_being_ski
 
     # The run finishes now, but its dispatch time is before every event of the first page.
     _finish(session.session_id, late.action_id, sequence=1)
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": late.action_id},
         {"$set": {"dispatch_reserved_at": session.created_at + timedelta(milliseconds=1)}},
     )
@@ -1077,7 +1077,7 @@ def test_records_changing_during_an_export_give_a_fresh_snapshot_or_a_refusal(
         reads.append(snapshot.snapshot_id)
         if len(reads) == 1:
             # The run completes while the export is being read.
-            ExecutionHistoryDocument.get_motor_collection().update_one(
+            ExecutionHistoryDocument.get_collection().update_one(
                 {"execution_id": "execution-1"}, {"$set": {"status": "completed"}}
             )
         return snapshot

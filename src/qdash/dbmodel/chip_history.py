@@ -2,7 +2,6 @@ import logging
 from datetime import datetime, timedelta
 from typing import Annotated, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
@@ -10,6 +9,7 @@ from pymongo.errors import DuplicateKeyError
 from qdash.common.utils.datetime import local_now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.odm import Document
 
 logger = logging.getLogger(__name__)
 
@@ -94,16 +94,13 @@ class ChipHistoryDocument(Document):
 
         """
         yesterday = (local_now() - timedelta(days=1)).strftime("%Y%m%d")
-        return cast(
-            "ChipHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "recorded_date": yesterday,
-                }
-            ).run(),
-        )
+        return cls.find_one(
+            {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "recorded_date": yesterday,
+            }
+        ).run()
 
     @classmethod
     def create_history(cls, chip_doc: ChipDocument) -> "ChipHistoryDocument":

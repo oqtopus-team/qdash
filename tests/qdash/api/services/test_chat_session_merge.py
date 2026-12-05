@@ -8,8 +8,6 @@ import random
 from datetime import UTC, datetime
 from typing import Any
 
-import pytest
-
 from qdash.api.services.agent_chat import merge_saved_messages
 from qdash.dbmodel.agent_chat_session import (
     AgentChatMessage,
@@ -18,9 +16,6 @@ from qdash.dbmodel.agent_chat_session import (
     AgentChatSteer,
     TurnStatus,
 )
-
-# Documents are built in memory; bunnet needs its collection set up for that.
-pytestmark = pytest.mark.usefixtures("init_db")
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 

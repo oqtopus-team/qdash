@@ -71,10 +71,9 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.services.agent_execution_links import effective_session_status
@@ -93,6 +92,7 @@ from qdash.datamodel.calibration_session import (
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.run import RunDocument
 
 if TYPE_CHECKING:
@@ -272,8 +272,7 @@ class CalibrationSessionLifecycle:
                 )
 
     def _sweep_sessions(self, *, limit: int, stop: threading.Event | None) -> list[LifecycleCheck]:
-        docs = cast(
-            "list[CalibrationSessionDocument]",
+        docs = (
             CalibrationSessionDocument.find(
                 {
                     "status": CalibrationSessionStatus.OPEN.value,
@@ -287,7 +286,7 @@ class CalibrationSessionLifecycle:
                 ]
             )
             .limit(limit)
-            .run(),
+            .run()
         )
         return self.reconcile(docs, stop=stop)
 
@@ -513,7 +512,7 @@ def _failed(doc: CalibrationSessionDocument) -> LifecycleCheck:
 
 
 def _mark_checked(doc: CalibrationSessionDocument) -> None:
-    CalibrationSessionDocument.get_motor_collection().update_one(
+    CalibrationSessionDocument.get_collection().update_one(
         {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id},
         {"$set": {"lifecycle_checked_at": now()}},
     )
@@ -536,7 +535,7 @@ def _record_flow_state(
         if end is None
         else {"flow_end_state": end.value, "flow_end_observed_at": observed_at}
     )
-    RunDocument.get_motor_collection().update_one(
+    RunDocument.get_collection().update_one(
         {
             "project_id": run.project_id,
             "run_id": run.run_id,
@@ -551,7 +550,7 @@ def _close(doc: CalibrationSessionDocument, ended: _Ended) -> LifecycleCheck:
     """The conditional close, on the session as it was read before its children."""
     session_id = doc.calibration_session_id
     timestamp = now()
-    collection = CalibrationSessionDocument.get_motor_collection()
+    collection = CalibrationSessionDocument.get_collection()
     scope = {"project_id": doc.project_id, "calibration_session_id": session_id}
     result = collection.update_one(
         {
@@ -600,14 +599,8 @@ def _children(doc: CalibrationSessionDocument) -> tuple[list[str], _Ended, list[
         kind = "run" if reservation.kind == CalibrationChildKind.PIPELINE_RUN else "agent session"
         waiting.append(f"{kind} {reservation.child_id} is being started")
     scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-    runs = cast(
-        "list[RunDocument]",
-        RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run(),
-    )
-    agents = cast(
-        "list[AgentSessionDocument]",
-        AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run(),
-    )
+    runs = RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run()
+    agents = AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run()
     if not runs and not agents and not waiting:
         waiting.append("nothing has been recorded in it yet")
     for run in runs:

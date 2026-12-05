@@ -6,15 +6,14 @@ name, kept for the code and tests that use it.
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 - Bunnet resolves this runtime annotation
+from datetime import datetime  # noqa: TC003 - Pydantic resolves this runtime annotation
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
-from qdash.datamodel.agent_session import (  # noqa: TC001 - Bunnet field types
+from qdash.datamodel.agent_session import (  # noqa: TC001 - Pydantic field types
     AgentDecisionAssessment,
     AgentDecisionNextAction,
     AgentModelIdentity,
@@ -27,6 +26,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
+from qdash.dbmodel.odm import Document
 from qdash.dbmodel.run import RunDocument
 
 

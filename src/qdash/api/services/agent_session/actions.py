@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 
@@ -37,6 +36,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionStatus,
 )
 from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import SubmitAgentActionRequest
@@ -184,7 +184,7 @@ def submit_action(
         # The count and the record are one session update; the record is written from
         # it below, or by the next load of the session after a crash.
         session_update["pending_action"] = raw_document(action)
-    updated = AgentSessionDocument.get_motor_collection().find_one_and_update(
+    updated = AgentSessionDocument.get_collection().find_one_and_update(
         {
             "project_id": project_id,
             "session_id": session_id,
@@ -216,7 +216,7 @@ def list_actions(*, project_id: str, session_id: str) -> ListAgentActionsRespons
         {"project_id": project_id, "session_id": session_id},
         sort=[("created_at", SortDirection.ASCENDING)],
     )
-    docs = cast("list[AgentActionDocument]", query.run())
+    docs = query.run()
     refreshed = [refresh_action_execution(doc) for doc in docs]
     return ListAgentActionsResponse(
         items=[action_response(doc) for doc in refreshed],

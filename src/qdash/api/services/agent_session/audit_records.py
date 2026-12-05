@@ -11,8 +11,6 @@ import math
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Required, TypedDict, cast
 
-from bunnet import SortDirection
-
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
 from qdash.api.services.agent_session.service import AgentSessionService
 from qdash.api.services.agent_session_gate import given
@@ -28,6 +26,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
@@ -136,26 +135,15 @@ class SessionAuditRecords:
         scope = {"project_id": project_id, "session_id": session_id}
         self.session = session
         self.execution_links = resolve_chip_links(project_id, session.chip_id)
-        self.actions = cast(
-            "list[AgentActionDocument]",
-            AgentActionDocument.find(scope, sort=[("created_at", SortDirection.ASCENDING)]).run(),
-        )
-        self.commits = cast(
-            "list[AgentCandidateCommitDocument]", AgentCandidateCommitDocument.find(scope).run()
-        )
-        self.set_commits = cast(
-            "list[AgentCandidateSetCommitDocument]",
-            AgentCandidateSetCommitDocument.find(scope).run(),
-        )
-        self.interventions = cast(
-            "list[AgentInterventionDocument]", AgentInterventionDocument.find(scope).run()
-        )
-        self.decisions = cast(
-            "list[AgentDecisionDocument]",
-            AgentDecisionDocument.find(
-                scope, sort=[("recorded_at", SortDirection.ASCENDING)]
-            ).run(),
-        )
+        self.actions = AgentActionDocument.find(
+            scope, sort=[("created_at", SortDirection.ASCENDING)]
+        ).run()
+        self.commits = AgentCandidateCommitDocument.find(scope).run()
+        self.set_commits = AgentCandidateSetCommitDocument.find(scope).run()
+        self.interventions = AgentInterventionDocument.find(scope).run()
+        self.decisions = AgentDecisionDocument.find(
+            scope, sort=[("recorded_at", SortDirection.ASCENDING)]
+        ).run()
         self.executions = self._load_executions(project_id)
         self.task_results = self._load_task_results(project_id)
         self.evaluations = self._load_evaluations(project_id)
@@ -168,18 +156,15 @@ class SessionAuditRecords:
         executions: dict[str, ExecutionHistoryDocument] = {}
         if not operation_ids and not execution_ids:
             return executions
-        found = cast(
-            "list[ExecutionHistoryDocument]",
-            ExecutionHistoryDocument.find(
-                {
-                    "project_id": project_id,
-                    "$or": [
-                        {"note.flow_run_id": {"$in": operation_ids}},
-                        {"execution_id": {"$in": operation_ids + execution_ids}},
-                    ],
-                }
-            ).run(),
-        )
+        found = ExecutionHistoryDocument.find(
+            {
+                "project_id": project_id,
+                "$or": [
+                    {"note.flow_run_id": {"$in": operation_ids}},
+                    {"execution_id": {"$in": operation_ids + execution_ids}},
+                ],
+            }
+        ).run()
         # The order the Execution grouping resolves in (``agent_execution_links``): a flow
         # run id several executions carry names the earliest, never the database's order.
         found.sort(
@@ -204,13 +189,10 @@ class SessionAuditRecords:
         )
         by_key: dict[tuple[str, str, str], TaskResultHistoryDocument] = {}
         if result_execution_ids:
-            results = cast(
-                "list[TaskResultHistoryDocument]",
-                TaskResultHistoryDocument.find(
-                    {"project_id": project_id, "execution_id": {"$in": result_execution_ids}},
-                    sort=[("end_at", SortDirection.ASCENDING)],
-                ).run(),
-            )
+            results = TaskResultHistoryDocument.find(
+                {"project_id": project_id, "execution_id": {"$in": result_execution_ids}},
+                sort=[("end_at", SortDirection.ASCENDING)],
+            ).run()
             for result in results:
                 # Ascending end_at, so the latest result of a task on a qubit wins, as the
                 # candidate reader picks it.
@@ -229,13 +211,10 @@ class SessionAuditRecords:
         task_ids = sorted({result.task_id for result in self.task_results.values()})
         if not task_ids:
             return []
-        return cast(
-            "list[EvaluationDocument]",
-            EvaluationDocument.find(
-                {"project_id": project_id, "task_id": {"$in": task_ids}},
-                sort=[("requested_at", SortDirection.ASCENDING)],
-            ).run(),
-        )
+        return EvaluationDocument.find(
+            {"project_id": project_id, "task_id": {"$in": task_ids}},
+            sort=[("requested_at", SortDirection.ASCENDING)],
+        ).run()
 
     def execution_of(self, action: AgentActionDocument) -> ExecutionHistoryDocument | None:
         link = self.execution_links.by_action.get(action.action_id)

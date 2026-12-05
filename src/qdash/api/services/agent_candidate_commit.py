@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -93,12 +93,9 @@ def candidate_set_commit_request_hash(body: CommitAgentCandidateSetRequest) -> s
 def _find_by_key(
     model: type[CommitT], project_id: str, session_id: str, key: str
 ) -> CommitT | None:
-    return cast(
-        "CommitT | None",
-        model.find_one(
-            {"project_id": project_id, "session_id": session_id, "idempotency_key": key}
-        ).run(),
-    )
+    return model.find_one(
+        {"project_id": project_id, "session_id": session_id, "idempotency_key": key}
+    ).run()
 
 
 def _replay(existing: CommitT, request_hash: str, *, conflict: str) -> CommitT:
@@ -195,7 +192,7 @@ class AgentCandidateCommitService:
                 request_hash,
                 conflict="Idempotency key was already used for a different candidate commit",
             )
-        updated_session = AgentSessionDocument.get_motor_collection().find_one_and_update(
+        updated_session = AgentSessionDocument.get_collection().find_one_and_update(
             {
                 "project_id": session.project_id,
                 "session_id": session.session_id,
@@ -208,14 +205,14 @@ class AgentCandidateCommitService:
         )
         if updated_session is None:
             # Nothing was persisted; the key stays free for a retry.
-            model.get_motor_collection().delete_one(
+            model.get_collection().delete_one(
                 {"commit_id": commit.commit_id, "status": "reserving"}
             )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Agent session changed while the {gone}",
             )
-        confirmed = model.get_motor_collection().find_one_and_update(
+        confirmed = model.get_collection().find_one_and_update(
             {"commit_id": commit.commit_id, "status": "reserving"},
             {"$set": {"status": "committing"}},
             return_document=ReturnDocument.AFTER,
