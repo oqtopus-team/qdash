@@ -1664,9 +1664,9 @@
       },
       {
         "class_name": "CheckAdaptiveChevron",
-        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude.",
+        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
         "documentation": {
-          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude.",
+          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy and CheckControlAmplitude."
           ],
@@ -1734,6 +1734,15 @@
             "unit": "ns",
             "value": 1024,
             "value_type": "float"
+          },
+          "retry_power_offsets_db": {
+            "description": "Drive-power offsets in dB above coarse_control_amplitude, tried in order only while no attempt passes validation. Amplitudes are capped at 1.0 a.u. and repeated amplitudes are skipped. Empty measures once.",
+            "unit": "dB",
+            "value": [
+              10.0,
+              20.0
+            ],
+            "value_type": "list"
           },
           "shots": {
             "description": "Number of shots for adaptive chevron search and final sweeps",
@@ -6840,9 +6849,9 @@
       },
       {
         "class_name": "CheckResonatorQubitMapping",
-        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
+        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
         "documentation": {
-          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
+          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
@@ -6928,6 +6937,15 @@
             "unit": "",
             "value": null,
             "value_type": "str"
+          },
+          "retry_lower_power_offsets_db": {
+            "description": "Negative offsets in dB from the lowest measured power, tried in order (floored at -60 dB) while a qubit that wins a candidate stays ambiguous. Ignored when drive_power is set; an empty list disables the retry.",
+            "unit": "dB",
+            "value": [
+              -10.0,
+              -20.0
+            ],
+            "value_type": "list"
           },
           "shots": {
             "description": "Number of shots per drive frequency",

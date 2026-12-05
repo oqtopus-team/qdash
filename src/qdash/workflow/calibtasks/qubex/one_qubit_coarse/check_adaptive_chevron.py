@@ -1,4 +1,5 @@
 import logging
+import math
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
@@ -24,6 +25,7 @@ from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
 )
+from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import retry_amplitudes
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
@@ -36,6 +38,14 @@ CONTROL_AMPLITUDE_MAX = 1.0
 # A fitted amplitude at or below this comes from a spurious matched-transform arc,
 # not a Rabi oscillation; real qubits sit an order of magnitude higher.
 MINIMUM_VALID_CONTROL_AMPLITUDE = 1e-3
+DEFAULT_RETRY_POWER_OFFSETS_DB = (10.0, 20.0)
+# Run parameters added after snapshots of this task were first recorded.
+SNAPSHOT_DEFAULTED_RUN_PARAMETERS = ("retry_power_offsets_db",)
+
+
+def _finite(value: Any) -> float | None:
+    """``value`` as a float when it is a finite number, else None."""
+    return None if finite_value_error(value, "value") is not None else float(value)
 
 
 class CheckAdaptiveChevron(QubexTask):
@@ -49,7 +59,9 @@ class CheckAdaptiveChevron(QubexTask):
             "window, extends the search to the side bands when the peak is weak, then "
             "remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform "
             "analysis gives qubit_frequency (also published as control_frequency) and "
-            "control_amplitude."
+            "control_amplitude. When a result fails validation (weak peak or a spurious "
+            "low-amplitude arc), the measurement is repeated at higher drive powers "
+            "(retry_power_offsets_db), stopping at the first pass."
         ),
         when_to_use=(
             "Run it at the end of bring-up when the qubit frequency is known only to tens of "
@@ -92,6 +104,16 @@ class CheckAdaptiveChevron(QubexTask):
             default=DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             description="Minimum final peak/background RMS ratio required to accept the result",
         ),
+        "retry_power_offsets_db": RunParameterSpec(
+            unit=Unit.dB,
+            value_type="list",
+            default=DEFAULT_RETRY_POWER_OFFSETS_DB,
+            description=(
+                "Drive-power offsets in dB above coarse_control_amplitude, tried in order "
+                "only while no attempt passes validation. Amplitudes are capped at 1.0 a.u. "
+                "and repeated amplitudes are skipped. Empty measures once."
+            ),
+        ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.publish("qubit_frequency", "control_frequency").with_description(
@@ -116,32 +138,13 @@ class CheckAdaptiveChevron(QubexTask):
 
         resonant_frequency = self._target_value(result, "resonant_frequencies", label)
         target_amplitude = self._target_value(result, "target_amplitudes", label)
-        peak_background_rms_ratio = self._target_value(result, "peak_background_rms_ratios", label)
-        threshold = self.run_parameters["minimum_peak_background_rms_ratio"].value
 
         frequency_value_error = finite_value_error(
             resonant_frequency,
             f"CheckAdaptiveChevron qubit frequency for {label}",
         )
-        frequency_error = finite_value_error(
-            resonant_frequency,
-            f"CheckAdaptiveChevron qubit frequency for {label}",
-            minimum=2.5,
-        )
         target_amplitude_error = self._amplitude_error(
             target_amplitude, f"CheckAdaptiveChevron target control amplitude for {label}"
-        )
-        threshold_error = finite_value_error(
-            threshold,
-            "minimum_peak_background_rms_ratio",
-            minimum=0.0,
-        )
-        ratio_error = finite_value_error(
-            peak_background_rms_ratio,
-            f"CheckAdaptiveChevron peak/background RMS ratio for {label}",
-            minimum=(
-                float(cast("int | float | str", threshold)) if threshold_error is None else None
-            ),
         )
 
         resonant_frequency_value = (
@@ -165,12 +168,7 @@ class CheckAdaptiveChevron(QubexTask):
         output_parameters = self.attach_execution_id(execution_id)
 
         figures = self._build_figures(result, label, resonant_frequency_value)
-        validation_error = first_validation_error(
-            frequency_error,
-            threshold_error,
-            ratio_error,
-            target_amplitude_error,
-        )
+        validation_error = self._validation_error(result, label)
         if validation_error is not None:
             run_logger(logger).error(validation_error)
         return PostProcessResult(
@@ -214,22 +212,139 @@ class CheckAdaptiveChevron(QubexTask):
             f"readout_frequency={readout_freq}"
         )
 
+        amplitudes = retry_amplitudes(ctrl_amp_value, self._retry_power_offsets_db())
+
         exp.params.readout_amplitude[label] = readout_amp
+        attempts: list[tuple[float, dict[str, Any], str | None]] = []
         with self._modified_qubit_readout_frequencies(
             exp,
             qubit_label=label,
             frequency_overrides={label: control_freq, "R" + label: readout_freq},
         ):
-            result = self._run_adaptive_chevron(
-                exp=exp,
-                label=label,
-                qubit_frequency=control_freq,
-                control_amplitude=ctrl_amp_value,
-            )
+            for amplitude in amplitudes:
+                attempt_result = self._run_adaptive_chevron(
+                    exp=exp,
+                    label=label,
+                    qubit_frequency=control_freq,
+                    control_amplitude=amplitude,
+                )
+                error = self._validation_error(attempt_result, label)
+                attempts.append((amplitude, attempt_result, error))
+                run_logger(logger).info(
+                    f"[run] CheckAdaptiveChevron attempt for {label}: "
+                    f"control_amplitude={amplitude:.6g}, "
+                    "peak_background_rms_ratio="
+                    f"{self._target_value(attempt_result, 'peak_background_rms_ratios', label)}, "
+                    f"target_amplitude="
+                    f"{self._target_value(attempt_result, 'target_amplitudes', label)}, "
+                    f"{'accepted' if error is None else f'rejected ({error})'}"
+                )
+                if error is None:
+                    break
 
+        amplitude_used, result, _ = self._select_attempt(attempts, label)
         self.save_calibration(backend)
+        result["control_amplitude_used"] = amplitude_used
+        result["attempts"] = [
+            self._attempt_summary(amplitude, attempt_result, error, label)
+            for amplitude, attempt_result, error in attempts
+        ]
         result["readout_amplitude_used"] = readout_amp
         return RunResult(raw_result=result)
+
+    def _run_value(self, name: str) -> Any:
+        """A run parameter's value, or its declared default when the snapshot lacks it."""
+        parameter = self.run_parameters.get(name)
+        if parameter is None:
+            parameter = self.run_spec[name].create_model()
+        return None if parameter.value is None else parameter.get_value()
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        """Restore run parameters that snapshots recorded before they existed lack."""
+        super().resolve_run_parameters(backend, qid)
+        for name in SNAPSHOT_DEFAULTED_RUN_PARAMETERS:
+            if name not in self.run_parameters:
+                self.run_parameters[name] = self.run_spec[name].create_model()
+
+    def _retry_power_offsets_db(self) -> list[float]:
+        offsets = self._run_value("retry_power_offsets_db")
+        if offsets is None:
+            return []
+        values: list[float] = []
+        for offset in offsets:
+            # A negative offset would retry at a weaker drive, which cannot rescue a weak peak.
+            error = finite_value_error(offset, "retry_power_offsets_db entry", minimum=0.0)
+            if error is not None:
+                raise ValueError(error)
+            values.append(float(offset))
+        return values
+
+    def _validation_error(self, result: Mapping[str, Any], label: str) -> str | None:
+        """The first reason ``result`` cannot be accepted, or None when it passes."""
+        resonant_frequency = self._target_value(result, "resonant_frequencies", label)
+        target_amplitude = self._target_value(result, "target_amplitudes", label)
+        peak_background_rms_ratio = self._target_value(result, "peak_background_rms_ratios", label)
+        threshold = self.run_parameters["minimum_peak_background_rms_ratio"].value
+
+        frequency_error = finite_value_error(
+            resonant_frequency,
+            f"CheckAdaptiveChevron qubit frequency for {label}",
+            minimum=2.5,
+        )
+        threshold_error = finite_value_error(
+            threshold,
+            "minimum_peak_background_rms_ratio",
+            minimum=0.0,
+        )
+        ratio_error = finite_value_error(
+            peak_background_rms_ratio,
+            f"CheckAdaptiveChevron peak/background RMS ratio for {label}",
+            minimum=(
+                float(cast("int | float | str", threshold)) if threshold_error is None else None
+            ),
+        )
+        target_amplitude_error = self._amplitude_error(
+            target_amplitude, f"CheckAdaptiveChevron target control amplitude for {label}"
+        )
+        return first_validation_error(
+            frequency_error,
+            threshold_error,
+            ratio_error,
+            target_amplitude_error,
+        )
+
+    def _select_attempt(
+        self, attempts: list[tuple[float, dict[str, Any], str | None]], label: str
+    ) -> tuple[float, dict[str, Any], str | None]:
+        """The passing attempt, else the one with the strongest peak for diagnostics."""
+        for attempt in attempts:
+            if attempt[2] is None:
+                return attempt
+
+        def ratio(attempt: tuple[float, dict[str, Any], str | None]) -> float:
+            value = _finite(self._target_value(attempt[1], "peak_background_rms_ratios", label))
+            return -math.inf if value is None else value
+
+        if all(ratio(attempt) == -math.inf for attempt in attempts):
+            return attempts[-1]
+        return max(attempts, key=ratio)
+
+    def _attempt_summary(
+        self, amplitude: float, result: Mapping[str, Any], error: str | None, label: str
+    ) -> dict[str, Any]:
+        return {
+            "control_amplitude": amplitude,
+            "resonant_frequency": _finite(
+                self._target_value(result, "resonant_frequencies", label)
+            ),
+            "target_amplitude": _finite(self._target_value(result, "target_amplitudes", label)),
+            "peak_background_rms_ratio": _finite(
+                self._target_value(result, "peak_background_rms_ratios", label)
+            ),
+            "accepted": error is None,
+            "reason": "accepted" if error is None else error,
+        }
 
     def _run_adaptive_chevron(
         self,

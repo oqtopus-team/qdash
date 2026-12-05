@@ -96,8 +96,14 @@ def retry_amplitudes(seed: float, offsets_db: list[float]) -> list[float]:
     """Drive amplitudes to try: the seed, then each dB offset from it, capped and deduplicated."""
     amplitudes: list[float] = [min(seed, MAX_COARSE_CONTROL_AMPLITUDE)]
     for offset in offsets_db:
-        scaled = seed * float(10.0 ** (float(offset) / 20.0))
-        amplitude = min(scaled, MAX_COARSE_CONTROL_AMPLITUDE)
+        exponent = float(offset) / 20.0
+        # Saturate in the log domain so a huge offset caps instead of overflowing 10**x.
+        if seed <= 0.0:
+            amplitude = amplitudes[0]
+        elif exponent >= math.log10(MAX_COARSE_CONTROL_AMPLITUDE / seed):
+            amplitude = MAX_COARSE_CONTROL_AMPLITUDE
+        else:
+            amplitude = seed * float(10.0**exponent)
         if not any(math.isclose(amplitude, tried, rel_tol=AMPLITUDE_RTOL) for tried in amplitudes):
             amplitudes.append(amplitude)
     return amplitudes
