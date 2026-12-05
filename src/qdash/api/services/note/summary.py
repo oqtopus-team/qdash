@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, Field
+
 from qdash.api.schemas.note import ChipNotesSummaryResponse, TargetNoteEntry, TaskNoteEntry
 from qdash.api.services.note.scope import (
     MetricNoteScope,
@@ -27,6 +29,14 @@ _AI_GENERATED_NOTE_RE = re.compile(
     r"\b[\s\S]*?(?:\r?\n\r?\n---\r?\n\r?\n|$)",
     re.IGNORECASE,
 )
+
+
+class _TargetNoteFields(BaseModel):
+    """The fields of a qubit or coupling row the summary reads, without its calibration data."""
+
+    qid: str
+    note: NoteModel = Field(default_factory=NoteModel)
+    metric_notes: dict[str, NoteModel] = Field(default_factory=dict)
 
 
 def _split_legacy_ai_generated_note(content: str) -> tuple[str, str]:
@@ -151,9 +161,7 @@ class _ScopedNoteIndex:
             return []
         return scoped.comments
 
-    def entries(
-        self, target_type: str, docs: list[QubitDocument] | list[CouplingDocument]
-    ) -> list[TargetNoteEntry]:
+    def entries(self, target_type: str, docs: list[_TargetNoteFields]) -> list[TargetNoteEntry]:
         entries: list[TargetNoteEntry] = []
         for d in docs:
             note = self.note(target_type=target_type, target_id=d.qid, legacy=d.note)
@@ -181,9 +189,15 @@ def chip_notes_summary(
     start_at: datetime | None,
     end_at: datetime | None,
 ) -> ChipNotesSummaryResponse:
-    qubit_docs = list(QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run())
-    coupling_docs = list(
-        CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
+    qubit_docs = (
+        QubitDocument.find({"project_id": project_id, "chip_id": chip_id})
+        .project(_TargetNoteFields)
+        .to_list()
+    )
+    coupling_docs = (
+        CouplingDocument.find({"project_id": project_id, "chip_id": chip_id})
+        .project(_TargetNoteFields)
+        .to_list()
     )
     # The partial sparse note index keeps this to task results with a
     # user-authored note.
