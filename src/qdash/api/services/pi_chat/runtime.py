@@ -46,9 +46,7 @@ logger = logging.getLogger(__name__)
 
 def _find_session(username: str, session_id: str) -> AgentChatSessionDocument | None:
     """Find one persisted session from synchronous Bunnet code."""
-    query = AgentChatSessionDocument.find_one(
-        {"username": username, "session_id": session_id}
-    )
+    query = AgentChatSessionDocument.find_one({"username": username, "session_id": session_id})
     return cast("AgentChatSessionDocument | None", query.run())
 
 
