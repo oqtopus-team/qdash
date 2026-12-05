@@ -54,16 +54,12 @@ def _scoped_note_documents(
 ) -> tuple[list[TargetNoteDocument], list[MetricNoteDocument]]:
     target_note_docs: list[TargetNoteDocument] = list(
         TargetNoteDocument.find(
-            TargetNoteDocument.project_id == project_id,
-            TargetNoteDocument.chip_id == chip_id,
-            TargetNoteDocument.scope_key == scope.scope_key,
+            {"project_id": project_id, "chip_id": chip_id, "scope_key": scope.scope_key}
         ).run()
     )
     metric_note_docs: list[MetricNoteDocument] = list(
         MetricNoteDocument.find(
-            MetricNoteDocument.project_id == project_id,
-            MetricNoteDocument.chip_id == chip_id,
-            MetricNoteDocument.scope_key == scope.scope_key,
+            {"project_id": project_id, "chip_id": chip_id, "scope_key": scope.scope_key}
         ).run()
     )
     if scope.scope_type == "cooldown" and scope.started_at is not None:
@@ -185,17 +181,9 @@ def chip_notes_summary(
     start_at: datetime | None,
     end_at: datetime | None,
 ) -> ChipNotesSummaryResponse:
-    qubit_docs = list(
-        QubitDocument.find(
-            QubitDocument.project_id == project_id,
-            QubitDocument.chip_id == chip_id,
-        ).run()
-    )
+    qubit_docs = list(QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run())
     coupling_docs = list(
-        CouplingDocument.find(
-            CouplingDocument.project_id == project_id,
-            CouplingDocument.chip_id == chip_id,
-        ).run()
+        CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
     )
     # The partial sparse note index keeps this to task results with a
     # user-authored note.

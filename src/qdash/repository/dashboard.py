@@ -32,8 +32,7 @@ class MongoDashboardRepository:
         return cast(
             "DashboardDocument | None",
             DashboardDocument.find_one(
-                DashboardDocument.project_id == project_id,
-                DashboardDocument.dashboard_id == dashboard_id,
+                {"project_id": project_id, "dashboard_id": dashboard_id}
             ).run(),
         )
 

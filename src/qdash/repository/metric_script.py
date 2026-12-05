@@ -39,10 +39,7 @@ class MongoMetricScriptRepository:
     def get(self, *, project_id: str, script_id: str) -> MetricScriptDocument | None:
         return cast(
             "MetricScriptDocument | None",
-            MetricScriptDocument.find_one(
-                MetricScriptDocument.project_id == project_id,
-                MetricScriptDocument.script_id == script_id,
-            ).run(),
+            MetricScriptDocument.find_one({"project_id": project_id, "script_id": script_id}).run(),
         )
 
     def find_by_template(self, *, project_id: str, template_id: str) -> list[MetricScriptDocument]:

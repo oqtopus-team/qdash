@@ -51,10 +51,7 @@ def resolve_runtime_target(username: str, session_id: str) -> RuntimeTarget:
     is its own store's root. A deleted chat whose store its branches still use
     is not reopened under its old ID.
     """
-    doc = AgentChatSessionDocument.find_one(
-        AgentChatSessionDocument.username == username,
-        AgentChatSessionDocument.session_id == session_id,
-    ).run()
+    doc = AgentChatSessionDocument.find_one({"username": username, "session_id": session_id}).run()
     if doc is not None:
         if doc.deleted_at is not None:
             raise ChatUnavailableError(404, f"Chat session {session_id} not found")

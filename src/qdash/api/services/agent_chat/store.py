@@ -84,8 +84,7 @@ def find_session(
 ) -> AgentChatSessionDocument | None:
     """A session that is not deleted; a pending branch only with ``pending``."""
     return find_one(
-        AgentChatSessionDocument.username == username,
-        AgentChatSessionDocument.session_id == session_id,
+        {"username": username, "session_id": session_id},
         LIVE if pending else VISIBLE,
     )
 

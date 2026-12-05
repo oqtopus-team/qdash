@@ -48,10 +48,7 @@ class MongoCooldownWiringEventRepository:
         skip: int = 0,
     ) -> list[CooldownWiringEventDocument]:
         return list(
-            CooldownWiringEventDocument.find(
-                CooldownWiringEventDocument.project_id == project_id,
-                CooldownWiringEventDocument.cooldown_id == cooldown_id,
-            )
+            CooldownWiringEventDocument.find({"project_id": project_id, "cooldown_id": cooldown_id})
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)
             .limit(limit)
