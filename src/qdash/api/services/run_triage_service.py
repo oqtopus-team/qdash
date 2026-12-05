@@ -33,7 +33,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 
@@ -63,6 +62,7 @@ from qdash.datamodel.run_triage import (
     RunTriageStatus,
 )
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 

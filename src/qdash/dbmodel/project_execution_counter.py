@@ -4,12 +4,12 @@ import re
 from contextlib import suppress
 from typing import ClassVar
 
-from bunnet import Document
 from pydantic import Field
 from pymongo import ASCENDING, IndexModel, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.dbmodel.execution_counter import ExecutionCounterDocument
+from qdash.dbmodel.odm import Document
 
 
 class ProjectExecutionCounterDocument(Document):

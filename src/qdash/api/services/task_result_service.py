@@ -14,8 +14,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from bunnet import SortDirection
-
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
     TaskHistoryResponse,
@@ -39,6 +37,7 @@ from qdash.common.utils.datetime import (
     start_of_day,
 )
 from qdash.datamodel.task import ParameterModel
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.common.units import Unit

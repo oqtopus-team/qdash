@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.schemas.execution_group import (
@@ -55,6 +54,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:

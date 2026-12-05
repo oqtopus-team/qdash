@@ -7,7 +7,6 @@ import re
 import secrets
 from typing import Any, cast
 
-from bunnet import SortDirection
 from pymongo.errors import DuplicateKeyError
 from starlette.exceptions import HTTPException
 
@@ -22,6 +21,7 @@ from qdash.api.services.forum.normalization import dedupe_forum_label_keys
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument, ForumPostDocument
+from qdash.dbmodel.odm import SortDirection
 
 DEFAULT_FORUM_CATEGORIES = [
     {

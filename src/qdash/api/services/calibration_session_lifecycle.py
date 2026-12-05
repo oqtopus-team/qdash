@@ -74,7 +74,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, cast
 from uuid import UUID
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.services.agent_execution_links import effective_session_status
@@ -93,6 +92,7 @@ from qdash.datamodel.calibration_session import (
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.run import RunDocument
 
 if TYPE_CHECKING:

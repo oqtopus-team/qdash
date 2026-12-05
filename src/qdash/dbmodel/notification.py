@@ -3,11 +3,11 @@
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document
 
 NotificationKind = Literal["mention", "note_mention", "forum_mention", "forum_reply"]
 NotificationSourceType = Literal["note_event", "forum_post"]

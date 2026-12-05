@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from bunnet import SortDirection
-
 from qdash.api.schemas.execution import (
     ExecutionAgentSessionLink,
     ExecutionResponseSummary,
@@ -14,6 +12,7 @@ from qdash.api.schemas.execution import (
 )
 from qdash.api.services.calibration_session_links import NO_RELATIONS, ExecutionRelations
 from qdash.common.utils.datetime import parse_elapsed_time
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:

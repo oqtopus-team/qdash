@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 
@@ -37,6 +36,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionStatus,
 )
 from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import SubmitAgentActionRequest

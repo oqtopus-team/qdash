@@ -29,12 +29,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentModelIdentity
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

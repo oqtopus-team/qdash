@@ -14,9 +14,8 @@ import logging
 from datetime import datetime
 from typing import Any, Literal, TypedDict, cast
 
-from bunnet import SortDirection
-
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import (
     ActivityDocument,
     ParameterVersionDocument,

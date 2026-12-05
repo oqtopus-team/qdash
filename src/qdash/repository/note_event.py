@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from bunnet import SortDirection
-
 from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.note_event import NoteEventDocument
+from qdash.dbmodel.odm import SortDirection
 
 
 class MongoNoteEventRepository:

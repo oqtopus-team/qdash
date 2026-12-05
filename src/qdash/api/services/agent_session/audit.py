@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.schemas.agent_session import (
@@ -46,6 +45,7 @@ from qdash.api.services.audit_timeline import (
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import model_label
 from qdash.dbmodel.agent_session import AgentDecisionDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from datetime import datetime

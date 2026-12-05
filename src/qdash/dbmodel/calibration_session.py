@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 - Bunnet resolves this runtime annotation
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -27,6 +26,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
+from qdash.dbmodel.odm import Document
 from qdash.dbmodel.run import RunDocument
 
 
