@@ -162,7 +162,9 @@ def run_target_calls(
     A failed call stops the target's later calls when the plan says so (see
     ``StepCalls.stops_after_failure``); the skipped calls stay in the result.
     ``skip_call`` marks calls a target does not run, such as a MUX task on a
-    qubit that is not the MUX representative.
+    qubit that is not the MUX representative. When the representative's run of
+    such a call was distributed to this target and failed there, the call is
+    recorded as failed and stops later calls under the same policy.
     """
     calls: list[CallResultDict] = []
     stopped_by: str | None = None
@@ -182,6 +184,24 @@ def run_target_calls(
                 stopped_by = call.resolved_call_id
             continue
         if skipped:
+            failure = session.distributed_task_failure(call.name, target, plan.invocation(call))
+            if failure is not None and plan.stops_after_failure(call):
+                # The representative ran this call for the whole MUX and its result
+                # for this target failed, so stop here as the representative does.
+                logger.warning(
+                    "MUX task %s (%s) distributed to %s failed: %s",
+                    call.name,
+                    call.resolved_call_id,
+                    target,
+                    failure.error,
+                )
+                calls.append(
+                    _failed_entry(
+                        call, failure.task_id, f"MUX distribution failed: {failure.error}"
+                    )
+                )
+                stopped_by = call.resolved_call_id
+                continue
             logger.info(
                 "Skipping MUX task %s (%s) for %s (not MUX representative)",
                 call.name,

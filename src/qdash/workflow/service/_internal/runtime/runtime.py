@@ -49,7 +49,11 @@ if TYPE_CHECKING:
     )
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.runner import BatchTaskRunResults, TaskRunResult
+    from qdash.workflow.engine.runner import (
+        BatchTaskRunResults,
+        DistributedFailure,
+        TaskRunResult,
+    )
     from qdash.workflow.engine.task.context import TaskContext
     from qdash.workflow.service._internal.types import (
         CalibrationPlanDict,
@@ -533,6 +537,19 @@ class ExecutionRuntime(ExecutionDataAccess):
             upstream_id,
             invocation=_with_settings(invocation, effective_settings),
         )
+
+    def distributed_task_failure(
+        self, task_name: str, qid: str, invocation: TaskInvocation | None = None
+    ) -> DistributedFailure | None:
+        """The failed run a MUX representative's call of ``task_name`` distributed to ``qid``.
+
+        ``invocation`` names the planned call, so two calls of one task in a step
+        keep separate outcomes. ``None`` when the last distributed run of that call
+        succeeded, or when this session has not run it on the representative.
+        """
+        if self._runner is None:
+            return None
+        return self._runner.distributed_failure(task_name, qid, invocation)
 
     def execute_task_batch(
         self,

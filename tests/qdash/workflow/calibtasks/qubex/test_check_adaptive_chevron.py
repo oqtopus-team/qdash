@@ -287,6 +287,9 @@ def test_check_chevron_postprocess_rejects_invalid_peak_background_rms_ratio_thr
         {"Q00": "invalid"},
         {"Q00": 0.0},
         {"Q00": -0.1},
+        {"Q00": 1e-8},
+        {"Q00": 1e-4},
+        {"Q00": 1e-3},
     ],
 )
 def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
@@ -316,7 +319,7 @@ def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
 
 @pytest.mark.parametrize(
     ("target_amplitude", "expected_amplitude"),
-    [(1e-8, 1e-4), (2.0, 1.0)],
+    [(0.0011, 0.0011), (0.01, 0.01), (0.0127, 0.0127), (2.0, 1.0)],
 )
 def test_check_chevron_postprocess_clips_target_control_amplitude(
     monkeypatch: pytest.MonkeyPatch,
@@ -341,6 +344,32 @@ def test_check_chevron_postprocess_clips_target_control_amplitude(
 
     assert result.output_parameters["control_amplitude"].value == expected_amplitude
     assert result.validation_error is None
+
+
+def test_check_chevron_postprocess_explains_a_lower_clamped_amplitude(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 64Qv3 Q49/Q55: a spurious upper-band arc fitted to the 1e-4 amplitude floor.
+    task = CheckAdaptiveChevron()
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+
+    result = task.postprocess(
+        backend=cast("QubexBackend", object()),
+        execution_id="exec-1",
+        run_result=RunResult(
+            raw_result={
+                "resonant_frequencies": {"Q00": 4.321},
+                "peak_background_rms_ratios": {"Q00": 8.5},
+                "target_amplitudes": {"Q00": 1e-4},
+            }
+        ),
+        qid="0",
+    )
+
+    assert result.validation_error == (
+        "CheckAdaptiveChevron target control amplitude for Q00 must be above 0.001: 0.0001 "
+        "(likely a spurious low-amplitude chevron arc)"
+    )
 
 
 @pytest.mark.parametrize(

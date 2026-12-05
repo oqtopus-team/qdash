@@ -48,7 +48,9 @@ Failed outputs do not replace accepted calibration values.
 Ordinary targets run their complete call list independently. Round and step boundaries wait for
 all their targets. `simultaneous_spectroscopy` instead runs each call over a batch and rejects
 input overrides or tasks without batch support before measuring. MUX tasks run only on their
-representative qubit; other members record a skipped call.
+representative qubit; other members record a skipped call. If the representative's result for a
+member failed and that call stops on failure, the member records the call as failed and skips its
+remaining calls, as the representative does.
 
 ## Results
 

@@ -623,6 +623,7 @@ class TestTaskCalibrationParameterUpdates:
             "qubit",
             "0",
             update_calibration_parameters=False,
+            invocation=None,
         )
 
     def test_run_task_batch_passes_task_output_persistence_to_context(
@@ -669,6 +670,7 @@ class TestTaskCalibrationParameterUpdates:
             "qubit",
             ["0", "1"],
             update_calibration_parameters=False,
+            invocation=None,
         )
 
 

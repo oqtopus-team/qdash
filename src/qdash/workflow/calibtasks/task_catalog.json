@@ -3270,9 +3270,9 @@
       },
       {
         "class_name": "CheckControlAmplitude",
-        "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude.",
+        "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning.",
         "documentation": {
-          "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude.",
+          "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning.",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy."
           ],
@@ -3338,6 +3338,21 @@
             "unit": "ns",
             "value": 153600.0,
             "value_type": "int"
+          },
+          "min_r2": {
+            "description": "Minimum sqrt-Lorentzian fit R² for a result to be accepted. A rejected result keeps the input control_frequency and the seed amplitude.",
+            "unit": "",
+            "value": 0.5,
+            "value_type": "float"
+          },
+          "retry_power_offsets_db": {
+            "description": "Drive-power offsets in dB above coarse_control_amplitude, tried in order only while no fit passes the acceptance gate. Amplitudes are capped at 1.0 a.u. and repeated amplitudes are skipped. Empty measures once.",
+            "unit": "dB",
+            "value": [
+              10.0,
+              20.0
+            ],
+            "value_type": "list"
           },
           "shots": {
             "description": "Number of shots per frequency point. Higher than the usual CALIBRATION_SHOTS (2048) because this is a 1D scan and the phase response can still be small near the spectroscopy-derived seed amplitude — extra averaging is needed to get the signal above the noise floor for a stable sqrt-Lorentzian fit.",

@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import traceback
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -54,6 +55,21 @@ run's own status) and, when the run has one, its ``error`` (failed) or ``message
 
 BatchTaskRunResults = dict[str, TaskRunResult]
 """Each qid of a batch run to that run's :data:`TaskRunResult`."""
+
+
+@dataclass(frozen=True)
+class DistributedFailure:
+    """A MUX-level task run that failed on a qubit it was distributed to.
+
+    Attributes:
+        representative_qid: Canonical qid of the representative whose run distributed it.
+        task_id: The failed distributed run's task id.
+        error: The run's failure message.
+    """
+
+    representative_qid: str
+    task_id: str
+    error: str
 
 
 class GitHubConfigSource(Protocol):
@@ -146,6 +162,11 @@ class ExecutionRunner:
 
         # Task execution state
         self._last_executed_task_id_by_qid: dict[str, str] = {}
+        # (canonical sibling qid, planned call) -> failed MUX-distributed run. The call
+        # identity keeps two calls of one task in a step from overwriting each other.
+        self._distributed_failures: dict[
+            tuple[str, tuple[str, str | None, str | None]], DistributedFailure
+        ] = {}
         self._published_names_by_task: dict[tuple[str, str, str], set[str]] = {}
         self._published_name_owner: dict[tuple[str, str, str], tuple[str, str, str]] = {}
 
@@ -329,6 +350,7 @@ class ExecutionRunner:
         task_instance, task_type, update_calibration_parameters = self._plan_task_run(
             task_name, [qid], parameters, invocation
         )
+        self._forget_distributed_failures(task_name, invocation, [qid])
         exec_context = self._prepare_execution_context(
             qid,
             upstream_id,
@@ -341,6 +363,9 @@ class ExecutionRunner:
             executed_context = self._run_prefect_task(task_instance, exec_context, qid)
         except Exception as exc:
             _attach_task_ids(exc, planned_ids)
+            # A representative rejected after MUX distribution has already recorded
+            # its siblings' runs on the context it was given.
+            self._track_distributed_runs(exec_context, task_name, task_type, [qid], invocation)
             raise
 
         return self._merge_and_extract_results(
@@ -349,6 +374,7 @@ class ExecutionRunner:
             task_type,
             qid,
             update_calibration_parameters=update_calibration_parameters,
+            invocation=invocation,
         )
 
     def run_task_batch(
@@ -372,6 +398,7 @@ class ExecutionRunner:
         task_instance, task_type, update_calibration_parameters = self._plan_task_run(
             task_name, qids, parameters, invocation
         )
+        self._forget_distributed_failures(task_name, invocation, qids)
         exec_context = self._prepare_batch_execution_context(
             qids,
             upstream_id,
@@ -384,6 +411,7 @@ class ExecutionRunner:
             executed_context = self._run_prefect_batch_task(task_instance, exec_context, qids)
         except Exception as exc:
             _attach_task_ids(exc, planned_ids)
+            self._track_distributed_runs(exec_context, task_name, task_type, qids, invocation)
             raise
 
         return self._merge_and_extract_batch_results(
@@ -392,6 +420,7 @@ class ExecutionRunner:
             task_type,
             qids,
             update_calibration_parameters=update_calibration_parameters,
+            invocation=invocation,
         )
 
     def _plan_task_run(
@@ -605,13 +634,14 @@ class ExecutionRunner:
         qid: str,
         *,
         update_calibration_parameters: bool = True,
+        invocation: TaskInvocation | None = None,
     ) -> TaskRunResult:
         """Merge execution results back to main context and extract output."""
         self._merge_calib_data(executed_context, update_calibration_parameters)
         _, result = self._track_and_extract(
             executed_context, task_name, task_type, qid, update_calibration_parameters
         )
-        self._track_distributed_runs(executed_context, task_name, task_type, [qid])
+        self._track_distributed_runs(executed_context, task_name, task_type, [qid], invocation)
         return result
 
     def _merge_and_extract_batch_results(
@@ -622,6 +652,7 @@ class ExecutionRunner:
         qids: list[str],
         *,
         update_calibration_parameters: bool = True,
+        invocation: TaskInvocation | None = None,
     ) -> BatchTaskRunResults:
         """Merge batch execution results back to main context and extract outputs."""
         self._merge_calib_data(executed_context, update_calibration_parameters)
@@ -644,7 +675,7 @@ class ExecutionRunner:
                     result["message"] = executed_task.message
             results[qid] = result
 
-        self._track_distributed_runs(executed_context, task_name, task_type, qids)
+        self._track_distributed_runs(executed_context, task_name, task_type, qids, invocation)
         return results
 
     def _merge_calib_data(
@@ -688,23 +719,69 @@ class ExecutionRunner:
         task_name: str,
         task_type: str,
         qids: list[str],
+        invocation: TaskInvocation | None = None,
     ) -> None:
         """Track runs a MUX-level task fanned out to qubits other than ``qids``.
 
         The execution context is fresh per call, so a run of ``task_name`` on
         another qubit came from this call's MUX distribution. Tracking it lets
-        that qubit's next task chain to its own run, not the representative's.
+        that qubit's next task chain to its own run, not the representative's,
+        and lets the step stop that qubit's later calls when its run failed.
         """
         if task_type != TaskTypes.QUBIT:
             return
         targets = {canonical_qid(qid) for qid in qids}
+        call_key = _workflow_key(task_name, invocation)
+        # Only a single-target run has one representative to attribute failures to.
+        representative = canonical_qid(qids[0]) if len(qids) == 1 else None
         for qid, tasks in executed_context.task_result.qubit_tasks.items():
             key = canonical_qid(qid)
             if key in targets:
                 continue
             for task in tasks:
-                if task.name == task_name:
-                    self._last_executed_task_id_by_qid[key] = task.task_id
+                if task.name != task_name:
+                    continue
+                self._last_executed_task_id_by_qid[key] = task.task_id
+                if representative is None:
+                    continue
+                if task.status.value == "failed":
+                    self._distributed_failures[(key, call_key)] = DistributedFailure(
+                        representative_qid=representative,
+                        task_id=task.task_id,
+                        error=task.message or "failed",
+                    )
+                else:
+                    self._distributed_failures.pop((key, call_key), None)
+
+    def _forget_distributed_failures(
+        self, task_name: str, invocation: TaskInvocation | None, qids: list[str]
+    ) -> None:
+        """Drop failures an earlier run of the same call on ``qids`` distributed.
+
+        A rerun replaces them; if it fails before distributing, its siblings must
+        not see the previous run's outcome.
+        """
+        call_key = _workflow_key(task_name, invocation)
+        representatives = {canonical_qid(qid) for qid in qids}
+        stale = [
+            key
+            for key, failure in self._distributed_failures.items()
+            if key[1] == call_key and failure.representative_qid in representatives
+        ]
+        for key in stale:
+            del self._distributed_failures[key]
+
+    def distributed_failure(
+        self, task_name: str, qid: str, invocation: TaskInvocation | None = None
+    ) -> DistributedFailure | None:
+        """The failed MUX-distributed run of this call on ``qid``, if its last one failed.
+
+        ``invocation`` names the planned call; runs without one share a single entry
+        per task.
+        """
+        return self._distributed_failures.get(
+            (canonical_qid(qid), _workflow_key(task_name, invocation))
+        )
 
     def _reconcile_published_parameters(
         self, executed_context: TaskContext, task_name: str, task_type: str, qid: str

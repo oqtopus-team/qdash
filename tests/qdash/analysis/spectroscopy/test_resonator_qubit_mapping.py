@@ -954,10 +954,55 @@ def test_partial_chain_onto_a_retained_resonator_is_withheld_transitively() -> N
     result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
     assert result.mapped_qids == ("0", "1", "3")
 
-    withheld = withheld_mapped_qids(result, RETAINED, tolerance=0.0005)
+    withheld = withheld_mapped_qids(result, RETAINED, tolerance=0.0005, min_override_ratio=None)
 
     assert set(withheld) == {"0", "1"}
     assert "retained by unmapped qid=2" in withheld["1"]
+    assert "retained by unmapped qid=1" in withheld["0"]
+
+
+def test_silent_holder_does_not_block_a_strong_mapped_qubit_by_default() -> None:
+    # Same chain as above, but 2 is measured silent on C2 while 1 scores 40 there.
+    scores = np.array(
+        [
+            [0.0, 40.0, 0.0, 0.0],
+            [0.0, 0.0, 40.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 40.0],
+        ]
+    )
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+    assert result.outcomes["2"].status == "no_response"
+
+    assert withheld_mapped_qids(result, RETAINED, tolerance=0.0005) == {}
+
+
+def test_strong_mapped_qubit_overrides_weak_ambiguous_holder() -> None:
+    # 64Qv3 MUX 14: Q56 scored 2442.6 on C0, which ambiguous Q59 still held at 122.6.
+    candidates = _candidates(2)
+    result = solve_resonator_qubit_mapping(
+        np.array([[2442.6, 0.0], [122.6, 0.0]]), ["0", "1"], candidates
+    )
+    assert result.outcomes["1"].status == "ambiguous"
+    retained = {"0": candidates[1].frequency, "1": candidates[0].frequency}
+
+    assert withheld_mapped_qids(result, retained, tolerance=0.0005) == {}
+    assert set(
+        withheld_mapped_qids(result, retained, tolerance=0.0005, min_override_ratio=None)
+    ) == {"0"}
+
+
+def test_weak_score_ratio_keeps_the_holder_blocking() -> None:
+    candidates = _candidates(2)
+    result = solve_resonator_qubit_mapping(
+        np.array([[40.0, 0.0], [12.0, 0.0]]), ["0", "1"], candidates
+    )
+    assert result.outcomes["1"].status == "ambiguous"
+    retained = {"0": candidates[1].frequency, "1": candidates[0].frequency}
+
+    withheld = withheld_mapped_qids(result, retained, tolerance=0.0005)
+
+    assert set(withheld) == {"0"}
     assert "retained by unmapped qid=1" in withheld["0"]
 
 
@@ -979,7 +1024,10 @@ def test_retained_frequency_of_unmeasured_qubit_blocks_mapping() -> None:
     result = solve_resonator_qubit_mapping(np.array([[0.0, 40.0]]), ["0"], _candidates(2))
 
     withheld = withheld_mapped_qids(
-        result, {"0": None, "7": _candidates(2)[1].frequency}, tolerance=0.0005
+        result,
+        {"0": None, "7": _candidates(2)[1].frequency},
+        tolerance=0.0005,
+        min_override_ratio=1.0,
     )
 
     assert set(withheld) == {"0"}
