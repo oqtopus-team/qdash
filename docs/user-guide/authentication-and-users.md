@@ -19,6 +19,14 @@ project. Sign out from the profile menu at the bottom of the sidebar.
 Administrators still need membership to read a project's data; they can add themselves from
 **Admin**. The initial administrator is configured during [Setup](./setup.md).
 
+## When Account Changes Take Effect
+
+The API keeps each signed-in user, project, and project role for
+`QDASH_AUTH_CACHE_TTL_SECONDS` seconds (default `15`; `0` turns the cache off). A change made in
+QDash, such as disabling a user or removing a member, applies at once on the API worker that
+handled it. The default Docker Compose stack runs four API workers, so the other workers apply the
+change within that time.
+
 ## Create Users
 
 As an administrator, open **Admin**, create an account, and share its credentials securely.
