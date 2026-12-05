@@ -14,8 +14,8 @@ Box B, and MIXED MUXes. Standalone qubits run last, one at a time.
 ```mermaid
 flowchart LR
     targets[Qubit or MUX targets] --> modules[Modules per MUX from wiring]
-    modules --> graph[Conflict graph: MUXes sharing a module]
-    graph --> color[Color each connected component]
+    modules --> conflict_graph["Conflict graph: MUXes sharing a module"]
+    conflict_graph --> color[Color each connected component]
     color --> waves[Balanced stages without shared modules]
     waves --> order[Execution order]
 ```
