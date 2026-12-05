@@ -4,9 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { main, selectLinkInputs } from "./docs-link-inputs.mjs";
+import { isDocsMarkdown, main, selectLinkInputs } from "./docs-link-inputs.mjs";
 
-const tracked = ["docs/index.md", "docs/reference/pi-qdash.md", "docs/public/logo.svg"];
+const PAGES = "docs/src/content/docs";
+const tracked = [
+  `${PAGES}/index.mdx`,
+  `${PAGES}/reference/pi-qdash.md`,
+  "docs/public/logo.svg",
+];
 
 function select(eventName, changed, exists = () => true) {
   return selectLinkInputs({
@@ -17,17 +22,49 @@ function select(eventName, changed, exists = () => true) {
   });
 }
 
+test("site pages and repository-only docs Markdown are link-check inputs", () => {
+  for (const path of [
+    `${PAGES}/index.mdx`,
+    `${PAGES}/user-guide/setup/index.md`,
+    "docs/src/content/docs-v1.11/index.mdx",
+    "docs/src/content/docs-v1.11/user-guide/setup/index.md",
+    "docs/demos/README.md",
+    "docs/demos/video/README.md",
+    "docs/CONTRIBUTING.md",
+    "docs/CODE_OF_CONDUCT.md",
+    "docs/SECURITY.md",
+  ]) {
+    assert.equal(isDocsMarkdown(path), true, path);
+  }
+  for (const path of [
+    "docs/AGENT.md",
+    "docs/CLAUDE.md",
+    "docs/src/components/README.md",
+    "docs/src/components/ui/version-switcher/README.md",
+    "docs/public/logo.svg",
+    "docs/oas/openapi.json",
+    `${PAGES}/notes.txt`,
+    "docs/src/content/partials/note.mdx",
+    "docs/src/content/docs-v1.11.md",
+  ]) {
+    assert.equal(isDocsMarkdown(path), false, path);
+  }
+});
+
 test("a pull request that changes pages checks only those pages", () => {
-  assert.deepEqual(select("pull_request", ["docs/reference/pi-qdash.md", "docs/public/logo.svg"]), {
-    scope: "changed",
-    files: ["docs/reference/pi-qdash.md"],
-  });
+  assert.deepEqual(
+    select("pull_request", [`${PAGES}/reference/pi-qdash.md`, "docs/public/logo.svg"]),
+    {
+      scope: "changed",
+      files: [`${PAGES}/reference/pi-qdash.md`],
+    },
+  );
 });
 
 test("a pull request without page changes checks the complete page set", () => {
   assert.deepEqual(select("pull_request", []), {
     scope: "full",
-    files: ["docs/index.md", "docs/reference/pi-qdash.md"],
+    files: [`${PAGES}/index.mdx`, `${PAGES}/reference/pi-qdash.md`],
   });
 });
 
@@ -59,8 +96,9 @@ test("an empty complete page set fails", () => {
 
 test("a selected file that does not exist fails", () => {
   assert.throws(
-    () => select("pull_request", ["docs/missing.md"], (path) => path !== "docs/missing.md"),
-    /do not exist: docs\/missing\.md/,
+    () =>
+      select("pull_request", [`${PAGES}/missing.md`], (path) => path !== `${PAGES}/missing.md`),
+    /do not exist: docs\/src\/content\/docs\/missing\.md/,
   );
 });
 
@@ -88,16 +126,16 @@ test("main selects changed pages from a real git range and reports the scope", (
   gitIn(dir, "config", "user.email", "test@example.com");
   gitIn(dir, "config", "user.name", "Test");
   gitIn(dir, "config", "commit.gpgsign", "false");
-  mkdirSync(join(dir, "docs/reference"), { recursive: true });
-  writeFileSync(join(dir, "docs/index.md"), "# Home\n");
-  writeFileSync(join(dir, "docs/reference/old.md"), "# Old\n");
+  mkdirSync(join(dir, PAGES, "reference"), { recursive: true });
+  writeFileSync(join(dir, PAGES, "index.mdx"), "# Home\n");
+  writeFileSync(join(dir, PAGES, "reference/old.md"), "# Old\n");
   gitIn(dir, "add", ".");
   gitIn(dir, "commit", "--quiet", "-m", "base");
   const base = gitIn(dir, "rev-parse", "HEAD");
   // A link-free page change and a non-ASCII file name, which git quotes without -z.
-  writeFileSync(join(dir, "docs/reference/old.md"), "# Old\n\nNo links here.\n");
-  writeFileSync(join(dir, "docs/reference/日本語.md"), "# Page\n");
-  gitIn(dir, "rm", "--quiet", "docs/index.md");
+  writeFileSync(join(dir, PAGES, "reference/old.md"), "# Old\n\nNo links here.\n");
+  writeFileSync(join(dir, PAGES, "reference/日本語.mdx"), "# Page\n");
+  gitIn(dir, "rm", "--quiet", `${PAGES}/index.mdx`);
   gitIn(dir, "add", ".");
   gitIn(dir, "commit", "--quiet", "-m", "head");
   const head = gitIn(dir, "rev-parse", "HEAD");
@@ -117,6 +155,9 @@ test("main selects changed pages from a real git range and reports the scope", (
   });
 
   assert.equal(status, 0);
-  assert.equal(readFileSync(inputs, "utf8"), "docs/reference/old.md\ndocs/reference/日本語.md\n");
+  assert.equal(
+    readFileSync(inputs, "utf8"),
+    `${PAGES}/reference/old.md\n${PAGES}/reference/日本語.mdx\n`,
+  );
   assert.equal(readFileSync(output, "utf8"), "scope=changed\n");
 });

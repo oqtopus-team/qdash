@@ -1,0 +1,437 @@
+import { defineConfig } from "astro/config";
+import tailwindcss from "@tailwindcss/vite";
+import nimbus, {
+  defineConfig as defineNimbusConfig,
+} from "@cloudflare/nimbus-docs";
+import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
+
+import { legacyRedirects } from "./src/integrations/legacy-redirects";
+import { mermaidFences } from "./src/lib/mermaid-fences";
+
+const SITE = "https://oqtopus-team.github.io";
+const BASE = "/qdash";
+
+/**
+ * Old page paths and where they live now (developer-guide/docs-guidelines,
+ * Sidebar), site-relative and without the base. Astro writes a static
+ * redirect page at `<path>/`; legacyRedirects adds `<path>.html`, the
+ * form the VitePress site served. Community files and demo READMEs stay in
+ * the repository, so their old pages lead to GitHub.
+ */
+const REDIRECTS: Record<string, string> = {
+  "/architecture": "/developer-guide/architecture/",
+  "/architecture/README": "/developer-guide/architecture/",
+  "/architecture/cr-scheduler": "/developer-guide/architecture/cr-scheduler/",
+  "/architecture/notes": "/developer-guide/architecture/notes/",
+  "/architecture/one-qubit-ordering-plugins": "/developer-guide/architecture/one-qubit-ordering-strategies/",
+  "/architecture/one-qubit-scheduler": "/developer-guide/architecture/one-qubit-scheduler/",
+  "/architecture/provenance": "/developer-guide/architecture/provenance/",
+  "/architecture/square-lattice-topology": "/developer-guide/architecture/square-lattice-topology/",
+  "/development/agent-platform": "/developer-guide/agent/agent-platform/",
+  "/development/api/design": "/developer-guide/api/design/",
+  "/development/api/testing": "/developer-guide/api/testing/",
+  "/development/copilot/architecture": "/developer-guide/agent/architecture/",
+  "/development/copilot/knowledge-layout": "/developer-guide/agent/knowledge-layout/",
+  "/development/copilot/llm-integration-patterns": "/developer-guide/agent/architecture/",
+  "/development/copilot/sandbox": "/developer-guide/agent/workspace/",
+  "/development/copilot/streaming": "/developer-guide/agent/chat-streaming/",
+  "/development/copilot/tool-result-compression": "/developer-guide/agent/architecture/",
+  "/development/credential-scan": "/developer-guide/conventions/credential-scan/",
+  "/development/datetime": "/developer-guide/conventions/datetime/",
+  "/development/development-flow": "/developer-guide/development-flow/",
+  "/development/docs-guidelines": "/developer-guide/docs-guidelines/",
+  "/development/logging": "/developer-guide/conventions/logging/",
+  "/development/qid-validation": "/developer-guide/",
+  "/development/setup": "/developer-guide/setup/",
+  "/development/ui/architecture": "/developer-guide/ui/architecture/",
+  "/development/ui/design-policy": "/developer-guide/ui/design-policy/",
+  "/development/ui/guidelines": "/developer-guide/ui/guidelines/",
+  "/development/ui/testing": "/developer-guide/ui/testing/",
+  "/development/workflow/calibration-data-lifecycle": "/developer-guide/workflow/calibration-data-lifecycle/",
+  "/development/workflow/calibration-pipeline": "/developer-guide/workflow/calibration-pipeline/",
+  "/development/workflow/engine-architecture": "/developer-guide/workflow/engine-architecture/",
+  "/development/workflow/frequency-parameter-policy": "/developer-guide/workflow/frequency-parameter-policy/",
+  "/development/workflow/parameter-resolution": "/developer-guide/workflow/parameter-resolution/",
+  "/development/workflow/quickstart": "/developer-guide/workflow/quickstart/",
+  "/development/workflow/testing": "/developer-guide/workflow/testing/",
+  "/getting-started/architecture": "/developer-guide/architecture/",
+  "/getting-started/what-is-qdash": "/user-guide/what-is-qdash/",
+  "/operator-guide": "/user-guide/",
+  "/operator-guide/operations": "/user-guide/operations/",
+  "/operator-guide/setup": "/user-guide/setup/",
+  "/operator-guide/system-updates": "/user-guide/system-updates/",
+  "/operator-guide/workflows": "/developer-guide/workflow/services/",
+  "/reference/migration-project-scoped-calibration": "/user-guide/system-updates/",
+  "/reference/migration-v1.8.0": "/user-guide/system-updates/",
+  "/reference/data-models": "/reference/database-structure/",
+  "/reference/database-documents-calibration": "/reference/database-structure/",
+  "/reference/database-documents-collaboration": "/reference/database-structure/",
+  "/reference/database-documents-execution": "/reference/database-structure/",
+  "/reference/database-indexes": "/reference/database-structure/",
+  "/developer-guide/api/endpoint-testing": "/developer-guide/api/testing/#test-an-endpoint",
+  "/developer-guide/api/testing-endpoints": "/developer-guide/api/testing/#test-an-endpoint",
+  "/developer-guide/api": "/developer-guide/api/design/",
+  "/developer-guide/architecture/one-qubit-ordering-plugins": "/developer-guide/architecture/one-qubit-ordering-strategies/",
+  "/developer-guide/copilot/llm-integration-patterns": "/developer-guide/agent/architecture/",
+  "/developer-guide/copilot/python-sandbox": "/developer-guide/agent/workspace/",
+  "/developer-guide/copilot/sandbox": "/developer-guide/agent/workspace/",
+  "/developer-guide/copilot/streaming": "/developer-guide/agent/chat-streaming/",
+  "/developer-guide/copilot/tool-result-compression": "/developer-guide/agent/architecture/",
+  "/developer-guide/copilot": "/developer-guide/agent/architecture/",
+  "/developer-guide/copilot/agent-platform": "/developer-guide/agent/agent-platform/",
+  "/developer-guide/copilot/agent-validation": "/developer-guide/agent/agent-validation/",
+  "/developer-guide/copilot/agentic-calibration": "/developer-guide/agent/agentic-calibration/",
+  "/developer-guide/copilot/architecture": "/developer-guide/agent/architecture/",
+  "/developer-guide/copilot/calibration-sessions": "/developer-guide/agent/calibration-sessions/",
+  "/developer-guide/copilot/chat-streaming": "/developer-guide/agent/chat-streaming/",
+  "/developer-guide/copilot/evaluation": "/developer-guide/agent/evaluation/",
+  "/developer-guide/copilot/extensions": "/developer-guide/agent/extensions/",
+  "/developer-guide/copilot/knowledge-layout": "/developer-guide/agent/knowledge-layout/",
+  "/developer-guide/copilot/model-configuration": "/developer-guide/agent/model-configuration/",
+  "/developer-guide/copilot/packages": "/developer-guide/agent/packages/",
+  "/developer-guide/copilot/workspace": "/developer-guide/agent/workspace/",
+  "/developer-guide/ui/components": "/developer-guide/ui/guidelines/#keep-boundaries-explicit",
+  "/developer-guide/ui/styling": "/developer-guide/ui/design-policy/#implement-styles",
+  "/developer-guide/ui/typescript": "/developer-guide/ui/guidelines/#write-typescript",
+  "/developer-guide/ui": "/developer-guide/ui/architecture/",
+  "/developer-guide/workflow": "/developer-guide/workflow/engine-architecture/",
+  "/developer-guide/workflow/testing-components": "/developer-guide/workflow/testing/",
+  "/developer-guide/workflow/testing-fixtures": "/developer-guide/workflow/testing/",
+  "/user-guide/authentication": "/user-guide/authentication-and-users/",
+  "/user-guide/calibration-data-sharing": "/user-guide/reviewing-results/#share-and-hand-off-a-result",
+  "/user-guide/copilot": "/user-guide/ai-chat/",
+  "/user-guide/cryo": "/user-guide/cryostats-and-cool-downs/",
+  "/user-guide/permissions": "/user-guide/projects-and-data-sharing/#choose-a-project-role",
+  "/user-guide/projects-and-sharing": "/user-guide/projects-and-data-sharing/",
+  "/user-guide/roles-and-permissions": "/user-guide/projects-and-data-sharing/#choose-a-project-role",
+  "/user-guide/qdash-client": "/reference/clients/python/",
+  "/user-guide/qdash-typescript-client": "/reference/clients/typescript/",
+  "/user-guide/migrations/project-scoped-calibration": "/user-guide/system-updates/",
+  "/user-guide/migrations/v1.8.0": "/user-guide/system-updates/",
+  "/reference/openapi": "/api/",
+  "/CONTRIBUTING": "https://github.com/oqtopus-team/qdash/blob/develop/docs/CONTRIBUTING.md",
+  "/CODE_OF_CONDUCT": "https://github.com/oqtopus-team/qdash/blob/develop/docs/CODE_OF_CONDUCT.md",
+  "/SECURITY": "https://github.com/oqtopus-team/qdash/blob/develop/docs/SECURITY.md",
+  "/demos/README": "https://github.com/oqtopus-team/qdash/blob/develop/docs/demos/README.md",
+  "/demos/video/README": "https://github.com/oqtopus-team/qdash/blob/develop/docs/demos/video/README.md",
+};
+
+const nimbusConfig = defineNimbusConfig({
+  site: "https://oqtopus-team.github.io",
+  title: "QDash",
+  description: "Qubit Calibration Management Platform",
+  locale: "en",
+  github: "https://github.com/oqtopus-team/qdash",
+  editPattern: "https://github.com/oqtopus-team/qdash/edit/develop/docs/{path}",
+  socialImageAlt: "QDash documentation",
+  head: [{ tag: "meta", attrs: { name: "theme-color", content: "#1f1fdd" } }],
+  // `latest` is src/content/docs/, built from develop. Each older version is a
+  // frozen snapshot in src/content/docs-<version>/, served under /<version>/
+  // (developer-guide/docs-guidelines, Versions).
+  versions: {
+    current: "latest",
+    others: ["v1.11"],
+  },
+  // github.io/.well-known belongs to the organization, not this project site.
+  agents: { discovery: false },
+  // Two readers, two guides (developer-guide/docs-guidelines). Each top-level
+  // group is a section with its own rail. Docs Tooling and Community link to
+  // files that stay in the repository: GitHub reads the community health
+  // files from docs/.
+  sidebar: {
+    items: [
+      {
+        label: "User Guide",
+        collapsed: false,
+        items: [
+          { label: "Overview", link: "/user-guide/" },
+          { label: "What is QDash", link: "/user-guide/what-is-qdash/" },
+          {
+            label: "Set Up and Operate",
+            collapsed: true,
+            items: [
+              {
+                label: "Setup",
+                collapsed: false,
+                items: [
+                  { label: "Install and Sign In", link: "/user-guide/setup/" },
+                  { label: "Fake Backend", link: "/user-guide/setup/fake-backend/" },
+                  { label: "Qubex Backend", link: "/user-guide/setup/qubex-backend/" },
+                  { label: "AI Setup", link: "/user-guide/setup/ai/" },
+                ],
+              },
+              { label: "Operations", link: "/user-guide/operations/" },
+              { label: "Device Gateway Export", link: "/user-guide/device-gateway-export/" },
+              { label: "System Updates", link: "/user-guide/system-updates/" },
+              { label: "Upgrade MongoDB", link: "/user-guide/mongodb-upgrade/" },
+            ],
+          },
+          {
+            label: "Get Started",
+            collapsed: false,
+            items: [
+              { label: "Run Your First Calibration", link: "/user-guide/first-calibration/" },
+              { label: "Application Tour", link: "/user-guide/application-tour/" },
+            ],
+          },
+          {
+            label: "Run Calibrations",
+            collapsed: false,
+            items: [
+              { label: "Running Calibrations", link: "/user-guide/running-calibrations/" },
+              { label: "Creating Workflows", link: "/user-guide/creating-workflows/" },
+              { label: "Manual Execution Rounds", link: "/user-guide/manual-execution-rounds/" },
+              { label: "Task Parameters", link: "/user-guide/task-parameters/" },
+              { label: "Cryostats and Cool-downs", link: "/user-guide/cryostats-and-cool-downs/" },
+            ],
+          },
+          {
+            label: "Review Results",
+            collapsed: true,
+            items: [
+              { label: "Overview", link: "/user-guide/overview/" },
+              { label: "Dashboards", link: "/user-guide/dashboards/" },
+              { label: "Metric Scripts", link: "/user-guide/metric-scripts/" },
+              { label: "Data and Provenance", link: "/user-guide/data-and-provenance/" },
+              { label: "Reviewing Results", link: "/user-guide/reviewing-results/" },
+            ],
+          },
+          {
+            label: "Collaborate and Manage Access",
+            collapsed: true,
+            items: [
+              { label: "Projects and Data Sharing", link: "/user-guide/projects-and-data-sharing/" },
+              { label: "Authentication and Users", link: "/user-guide/authentication-and-users/" },
+            ],
+          },
+          {
+            label: "Use AI Assistance",
+            collapsed: true,
+            items: [
+              { label: "Agent", link: "/user-guide/ai-chat/" },
+              { label: "AI Evaluations", link: "/user-guide/ai-evaluations/" },
+              { label: "Agent Calibration", link: "/user-guide/agent-calibration/" },
+            ],
+          },
+        ],
+      },
+      {
+        label: "Developer Guide",
+        collapsed: false,
+        items: [
+          { label: "Overview", link: "/developer-guide/" },
+          { label: "Architecture", link: "/developer-guide/architecture/" },
+          { label: "Setup", link: "/developer-guide/setup/" },
+          { label: "Codebase", link: "/developer-guide/codebase/" },
+          { label: "Commands", link: "/developer-guide/commands/" },
+          { label: "Testing", link: "/developer-guide/testing/" },
+          { label: "Development Flow", link: "/developer-guide/development-flow/" },
+          { label: "Docs Guidelines", link: "/developer-guide/docs-guidelines/" },
+          {
+            label: "Conventions",
+            collapsed: true,
+            items: [
+              { label: "Datetime Handling", link: "/developer-guide/conventions/datetime/" },
+              { label: "Unit Handling", link: "/developer-guide/conventions/units/" },
+              { label: "Logging", link: "/developer-guide/conventions/logging/" },
+              { label: "Credential Scanning", link: "/developer-guide/conventions/credential-scan/" },
+            ],
+          },
+          {
+            label: "API",
+            collapsed: true,
+            items: [
+              { label: "Design Guidelines", link: "/developer-guide/api/design/" },
+              { label: "Contracts", link: "/developer-guide/api/contracts/" },
+              { label: "Code Structure", link: "/developer-guide/api/structure/" },
+              { label: "Testing", link: "/developer-guide/api/testing/" },
+            ],
+          },
+          {
+            label: "UI",
+            collapsed: true,
+            items: [
+              { label: "Architecture", link: "/developer-guide/ui/architecture/" },
+              { label: "Guidelines", link: "/developer-guide/ui/guidelines/" },
+              { label: "API Integration", link: "/developer-guide/ui/api-integration/" },
+              { label: "Design Policy", link: "/developer-guide/ui/design-policy/" },
+              { label: "Testing", link: "/developer-guide/ui/testing/" },
+            ],
+          },
+          {
+            label: "Workflow",
+            collapsed: true,
+            items: [
+              { label: "Quickstart", link: "/developer-guide/workflow/quickstart/" },
+              { label: "Engine Architecture", link: "/developer-guide/workflow/engine-architecture/" },
+              { label: "Services", link: "/developer-guide/workflow/services/" },
+              { label: "Task Calls", link: "/developer-guide/workflow/task-calls/" },
+              { label: "Pipeline Specs", link: "/developer-guide/workflow/calibration-pipeline/" },
+              {
+                label: "Calibration Data Lifecycle",
+                link: "/developer-guide/workflow/calibration-data-lifecycle/",
+              },
+              { label: "Parameter Resolution", link: "/developer-guide/workflow/parameter-resolution/" },
+              {
+                label: "Frequency Parameter Policy",
+                link: "/developer-guide/workflow/frequency-parameter-policy/",
+              },
+              { label: "Cross-Resonance Tasks", link: "/developer-guide/workflow/cross-resonance-tasks/" },
+              { label: "Testing", link: "/developer-guide/workflow/testing/" },
+            ],
+          },
+          {
+            label: "Agent",
+            collapsed: true,
+            items: [
+              {
+                label: "Core",
+                collapsed: false,
+                items: [
+                  { label: "Architecture", link: "/developer-guide/agent/architecture/" },
+                  { label: "Agent Platform", link: "/developer-guide/agent/agent-platform/" },
+                  { label: "Model Configuration", link: "/developer-guide/agent/model-configuration/" },
+                  { label: "Chat Streaming", link: "/developer-guide/agent/chat-streaming/" },
+                ],
+              },
+              {
+                label: "Calibration",
+                collapsed: true,
+                items: [
+                  { label: "Calibration Design", link: "/developer-guide/agent/calibration-design/" },
+                  { label: "Agentic Calibration", link: "/developer-guide/agent/agentic-calibration/" },
+                  { label: "Calibration Sessions", link: "/developer-guide/agent/calibration-sessions/" },
+                  {
+                    label: "Calibration Session Audit",
+                    link: "/developer-guide/agent/calibration-session-audit/",
+                  },
+                  { label: "Agent Loop Validation", link: "/developer-guide/agent/agent-validation/" },
+                  { label: "Calibration Evaluation", link: "/developer-guide/agent/evaluation/" },
+                ],
+              },
+              {
+                label: "Runtime and Extensions",
+                collapsed: true,
+                items: [
+                  { label: "Pi Packages", link: "/developer-guide/agent/packages/" },
+                  { label: "Pi Extension Design", link: "/developer-guide/agent/extensions/" },
+                  { label: "Knowledge Layout", link: "/developer-guide/agent/knowledge-layout/" },
+                  { label: "Workspace", link: "/developer-guide/agent/workspace/" },
+                ],
+              },
+            ],
+          },
+          {
+            label: "Component Design",
+            collapsed: true,
+            items: [
+              { label: "1-Qubit Scheduler", link: "/developer-guide/architecture/one-qubit-scheduler/" },
+              {
+                label: "Ordering Strategies",
+                link: "/developer-guide/architecture/one-qubit-ordering-strategies/",
+              },
+              { label: "CR Scheduler", link: "/developer-guide/architecture/cr-scheduler/" },
+              { label: "Square Lattice", link: "/developer-guide/architecture/square-lattice-topology/" },
+              { label: "Notes", link: "/developer-guide/architecture/notes/" },
+              { label: "Dashboards", link: "/developer-guide/architecture/dashboards/" },
+              { label: "Metric Scripts", link: "/developer-guide/architecture/metric-scripts/" },
+              { label: "Provenance", link: "/developer-guide/architecture/provenance/" },
+              { label: "Python SDK", link: "/developer-guide/architecture/python-sdk/" },
+              { label: "TypeScript SDK", link: "/developer-guide/architecture/typescript-sdk/" },
+            ],
+          },
+          {
+            label: "Reference",
+            collapsed: true,
+            items: [
+              { label: "Overview", link: "/reference/" },
+              { label: "Database Collections", link: "/reference/database-structure/" },
+              { label: "OpenAPI", link: "/api/" },
+              { label: "Python SDK", link: "/reference/clients/python/" },
+              { label: "Python Client (Legacy)", link: "/reference/clients/python-client/" },
+              { label: "TypeScript SDK", link: "/reference/clients/typescript/" },
+              { label: "pi-qdash", link: "/reference/pi-qdash/" },
+              { label: "pi-qcaleval", link: "/reference/pi-qcaleval/" },
+              { label: "Task Method Sources", link: "/reference/task-method-sources/" },
+            ],
+          },
+          {
+            label: "Docs Tooling",
+            collapsed: true,
+            items: [
+              { label: "Demo GIFs", link: "https://github.com/oqtopus-team/qdash/blob/develop/docs/demos/README.md" },
+              { label: "Demo Video", link: "https://github.com/oqtopus-team/qdash/blob/develop/docs/demos/video/README.md" },
+            ],
+          },
+          {
+            label: "Community",
+            collapsed: true,
+            items: [
+              { label: "Contributing", link: "https://github.com/oqtopus-team/qdash/blob/develop/docs/CONTRIBUTING.md" },
+              { label: "Code of Conduct", link: "https://github.com/oqtopus-team/qdash/blob/develop/docs/CODE_OF_CONDUCT.md" },
+              { label: "Security", link: "https://github.com/oqtopus-team/qdash/blob/develop/docs/SECURITY.md" },
+            ],
+          },
+        ],
+      },
+    ],
+    scope: "section",
+  },
+  // The API reference, served where its route file is (src/pages/api/ → /api).
+  // The spec stays at docs/oas/openapi.json, where `task generate` writes it.
+  // `tags` is a reserved top-level segment, so listTags gets its own route.
+  api: [
+    {
+      collection: "api",
+      label: "OpenAPI",
+      spec: "./oas/openapi.json",
+      routes: {
+        convention: "resource-action-v2",
+        operations: { listTags: "tag/list" },
+      },
+    },
+  ],
+});
+
+export default defineConfig({
+  site: SITE,
+  base: BASE,
+  output: "static",
+  // Tailwind v4 via its Vite plugin (the integration Astro recommends for
+  // Tailwind v4 — replaces the PostCSS plugin, which doesn't build under
+  // Astro 7's Vite 8 bundler).
+  vite: {
+    plugins: [tailwindcss()],
+    build: {
+      // Mermaid's core and parser chunks (~650 kB each) load only on pages
+      // with a diagram, through the dynamic import in src/scripts/mermaid.ts.
+      chunkSizeWarningLimit: 1024,
+    },
+  },
+  // Hover-prefetch link targets so full-page navigations feel instant without
+  // a client-side router.
+  prefetch: {
+    prefetchAll: true,
+    defaultStrategy: "hover",
+  },
+  integrations: [
+    nimbus(nimbusConfig, {
+      // Frontmatter has to validate against the content schema for the page
+      // to render properly, and broken internal links are 404s for readers.
+      rules: {
+        "nimbus/frontmatter-shape": "error",
+        "nimbus/internal-link": "error",
+      },
+      markdown: {
+        mdastPlugins: [mermaidFences],
+        // Wrap wide tables so they scroll instead of overflowing the page
+        // (styled by `.nb-table-scroll` in src/styles/prose.css).
+        hastPlugins: [tableScroll()],
+        features: { headingAttributes: true },
+      },
+    }),
+    // Old page paths as redirect pages, with targets under the resolved base
+    // (a `--base` override included).
+    legacyRedirects({ redirects: REDIRECTS, exclude: ["api", "v1.11"] }),
+  ],
+});

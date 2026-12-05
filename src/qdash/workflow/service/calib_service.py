@@ -142,7 +142,7 @@ def _reject_legacy_arguments(args: tuple[Any, ...], options: dict[str, Any]) -> 
     raise TypeError(
         "CalibService no longer accepts these arguments:\n  - "
         + "\n  - ".join(problems)
-        + "\nSee docs/developer-guide/workflow/services.md for the migration."
+        + "\nSee docs/src/content/docs/developer-guide/workflow/services.md for the migration."
     )
 
 

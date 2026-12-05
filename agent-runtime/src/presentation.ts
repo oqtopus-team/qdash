@@ -3,7 +3,7 @@
  * (`NdjsonEvent`) to the envelopes the API validates
  * (`qdash.agent.contracts.presentation`) and relays to the chat as SSE. An
  * envelope's `data` is the SSE payload; its `internal` is for the API's own side
- * effects and is never relayed. See docs/developer-guide/agent/chat-streaming.md.
+ * effects and is never relayed. See docs/src/content/docs/developer-guide/agent/chat-streaming.md.
  *
  * A request opts in with `Accept: PRESENTATION_MEDIA_TYPE`; otherwise it gets
  * the raw NDJSON events. Each subscriber of a turn (its own response, and every

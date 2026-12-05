@@ -1,10 +1,10 @@
 # QDash API
 
 This package holds the FastAPI backend. Follow the repository-root `AGENTS.md` for shared
-policies, checks, and commits. Read [API structure](../../../docs/developer-guide/api/structure.md)
-for layer ownership, [API design](../../../docs/developer-guide/api/design.md) for routes and
-operation IDs, [API contracts](../../../docs/developer-guide/api/contracts.md) for schemas, and
-[API testing](../../../docs/developer-guide/api/testing.md) for test patterns.
+policies, checks, and commits. Read [API structure](../../../docs/src/content/docs/developer-guide/api/structure.md)
+for layer ownership, [API design](../../../docs/src/content/docs/developer-guide/api/design.md) for routes and
+operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/api/contracts.md) for schemas, and
+[API testing](../../../docs/src/content/docs/developer-guide/api/testing.md) for test patterns.
 
 - Keep routers in `routers/` thin: parse HTTP input, inject dependencies, call a service,
   and return a schema. Register each router once in `app/router_registry.py` with its tag,
@@ -22,7 +22,7 @@ operation IDs, [API contracts](../../../docs/developer-guide/api/contracts.md) f
 - `lib/task_catalog/` parses calibration task source with `ast` and never imports it. Keep its
   parsing rules and the declarations under `src/qdash/workflow/calibtasks/` in step.
 - Store and return physical quantities in the canonical units in
-  [Units](../../../docs/developer-guide/conventions/units.md); convert only at boundaries.
+  [Units](../../../docs/src/content/docs/developer-guide/conventions/units.md); convert only at boundaries.
 
 ## Contract changes
 

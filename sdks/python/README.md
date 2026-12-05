@@ -31,7 +31,7 @@ Keep the handle from `workflow.run()` to request cancellation with `run.cancel()
 `run.wait()` then confirms the workflow's terminal state.
 
 This starts hardware work. Choose an existing workflow and targets suitable for your deployment.
-See the [Python reference](../../docs/reference/clients/python.md) for TOML profiles and other operations.
+See the [Python reference](../../docs/src/content/docs/reference/clients/python.md) for TOML profiles and other operations.
 SDK reads of existing INI profiles remain supported with a deprecation warning.
 
 ## Examples
@@ -73,4 +73,4 @@ task test-sdk
 
 Sources are in `src/qdash/sdk/`; generated code lives in `_generated/`.
 Regenerate with `task generate-python-sdk` (requires Node.js and Docker).
-See [generation and packaging](../../docs/developer-guide/architecture/python-sdk.md).
+See [generation and packaging](../../docs/src/content/docs/developer-guide/architecture/python-sdk.md).
