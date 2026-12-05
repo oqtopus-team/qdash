@@ -51,7 +51,7 @@ Manual rounds:
     qubits), and QDash checks them against the chip's topology and wiring (for
     example, the qubits of one round must use different MUXes) before any qubit
     runs. Execute offers no target override for a manual workflow, so keep the
-    targets in the source. See docs/src/content/docs/user-guide/manual-execution-rounds.md.
+    targets in the source. See docs/src/content/docs/user-guide/manual-execution-rounds.mdx.
 """
 
 from typing import Any

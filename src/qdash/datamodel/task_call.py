@@ -88,7 +88,7 @@ MIGRATION_HINT = (
     'TaskCall(name="CheckRabi"). Update the saved flow by hand: import TaskCall from '
     "qdash.workflow and wrap each task name in TaskCall(name=...), giving a repeated task "
     "a call_id per occurrence; see "
-    "docs/src/content/docs/developer-guide/workflow/task-calls.md#migrate-saved-flows."
+    "docs/src/content/docs/developer-guide/workflow/task-calls.mdx#migrate-saved-flows."
 )
 
 

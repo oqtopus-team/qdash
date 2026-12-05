@@ -1,19 +1,27 @@
 ---
 title: QDash
 description: Run calibration workflows, inspect results, and preserve their context.
-tableOfContents: false
+mode: custom
 ---
 
-<div class="qd-hero">
+<div class="qd-landing">
+
+<section class="qd-hero qd-hero--landing" aria-labelledby="qd-landing-title">
   <img src="/qdash/oqtopus_logo.svg" alt="OQTOPUS" width="128" height="128" data-nb-zoom="off" />
   <div>
+    <h1 id="qd-landing-title" class="qd-hero-title">QDash</h1>
     <p class="qd-hero-name">Qubit Calibration Platform</p>
+    <p class="qd-hero-lead">Run calibration workflows, inspect results, and preserve their context.</p>
     <div class="qd-hero-actions">
-      <LinkButton href="/user-guide/" variant="primary">User Guide</LinkButton>
+      <LinkButton href="/user-guide/first-calibration/" variant="primary">Get started</LinkButton>
+      <LinkButton href="/user-guide/" variant="secondary">User Guide</LinkButton>
       <LinkButton href="/developer-guide/" variant="secondary">Developer Guide</LinkButton>
     </div>
   </div>
-</div>
+</section>
+
+<section class="qd-landing-section" aria-labelledby="qd-landing-paths">
+  <h2 id="qd-landing-paths" class="qd-landing-heading">Choose your path</h2>
 
 <CardGrid>
   <Card title="Try QDash" icon="ph:flask" href="/user-guide/first-calibration/">
@@ -26,3 +34,27 @@ tableOfContents: false
     Set up the code, make a change, and test it.
   </Card>
 </CardGrid>
+
+</section>
+
+<section class="qd-landing-section" aria-labelledby="qd-landing-popular">
+  <h2 id="qd-landing-popular" class="qd-landing-heading">Popular pages</h2>
+
+<CardGrid>
+  <Card title="Setup" icon="ph:rocket-launch" href="/user-guide/setup/">
+    Install QDash with Docker Compose.
+  </Card>
+  <Card title="Running calibrations" icon="ph:play" href="/user-guide/running-calibrations/">
+    Run, schedule, and monitor workflows.
+  </Card>
+  <Card title="Python SDK" icon="ph:file-py" href="/reference/clients/python/">
+    Automate QDash from Python.
+  </Card>
+  <Card title="API reference" icon="ph:brackets-curly" href="/api/">
+    Every HTTP operation and schema.
+  </Card>
+</CardGrid>
+
+</section>
+
+</div>

@@ -10,4 +10,4 @@
 | `common/` | Shared utilities and configuration |
 
 Start with the [architecture](../../docs/src/content/docs/developer-guide/architecture.mdx) and
-[development setup](../../docs/src/content/docs/developer-guide/setup.md).
+[development setup](../../docs/src/content/docs/developer-guide/setup.mdx).

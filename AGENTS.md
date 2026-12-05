@@ -27,22 +27,22 @@ add rules to this file; they do not replace it.
 
 | Area or task trigger | Read first |
 | --- | --- |
-| Any file under `ui/` | `ui/AGENTS.md`, `docs/src/content/docs/developer-guide/ui/guidelines.md` |
-| UI tests, accessibility checks | `docs/src/content/docs/developer-guide/ui/testing.md` |
-| Any file under `src/qdash/api/` | `src/qdash/api/AGENTS.md`, `docs/src/content/docs/developer-guide/api/structure.md` |
-| New or changed routes, schemas, operation IDs | `docs/src/content/docs/developer-guide/api/design.md` |
+| Any file under `ui/` | `ui/AGENTS.md`, `docs/src/content/docs/developer-guide/ui/guidelines.mdx` |
+| UI tests, accessibility checks | `docs/src/content/docs/developer-guide/ui/testing.mdx` |
+| Any file under `src/qdash/api/` | `src/qdash/api/AGENTS.md`, `docs/src/content/docs/developer-guide/api/structure.mdx` |
+| New or changed routes, schemas, operation IDs | `docs/src/content/docs/developer-guide/api/design.mdx` |
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
-| Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.md` |
-| Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.md` |
+| Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
+| Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
 | Any file under `packages/pi-qcaleval/` | `packages/pi-qcaleval/AGENTS.md` |
-| MongoDB collections, documents, migrations | `docs/src/content/docs/reference/database-structure.md` |
+| MongoDB collections, documents, migrations | `docs/src/content/docs/reference/database-structure.mdx` |
 | Branches, commits, checks, pushes | `docs/src/content/docs/developer-guide/development-flow.mdx` |
-| Any page under `docs/` | `docs/src/content/docs/developer-guide/docs-guidelines.md` |
+| Any page under `docs/` | `docs/src/content/docs/developer-guide/docs-guidelines.mdx` |
 | Docs site config, components, or Nimbus upgrades under `docs/` | `docs/AGENT.md` |
 
-First-time setup is in `docs/src/content/docs/developer-guide/setup.md`.
+First-time setup is in `docs/src/content/docs/developer-guide/setup.mdx`.
 
 ## Generated Code
 
@@ -132,12 +132,12 @@ regardless of change size, including documentation-only changes.
 - Keep `knip` clean, and do not add blanket lint, type, or `knip` suppressions.
 - Avoid light-theme-only classes such as `bg-*-50` and `text-*-800`/`text-*-900`. Use DaisyUI semantic colors, or a translucent tint with `text-base-content`, so dark themes keep readable contrast.
 - Do not erase types with `as unknown as`; align code with the generated OpenAPI client and SDK types.
-- Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/src/content/docs/developer-guide/ui/guidelines.md`.
-- Follow `docs/src/content/docs/developer-guide/ui/guidelines.md` and `docs/src/content/docs/developer-guide/ui/design-policy.md` for implementation and visual design details.
+- Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/src/content/docs/developer-guide/ui/guidelines.mdx`.
+- Follow `docs/src/content/docs/developer-guide/ui/guidelines.mdx` and `docs/src/content/docs/developer-guide/ui/design-policy.mdx` for implementation and visual design details.
 
 ## Documentation Conventions
 
-- Follow `docs/src/content/docs/developer-guide/docs-guidelines.md` and use the `technical-docs` skill (`.agents/skills/technical-docs/SKILL.md`) to write, verify and review a page.
+- Follow `docs/src/content/docs/developer-guide/docs-guidelines.mdx` and use the `technical-docs` skill (`.agents/skills/technical-docs/SKILL.md`) to write, verify and review a page.
 - Use the `document-changes` skill (`.agents/skills/document-changes/SKILL.md`) to audit a branch, pull request, commit, or working-tree diff for documentation impact before making documentation fixes.
 - Start docs with a direct context sentence.
 - Do not add manual tables of contents, summary sections, empty checklists, future-enhancement sections, or emoji.

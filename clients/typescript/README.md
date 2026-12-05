@@ -31,4 +31,4 @@ task build-client-ts
 
 After API changes, run `task generate`; never edit `src/generated/` manually.
 Client, SDK, and pi packages share QDash's release version. See
-[package releases](../../docs/src/content/docs/developer-guide/agent/packages.md).
+[package releases](../../docs/src/content/docs/developer-guide/agent/packages.mdx).

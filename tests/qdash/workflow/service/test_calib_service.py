@@ -82,7 +82,7 @@ def test_every_removed_option_fails_with_its_migration(name: str) -> None:
 
     message = str(raised.value)
     assert f"{name}: {LEGACY_OPTION_MIGRATIONS[name]}" in message
-    assert "services.md" in message
+    assert "services.mdx" in message
 
 
 def test_removed_options_are_reported_together_before_any_lookup(monkeypatch) -> None:
