@@ -7,12 +7,16 @@ replacement. Every test reads the raw MongoDB document where storage shape matte
 backend that only round-trips its own values does not pass.
 """
 
-from datetime import UTC, datetime, timedelta, timezone
+import enum
+import uuid
+from collections import OrderedDict
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 import pytest
-from bson import ObjectId
-from pydantic import BaseModel, ValidationError
+from bson import Binary, Decimal128, ObjectId
+from pydantic import BaseModel, Field, RootModel, ValidationError
 from pymongo import IndexModel
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
@@ -26,7 +30,13 @@ from qdash.dbmodel.cryostat import CryostatDocument
 from qdash.dbmodel.dashboard import DashboardDocument
 from qdash.dbmodel.document_models import document_models
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.odm import Document, DocumentNotFound, SortDirection, init_odm
+from qdash.dbmodel.odm import (
+    Document,
+    DocumentNotFound,
+    SortDirection,
+    encode_bson,
+    init_odm,
+)
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.user import UserDocument
 from qdash.repository.execution_history import ExecutionStartRow
@@ -576,6 +586,128 @@ def test_projected_aggregate_to_list_validates_only_the_rows_within_its_length(
 
 def test_model_count_counts_the_whole_collection(cryostats: list[CryostatDocument]) -> None:
     assert CryostatDocument.count() == 4
+
+
+# Query fast paths and BSON encoding
+
+
+def _fail_count(*args: Any, **kwargs: Any) -> int:
+    raise AssertionError("exists() must not count every match")
+
+
+def test_exists_stops_at_the_first_match_without_counting(
+    cryostats: list[CryostatDocument], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(CryostatDocument.get_collection(), "count_documents", _fail_count)
+
+    assert CryostatDocument.find({"status": "active"}).exists() is True
+    assert CryostatDocument.find({"status": "retired"}).exists() is False
+    assert CryostatDocument.find_one({"cryo_id": "c4"}).exists() is True
+    assert CryostatDocument.find_one({"cryo_id": "missing"}).exists() is False
+
+
+def _spy_find_limits(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    collection = CryostatDocument.get_collection()
+    find = collection.find
+    limits: list[int] = []
+
+    def recording_find(*args: Any, **kwargs: Any) -> Any:
+        limits.append(kwargs["limit"])
+        return find(*args, **kwargs)
+
+    monkeypatch.setattr(collection, "find", recording_find)
+    return limits
+
+
+def test_to_list_length_caps_the_server_side_limit(
+    cryostats: list[CryostatDocument], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits = _spy_find_limits(monkeypatch)
+    unlimited = CryostatDocument.find({}).sort("cryo_id")
+    limited = CryostatDocument.find({}).sort("cryo_id").limit(3)
+
+    assert [doc.cryo_id for doc in unlimited.to_list(2)] == ["c1", "c2"]
+    assert [doc.cryo_id for doc in limited.to_list(2)] == ["c1", "c2"]
+    assert [doc.cryo_id for doc in limited.to_list(5)] == ["c1", "c2", "c3"]
+    assert len(unlimited.to_list()) == 4
+    assert limits == [2, 2, 3, 0]
+    assert len(unlimited.run()) == 4
+    assert len(limited.run()) == 3
+
+
+def test_to_list_of_zero_length_does_not_query(
+    cryostats: list[CryostatDocument], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits = _spy_find_limits(monkeypatch)
+
+    assert CryostatDocument.find({}).to_list(0) == []
+    assert limits == []
+    with pytest.raises(ValueError, match="islice"):
+        CryostatDocument.find({}).to_list(-1)
+
+
+class _Color(enum.Enum):
+    RED = "red"
+
+
+class _Level(enum.IntEnum):
+    LOW = 1
+
+
+class _Mode(enum.StrEnum):
+    FAST = "fast"
+
+
+class _Point(BaseModel):
+    x: float
+    label: str = Field(alias="name")
+
+
+class _Points(RootModel[list[_Point]]):
+    pass
+
+
+def test_encode_bson_stores_values_as_before() -> None:
+    run_id = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    point = _Point(x=1.5, name="p")
+    value = {
+        "mode": _Mode.FAST,
+        "level": _Level.LOW,
+        "color": _Color.RED,
+        "flag": True,
+        "keys": {_Mode.FAST: 1, 2: "two", "plain": None},
+        "ordered": OrderedDict([(3, "three")]),
+        "items": [1, "a", (2, date(2026, 1, 2))],
+        "point": point,
+        "points": _Points([point]),
+        "elapsed": timedelta(minutes=1),
+        "at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+        "run_id": run_id,
+        "amount": Decimal("1.25"),
+    }
+
+    encoded = encode_bson(value)
+
+    assert encoded == {
+        "mode": "fast",
+        "level": 1,
+        "color": "red",
+        "flag": True,
+        "keys": {_Mode.FAST: 1, "2": "two", "plain": None},
+        "ordered": {"3": "three"},
+        "items": [1, "a", [2, datetime.combine(date(2026, 1, 2), time.min)]],
+        "point": {"x": 1.5, "name": "p"},
+        "points": [{"x": 1.5, "name": "p"}],
+        "elapsed": 60.0,
+        "at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+        "run_id": Binary.from_uuid(run_id),
+        "amount": Decimal128("1.25"),
+    }
+    assert type(encoded["mode"]) is _Mode
+    assert type(encoded["level"]) is _Level
+    assert type(encoded["flag"]) is bool
+    assert type(next(iter(encoded["keys"]))) is _Mode
+    assert type(encoded["ordered"]) is dict
 
 
 # Writes and atomic mutations

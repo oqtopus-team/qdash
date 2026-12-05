@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import enum
+import functools
 import ipaddress
 import itertools
 import pathlib
@@ -125,6 +126,25 @@ _BSON_SCALARS = (
     ObjectId,
 )
 
+# Exact types checked by identity before any isinstance check; subclasses such as str and
+# int Enums still reach ``_BSON_SCALARS`` and are stored as themselves.
+_EXACT_BSON_SCALARS = frozenset(
+    {
+        type(None),
+        str,
+        int,
+        float,
+        bool,
+        dt.datetime,
+        ObjectId,
+        bson.Binary,
+        bson.DBRef,
+        bson.Decimal128,
+        bson.MaxKey,
+        bson.MinKey,
+    }
+)
+
 _IP_TYPES = (
     ipaddress.IPv4Address,
     ipaddress.IPv4Interface,
@@ -164,6 +184,16 @@ def encode_bson(value: Any) -> Any:
     Models are encoded field by field under their aliases, bypassing pydantic serializers, so
     datetimes stay BSON datetimes even where a model serializes them to strings for JSON.
     """
+    value_type = type(value)
+    if value_type in _EXACT_BSON_SCALARS:
+        return value
+    if value_type is dict:
+        return {
+            key if type(key) is str or isinstance(key, enum.Enum) else str(key): encode_bson(item)
+            for key, item in value.items()
+        }
+    if value_type is list:
+        return [encode_bson(item) for item in value]
     if isinstance(value, _BSON_SCALARS):
         return value
     for kind, convert in _CONVERTERS:
@@ -183,8 +213,12 @@ def encode_bson(value: Any) -> Any:
     raise ValueError(f"Cannot encode {value!r}")
 
 
+@functools.cache
 def _projection(model: type[BaseModel]) -> dict[str, int] | None:
-    """The fields to read for ``model``: its declared fields, or all when it allows extras."""
+    """The fields to read for ``model``: its declared fields, or all when it allows extras.
+
+    Cached per model, so callers must not mutate the returned dict.
+    """
     settings = getattr(model, "Settings", None)
     declared = getattr(settings, "projection", None)
     if declared is not None:
@@ -390,13 +424,13 @@ class FindMany(Generic[ModelT]):
     def get_filter_query(self) -> dict[str, Any]:
         return _combine_filters(self._filters)
 
-    def _cursor(self) -> Cursor[dict[str, Any]]:
+    def _cursor(self, limit: int | None = None) -> Cursor[dict[str, Any]]:
         return self._document_model.get_collection().find(
             self.get_filter_query(),
             projection=_projection(self._projection_model),
             sort=self._sort or None,
             skip=self._skip,
-            limit=self._limit,
+            limit=self._limit if limit is None else limit,
             **self._pymongo_kwargs,
         )
 
@@ -407,8 +441,17 @@ class FindMany(Generic[ModelT]):
         return map(self._parse, self._cursor())
 
     def to_list(self, length: int | None = None) -> list[ModelT]:
-        """The first ``length`` documents (all when None); rows past it are not validated."""
-        return [self._parse(row) for row in itertools.islice(self._cursor(), length)]
+        """The first ``length`` documents (all when None); rows past it are not validated.
+
+        A positive ``length`` also caps the server-side limit, so MongoDB returns no more rows
+        than are read.
+        """
+        if length == 0:
+            return []
+        limit = None
+        if length is not None and length > 0:
+            limit = length if self._limit == 0 else min(self._limit, length)
+        return [self._parse(row) for row in itertools.islice(self._cursor(limit), length)]
 
     def run(self) -> list[ModelT]:
         return self.to_list()
@@ -422,7 +465,11 @@ class FindMany(Generic[ModelT]):
         return self._document_model.get_collection().count_documents(self.get_filter_query())
 
     def exists(self) -> bool:
-        return self.count() > 0
+        """Whether any document matches the filters; stops at the first match."""
+        found = self._document_model.get_collection().find_one(
+            self.get_filter_query(), projection={"_id": 1}
+        )
+        return found is not None
 
     def update(self, *updates: Update, **pymongo_kwargs: Any) -> UpdateQuery:
         query = UpdateQuery(self._document_model, self.get_filter_query(), many=True)
@@ -507,7 +554,11 @@ class FindOne(Generic[ModelT]):
         return self._document_model.get_collection().count_documents(self.get_filter_query())
 
     def exists(self) -> bool:
-        return self.count() > 0
+        """Whether any document matches the filters; stops at the first match."""
+        found = self._document_model.get_collection().find_one(
+            self.get_filter_query(), projection={"_id": 1}
+        )
+        return found is not None
 
     def update(self, *updates: Update, **pymongo_kwargs: Any) -> UpdateQuery:
         query = UpdateQuery(self._document_model, self.get_filter_query(), many=False)
