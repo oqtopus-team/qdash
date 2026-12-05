@@ -21,11 +21,10 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.scheduler.one_qubit_types import (
         MuxBatchScheduleResult,
         OneQubitScheduleResult,
-        OneQubitStageInfo,
     )
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
-    from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
+    from qdash.workflow.service._internal.types import StageResultsMap
 
 
 def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
@@ -90,30 +89,24 @@ class OneQubitStageRunner:
     ) -> StageResultsMap:
         """Run a ``parallel_by_mux`` schedule under the current parent execution.
 
-        The MUX groups of a stage run in parallel; stages run one after another.
+        The MUX groups of a stage run in parallel; stages run one after another
+        in schedule order. Results of stages with one box type share the
+        ``Box_<type>`` key.
         """
-        stages_by_box: dict[str, list[OneQubitStageInfo]] = {}
-        for stage_info in schedule.stages:
-            stages_by_box.setdefault(stage_info.box_type, []).append(stage_info)
-
         all_results: StageResultsMap = {}
-        for box_type, stages in stages_by_box.items():
-            stage_results: TargetResultsMap = {}
-            for stage_info in stages:
-                parallel_groups = [
-                    self._filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
-                ]
-                parallel_groups = [group for group in parallel_groups if group]
-                if not parallel_groups:
-                    continue
-                mux_results = run_mux_calibrations_parallel(
-                    mux_groups=parallel_groups,
-                    plan=plan,
-                    worker=worker,
-                )
-                stage_results.update(mux_results)
-            if stage_results:
-                all_results[f"Box_{box_type}"] = stage_results
+        for stage_info in schedule.stages:
+            parallel_groups = [
+                self._filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
+            ]
+            parallel_groups = [group for group in parallel_groups if group]
+            if not parallel_groups:
+                continue
+            mux_results = run_mux_calibrations_parallel(
+                mux_groups=parallel_groups,
+                plan=plan,
+                worker=worker,
+            )
+            all_results.setdefault(f"Box_{stage_info.box_type}", {}).update(mux_results)
         return all_results
 
     def execute_simultaneous_spectroscopy_schedule(
