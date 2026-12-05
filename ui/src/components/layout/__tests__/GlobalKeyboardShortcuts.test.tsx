@@ -24,7 +24,11 @@ vi.mock("@/contexts/SidebarContext", () => ({
 }));
 
 function press(key: string, init: KeyboardEventInit = {}) {
-  fireEvent.keyDown(document.activeElement ?? window, { key, bubbles: true, ...init });
+  fireEvent.keyDown(document.activeElement ?? window, {
+    key,
+    bubbles: true,
+    ...init,
+  });
 }
 
 describe("GlobalKeyboardShortcuts", () => {
@@ -49,6 +53,10 @@ describe("GlobalKeyboardShortcuts", () => {
     const dialog = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(screen.getByText("Toggle sidebar")).toBeTruthy();
     expect(screen.getByText("Go to Chip")).toBeTruthy();
+    const commandMode = screen.getByText("Open command palette in command mode").parentElement;
+    expect(
+      Array.from(commandMode?.querySelectorAll("kbd") ?? [], (key) => key.textContent),
+    ).toEqual(["Ctrl", "Shift", "K"]);
     await expectNoA11yViolations();
 
     fireEvent.keyDown(dialog, { key: "Escape" });

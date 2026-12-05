@@ -49,8 +49,11 @@ export function KeyboardShortcutsDialog({
   returnFocus,
 }: KeyboardShortcutsDialogProps) {
   // Content only renders while open, on the client, so reading the platform here is safe.
+  const mod = isMacPlatform() ? "⌘" : "Ctrl";
+  const shift = isMacPlatform() ? "⇧" : "Shift";
   const general: ShortcutRow[] = [
-    { keys: isMacPlatform() ? ["⌘", "K"] : ["Ctrl", "K"], label: "Open command palette" },
+    { keys: [mod, "K"], label: "Open command palette" },
+    { keys: [mod, shift, "K"], label: "Open command palette in command mode" },
     { keys: ["/"], label: "Focus page search" },
     { keys: ["["], label: "Toggle sidebar" },
     { keys: ["?"], label: "Show keyboard shortcuts" },

@@ -8,6 +8,28 @@ Use the sidebar to find the page for your task. On mobile, the bottom bar opens 
 Select the intended project first. Its [role settings](./projects-and-data-sharing.md#choose-a-project-role)
 control which pages and actions you can use.
 
+## Command Palette
+
+The command palette opens any page or record from the keyboard. Press `Cmd+K` (macOS) or
+`Ctrl+K`, or select **Commands** in the top bar. `Cmd+Shift+K` or `Ctrl+Shift+K` opens it in
+command mode. Type to filter, use the arrow keys to choose, and press `Enter` to run the item.
+`Cmd+Enter` or `Ctrl+Enter` opens a page or record in a new tab.
+
+In an empty search field, type a prefix to switch to a mode:
+
+| Prefix | Searches |
+| --- | --- |
+| `>` | Create actions and commands, including **Change theme…** and **Switch project…** |
+| `/` | Workflows, tasks, knowledge, and dashboards; workflows and tasks require edit access |
+| `#` | Forum threads, recent calibration sessions, and recent executions of the selected chip |
+| `@` | Your projects |
+| `?` | The list of modes |
+
+On **Tasks**, **Overview**, and **Metrics**, the palette opens scoped to that page and lists its
+tasks or metrics first. The active scope and mode appear as chips before the search text.
+`Backspace` in an empty field removes the last chip; `Cmd+Backspace` or `Ctrl+Backspace` removes
+every chip and clears the search text.
+
 <a id="run-your-first-calibration"></a>
 
 ## Explore Calibration State
