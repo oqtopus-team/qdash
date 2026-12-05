@@ -68,6 +68,7 @@ describe("ExecutionDetailClient failure investigation", () => {
     render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     expect(screen.queryByRole("button", { name: "Investigate with AI" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 });
 
