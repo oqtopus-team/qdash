@@ -20,7 +20,7 @@ export function ThemeView({ actions }: { actions: PaletteActions }) {
         <CommandItem
           key={name}
           value={`Use ${name} theme`}
-          keywords={["appearance", "color", "テーマ", "外観"]}
+          keywords={["appearance", "color"]}
           onSelect={() => {
             setTheme(name);
             actions.close();
@@ -51,7 +51,7 @@ export function ProjectsView({ actions }: { actions: PaletteActions }) {
           <PaletteItem
             key={project.project_id}
             value={`project ${project.project_id}`}
-            keywords={[project.name, "switch", "プロジェクト", "切り替え"]}
+            keywords={[project.name, "switch"]}
             icon={FolderKanban}
             label={project.name}
             hint={isCurrent ? <span className="badge badge-ghost badge-sm">Current</span> : null}

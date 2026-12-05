@@ -339,7 +339,7 @@ describe("GlobalCommandPalette", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it.each(["agent", "chat", "ai", "チャット", "エージェント"])(
+    it.each(["agent", "chat", "ai", "assistant"])(
       "finds the agent chat action by %s",
       async (query) => {
         render(<GlobalCommandPalette />);

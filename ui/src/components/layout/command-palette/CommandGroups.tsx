@@ -61,7 +61,7 @@ export function CommandGroups({ pathname, actions, onShowKeyboardShortcuts }: Co
         {canEdit && (
           <PaletteItem
             value="Create new workflow"
-            keywords={["flow", "new", "add", "editor", "ワークフロー", "作成"]}
+            keywords={["flow", "new", "add", "editor"]}
             icon={SquarePen}
             label="Create new workflow"
             hint="Workflow"
@@ -70,7 +70,7 @@ export function CommandGroups({ pathname, actions, onShowKeyboardShortcuts }: Co
         )}
         <PaletteItem
           value="Create new thread"
-          keywords={["forum", "post", "discussion", "new", "スレッド", "投稿", "作成"]}
+          keywords={["forum", "post", "discussion", "new"]}
           icon={MessageSquarePlus}
           label="Create new thread"
           hint="Forum"
@@ -81,7 +81,7 @@ export function CommandGroups({ pathname, actions, onShowKeyboardShortcuts }: Co
         {!isChatPage && (
           <PaletteItem
             value="Open agent chat"
-            keywords={["agent", "chat", "ai", "ask", "assistant", "チャット", "エージェント"]}
+            keywords={["agent", "chat", "ai", "ask", "assistant"]}
             icon={Bot}
             label="Open agent chat"
             onSelect={() => {
@@ -94,14 +94,14 @@ export function CommandGroups({ pathname, actions, onShowKeyboardShortcuts }: Co
         )}
         <PaletteItem
           value="Open inbox"
-          keywords={["notifications", "inbox", "mentions", "通知", "受信箱"]}
+          keywords={["notifications", "inbox", "mentions"]}
           icon={Inbox}
           label="Open inbox"
           onSelect={() => actions.openHref("/inbox")}
         />
         <PaletteItem
           value="Copy current page link"
-          keywords={["url", "share", "clipboard", "リンク", "コピー", "共有"]}
+          keywords={["url", "share", "clipboard"]}
           icon={Link}
           label="Copy current page link"
           onSelect={() => {
@@ -110,14 +110,14 @@ export function CommandGroups({ pathname, actions, onShowKeyboardShortcuts }: Co
         />
         <PaletteItem
           value="Keyboard shortcuts"
-          keywords={["keys", "hotkeys", "help", "ショートカット", "キーボード"]}
+          keywords={["keys", "hotkeys", "help"]}
           icon={Keyboard}
           label="Keyboard shortcuts"
           onSelect={onShowKeyboardShortcuts}
         />
         <PaletteItem
           value="Change theme"
-          keywords={["appearance", "color", "dark", "light", "テーマ", "外観"]}
+          keywords={["appearance", "color", "dark", "light"]}
           icon={Palette}
           label="Change theme…"
           onSelect={() => actions.enter("theme")}
@@ -125,7 +125,7 @@ export function CommandGroups({ pathname, actions, onShowKeyboardShortcuts }: Co
         {projects.length > 1 && (
           <PaletteItem
             value="Switch project"
-            keywords={["project", "workspace", "プロジェクト", "切り替え"]}
+            keywords={["project", "workspace"]}
             icon={FolderKanban}
             label="Switch project…"
             onSelect={() => actions.enter("projects")}
