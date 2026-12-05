@@ -15,7 +15,16 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient());
+  // Short-lived cache: pages revisited within 15 s and window refocus reuse the
+  // data already loaded instead of refetching it.
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { staleTime: 15_000, refetchOnWindowFocus: false },
+        },
+      }),
+  );
 
   return (
     <QueryClientProvider client={queryClient}>

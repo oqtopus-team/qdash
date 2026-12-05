@@ -148,7 +148,7 @@ class MockHandler(BaseHTTPRequestHandler):
         """Answer like the Agent chat stream: SSE events while the connection lasts."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-cache, no-transform")
         # Chunked, as uvicorn sends a StreamingResponse, so Caddy sees each event's end
         # instead of an EOF-delimited body.
         self.send_header("Transfer-Encoding", "chunked")

@@ -11,6 +11,11 @@
 }
 
 :80 {
+	# Compresses API JSON and UI assets. Caddy skips any response marked
+	# `Cache-Control: no-transform`, which the API's SSE streams send so each event
+	# reaches the browser as it is written.
+	encode zstd gzip
+
 	# The scheme browsers use, sent upstream as X-Forwarded-Proto: https for requests
 	# to the host of an https:// CLIENT_URL, http for any other host such as localhost.
 	map {env.CLIENT_URL} {https_host} {
