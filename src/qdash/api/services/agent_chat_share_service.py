@@ -248,8 +248,7 @@ class AgentChatShareService:
         doc = cast(
             "AgentChatSessionDocument | None",
             AgentChatSessionDocument.find_one(
-                AgentChatSessionDocument.username == username,
-                AgentChatSessionDocument.session_id == session_id,
+                {"username": username, "session_id": session_id},
                 _VISIBLE,
             ).run(),
         )

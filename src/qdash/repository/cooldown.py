@@ -34,10 +34,7 @@ class MongoCooldownRepository:
     def get(self, *, project_id: str, cooldown_id: str) -> CooldownDocument | None:
         return cast(
             "CooldownDocument | None",
-            CooldownDocument.find_one(
-                CooldownDocument.project_id == project_id,
-                CooldownDocument.cooldown_id == cooldown_id,
-            ).run(),
+            CooldownDocument.find_one({"project_id": project_id, "cooldown_id": cooldown_id}).run(),
         )
 
     def find_active_for_chip(self, *, project_id: str, chip_id: str) -> CooldownDocument | None:

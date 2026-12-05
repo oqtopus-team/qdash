@@ -117,10 +117,7 @@ def apply_scope(
 
 
 def _current_cooldown(*, project_id: str, chip_id: str) -> CooldownDocument | None:
-    chip = ChipDocument.find_one(
-        ChipDocument.project_id == project_id,
-        ChipDocument.chip_id == chip_id,
-    ).run()
+    chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
     if chip is None:
         return None
     cooldown_id = chip.current_cooldown_id
