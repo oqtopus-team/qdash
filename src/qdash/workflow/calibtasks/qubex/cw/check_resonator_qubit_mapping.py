@@ -15,6 +15,7 @@ from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
+    MultiPowerMappingResult,
     QubitFrequencyWindowResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
@@ -56,6 +57,9 @@ DEFAULT_MAPPING_SHOTS = 512
 DEFAULT_MAPPING_INTERVAL = 1024.0
 DEFAULT_MAPPING_MIN_RESPONSE_SCORE = 5.0
 DEFAULT_MAPPING_MIN_MARGIN_RATIO = 2.0
+DEFAULT_RETRY_LOWER_POWER_OFFSETS_DB = (-10.0, -20.0)
+"""Retry powers in dB below the lowest measured power for crosstalk-ambiguous MUXes."""
+MIN_RETRY_DRIVE_POWER_DB = -60.0
 MIN_RESONATOR_CANDIDATES = 2
 DUPLICATE_CANDIDATE_TOLERANCE = 0.0005
 # A mapped qubit publishes over a measured, unmapped holder of its resonator once
@@ -162,9 +166,10 @@ class CheckResonatorQubitMapping(QubexTask):
             "and candidate pair one at a time, and solves the one-to-one assignment with the "
             "strongest responses averaged over powers. When a single power, tried from the "
             "lowest, maps more qubits than the average (for example because crosstalk "
-            "saturates the highest power), that power's assignment is used. Each qubit whose "
-            "mapping is "
-            "unambiguous gets its candidate's resonator_frequency (also published as "
+            "saturates the highest power), that power's assignment is used. When a qubit wins a "
+            "candidate but stays ambiguous, typically from drive crosstalk, the MUX is "
+            "remeasured at lower drive powers (retry_lower_power_offsets_db) until it is "
+            "not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as "
             "readout_frequency), readout_amplitude and optimal_power, plus "
             "qubit_frequency_window_min and qubit_frequency_window_max when its response "
             "locates a frequency window. It does not estimate qubit frequencies."
@@ -237,6 +242,16 @@ class CheckResonatorQubitMapping(QubexTask):
             description=(
                 "Single drive power in dB, at most 0 dB. When set, only this power is measured "
                 "instead of power_range. Leave blank to use power_range."
+            ),
+        ),
+        "retry_lower_power_offsets_db": RunParameterSpec(
+            unit=Unit.dB,
+            value_type="list",
+            default=DEFAULT_RETRY_LOWER_POWER_OFFSETS_DB,
+            description=(
+                "Negative offsets in dB from the lowest measured power, tried in order (floored "
+                "at -60 dB) while a qubit that wins a candidate stays ambiguous. Ignored when "
+                "drive_power is set; an empty list disables the retry."
             ),
         ),
         "shots": RunParameterSpec(
@@ -349,9 +364,31 @@ class CheckResonatorQubitMapping(QubexTask):
             )
         return np.unique(raw)
 
-    def _validated_settings(self) -> tuple[np.ndarray, float, float, float]:
-        """Return ``(powers, min_response_score, min_margin_ratio, window_width)``."""
+    def _retry_powers(self, powers: np.ndarray) -> list[float]:
+        """Return the lower drive powers to retry, in order and not yet measured."""
+        offsets = [
+            float(offset) for offset in self._run_value("retry_lower_power_offsets_db") or []
+        ]
+        if not all(math.isfinite(offset) and offset < 0.0 for offset in offsets):
+            raise ValueError(
+                f"retry_lower_power_offsets_db must be finite and negative, got {offsets}"
+            )
+        retry: list[float] = []
+        for offset in offsets:
+            power = max(float(powers.min()) + offset, MIN_RETRY_DRIVE_POWER_DB)
+            if not any(math.isclose(power, p, abs_tol=1e-6) for p in [*powers, *retry]):
+                retry.append(power)
+        return retry
+
+    def _validated_settings(self) -> tuple[np.ndarray, list[float], float, float, float]:
+        """Return ``(powers, retry_powers, min_response_score, min_margin_ratio, window_width)``.
+
+        ``retry_powers`` is empty when an explicit ``drive_power`` is set.
+        """
         powers = self._drive_powers()
+        retry_powers = self._retry_powers(powers)
+        if self._run_value("drive_power") is not None:
+            retry_powers = []
         min_response_score = float(self._run_value("min_response_score"))
         if not math.isfinite(min_response_score) or min_response_score <= 0.0:
             raise ValueError(
@@ -365,7 +402,7 @@ class CheckResonatorQubitMapping(QubexTask):
         window_width = float(self._run_value("window_width"))
         if not math.isfinite(window_width) or window_width <= 0.0:
             raise ValueError(f"window_width must be finite and positive, got {window_width}")
-        return powers, min_response_score, min_margin_ratio, window_width
+        return powers, retry_powers, min_response_score, min_margin_ratio, window_width
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
@@ -646,10 +683,56 @@ class CheckResonatorQubitMapping(QubexTask):
                 simultaneous_drive=self._run_value("simultaneous_drive"),
             )
 
+    def _measure_power_grid(
+        self,
+        exp: Any,
+        labels: Mapping[str, str],
+        candidates: list[ResonatorCandidate],
+        frequency_range: Any,
+        powers: np.ndarray,
+        frequencies: np.ndarray | None,
+        spectroscopy: dict[str, Any],
+        key_suffix: str = "",
+    ) -> tuple[np.ndarray | None, list[list[list[np.ndarray]]]]:
+        """Measure every (qubit, candidate) pair at ``powers``.
+
+        Returns the swept frequencies (checked against ``frequencies`` when
+        given) and one ``[qubit][candidate]`` grid of phase traces per power.
+        """
+        traces_by_power: list[list[list[np.ndarray]]] = [[] for _ in powers]
+        for label in labels.values():
+            for power_grid in traces_by_power:
+                power_grid.append([])
+            with quel3_sweep_port_workaround(exp, label):
+                for candidate in candidates:
+                    result = self._measure_pair(exp, label, candidate, frequency_range, powers)
+                    key = f"{label}@C{candidate.candidate_index}"
+                    spectroscopy[key + key_suffix] = result
+                    pair_frequencies, phases = self._extract_traces(result, powers.size)
+                    if frequencies is None:
+                        frequencies = pair_frequencies
+                    elif pair_frequencies.shape != frequencies.shape or not np.allclose(
+                        pair_frequencies, frequencies
+                    ):
+                        raise ValueError(f"{key} swept different frequencies from the first pair")
+                    for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
+                        power_grid[-1].append(power_phases)
+        return frequencies, traces_by_power
+
+    @staticmethod
+    def _has_crosstalk_ambiguity(mapping: ResonatorQubitMappingResult) -> bool:
+        """Whether a qubit won a candidate but missed ``min_margin_ratio``."""
+        return any(
+            outcome.status == "ambiguous" and outcome.candidate_position is not None
+            for outcome in mapping.outcomes.values()
+        )
+
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
-        powers, min_response_score, min_margin_ratio, window_width = self._validated_settings()
+        powers, retry_powers, min_response_score, min_margin_ratio, window_width = (
+            self._validated_settings()
+        )
         exp = self.get_experiment(backend)
         mux_qids = self._mux_qids(backend, qid)
         stored = self._resolve_stored_readouts(backend, qid)
@@ -684,41 +767,46 @@ class CheckResonatorQubitMapping(QubexTask):
         )
 
         frequency_range = self._frequency_range()
-        frequencies: np.ndarray | None = None
-        traces_by_power: list[list[list[np.ndarray]]] = [[] for _ in powers]
         spectroscopy: dict[str, Any] = {}
-        for member in measured_qids:
-            label = labels[member]
-            for power_grid in traces_by_power:
-                power_grid.append([])
-            with quel3_sweep_port_workaround(exp, label):
-                for candidate in candidates:
-                    result = self._measure_pair(exp, label, candidate, frequency_range, powers)
-                    spectroscopy[f"{label}@C{candidate.candidate_index}"] = result
-                    pair_frequencies, phases = self._extract_traces(result, powers.size)
-                    if frequencies is None:
-                        frequencies = pair_frequencies
-                    elif pair_frequencies.shape != frequencies.shape or not np.allclose(
-                        pair_frequencies, frequencies
-                    ):
-                        raise ValueError(
-                            f"{label}@C{candidate.candidate_index} swept different frequencies "
-                            "from the first pair"
-                        )
-                    for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
-                        power_grid[-1].append(power_phases)
-        if frequencies is None:
-            frequencies = np.array([])
-
-        selection = solve_resonator_qubit_mapping_multi_power(
-            frequencies,
-            traces_by_power,
-            measured_qids,
-            candidates,
-            powers=powers.tolist(),
-            min_response_score=min_response_score,
-            min_margin_ratio=min_margin_ratio,
+        measured, traces_by_power = self._measure_power_grid(
+            exp, labels, candidates, frequency_range, powers, None, spectroscopy
         )
+        frequencies = np.array([]) if measured is None else measured
+
+        def solve() -> MultiPowerMappingResult:
+            return solve_resonator_qubit_mapping_multi_power(
+                frequencies,
+                traces_by_power,
+                measured_qids,
+                candidates,
+                powers=powers.tolist(),
+                min_response_score=min_response_score,
+                min_margin_ratio=min_margin_ratio,
+            )
+
+        selection = solve()
+        for retry_power in retry_powers:
+            if not self._has_crosstalk_ambiguity(selection.mapping):
+                break
+            run_logger(logger).info(
+                f"[{self.name}] a qubit that wins a candidate is still ambiguous; "
+                f"retrying at the lower drive power {retry_power:g} dB"
+            )
+            _, retry_grids = self._measure_power_grid(
+                exp,
+                labels,
+                candidates,
+                frequency_range,
+                np.array([retry_power], dtype=float),
+                frequencies,
+                spectroscopy,
+                key_suffix=f"@{retry_power:.12g}dB",  # distinct beyond the 1e-6 dB dedup
+            )
+            # Keep powers ascending so traces_by_power[-1] stays the highest power.
+            order = np.argsort(np.append(powers, retry_power), kind="stable")
+            powers = np.append(powers, retry_power)[order]
+            traces_by_power = [[*traces_by_power, *retry_grids][index] for index in order]
+            selection = solve()
         mapping = selection.mapping
         if selection.selected_power is not None:
             run_logger(logger).info(
