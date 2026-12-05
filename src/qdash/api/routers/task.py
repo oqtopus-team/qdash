@@ -43,7 +43,7 @@ from qdash.api.services.catalog_task_run import (
 )
 from qdash.api.services.flow import FlowService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore, task_archive
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.pi_evaluation_service import (
     EvaluationRuntimeError,
     preview_evaluation_prompts,

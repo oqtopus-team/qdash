@@ -14,7 +14,7 @@ from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_s
 from qdash.api.main import app
 from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.pi_evaluation_service import EvaluationRuntimeError
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.project import ProjectRole
@@ -896,7 +896,7 @@ def _stream_turn(
 def _translate(events: list[dict[str, Any]], recorder: Any) -> list[tuple[str, dict[str, Any]]]:
     import json
 
-    from qdash.api.services.pi_chat_service import translate
+    from qdash.api.services.pi_runtime_legacy import translate
 
     async def lines():
         for event in events:

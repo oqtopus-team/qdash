@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     )
     from qdash.api.services.evaluation.serialization import TaskFigures
     from qdash.api.services.knowledge_draft_service import KnowledgeDraft
-    from qdash.api.services.pi_chat_service import QDashAuth
+    from qdash.api.services.pi_chat import QDashAuth
     from qdash.repository.chip import MongoChipRepository
     from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException, status
 
 from qdash.agent.config import load_agent_config
-from qdash.api.services.pi_chat_service import thinking_level
+from qdash.api.services.pi_chat import thinking_level
 
 if TYPE_CHECKING:
     from qdash.api.schemas.evaluation import EvaluationRunSummary
