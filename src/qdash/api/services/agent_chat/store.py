@@ -58,7 +58,7 @@ TEARDOWN_LEASE = timedelta(minutes=5)
 
 def sessions_collection() -> Collection[dict[str, Any]]:
     """The raw session collection, for conditional writes that must not race a delete."""
-    return AgentChatSessionDocument.get_motor_collection()
+    return AgentChatSessionDocument.get_collection()
 
 
 def find_one(*criteria: Mapping[str, Any]) -> AgentChatSessionDocument | None:

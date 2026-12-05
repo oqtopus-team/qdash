@@ -247,7 +247,7 @@ def _crash_before_records_are_written(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _completed_with_candidate(session_id: str, action_id: str) -> None:
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id},
         {
             "$set": {
@@ -414,7 +414,7 @@ def test_crash_after_the_record_is_written_keeps_the_pause_and_never_duplicates(
         assert _state(session_id).pending_intervention is not None
 
     # Long after the crash, reads still treat the record as the pause (not as unpaused).
-    AgentInterventionDocument.get_motor_collection().update_many(
+    AgentInterventionDocument.get_collection().update_many(
         {}, {"$set": {"created_at": now() - timedelta(hours=1)}}
     )
     record = AgentInterventionDocument.find_one({}).run()
@@ -477,7 +477,7 @@ def test_a_pending_pause_on_a_session_that_then_expired_is_recorded_as_not_resum
         _crash_before_records_are_written(crashing)
         with pytest.raises(Crash):
             _pause(interventions, session_id)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(seconds=1)}}
     )
 
@@ -616,7 +616,7 @@ async def test_a_dispatch_that_passed_the_gate_first_blocks_resume_until_it_sett
         _resume(interventions, session_id, paused[0])
     assert "still running" in str(refused.value.detail)
 
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id}, {"$set": {"execution_status": "completed"}}
     )
     assert _resume(interventions, session_id, paused[0]).status.value == "resumed"
@@ -635,7 +635,7 @@ async def test_a_slow_dispatch_whose_reservation_was_released_never_runs(
     real_gate = gate.pass_execution_gate
 
     def stall(project_id: str, sid: str) -> bool:
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": action_id},
             {"$set": {"dispatch_reserved_at": now() - timedelta(minutes=5)}},
         )
@@ -667,7 +667,7 @@ def test_a_crashed_dispatch_is_released_only_before_it_passed_the_gate(
     confirmed = _authorize_run(sessions, session_id, "run-2")
     stale = now() - timedelta(minutes=5)
     for action_id, passed in ((unconfirmed, False), (confirmed, True)):
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": action_id},
             {
                 "$set": {

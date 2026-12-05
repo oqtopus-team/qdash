@@ -326,7 +326,7 @@ def test_default_label_ambiguous_insert_failure_is_retried_without_duplicates(
 def _label_rows(key: str) -> list[dict[str, Any]]:
     """Return every stored row for a label key in the test project, deleted ones included."""
     return list(
-        ForumLabelDocument.get_motor_collection().find({"project_id": "test_project", "key": key})
+        ForumLabelDocument.get_collection().find({"project_id": "test_project", "key": key})
     )
 
 
@@ -351,7 +351,7 @@ def _pause_default_insert(monkeypatch, key, on_pause):
 
 def _fail_reads(monkeypatch):
     """Make every later find or find_one on any collection raise a connection error."""
-    collection_type = type(ForumLabelDocument.get_motor_collection())
+    collection_type = type(ForumLabelDocument.get_collection())
 
     def lost(*args, **kwargs):
         raise AutoReconnect("connection lost")
@@ -438,7 +438,7 @@ def test_delayed_seeder_preserves_explicitly_recreated_default_and_its_threads(
     assert (row["is_deleted"], row["color"]) == (False, "#aa0011")
     fetched = test_client.get(f"/forum/posts/{thread['id']}", headers=headers)
     assert fetched.json()["labels"] == ["agent", "question"]
-    stored = ForumPostDocument.get_motor_collection().find_one({"title": thread["title"]})
+    stored = ForumPostDocument.get_collection().find_one({"title": thread["title"]})
     assert stored is not None
     assert stored["labels"] == ["agent", "question"]
 

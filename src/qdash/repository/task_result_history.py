@@ -6,7 +6,7 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
@@ -21,8 +21,6 @@ from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    from pymongo.results import UpdateResult
 
     from qdash.common.units import Unit
 
@@ -316,8 +314,7 @@ class MongoTaskResultHistoryRepository:
 
         # Use bulk update for better performance instead of individual saves
         # This updates all matching documents in a single database operation
-        result = cast(
-            "UpdateResult | None",
+        result = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -334,11 +331,11 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run(),
+            .run()
         )
 
         # Return the number of documents modified
-        return result.modified_count if result is not None else 0
+        return result.modified_count
 
     def finalize_tasks_on_cancel(
         self,
@@ -371,8 +368,7 @@ class MongoTaskResultHistoryRepository:
 
         end_time = now()
 
-        result = cast(
-            "UpdateResult | None",
+        result = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -389,10 +385,10 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run(),
+            .run()
         )
 
-        return result.modified_count if result is not None else 0
+        return result.modified_count
 
     def aggregate_latest_metrics(
         self,

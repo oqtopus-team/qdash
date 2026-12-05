@@ -139,7 +139,7 @@ def resolve_chip_calibration_groups(
     groups = ChipCalibrationGroups()
     sessions = cast(
         "Iterable[CalibrationSessionProjection]",
-        CalibrationSessionDocument.get_motor_collection().find(
+        CalibrationSessionDocument.get_collection().find(
             {"project_id": project_id, "chip_id": chip_id},
             {
                 "_id": 0,
@@ -168,7 +168,7 @@ def resolve_chip_calibration_groups(
     runs = list(
         cast(
             "Iterable[CalibrationRunProjection]",
-            CalibrationPipelineRunDocument.get_motor_collection().find(
+            CalibrationPipelineRunDocument.get_collection().find(
                 {
                     "project_id": project_id,
                     "chip_id": chip_id,
@@ -213,7 +213,7 @@ def resolve_chip_calibration_groups(
     found: dict[str, list[RunExecution]] = defaultdict(list)
     executions = cast(
         "Iterable[_RunExecutionProjection]",
-        ExecutionHistoryDocument.get_motor_collection().find(
+        ExecutionHistoryDocument.get_collection().find(
             {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
             {
                 "_id": 0,

@@ -94,16 +94,13 @@ class ChipHistoryDocument(Document):
 
         """
         yesterday = (local_now() - timedelta(days=1)).strftime("%Y%m%d")
-        return cast(
-            "ChipHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "recorded_date": yesterday,
-                }
-            ).run(),
-        )
+        return cls.find_one(
+            {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "recorded_date": yesterday,
+            }
+        ).run()
 
     @classmethod
     def create_history(cls, chip_doc: ChipDocument) -> "ChipHistoryDocument":

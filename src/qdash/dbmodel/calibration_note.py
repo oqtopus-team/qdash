@@ -133,7 +133,7 @@ class CalibrationNoteDocument(Document):
             },
         }
 
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):

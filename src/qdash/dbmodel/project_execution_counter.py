@@ -42,10 +42,10 @@ class ProjectExecutionCounterDocument(Document):
         Upgrade all ID producers together: old workers still allocate chip-local IDs.
         Existing history is left untouched, including previously colliding IDs.
         """
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         key = {"project_id": project_id, "date": date}
         if collection.find_one(key, {"_id": 1}) is None:
-            legacy = ExecutionCounterDocument.get_motor_collection()
+            legacy = ExecutionCounterDocument.get_collection()
             highest = legacy.find_one(key, {"index": 1}, sort=[("index", -1)])
             initial_index = int(highest["index"]) if highest is not None else -1
             # Also account for retained history if legacy counters were removed.

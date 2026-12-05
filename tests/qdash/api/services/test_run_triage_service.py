@@ -353,7 +353,7 @@ class TestTriageOnly:
         assert "read-only" in call.opening
         # The token is used for the turn only: never in the prompt or on the run.
         assert "owner-token" not in call.opening
-        raw = RunDocument.get_motor_collection().find_one({"run_id": "cpr-1"})
+        raw = RunDocument.get_collection().find_one({"run_id": "cpr-1"})
         assert "owner-token" not in str(raw)
 
         chat_doc = AgentChatSessionDocument.find_one(
@@ -429,7 +429,7 @@ class TestAutoRecover:
 class TestAuthorization:
     @pytest.mark.asyncio
     async def test_a_disabled_requester_fails_before_any_chat(self):
-        UserDocument.get_motor_collection().update_one(
+        UserDocument.get_collection().update_one(
             {"username": "owner"}, {"$set": {"disabled": True}}
         )
         _run()
@@ -464,7 +464,7 @@ class TestAuthorization:
 @pytest.mark.asyncio
 async def test_a_stale_claim_is_recorded_failed():
     _run(triage_status=RunTriageStatus.RUNNING)
-    RunDocument.get_motor_collection().update_one(
+    RunDocument.get_collection().update_one(
         {"run_id": "cpr-1"},
         {"$set": {"triage.started_at": now() - TRIAGE_STALE_AFTER - timedelta(minutes=1)}},
     )
@@ -633,7 +633,7 @@ class OvertakingChat(FakeChat):
     async def __call__(self, chat: TriageChat) -> str:
         from qdash.api.services.run_triage_service import _claim_manual, fail_stale_triages
 
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": "cpr-1"},
             {"$set": {"triage.started_at": now() - TRIAGE_STALE_AFTER - timedelta(minutes=1)}},
         )

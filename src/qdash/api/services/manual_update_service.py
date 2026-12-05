@@ -331,7 +331,7 @@ class ManualUpdateService:
         """Restore current values if a repository's subsequent history write fails."""
         is_coupling = "-" in request.qid
         document = CouplingDocument if is_coupling else QubitDocument
-        collection = document.get_motor_collection()
+        collection = document.get_collection()
         query = {"project_id": project_id, "chip_id": request.chip_id, "qid": request.qid}
         before = collection.find_one(query)
         if before is None:

@@ -68,7 +68,7 @@ def reconcile_unsettled_applies(
     flow run are left as they are.
     """
     current = at or now()
-    collection = AgentCandidateCommitDocument.get_motor_collection()
+    collection = AgentCandidateCommitDocument.get_collection()
     docs = list(
         collection.find(
             {
@@ -108,8 +108,8 @@ def release_orphaned_leases() -> list[str]:
     release is a compare-and-delete on the lease's commit and token, so a lease taken again
     meanwhile stays.
     """
-    leases = AgentBackendApplyLockDocument.get_motor_collection().find({})
-    commits = AgentCandidateCommitDocument.get_motor_collection()
+    leases = AgentBackendApplyLockDocument.get_collection().find({})
+    commits = AgentCandidateCommitDocument.get_collection()
     released: list[str] = []
     for lease in list(leases):
         holding = commits.find_one(
@@ -151,7 +151,7 @@ def settle_failed_apply_dispatch(
         "backend_dispatch_token": token,
         "backend_status": "dispatching",
     }
-    collection = AgentCandidateCommitDocument.get_motor_collection()
+    collection = AgentCandidateCommitDocument.get_collection()
     if isinstance(error, HTTPException) and error.status_code == 503:
         collection.update_one(
             still_dispatching, {"$set": {"backend_status": "failed", "backend_error": str(error)}}
@@ -202,7 +202,7 @@ def _fail(doc: dict[str, Any], reason: str) -> bool:
     project_id = str(doc["project_id"])
     commit_id = str(doc["commit_id"])
     token = str(doc["backend_dispatch_token"])
-    result = AgentCandidateCommitDocument.get_motor_collection().update_one(
+    result = AgentCandidateCommitDocument.get_collection().update_one(
         {
             "project_id": project_id,
             "commit_id": commit_id,

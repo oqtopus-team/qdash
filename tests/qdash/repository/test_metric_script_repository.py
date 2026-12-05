@@ -40,7 +40,7 @@ def _load(script_id: str) -> MetricScriptDocument:
 
 
 def _raw(script_id: str) -> dict[str, Any] | None:
-    raw: dict[str, Any] | None = MetricScriptDocument.get_motor_collection().find_one(
+    raw: dict[str, Any] | None = MetricScriptDocument.get_collection().find_one(
         {"script_id": script_id}
     )
     return raw

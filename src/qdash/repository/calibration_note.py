@@ -204,7 +204,7 @@ class MongoCalibrationNoteRepository:
             },
         }
 
-        collection = CalibrationNoteDocument.get_motor_collection()
+        collection = CalibrationNoteDocument.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
@@ -276,7 +276,7 @@ class MongoCalibrationNoteRepository:
             },
         }
 
-        collection = CalibrationNoteDocument.get_motor_collection()
+        collection = CalibrationNoteDocument.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
@@ -344,7 +344,7 @@ class MongoCalibrationNoteRepository:
             update_ops["user_id"] = self._user_id_for_username(username)
         update_ops["timestamp"] = now()
 
-        collection = CalibrationNoteDocument.get_motor_collection()
+        collection = CalibrationNoteDocument.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):

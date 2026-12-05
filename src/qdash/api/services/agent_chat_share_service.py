@@ -377,7 +377,7 @@ class AgentChatShareService:
                 # Answer with the stored copy, so its timestamps read as they will later.
                 stored = self._find_for_chat(ctx.project_id, username, session_id)
                 return _to_summary(stored or doc)
-        AgentChatShareDocument.get_motor_collection().update_one(
+        AgentChatShareDocument.get_collection().update_one(
             {
                 "project_id": ctx.project_id,
                 "owner_username": username,
@@ -419,7 +419,7 @@ class AgentChatShareService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only the chat's owner or a project owner can stop sharing this chat",
             )
-        AgentChatShareDocument.get_motor_collection().delete_one(
+        AgentChatShareDocument.get_collection().delete_one(
             {"share_id": doc.share_id, "project_id": ctx.project_id}
         )
         return SuccessResponse(message="Stopped sharing the chat")
@@ -427,6 +427,6 @@ class AgentChatShareService:
     @staticmethod
     def delete_for_chat(*, username: str, session_id: str) -> None:
         """Remove every snapshot of a chat its owner deleted, in every project."""
-        AgentChatShareDocument.get_motor_collection().delete_many(
+        AgentChatShareDocument.get_collection().delete_many(
             {"owner_username": username, "source_session_id": session_id}
         )

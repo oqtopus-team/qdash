@@ -342,7 +342,7 @@ def test_deleting_the_chat_removes_its_shares(test_client, people, monkeypatch):
 
 def _tombstone(username: str, session_id: str) -> None:
     """Hide a chat as the delete route does first, keeping it as a tombstone."""
-    AgentChatSessionDocument.get_motor_collection().update_one(
+    AgentChatSessionDocument.get_collection().update_one(
         {"username": username, "session_id": session_id}, {"$set": {"deleted_at": now()}}
     )
 

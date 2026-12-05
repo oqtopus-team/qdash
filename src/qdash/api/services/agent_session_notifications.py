@@ -87,7 +87,7 @@ class AgentSessionNotificationService:
 
     @staticmethod
     def _collection() -> Any:
-        return AgentSessionDocument.get_motor_collection()
+        return AgentSessionDocument.get_collection()
 
     def deliver(self, session_id: str, slot: Slot) -> None:
         """Make one attempt at a due message. Never raises."""

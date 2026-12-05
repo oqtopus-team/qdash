@@ -512,7 +512,7 @@ def _failed(doc: CalibrationSessionDocument) -> LifecycleCheck:
 
 
 def _mark_checked(doc: CalibrationSessionDocument) -> None:
-    CalibrationSessionDocument.get_motor_collection().update_one(
+    CalibrationSessionDocument.get_collection().update_one(
         {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id},
         {"$set": {"lifecycle_checked_at": now()}},
     )
@@ -535,7 +535,7 @@ def _record_flow_state(
         if end is None
         else {"flow_end_state": end.value, "flow_end_observed_at": observed_at}
     )
-    RunDocument.get_motor_collection().update_one(
+    RunDocument.get_collection().update_one(
         {
             "project_id": run.project_id,
             "run_id": run.run_id,
@@ -550,7 +550,7 @@ def _close(doc: CalibrationSessionDocument, ended: _Ended) -> LifecycleCheck:
     """The conditional close, on the session as it was read before its children."""
     session_id = doc.calibration_session_id
     timestamp = now()
-    collection = CalibrationSessionDocument.get_motor_collection()
+    collection = CalibrationSessionDocument.get_collection()
     scope = {"project_id": doc.project_id, "calibration_session_id": session_id}
     result = collection.update_one(
         {

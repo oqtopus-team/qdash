@@ -25,20 +25,20 @@ class MongoUserAvatarRepository:
 
     def find_custom(self, user_id: str) -> UserAvatarModel | None:
         """Return the custom avatar saved for ``user_id``, if one exists."""
-        raw = UserAvatarDocument.get_motor_collection().find_one({"user_id": user_id, **_CUSTOM})
+        raw = UserAvatarDocument.get_collection().find_one({"user_id": user_id, **_CUSTOM})
         return UserAvatarModel.model_validate(raw) if raw is not None else None
 
     def find_custom_by_usernames(self, usernames: list[str]) -> list[UserAvatarModel]:
         """Return the custom avatars of the users with the given usernames."""
         if not usernames:
             return []
-        users = UserDocument.get_motor_collection().find(
+        users = UserDocument.get_collection().find(
             {"username": {"$in": usernames}}, {"user_id": 1, "username": 1}
         )
         names_by_id = {user["user_id"]: user["username"] for user in users}
         if not names_by_id:
             return []
-        raw_avatars = UserAvatarDocument.get_motor_collection().find(
+        raw_avatars = UserAvatarDocument.get_collection().find(
             {"user_id": {"$in": list(names_by_id)}, **_CUSTOM}
         )
         avatars = []
@@ -52,7 +52,7 @@ class MongoUserAvatarRepository:
         """Save ``avatar`` as the user's custom avatar, replacing any existing record."""
         fields: dict[str, Any] = avatar.model_dump()
         created_at = fields.pop("created_at")
-        collection = UserAvatarDocument.get_motor_collection()
+        collection = UserAvatarDocument.get_collection()
         update = {
             "$set": fields,
             "$setOnInsert": {"created_at": created_at},
@@ -79,4 +79,4 @@ class MongoUserAvatarRepository:
 
     def delete(self, user_id: str) -> None:
         """Remove the user's avatar record so the automatic avatar applies."""
-        UserAvatarDocument.get_motor_collection().delete_one({"user_id": user_id})
+        UserAvatarDocument.get_collection().delete_one({"user_id": user_id})

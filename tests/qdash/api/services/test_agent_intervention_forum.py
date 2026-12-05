@@ -105,7 +105,7 @@ def _threads(project_id: str = PROJECT) -> list[ForumPostDocument]:
 
 
 def _make_due(intervention_id: str) -> None:
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": intervention_id},
         {"$set": {"forum_thread.next_attempt_at": now() - timedelta(seconds=1)}},
     )
@@ -242,10 +242,10 @@ def test_a_crash_after_the_insert_records_the_existing_thread(
     [thread] = _threads()
     # The process died after inserting the thread, before the link was stored; the thread
     # was archived meanwhile, and the lease ran out.
-    ForumPostDocument.get_motor_collection().update_one(
+    ForumPostDocument.get_collection().update_one(
         {"_id": thread.id}, {"$set": {"is_deleted": True}}
     )
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -313,7 +313,7 @@ def test_a_held_lease_blocks_a_second_attempt(
     forum_threads: AgentInterventionForumService,
 ) -> None:
     _, opened = _open(sessions, interventions)
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -484,7 +484,7 @@ def test_threads_stay_in_the_intervention_project(
     _, opened = _open(sessions, interventions)
     # The cited task result left the project after the intervention was recorded, and a
     # result with the same id exists in the other project.
-    TaskResultHistoryDocument.get_motor_collection().update_one(
+    TaskResultHistoryDocument.get_collection().update_one(
         {"project_id": PROJECT, "task_id": "task-a-1"},
         {"$set": {"project_id": OTHER_PROJECT}},
     )
@@ -542,7 +542,7 @@ def test_an_intervention_from_before_forum_threads_gets_none(
     forum_threads: AgentInterventionForumService,
 ) -> None:
     session, opened = _open(sessions, interventions)
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id}, {"$unset": {"forum_thread": ""}}
     )
 
@@ -563,13 +563,13 @@ def test_a_pause_whose_record_was_never_written_still_gets_its_thread(
 ) -> None:
     session, opened = _open(sessions, interventions)
     # Simulate a crash between the pausing update and the record write.
-    raw = AgentInterventionDocument.get_motor_collection().find_one(
+    raw = AgentInterventionDocument.get_collection().find_one(
         {"intervention_id": opened.intervention_id}, {"_id": 0}
     )
-    AgentInterventionDocument.get_motor_collection().delete_one(
+    AgentInterventionDocument.get_collection().delete_one(
         {"intervention_id": opened.intervention_id}
     )
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {"$set": {"pending_intervention": {"intervention": raw, "action": None}}},
     )
@@ -638,7 +638,7 @@ def test_stored_naive_thread_timestamps_parse_in_the_python_client(
     session, opened = _open(sessions, interventions)
     forum_threads.ensure_thread(opened.intervention_id)
     naive = datetime(2026, 11, 26, 9, 30)  # noqa: DTZ001 - naive on purpose
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -663,7 +663,7 @@ def test_stored_naive_thread_timestamps_parse_in_the_python_client(
 
 
 def _expire_lease(intervention_id: str) -> None:
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": intervention_id},
         {"$set": {"forum_thread.lease_until": now() - timedelta(seconds=1)}},
     )
@@ -711,7 +711,7 @@ def test_a_stale_successful_attempt_cannot_overwrite_a_newer_claim(
     def insert_then_stall(doc: AgentInterventionDocument) -> ForumPostDocument:
         post = original_insert(doc)
         # The attempt stalls past its lease after the insert; a newer attempt claims it.
-        AgentInterventionDocument.get_motor_collection().update_one(
+        AgentInterventionDocument.get_collection().update_one(
             {"intervention_id": doc.intervention_id},
             {
                 "$set": {"forum_thread.lease_until": held_until},
@@ -762,7 +762,7 @@ def test_the_whole_body_fits_the_forum_limit_in_the_worst_case(
         "task_id": "task-a-1",
         "evaluation_id": "e" * 64,
     }
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {

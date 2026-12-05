@@ -128,7 +128,7 @@ class RunTriageService:
         """
         timestamp = now()
         attempt_id = new_attempt_id()
-        claimed = RunDocument.get_motor_collection().find_one_and_update(
+        claimed = RunDocument.get_collection().find_one_and_update(
             {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
             {
                 "$set": {
@@ -146,7 +146,7 @@ class RunTriageService:
     def skip_unfinished(run_id: str, end: RunFlowEndState) -> bool:
         """Close a pending triage of a cancelled or crashed run without evaluating it."""
         timestamp = now()
-        result = RunDocument.get_motor_collection().update_one(
+        result = RunDocument.get_collection().update_one(
             {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
             {
                 "$set": {
@@ -640,7 +640,7 @@ def authorized_token(username: str, project_id: str) -> str:
 def fail_stale_triages() -> int:
     """Record ``failed`` for triages claimed longer than ``TRIAGE_STALE_AFTER`` ago."""
     timestamp = now()
-    result = RunDocument.get_motor_collection().update_many(
+    result = RunDocument.get_collection().update_many(
         {
             "triage.status": {"$in": list(_ACTIVE)},
             "triage.started_at": {"$lt": timestamp - TRIAGE_STALE_AFTER},
@@ -722,7 +722,7 @@ def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunDoc
     )
     # Stored as a date, not JSON text, so the stale check compares it.
     stored = {**state.model_dump(mode="json"), "started_at": timestamp}
-    claimed = RunDocument.get_motor_collection().find_one_and_update(
+    claimed = RunDocument.get_collection().find_one_and_update(
         {
             "run_id": run_id,
             "$or": [
@@ -765,13 +765,13 @@ class _Attempt:
             f"triage.{name}": value.value if isinstance(value, RunTriageStatus) else value
             for name, value in fields.items()
         }
-        result = RunDocument.get_motor_collection().update_one(
+        result = RunDocument.get_collection().update_one(
             self._held([expected.value]), {"$set": values}
         )
         return int(result.matched_count) == 1
 
     def fail(self, error: str) -> None:
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             self._held(_ACTIVE),
             {
                 "$set": {

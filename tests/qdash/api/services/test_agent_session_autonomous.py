@@ -124,7 +124,7 @@ def _budget(session_id: str) -> int:
 
 
 def _set_status(action_id: str, status: str) -> None:
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id}, {"$set": {"execution_status": status}}
     )
 
@@ -191,7 +191,7 @@ def test_history_checks_use_every_action_the_state_version_counted(
     assert stored is not None
     payload = raw_document(stored)
     stored.delete()
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id}, {"$set": {"pending_action": payload}}
     )
 

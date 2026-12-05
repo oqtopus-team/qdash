@@ -71,7 +71,7 @@ class CalibrationGitHubService:
             )
             logger.warning("GitHub synchronization failed for manual edit %s", result.task_id)
         try:
-            result.get_motor_collection().update_one(
+            result.get_collection().update_one(
                 {"_id": result.id}, {"$set": {"note.github_sync": sync.model_dump()}}
             )
         except Exception:

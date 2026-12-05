@@ -51,7 +51,7 @@ COMPLETED = FakePrefect({"fr-1": "COMPLETED"})
 
 def _overtake(run_id: str = "cpr-1") -> None:
     """A newer attempt claims the run, as after this one went stale."""
-    RunDocument.get_motor_collection().update_one(
+    RunDocument.get_collection().update_one(
         {"run_id": run_id}, {"$set": {"triage.attempt_id": "newer-attempt"}}
     )
 
@@ -92,7 +92,7 @@ class TestClaimOwnership:
         assert claimed.triage.attempt_id == _triage().attempt_id
 
     def test_a_document_of_another_attempt_is_never_adopted(self):
-        raw = RunDocument.get_motor_collection().find_one({"run_id": _run().run_id})
+        raw = RunDocument.get_collection().find_one({"run_id": _run().run_id})
         assert raw is not None
 
         assert _claimed_run(raw, "not-this-attempt") is None
@@ -288,7 +288,7 @@ class TestFairSweeps:
         start = now()
         for index in range(3):
             run = _run(f"cpr-{index}", flow_run_id=f"fr-{index}")
-            RunDocument.get_motor_collection().update_one(
+            RunDocument.get_collection().update_one(
                 {"run_id": run.run_id},
                 {"$set": {"requested_at": start + timedelta(minutes=index)}},
             )

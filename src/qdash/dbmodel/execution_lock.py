@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, ClassVar, cast
+from typing import Annotated, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
@@ -53,7 +53,7 @@ class ExecutionLockDocument(Document):
     @classmethod
     def get_lock_status(cls, project_id: str) -> bool:
         """Get the lock status for a project, creating an unlocked record if absent."""
-        doc = cast("ExecutionLockDocument | None", cls.find_one({"project_id": project_id}).run())
+        doc = cls.find_one({"project_id": project_id}).run()
         if doc is None:
             doc = cls(project_id=project_id, locked=False)
             doc.save()
@@ -69,7 +69,7 @@ class ExecutionLockDocument(Document):
         passed in.
         """
         timestamp = now()
-        cls.get_motor_collection().update_one(
+        cls.get_collection().update_one(
             {"project_id": project_id},
             {
                 "$set": {
@@ -100,7 +100,7 @@ class ExecutionLockDocument(Document):
         without claims remain project-wide until their owner releases them.
         A conflicting upsert is rejected by the unique project index.
         """
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         timestamp = now()
         if execution_id is not None:
             # Preserve a legacy owner's project-wide reservation without trusting
@@ -185,7 +185,7 @@ class ExecutionLockDocument(Document):
     @classmethod
     def unlock(cls, project_id: str, execution_id: str | None = None) -> None:
         """Release one execution claim, or every claim for legacy callers."""
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         if execution_id is None:
             collection.update_one(
                 {"project_id": project_id},

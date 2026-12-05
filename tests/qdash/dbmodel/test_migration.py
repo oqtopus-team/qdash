@@ -240,7 +240,7 @@ def test_backfill_forum_thread_numbers_blocks_duplicate_existing_root_numbers(in
     try:
         second.insert()
     except DuplicateKeyError:
-        ForumPostDocument.get_motor_collection().insert_one(second.model_dump(by_alias=True))
+        ForumPostDocument.get_collection().insert_one(second.model_dump(by_alias=True))
 
     dry_run = migrate_backfill_forum_thread_numbers()
 
@@ -276,7 +276,7 @@ def test_migrate_forum_status_moves_closed_and_legacy_labels(init_db):
         title="Plain thread",
         content="root",
     ).insert()
-    collection = ForumPostDocument.get_motor_collection()
+    collection = ForumPostDocument.get_collection()
     collection.update_one({"_id": closed.id}, {"$set": {"is_closed": True}})
     collection.update_one({"_id": plain.id}, {"$unset": {"status": ""}})
 

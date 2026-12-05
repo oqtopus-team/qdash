@@ -15,7 +15,7 @@ Related modules:
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, ClassVar, Literal, cast
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -224,17 +224,14 @@ class ParameterVersionDocument(Document):
             Next version number (1 if no previous versions exist)
 
         """
-        latest = cast(
-            "ParameterVersionDocument | None",
-            cls.find_one(
-                {
-                    "project_id": project_id,
-                    "parameter_name": parameter_name,
-                    "qid": qid,
-                },
-                sort=[("version", DESCENDING)],
-            ).run(),
-        )
+        latest = cls.find_one(
+            {
+                "project_id": project_id,
+                "parameter_name": parameter_name,
+                "qid": qid,
+            },
+            sort=[("version", DESCENDING)],
+        ).run()
         return (latest.version + 1) if latest is not None else 1
 
     @classmethod
@@ -261,17 +258,14 @@ class ParameterVersionDocument(Document):
             Current version or None if not found
 
         """
-        result: ParameterVersionDocument | None = cast(
-            "ParameterVersionDocument | None",
-            cls.find_one(
-                {
-                    "project_id": project_id,
-                    "parameter_name": parameter_name,
-                    "qid": qid,
-                    "valid_until": None,
-                }
-            ).run(),
-        )
+        result: ParameterVersionDocument | None = cls.find_one(
+            {
+                "project_id": project_id,
+                "parameter_name": parameter_name,
+                "qid": qid,
+                "valid_until": None,
+            }
+        ).run()
         return result
 
     @classmethod
@@ -463,9 +457,9 @@ class ProvenanceRelationDocument(Document):
         relation_id = cls.generate_relation_id(relation_type, source_id, target_id)
 
         # Check for existing relation
-        existing: ProvenanceRelationDocument | None = cast(
-            "ProvenanceRelationDocument | None", cls.find_one({"relation_id": relation_id}).run()
-        )
+        existing: ProvenanceRelationDocument | None = cls.find_one(
+            {"relation_id": relation_id}
+        ).run()
         if existing is not None:
             return existing
 

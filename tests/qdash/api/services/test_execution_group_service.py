@@ -111,7 +111,7 @@ def _session(sessions: AgentSessionService, *, project_id: str = PROJECT, chip_i
 
 
 def _set_created(session_id: str, at: datetime) -> None:
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"created_at": at}}
     )
 
@@ -141,7 +141,7 @@ def _submit(
     )
     if repeat_of is not None and repeat_of != "":
         # As an autonomous repeat records it; the gate checks of autonomy are tested elsewhere.
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": submitted.action_id},
             {"$set": {"metadata.repeat_of_action_id": repeat_of}},
         )
@@ -189,7 +189,7 @@ def _dispatch(
     with_result: bool = True,
 ) -> str:
     """Give an action its real execution and task result, as dispatch and the worker would."""
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id},
         {
             "$set": {
@@ -542,7 +542,7 @@ def test_in_flight_idle_completed_and_expired(
     assert summary.status == AgentSessionStatus.ACTIVE
     assert summary.counts.in_flight == 1
 
-    ExecutionHistoryDocument.get_motor_collection().update_one(
+    ExecutionHistoryDocument.get_collection().update_one(
         {"execution_id": "agent-exec-1"}, {"$set": {"status": "completed"}}
     )
     summary = _summary(groups.list_groups(project_id=PROJECT, chip_id=CHIP).items[0])
@@ -550,7 +550,7 @@ def test_in_flight_idle_completed_and_expired(
     assert summary.status == AgentSessionStatus.ACTIVE
     assert summary.counts.in_flight == 0
 
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {"$set": {"expires_at": datetime.now(UTC) - timedelta(minutes=1)}},
     )
@@ -559,7 +559,7 @@ def test_in_flight_idle_completed_and_expired(
     assert summary.stored_status == AgentSessionStatus.ACTIVE
 
     done = _session(sessions)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": done.session_id}, {"$set": {"status": "completed"}}
     )
     statuses = {
@@ -756,9 +756,7 @@ def _node(graph: AgentSessionGraphResponse, action_id: str) -> AgentSessionGraph
 
 
 def _set_action(action_id: str, **fields: Any) -> None:
-    AgentActionDocument.get_motor_collection().update_one(
-        {"action_id": action_id}, {"$set": fields}
-    )
+    AgentActionDocument.get_collection().update_one({"action_id": action_id}, {"$set": fields})
 
 
 def _group(result: ListExecutionGroupsResponse, session_id: str) -> ExecutionGroupItem:
@@ -959,7 +957,7 @@ def _snapshot() -> dict[str, list[dict[str, Any]]]:
     from qdash.dbmodel.agent_session import AgentInterventionDocument
 
     return {
-        model.__name__: list(model.get_motor_collection().find({}).sort("_id", 1))
+        model.__name__: list(model.get_collection().find({}).sort("_id", 1))
         for model in (
             AgentSessionDocument,
             AgentActionDocument,
@@ -979,10 +977,10 @@ def test_graph_of_overdue_session_with_pending_records_writes_nothing(
     first = _submit(sessions, session.session_id, key="a-1")
     _dispatch(session.session_id, first.action_id, sequence=1, start=BASE)
     pending = _submit(sessions, session.session_id, key="a-2")
-    payload = AgentActionDocument.get_motor_collection().find_one(
+    payload = AgentActionDocument.get_collection().find_one(
         {"action_id": pending.action_id}, {"_id": 0}
     )
-    AgentActionDocument.get_motor_collection().delete_one({"action_id": pending.action_id})
+    AgentActionDocument.get_collection().delete_one({"action_id": pending.action_id})
     opened = sessions.interventions.create_intervention(
         project_id=PROJECT,
         session_id=session.session_id,
@@ -999,13 +997,13 @@ def test_graph_of_overdue_session_with_pending_records_writes_nothing(
         ),
     )
     # As a crash between the counting update and the record writes leaves them.
-    intervention = AgentInterventionDocument.get_motor_collection().find_one(
+    intervention = AgentInterventionDocument.get_collection().find_one(
         {"intervention_id": opened.intervention_id}, {"_id": 0}
     )
-    AgentInterventionDocument.get_motor_collection().delete_one(
+    AgentInterventionDocument.get_collection().delete_one(
         {"intervention_id": opened.intervention_id}
     )
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {
             "$set": {

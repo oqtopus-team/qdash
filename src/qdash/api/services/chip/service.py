@@ -527,11 +527,11 @@ class ChipService:
             )
 
         # Cascade: hard-delete qubit + coupling docs (history retained for audit)
-        QubitDocument.get_motor_collection().delete_many(scope)
-        CouplingDocument.get_motor_collection().delete_many(scope)
+        QubitDocument.get_collection().delete_many(scope)
+        CouplingDocument.get_collection().delete_many(scope)
 
         # Detach this chip from any cool-downs that reference it
-        CooldownDocument.get_motor_collection().update_many(
+        CooldownDocument.get_collection().update_many(
             {"project_id": project_id, "chip_ids": chip_id},
             {"$pull": {"chip_ids": chip_id}},
         )

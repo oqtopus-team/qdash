@@ -294,7 +294,7 @@ def stop_session(
             status_before=session.status,
             state_version=session.state_version + 1,
         )
-        updated = AgentSessionDocument.get_motor_collection().find_one_and_update(
+        updated = AgentSessionDocument.get_collection().find_one_and_update(
             {
                 "project_id": project_id,
                 "session_id": session_id,

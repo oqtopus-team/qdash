@@ -204,7 +204,7 @@ def _insert_anharmonicity(seq: int, value: float, unit: str) -> None:
 
 
 def _insert_metric(seq: int, metric: str, value: float, unit: str, qid: str = "0") -> None:
-    TaskResultHistoryDocument.get_motor_collection().insert_one(
+    TaskResultHistoryDocument.get_collection().insert_one(
         {
             "project_id": "project-1",
             "chip_id": "chip-1",

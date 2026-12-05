@@ -361,7 +361,7 @@ class CalibrationSessionService:
                 detail=" ".join(parts) + " Close with acknowledge_unknown_runs to proceed.",
             )
         timestamp = now()
-        result = CalibrationSessionDocument.get_motor_collection().update_one(
+        result = CalibrationSessionDocument.get_collection().update_one(
             {
                 "calibration_session_id": calibration_session_id,
                 "project_id": project_id,
@@ -438,7 +438,7 @@ class CalibrationSessionService:
             reserved_by=username,
             reserved_at=now(),
         )
-        result = CalibrationSessionDocument.get_motor_collection().update_one(
+        result = CalibrationSessionDocument.get_collection().update_one(
             {
                 "calibration_session_id": calibration_session_id,
                 "project_id": project_id,
@@ -476,7 +476,7 @@ class CalibrationSessionService:
         }
         if admit:
             update["$addToSet"] = {"admitted_reservation_ids": reservation_id}
-        result = CalibrationSessionDocument.get_motor_collection().update_one(
+        result = CalibrationSessionDocument.get_collection().update_one(
             {
                 "calibration_session_id": calibration_session_id,
                 "project_id": project_id,
@@ -832,7 +832,7 @@ def _reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
     if reservation.kind != CalibrationChildKind.PIPELINE_RUN:
         return
     try:
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {
                 "run_id": reservation.child_id,
                 "reservation_id": reservation.reservation_id,

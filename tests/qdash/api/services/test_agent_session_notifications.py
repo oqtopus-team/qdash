@@ -223,7 +223,7 @@ def test_the_sweeper_expires_an_unread_session_and_announces_it_once(chip: None)
     service = _services(slack)
     session_id = _create(service, expires=60)
     service.notifications.deliver(session_id, "start_notification")
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(seconds=1)}}
     )
 
@@ -259,7 +259,7 @@ def test_failed_attempts_back_off_keep_no_error_text_and_end_failed(chip: None) 
     assert _session(session_id).status == "active"
 
     for _ in range(MAX_AUTOMATIC_DELIVERY_ATTEMPTS):
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": session_id}, {"$set": {"start_notification.next_attempt_at": None}}
         )
         service.notifications.deliver(session_id, "start_notification")
@@ -279,7 +279,7 @@ def test_a_crash_after_the_transition_or_after_slack_answered_is_finished_once(
     service = _services(slack)
     session_id = _create(service)
     # A crash left the start leased with Slack's answer already recorded: no second post.
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id},
         {
             "$set": {
@@ -323,7 +323,7 @@ def test_a_session_created_before_lifecycle_messages_gets_no_end_message(chip: N
     slack = FakeSlack()
     service = _services(slack)
     session_id = _create(service)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"start_notification": None}}
     )
     _submit(service, session_id, AgentActionType.COMPLETE_SESSION)
