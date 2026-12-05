@@ -636,7 +636,7 @@ class MetricScriptService:
     # -- evaluation --------------------------------------------------------
 
     def _topology(self, project_id: str, chip_id: str) -> TopologyPayloadDict:
-        chip = self._chips.find_one_document({"project_id": project_id, "chip_id": chip_id})
+        chip = self._chips.find_by_id(project_id, chip_id)
         if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip '{chip_id}' not found")
         if chip.topology_id is None or chip.topology_id == "":
