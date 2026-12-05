@@ -19,7 +19,7 @@ rewrite accurate prose.
 - **Report mode** is the default for an audit or review. Report findings and proposed fixes
   without editing files.
 - **Edit mode** applies when the user asks to update or fix the documentation. Before editing,
-  read `docs/src/content/docs/developer-guide/docs-guidelines.md` and
+  read `docs/src/content/docs/developer-guide/docs-guidelines.mdx` and
   `.agents/skills/technical-docs/SKILL.md`, then make the smallest complete correction.
 
 ## Establish the change set

@@ -4,7 +4,7 @@
 # as a whole; it is not merged with it. Only `evaluation_models` may be set
 # here. The first entry is the default in the evaluation request dialog. Every
 # entry is checked when the profile loads; see
-# docs/src/content/docs/developer-guide/agent/model-configuration.md#deployment-profiles.
+# docs/src/content/docs/developer-guide/agent/model-configuration.mdx#deployment-profiles.
 #
 # This is a sample, not a verified deployment: no serving API has been tested
 # with it, and nothing here establishes how well the model judges calibration

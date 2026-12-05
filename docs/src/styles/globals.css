@@ -43,11 +43,11 @@
 	--nb-primary-foreground: oklch(0.97 0 0);
 	--nb-primary-hover: oklch(0.371 0 0);
 
-	/* Brand — Nimbus steel, the accent of the Chrome palette: a grey with a
-	   trace of blue, so it reads apart from the pure-neutral ink. Used only
+	/* Brand — a deep OQTOPUS indigo, quieter than the logo's blue. Used only
 	   for wayfinding: where you are (current page, section, tab) and what you
-	   can act on (focus, link hover). */
-	--nb-brand: oklch(0.373 0.034 260.2);
+	   can act on (focus, link hover). About 7.2:1 on the background and 6.7:1 on
+	   its own wash. */
+	--nb-brand: oklch(0.46 0.16 268);
 	/* The current page's fill: a light wash of the brand. */
 	--nb-brand-wash: color-mix(in oklch, var(--nb-brand) 7%, transparent);
 
@@ -57,7 +57,7 @@
 	--nb-selected: oklch(0.92 0 0);
 	/* Inline code's tint. */
 	--nb-code-tint: color-mix(in oklch, var(--nb-foreground) 4.5%, transparent);
-	--nb-ring: oklch(0.373 0.034 260.2 / 0.4);
+	--nb-ring: oklch(0.46 0.16 268 / 0.4);
 
 	/* Status colors — paired (saturated for text/border + muted for bg) */
 	--nb-info: oklch(0.424 0.199 265.638);
@@ -174,14 +174,15 @@
 	--nb-primary-foreground: oklch(0.085 0 0);
 	--nb-primary-hover: oklch(0.7 0 0);
 
-	--nb-brand: oklch(0.837 0.018 261.3);
+	/* About 11:1 on the background and 5.5:1 on its own wash. */
+	--nb-brand: oklch(0.8 0.1 272);
 	--nb-brand-wash: color-mix(in oklch, var(--nb-brand) 10%, transparent);
 
 	--nb-border: oklch(0.269 0 0);
 	--nb-border-strong: oklch(0.371 0 0);
 	--nb-selected: oklch(0.371 0 0);
 	--nb-code-tint: color-mix(in oklch, var(--nb-foreground) 6%, transparent);
-	--nb-ring: oklch(0.837 0.018 261.3 / 0.45);
+	--nb-ring: oklch(0.8 0.1 272 / 0.45);
 
 	--nb-info: oklch(0.707 0.165 254.624);
 	--nb-info-foreground: oklch(0.707 0.165 254.624);
@@ -829,7 +830,9 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	text-align: center;
 }
 
-/* Home page hero: the OQTOPUS mark beside the name and the two guides. */
+/* Home page hero: the OQTOPUS mark beside the name and the guides. The latest
+   home page is a custom-mode landing page (.qd-landing); older versions keep
+   the hero inside a regular doc page. */
 .qd-hero {
 	display: grid;
 	grid-template-columns: auto 1fr;
@@ -842,22 +845,27 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	margin: 0;
 	width: 8rem;
 	height: auto;
-	filter: drop-shadow(0 4px 20px rgba(31, 31, 221, 0.3));
+	filter: drop-shadow(0 6px 24px oklch(0.46 0.16 268 / 0.28));
 }
 
-.qd-hero-name {
+.qd-hero .qd-hero-name {
 	margin: 0 0 1rem;
 	font-size: 1.75rem;
 	font-weight: 600;
 	line-height: 1.2;
-	background: linear-gradient(120deg, #1f1fdd 30%, #e21331 70%);
+	letter-spacing: -0.01em;
+	background: linear-gradient(120deg, #2a35c4 25%, #c8213f 80%);
 	-webkit-background-clip: text;
 	background-clip: text;
 	color: transparent;
 }
 
+[data-mode="dark"] .qd-hero img {
+	filter: drop-shadow(0 0 28px oklch(0.8 0.1 272 / 0.3));
+}
+
 [data-mode="dark"] .qd-hero-name {
-	background-image: linear-gradient(120deg, #8080f8 30%, #ff5c74 70%);
+	background-image: linear-gradient(120deg, #9aa8ff 25%, #ff7d91 80%);
 }
 
 .qd-hero-actions {
@@ -866,9 +874,77 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	gap: 0.75rem;
 }
 
+.qd-landing {
+	max-width: 68rem;
+	margin: 0 auto;
+	padding: 3.5rem 1.5rem 5rem;
+}
+
+.qd-hero--landing {
+	gap: 2.5rem;
+	margin: 0 0 3.5rem;
+	padding: 2.5rem;
+	border: 1px solid var(--nb-border);
+	border-radius: 1rem;
+	background:
+		radial-gradient(60rem 20rem at 0% 0%, var(--nb-brand-wash), transparent 70%),
+		var(--nb-card);
+}
+
+.qd-hero-title {
+	margin: 0 0 0.25rem;
+	font-size: var(--nb-h1-size);
+	line-height: var(--nb-h1-leading);
+	font-weight: var(--nb-h1-weight);
+	letter-spacing: var(--nb-h1-tracking);
+	color: var(--nb-foreground);
+}
+
+.qd-hero.qd-hero--landing .qd-hero-name {
+	margin-bottom: 0.75rem;
+	font-size: 1.5rem;
+}
+
+.qd-hero-lead {
+	max-width: 36rem;
+	margin: 0 0 1.75rem;
+	font-size: 1.0625rem;
+	line-height: 1.7;
+	color: var(--nb-muted-foreground);
+	text-wrap: pretty;
+}
+
+.qd-landing-section + .qd-landing-section {
+	margin-top: 3rem;
+}
+
+.qd-landing-heading {
+	margin: 0 0 0.25rem;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--nb-muted-foreground);
+}
+
+@media (min-width: 64rem) {
+	.qd-landing-section [data-slot="card-grid"] {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.qd-landing-section [data-slot="card-grid"]:has(> :nth-child(4)) {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+
 @media (max-width: 480px) {
 	.qd-hero {
 		grid-template-columns: 1fr;
 		justify-items: start;
+	}
+	.qd-hero--landing {
+		padding: 1.5rem;
+	}
+	.qd-landing {
+		padding-top: 2rem;
 	}
 }

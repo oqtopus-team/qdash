@@ -4,13 +4,13 @@ description: >
   Write, rewrite, and review pages under docs/ in the QDash repository. Use whenever a task
   creates or edits documentation: a user-guide procedure, a developer-guide page, a reference
   table, the docs sidebar, or a review of an existing page. Applies the repository's
-  two-reader policy (docs/src/content/docs/developer-guide/docs-guidelines.md), the Google Developer
+  two-reader policy (docs/src/content/docs/developer-guide/docs-guidelines.mdx), the Google Developer
   Documentation Style Guide, and Diataxis.
 ---
 
 # Technical Documentation
 
-`docs/src/content/docs/developer-guide/docs-guidelines.md` is the rulebook: readers, sections, layout, what every
+`docs/src/content/docs/developer-guide/docs-guidelines.mdx` is the rulebook: readers, sections, layout, what every
 page must and must not contain. Read it first and do not restate it here. This skill is the
 working method: how to choose the page type, how to write the sentences, how to check them
 against the code, and how to review before finishing.
@@ -22,7 +22,7 @@ Decide both before writing a line, and keep one page to one type.
 | Reader's goal | Diataxis type | QDash section | Shape |
 | --- | --- | --- | --- |
 | Get a job done in the application | How-to | `docs/src/content/docs/user-guide/` | When to use it, then numbered steps; names of pages and buttons in bold; no internals |
-| Set up or operate a deployment for the first time | Tutorial | `docs/src/content/docs/user-guide/setup/index.md`, `operations.md` | A path that works end to end; commands the reader can paste |
+| Set up or operate a deployment for the first time | Tutorial | `docs/src/content/docs/user-guide/setup/index.mdx`, `operations.md` | A path that works end to end; commands the reader can paste |
 | Understand how a part works or why it is built this way | Explanation | `docs/src/content/docs/developer-guide/` | Responsibility boundary, mechanism, invariants with reasons, how to extend and test, file list |
 | Look up a fact | Reference | `docs/src/content/docs/reference/` | Flat, exhaustive tables; no narrative |
 
@@ -59,7 +59,7 @@ Google style, applied to this repository:
   branches, transitions, or parallel and sequential phases. For dense architecture and lifecycle
   views that need deliberate layout, add a theme-aware SVG under `docs/diagrams/` and embed it in
   an `.mdx` page as `<Diagram name="..." caption="..." />`; follow the accessibility and styling rules in
-  `docs/src/content/docs/developer-guide/docs-guidelines.md`. Keep labels concrete, explain the consequence in
+  `docs/src/content/docs/developer-guide/docs-guidelines.mdx`. Keep labels concrete, explain the consequence in
   nearby prose, and make the surrounding text sufficient for readers who cannot see the diagram.
   Do not diagram a list, a single linear action, or the same information already clear in a table.
 - **Keep markdown compact.** Tables use `| --- |` separators without column padding; docs are
