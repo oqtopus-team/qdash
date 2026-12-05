@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -104,20 +104,14 @@ def _reload_execution(
     execution_id: str, project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Reload an ExecutionHistoryDocument by execution_id from the database."""
-    return cast(
-        "ExecutionHistoryDocument | None",
-        ExecutionHistoryDocument.find_one(
-            {"project_id": project_id, "execution_id": execution_id}
-        ).run(),
-    )
+    return ExecutionHistoryDocument.find_one(
+        {"project_id": project_id, "execution_id": execution_id}
+    ).run()
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Reload a TaskResultHistoryDocument by task_id from the database."""
-    return cast(
-        "TaskResultHistoryDocument | None",
-        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
-    )
+    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
 
 
 def _make_run(flow_run_id: str, state_type: str | None) -> SimpleNamespace:

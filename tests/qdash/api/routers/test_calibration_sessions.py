@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -704,10 +704,7 @@ POLICY = {"qids": ["0"], "allowed_tasks": ["CheckRabi"]}
 
 
 def _session_doc(session_id: str) -> CalibrationSessionDocument:
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
-    )
+    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc
 
@@ -1119,16 +1116,13 @@ class TestEndedAgentInFlight:
 
 
 def _agent_doc(session_id: str) -> AgentSessionDocument:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 
 
 def _only_agent() -> AgentSessionDocument:
-    [agent] = cast("list[AgentSessionDocument]", AgentSessionDocument.find_all().to_list())
+    [agent] = AgentSessionDocument.find_all().to_list()
     return agent
 
 

@@ -37,7 +37,7 @@ _initialized = False
 
 
 def _prepare_flow_indexes(database: Database[Any]) -> None:
-    """Prepare legacy flow indexes before Bunnet creates current indexes."""
+    """Prepare legacy flow indexes before the ODM creates current indexes."""
     collection = database["flows"]
     index_info = collection.index_information()
     legacy_index = index_info.get("project_id_1_name_1")

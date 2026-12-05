@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime, time, timedelta
 from time import monotonic
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -919,8 +919,7 @@ class ExecutionService:
 
         """
         # Query task_result_history collection directly
-        task_docs = cast(
-            "list[TaskResultHistoryDocument]",
+        task_docs = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -928,7 +927,7 @@ class ExecutionService:
                 }
             )
             .sort([("start_at", SortDirection.ASCENDING)])
-            .run(),
+            .run()
         )
 
         # Convert documents to Task schema objects

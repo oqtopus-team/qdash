@@ -28,7 +28,7 @@ tracked the same way, independently of Slack (see ``agent_intervention.forum``).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -325,13 +325,10 @@ class AgentInterventionService:
     ) -> ListAgentInterventionsResponse:
         """List a session's interventions, newest first."""
         session = self._load_session(project_id, session_id)
-        docs = cast(
-            "list[AgentInterventionDocument]",
-            AgentInterventionDocument.find(
-                {"project_id": project_id, "session_id": session_id},
-                sort=[("created_at", SortDirection.DESCENDING)],
-            ).run(),
-        )
+        docs = AgentInterventionDocument.find(
+            {"project_id": project_id, "session_id": session_id},
+            sort=[("created_at", SortDirection.DESCENDING)],
+        ).run()
         items = [intervention_response(settle(doc, session), session) for doc in docs]
         return ListAgentInterventionsResponse(items=items, total=len(items))
 
@@ -649,10 +646,9 @@ class AgentInterventionService:
     @staticmethod
     def materialize_pending_pauses(*, limit: int = 20) -> None:
         """Write the intervention records of pauses whose request crashed before writing them."""
-        pending = cast(
-            "list[AgentSessionDocument]",
-            AgentSessionDocument.find({"pending_intervention": {"$ne": None}}, limit=limit).run(),
-        )
+        pending = AgentSessionDocument.find(
+            {"pending_intervention": {"$ne": None}}, limit=limit
+        ).run()
         for session in pending:
             materialize_pending_intervention(session)
 

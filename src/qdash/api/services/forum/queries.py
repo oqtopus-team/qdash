@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from typing import cast
 
 from bson import ObjectId
 
@@ -12,27 +11,21 @@ from qdash.dbmodel.forum import ForumPostDocument
 
 def find_live_post(project_id: str, post_id: str) -> ForumPostDocument | None:
     """Return the undeleted post *post_id* of the project, root or reply."""
-    return cast(
-        "ForumPostDocument | None",
-        ForumPostDocument.find_one(
-            {"_id": ObjectId(post_id), "project_id": project_id, "is_deleted": False}
-        ).run(),
-    )
+    return ForumPostDocument.find_one(
+        {"_id": ObjectId(post_id), "project_id": project_id, "is_deleted": False}
+    ).run()
 
 
 def find_live_thread(project_id: str, post_id: str) -> ForumPostDocument | None:
     """Return the undeleted root thread *post_id* of the project."""
-    return cast(
-        "ForumPostDocument | None",
-        ForumPostDocument.find_one(
-            {
-                "_id": ObjectId(post_id),
-                "project_id": project_id,
-                "parent_id": None,
-                "is_deleted": False,
-            }
-        ).run(),
-    )
+    return ForumPostDocument.find_one(
+        {
+            "_id": ObjectId(post_id),
+            "project_id": project_id,
+            "parent_id": None,
+            "is_deleted": False,
+        }
+    ).run()
 
 
 def search_clauses(q: str) -> list[dict[str, object]]:

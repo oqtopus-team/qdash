@@ -12,7 +12,7 @@ import uuid
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
@@ -385,12 +385,9 @@ class ManualUpdateService:
         Only the operational parameters mapped for the source task may be written.
         Measured frequencies are owned by experiments and are never corrected by hand.
         """
-        source_doc = cast(
-            "TaskResultHistoryDocument | None",
-            TaskResultHistoryDocument.find_one(
-                {"project_id": project_id, "task_id": request.source_task_id}
-            ).run(),
-        )
+        source_doc = TaskResultHistoryDocument.find_one(
+            {"project_id": project_id, "task_id": request.source_task_id}
+        ).run()
         if source_doc is None:
             raise HTTPException(status_code=404, detail="Source task result not found")
         allowed_names = _MANUALLY_CORRECTABLE_PARAMETERS.get(source_doc.name)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 from starlette.exceptions import HTTPException
 
 from qdash.api.services.chip.initializer import ChipInitializer
@@ -36,12 +34,8 @@ def find_target_document(
     model: type[QubitDocument] | type[CouplingDocument] = (
         QubitDocument if target_type == "qubit" else CouplingDocument
     )
-    query = model.find_one(
-        model.project_id == project_id,
-        model.chip_id == chip_id,
-        model.qid == target_id,
-    )
-    return cast("QubitDocument | CouplingDocument | None", query.run())
+    query = model.find_one({"project_id": project_id, "chip_id": chip_id, "qid": target_id})
+    return query.run()
 
 
 def find_target_note(
@@ -56,7 +50,7 @@ def find_target_note(
             "scope_key": scope_key,
         }
     )
-    return cast("TargetNoteDocument | None", query.run())
+    return query.run()
 
 
 def find_metric_note(
@@ -78,4 +72,4 @@ def find_metric_note(
             "scope_key": scope_key,
         }
     )
-    return cast("MetricNoteDocument | None", query.run())
+    return query.run()

@@ -17,7 +17,7 @@ import uuid
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol
 
 import httpx
 from pydantic import ValidationError
@@ -98,9 +98,9 @@ def thinking_level(config: AgentConfig) -> str | None:
 
 
 def _find_session(username: str, session_id: str) -> AgentChatSessionDocument | None:
-    """Find one persisted session from synchronous Bunnet code."""
+    """Find one persisted session from synchronous ODM code."""
     query = AgentChatSessionDocument.find_one({"username": username, "session_id": session_id})
-    return cast("AgentChatSessionDocument | None", query.run())
+    return query.run()
 
 
 def _ensure_agent_session(username: str, session_id: str) -> None:
@@ -590,7 +590,7 @@ def user_instructions(username: str) -> str | None:
     """The user's own Agent instructions, when they set any (chat only)."""
     from qdash.dbmodel.user import UserDocument
 
-    user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+    user = UserDocument.find_one({"username": username}).run()
     return ((user.agent_instructions or "").strip() or None) if user is not None else None
 
 

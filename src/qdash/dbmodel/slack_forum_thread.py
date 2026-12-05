@@ -49,7 +49,7 @@ class SlackForumThreadDocument(Document):
         message_ts: str,
     ) -> SlackForumThreadDocument:
         """Upsert a Slack thread record for a forum post."""
-        # Raw pymongo bypasses Bunnet encoding, so system_info must be written
+        # Raw pymongo bypasses the ODM encoding, so system_info must be written
         # explicitly; datetimes are stored as BSON dates, matching a normal insert.
         timestamp = now()
         raw = cls.get_motor_collection().find_one_and_update(

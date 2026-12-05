@@ -459,7 +459,7 @@ def test_get_timeseries_reads_legacy_ghz_records_in_the_new_storage_unit(
 
 
 def _stored_task_result(**fields: Any) -> Any:
-    """A task result document parsed from a raw Mongo row, as Bunnet loads it."""
+    """A task result document parsed from a raw Mongo row, as the ODM loads it."""
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
     row: dict[str, Any] = {

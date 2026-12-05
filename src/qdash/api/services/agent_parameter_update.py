@@ -45,7 +45,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
@@ -157,13 +157,10 @@ def update_authority(session: AgentSessionDocument, username: str) -> AgentParam
 
 
 def _session_decisions(project_id: str, session_id: str) -> list[AgentDecisionDocument]:
-    return cast(
-        "list[AgentDecisionDocument]",
-        AgentDecisionDocument.find(
-            {"project_id": project_id, "session_id": session_id},
-            sort=[("recorded_at", SortDirection.ASCENDING)],
-        ).run(),
-    )
+    return AgentDecisionDocument.find(
+        {"project_id": project_id, "session_id": session_id},
+        sort=[("recorded_at", SortDirection.ASCENDING)],
+    ).run()
 
 
 # --------------------------------------------------------------------------- evaluations
@@ -250,10 +247,9 @@ def _dispositions(project_id: str, session_id: str) -> dict[str, list[tuple[str,
     attempts (or its own action reference) name; QDash checked those references when the
     intervention was opened.
     """
-    interventions = cast(
-        "list[AgentInterventionDocument]",
-        AgentInterventionDocument.find({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    interventions = AgentInterventionDocument.find(
+        {"project_id": project_id, "session_id": session_id}
+    ).run()
     covered: dict[str, list[tuple[str, datetime]]] = {}
     for item in interventions:
         response = item.response
@@ -904,12 +900,9 @@ def downstream_refusal(
     anywhere in the session (whatever task the step repeats), and waits for the committed
     and applied update of the other granted tasks it depends on.
     """
-    commits = cast(
-        "list[AgentCandidateCommitDocument]",
-        AgentCandidateCommitDocument.find(
-            {"project_id": session.project_id, "session_id": session.session_id}
-        ).run(),
-    )
+    commits = AgentCandidateCommitDocument.find(
+        {"project_id": session.project_id, "session_id": session.session_id}
+    ).run()
     in_flight = [
         commit.commit_id
         for commit in commits
@@ -946,18 +939,15 @@ def paused_session_overlap(
     from qdash.api.services.agent_session_gate import load_agent_session
     from qdash.datamodel.agent_session import AgentSessionStatus
 
-    paused = cast(
-        "list[AgentSessionDocument]",
-        AgentSessionDocument.find(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "created_by": username,
-                "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
-                "policy.qids": {"$in": qids},
-            }
-        ).run(),
-    )
+    paused = AgentSessionDocument.find(
+        {
+            "project_id": project_id,
+            "chip_id": chip_id,
+            "created_by": username,
+            "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
+            "policy.qids": {"$in": qids},
+        }
+    ).run()
     for doc in paused:
         # Loading applies the expiry, so an expired pause does not block.
         current = load_agent_session(project_id, doc.session_id)

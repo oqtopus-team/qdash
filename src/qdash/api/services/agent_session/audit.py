@@ -228,13 +228,10 @@ class AgentSessionAuditService:
     def list_decisions(self, *, project_id: str, session_id: str) -> ListAgentDecisionsResponse:
         """A session's decisions, oldest first."""
         load_agent_session(project_id, session_id)
-        docs = cast(
-            "list[AgentDecisionDocument]",
-            AgentDecisionDocument.find(
-                {"project_id": project_id, "session_id": session_id},
-                sort=[("recorded_at", SortDirection.ASCENDING)],
-            ).run(),
-        )
+        docs = AgentDecisionDocument.find(
+            {"project_id": project_id, "session_id": session_id},
+            sort=[("recorded_at", SortDirection.ASCENDING)],
+        ).run()
         return ListAgentDecisionsResponse(
             items=[self._decision_response(doc) for doc in docs], total=len(docs)
         )

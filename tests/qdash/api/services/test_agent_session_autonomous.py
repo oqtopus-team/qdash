@@ -112,19 +112,13 @@ def _submit(
 
 
 def _version(session_id: str) -> int:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc.state_version
 
 
 def _budget(session_id: str) -> int:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc.action_count
 

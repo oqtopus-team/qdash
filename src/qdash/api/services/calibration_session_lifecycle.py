@@ -71,7 +71,7 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -272,8 +272,7 @@ class CalibrationSessionLifecycle:
                 )
 
     def _sweep_sessions(self, *, limit: int, stop: threading.Event | None) -> list[LifecycleCheck]:
-        docs = cast(
-            "list[CalibrationSessionDocument]",
+        docs = (
             CalibrationSessionDocument.find(
                 {
                     "status": CalibrationSessionStatus.OPEN.value,
@@ -287,7 +286,7 @@ class CalibrationSessionLifecycle:
                 ]
             )
             .limit(limit)
-            .run(),
+            .run()
         )
         return self.reconcile(docs, stop=stop)
 
@@ -600,14 +599,8 @@ def _children(doc: CalibrationSessionDocument) -> tuple[list[str], _Ended, list[
         kind = "run" if reservation.kind == CalibrationChildKind.PIPELINE_RUN else "agent session"
         waiting.append(f"{kind} {reservation.child_id} is being started")
     scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-    runs = cast(
-        "list[RunDocument]",
-        RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run(),
-    )
-    agents = cast(
-        "list[AgentSessionDocument]",
-        AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run(),
-    )
+    runs = RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run()
+    agents = AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run()
     if not runs and not agents and not waiting:
         waiting.append("nothing has been recorded in it yet")
     for run in runs:

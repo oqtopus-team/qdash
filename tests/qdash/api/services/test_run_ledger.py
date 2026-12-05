@@ -14,7 +14,7 @@ import json
 from collections import UserDict
 from datetime import timedelta
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
@@ -141,7 +141,7 @@ def _manual_session(
 
 
 def _run(run_id: str) -> RunDocument:
-    doc = cast("RunDocument | None", RunDocument.find_one({"run_id": run_id}).run())
+    doc = RunDocument.find_one({"run_id": run_id}).run()
     assert doc is not None
     return doc
 

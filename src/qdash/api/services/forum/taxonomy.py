@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import re
 import secrets
-from typing import Any, cast
+from typing import Any
 
 from pymongo.errors import DuplicateKeyError
 from starlette.exceptions import HTTPException
@@ -195,12 +195,11 @@ def create_category(
         raise HTTPException(status_code=422, detail="Invalid category key")
 
     if sort_order is None:
-        max_docs = cast(
-            "list[ForumCategoryDocument]",
+        max_docs = (
             ForumCategoryDocument.find({"project_id": project_id})
             .sort("-sort_order")
             .limit(1)
-            .to_list(),
+            .to_list()
         )
         sort_order = (max_docs[0].sort_order + 10) if max_docs else 10
 
@@ -455,7 +454,7 @@ def restore_deleted_label(doc: ForumLabelDocument, key: str) -> bool:
             }
         },
     )
-    return cast("int", result.modified_count) == 1
+    return result.modified_count == 1
 
 
 def update_label(

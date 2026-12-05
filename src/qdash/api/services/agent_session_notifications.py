@@ -148,8 +148,10 @@ class AgentSessionNotificationService:
             (start.channel_id, start.message_ts)
             if slot == "end_notification"
             and start is not None
-            and start.channel_id
-            and start.message_ts
+            and start.channel_id is not None
+            and start.channel_id != ""
+            and start.message_ts is not None
+            and start.message_ts != ""
             else None
         )
         try:
@@ -217,12 +219,9 @@ class AgentSessionNotificationService:
                 ("Client", doc.skill_name or "not reported"),
                 ("Expires", _iso(doc.expires_at)),
             ]
-        actions = cast(
-            "list[AgentActionDocument]",
-            AgentActionDocument.find(
-                {"session_id": doc.session_id, "decision": AgentActionDecision.AUTHORIZED.value}
-            ).run(),
-        )
+        actions = AgentActionDocument.find(
+            {"session_id": doc.session_id, "decision": AgentActionDecision.AUTHORIZED.value}
+        ).run()
         measurements = sum(
             1 for action in actions if action.action_type == AgentActionType.RUN_TASK
         )
@@ -256,44 +255,38 @@ class AgentSessionNotificationService:
         if not self.enabled:
             return 0
         timestamp = now()
-        overdue = cast(
-            "list[AgentSessionDocument]",
-            AgentSessionDocument.find(
-                {
-                    "status": {"$in": list(OPEN_STATUSES)},
-                    "expires_at": {"$lte": timestamp},
-                    "start_notification": {"$ne": None},
-                },
-                limit=limit,
-            ).run(),
-        )
+        overdue = AgentSessionDocument.find(
+            {
+                "status": {"$in": list(OPEN_STATUSES)},
+                "expires_at": {"$lte": timestamp},
+                "start_notification": {"$ne": None},
+            },
+            limit=limit,
+        ).run()
         for session in overdue:
             expire_session_if_due(session, at=timestamp)
         # Read the due messages after the expiries, which store end messages due now.
         timestamp = now()
         attempted = 0
         for slot in SLOTS:
-            due = cast(
-                "list[AgentSessionDocument]",
-                AgentSessionDocument.find(
-                    {
-                        "$or": [
-                            {
-                                f"{slot}.status": "pending",
-                                "$or": [
-                                    {f"{slot}.next_attempt_at": None},
-                                    {f"{slot}.next_attempt_at": {"$lte": timestamp}},
-                                ],
-                            },
-                            {
-                                f"{slot}.status": "sending",
-                                f"{slot}.lease_until": {"$lt": timestamp},
-                            },
-                        ]
-                    },
-                    limit=limit,
-                ).run(),
-            )
+            due = AgentSessionDocument.find(
+                {
+                    "$or": [
+                        {
+                            f"{slot}.status": "pending",
+                            "$or": [
+                                {f"{slot}.next_attempt_at": None},
+                                {f"{slot}.next_attempt_at": {"$lte": timestamp}},
+                            ],
+                        },
+                        {
+                            f"{slot}.status": "sending",
+                            f"{slot}.lease_until": {"$lt": timestamp},
+                        },
+                    ]
+                },
+                limit=limit,
+            ).run()
             for session in due:
                 self.deliver(session.session_id, slot)
                 attempted += 1

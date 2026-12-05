@@ -8,7 +8,7 @@ of streaming it again; a stale save cannot replace what the server recorded.
 import asyncio
 import json
 from collections.abc import AsyncGenerator
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -79,10 +79,7 @@ def _request(
 
 
 def _stored() -> AgentChatSessionDocument:
-    doc = cast(
-        "AgentChatSessionDocument | None",
-        AgentChatSessionDocument.find_one({"username": USER, "session_id": SESSION}).run(),
-    )
+    doc = AgentChatSessionDocument.find_one({"username": USER, "session_id": SESSION}).run()
     assert doc is not None
     return doc
 

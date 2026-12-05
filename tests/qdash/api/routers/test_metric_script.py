@@ -560,9 +560,7 @@ def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> 
 
 
 def _stored_doc(script_id: str) -> MetricScriptDocument:
-    doc = cast(
-        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
-    )
+    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
     assert doc is not None
     return doc
 

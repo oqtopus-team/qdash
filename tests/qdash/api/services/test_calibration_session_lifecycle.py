@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -71,18 +71,13 @@ def flows() -> Iterator[FakePrefect]:
 
 
 def _session(session_id: str) -> CalibrationSessionDocument:
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
-    )
+    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc
 
 
 def _only_run(session_id: str) -> RunDocument:
-    [run] = cast(
-        "list[RunDocument]", RunDocument.find({"calibration_session_id": session_id}).to_list()
-    )
+    [run] = RunDocument.find({"calibration_session_id": session_id}).to_list()
     return run
 
 
@@ -96,7 +91,7 @@ def _launch(test_client, key: str, flow_run_id: str) -> str:
 
 
 def _only_run_by_key(key: str) -> RunDocument:
-    [run] = cast("list[RunDocument]", RunDocument.find({"idempotency_key": key}).to_list())
+    [run] = RunDocument.find({"idempotency_key": key}).to_list()
     return run
 
 
@@ -255,9 +250,7 @@ def _agent_session(
     created = test_client.post("/agent-sessions", headers=_headers(), json=body)
     assert created.status_code == 201, created.text
     agent_id = str(created.json()["session_id"])
-    agent = cast(
-        "AgentSessionDocument | None", AgentSessionDocument.find_one({"session_id": agent_id}).run()
-    )
+    agent = AgentSessionDocument.find_one({"session_id": agent_id}).run()
     assert agent is not None and agent.calibration_session_id is not None
     return agent_id, agent.calibration_session_id
 
@@ -310,10 +303,9 @@ class TestAutomaticAgentSessionParent:
         [check] = _sweep()
         assert not check.closed
         assert any("is queued" in r for r in check.waiting_on)
-        assert (
-            AgentSessionDocument.find_one({"session_id": agent_id}).run().status
-            == AgentSessionStatus.EXPIRED
-        )
+        expired = AgentSessionDocument.find_one({"session_id": agent_id}).run()
+        assert expired is not None
+        assert expired.status == AgentSessionStatus.EXPIRED
         _settle_action(agent_id)
         [check] = _sweep()
         assert check.closed

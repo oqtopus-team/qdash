@@ -9,7 +9,7 @@ do not support, which carries ``code=checkpoint_rejected``.
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
@@ -84,16 +84,13 @@ def validate_references(
     if action_ids:
         actions = {
             doc.action_id: doc
-            for doc in cast(
-                "list[AgentActionDocument]",
-                AgentActionDocument.find(
-                    {
-                        "project_id": project_id,
-                        "session_id": session.session_id,
-                        "action_id": {"$in": sorted(action_ids)},
-                    }
-                ).run(),
-            )
+            for doc in AgentActionDocument.find(
+                {
+                    "project_id": project_id,
+                    "session_id": session.session_id,
+                    "action_id": {"$in": sorted(action_ids)},
+                }
+            ).run()
         }
         missing = sorted(action_ids - set(actions))
         if missing:
@@ -104,12 +101,9 @@ def validate_references(
         task_ids = {c.task_id for c in checkpoint.accepted_candidates}
         known = {
             doc.task_id
-            for doc in cast(
-                "list[TaskResultHistoryDocument]",
-                TaskResultHistoryDocument.find(
-                    {"project_id": project_id, "task_id": {"$in": sorted(task_ids)}}
-                ).run(),
-            )
+            for doc in TaskResultHistoryDocument.find(
+                {"project_id": project_id, "task_id": {"$in": sorted(task_ids)}}
+            ).run()
         }
         missing = sorted(task_ids - known)
         if missing:
@@ -179,12 +173,9 @@ def validate_attempt_evidence(
     evaluations = (
         {
             doc.evaluation_id: doc
-            for doc in cast(
-                "list[EvaluationDocument]",
-                EvaluationDocument.find(
-                    {"project_id": project_id, "evaluation_id": {"$in": evaluation_ids}}
-                ).run(),
-            )
+            for doc in EvaluationDocument.find(
+                {"project_id": project_id, "evaluation_id": {"$in": evaluation_ids}}
+            ).run()
         }
         if evaluation_ids
         else {}
@@ -196,12 +187,9 @@ def validate_attempt_evidence(
     runs = (
         {
             doc.run_id: doc
-            for doc in cast(
-                "list[EvaluationRunDocument]",
-                EvaluationRunDocument.find(
-                    {"project_id": project_id, "run_id": {"$in": run_ids}}
-                ).run(),
-            )
+            for doc in EvaluationRunDocument.find(
+                {"project_id": project_id, "run_id": {"$in": run_ids}}
+            ).run()
         }
         if run_ids
         else {}
@@ -216,12 +204,9 @@ def validate_attempt_evidence(
     results = (
         {
             doc.task_id: doc
-            for doc in cast(
-                "list[TaskResultHistoryDocument]",
-                TaskResultHistoryDocument.find(
-                    {"project_id": project_id, "task_id": {"$in": task_ids}}
-                ).run(),
-            )
+            for doc in TaskResultHistoryDocument.find(
+                {"project_id": project_id, "task_id": {"$in": task_ids}}
+            ).run()
         }
         if task_ids
         else {}
@@ -410,15 +395,12 @@ def validate_checkpoint(session: AgentSessionDocument, checkpoint: AgentPlanChec
     results = (
         {
             doc.task_id: doc
-            for doc in cast(
-                "list[TaskResultHistoryDocument]",
-                TaskResultHistoryDocument.find(
-                    {
-                        "project_id": session.project_id,
-                        "task_id": {"$in": sorted({c.task_id for c in candidates})},
-                    }
-                ).run(),
-            )
+            for doc in TaskResultHistoryDocument.find(
+                {
+                    "project_id": session.project_id,
+                    "task_id": {"$in": sorted({c.task_id for c in candidates})},
+                }
+            ).run()
         }
         if candidates
         else {}

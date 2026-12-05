@@ -3,7 +3,6 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
-from typing import cast
 
 import pytest
 from fastapi import HTTPException
@@ -186,10 +185,7 @@ def _visible_ids(service, username: str = "alice") -> set[str]:
 
 
 def _stored(session_id: str) -> AgentChatSessionDocument:
-    doc = cast(
-        "AgentChatSessionDocument | None",
-        AgentChatSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentChatSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 

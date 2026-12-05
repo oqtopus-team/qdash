@@ -576,7 +576,7 @@ class AdminService:
             logger.info("Linked existing project to user %s", username)
             return self._user_to_detail(user)
 
-        if user.default_project_id:
+        if user.default_project_id is not None and user.default_project_id != "":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"User '{username}' already has a project",

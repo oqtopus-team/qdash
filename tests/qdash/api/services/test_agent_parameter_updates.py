@@ -132,10 +132,7 @@ def _session(
 
 
 def _version(session_id: str) -> int:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc.state_version
 
@@ -209,10 +206,7 @@ def _measure(
 def _task_id(action_id: str) -> str:
     action = AgentActionDocument.find_one({"action_id": action_id}).run()
     assert action is not None
-    result = cast(
-        "TaskResultHistoryDocument | None",
-        TaskResultHistoryDocument.find_one({"execution_id": action.execution_id}).run(),
-    )
+    result = TaskResultHistoryDocument.find_one({"execution_id": action.execution_id}).run()
     assert result is not None
     return result.task_id
 

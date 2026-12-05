@@ -8,7 +8,7 @@ group's status is the session's while each child keeps its own execution's statu
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
@@ -273,10 +273,7 @@ def _asked(node: AgentSessionGraphNode) -> AgentSessionGraphIntervention:
 
 
 def _execution_doc(execution_id: str) -> ExecutionHistoryDocument:
-    doc = cast(
-        "ExecutionHistoryDocument | None",
-        ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run(),
-    )
+    doc = ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run()
     assert doc is not None
     return doc
 

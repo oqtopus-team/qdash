@@ -147,7 +147,7 @@ class ExecutionLockDocument(Document):
             "project_id": project_id,
             "$and": [*no_conflict, {"claims": {"$not": {"$elemMatch": claim}}}],
         }
-        # Raw pymongo bypasses Bunnet encoding, so system_info is written explicitly.
+        # Raw pymongo bypasses the ODM encoding, so system_info is written explicitly.
         try:
             collection.update_one(
                 query,
