@@ -4,6 +4,8 @@ from collections.abc import Callable
 from functools import lru_cache
 from typing import ParamSpec, Protocol, TypeVar, cast
 
+from qdash.api.lib.auth_cache import clear_auth_caches
+
 P = ParamSpec("P")
 R = TypeVar("R")
 R_co = TypeVar("R_co", covariant=True)
@@ -29,6 +31,7 @@ def cached_dependency_provider(func: Callable[P, R]) -> CachedDependencyProvider
 
 
 def clear_dependency_caches() -> None:
-    """Clear all registered dependency provider caches."""
+    """Clear all registered dependency provider caches and the auth lookup caches."""
     for provider in _cached_dependency_providers:
         provider.cache_clear()
+    clear_auth_caches()

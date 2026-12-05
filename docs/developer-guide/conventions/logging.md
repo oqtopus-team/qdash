@@ -11,6 +11,19 @@ Each record includes timestamp, logger name, level, message, and `request_id`.
 `src/qdash/api/middleware/request_id.py` uses the incoming `X-Request-ID` or generates one,
 adds it to logs, and returns it in the response header.
 
+## Request Timing
+
+`src/qdash/api/middleware/timing.py` adds a `Server-Timing` header to every API response, for
+example `app;dur=42.3, db;dur=12.1;desc="queries=3"`. `app` is the time until the response
+starts; `db` sums the MongoDB commands the request ran, counted by the `RequestDbTimingListener`
+registered in `src/qdash/api/db/session.py`. Browser developer tools show both under the request's
+timing.
+
+A request whose `app` time exceeds `QDASH_SLOW_REQUEST_MS` (default `500`) logs a warning with
+`method`, `path`, `status_code`, `total_ms`, `db_queries`, and `db_ms`. A value of `0` or less
+turns the warning off. Streamed responses such as SSE are timed to their first byte, so a long
+stream is not reported as slow.
+
 ## Adding Logging to New Modules
 
 Use a module logger and structured fields; request correlation is automatic:
