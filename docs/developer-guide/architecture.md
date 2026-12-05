@@ -11,7 +11,11 @@ QDash separates the web UI, API, and calibration worker so each owns one part of
 | [UI](./ui/architecture.md) | Pages, interactions, and client state | `ui/` |
 | [API](./api/structure.md) | Authentication, project access, persistence, and dispatch | `src/qdash/api/` |
 | [Workflow](./workflow/engine-architecture.md) | Task execution, hardware access, and calibration updates | `src/qdash/workflow/` |
-| [Agent](./agent/architecture.md) | Chat and AI tools | `agent-runtime/`, `packages/` |
+| [Agent](./agent/architecture.md) | Chat and AI tools | `agent-runtime/`, `packages/`, `src/qdash/agent/` |
+
+The Pi Agent Runtime in `agent-runtime/` runs the chat planner with the tools in `packages/`.
+`src/qdash/agent/` is the API's Python support package for chats: it loads task result
+context, renders prompts, and holds the contracts shared with the API. It runs no model.
 
 MongoDB stores application records. Prefect orchestrates runs and uses PostgreSQL.
 API contract changes require `task generate` to update OpenAPI and the generated clients.

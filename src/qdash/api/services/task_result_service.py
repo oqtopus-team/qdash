@@ -351,7 +351,7 @@ class TaskResultService:
         TaskHistoryResponse
 
         """
-        chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
+        chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found in project {project_id}")
 

@@ -1,4 +1,10 @@
-"""HTTP endpoints for policy-governed local agent sessions."""
+"""HTTP endpoints for policy-governed local agent sessions (``/agent-sessions``).
+
+A local agent session governs a local coding agent that runs calibration work:
+it records the agent's actions, candidates, gates, interventions, and audit
+trail under a project policy. Saved Agent chat conversations are a separate
+concept served by ``qdash.api.routers.agent.sessions``.
+"""
 
 from __future__ import annotations
 
