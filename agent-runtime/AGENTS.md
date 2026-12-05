@@ -2,10 +2,10 @@
 
 This directory holds the Bun service that runs QDash Agent conversations on Pi. Follow the
 repository-root `AGENTS.md` for shared policies, checks, and commits. Read
-[agent architecture](../docs/developer-guide/agent/architecture.md),
-[chat streaming](../docs/developer-guide/agent/chat-streaming.md),
-[pi extensions](../docs/developer-guide/agent/extensions.md), and the
-[package guide](../docs/developer-guide/agent/packages.md) before changing the runtime.
+[agent architecture](../docs/src/content/docs/developer-guide/agent/architecture.mdx),
+[chat streaming](../docs/src/content/docs/developer-guide/agent/chat-streaming.md),
+[pi extensions](../docs/src/content/docs/developer-guide/agent/extensions.md), and the
+[package guide](../docs/src/content/docs/developer-guide/agent/packages.md) before changing the runtime.
 
 ## Ownership
 

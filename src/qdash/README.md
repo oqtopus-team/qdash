@@ -9,5 +9,5 @@
 | `dbmodel/` | MongoDB documents |
 | `common/` | Shared utilities and configuration |
 
-Start with the [architecture](../../docs/developer-guide/architecture.md) and
-[development setup](../../docs/developer-guide/setup.md).
+Start with the [architecture](../../docs/src/content/docs/developer-guide/architecture.mdx) and
+[development setup](../../docs/src/content/docs/developer-guide/setup.md).

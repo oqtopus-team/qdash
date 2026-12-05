@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 
 # Operational parameters an operator may correct from each spectroscopy result.
 # Measured values (``resonator_frequency``, ``coarse_qubit_frequency``) and
-# diagnostics stay as recorded; see docs/developer-guide/workflow/frequency-parameter-policy.md.
+# diagnostics stay as recorded; see docs/src/content/docs/developer-guide/workflow/frequency-parameter-policy.md.
 _MANUALLY_CORRECTABLE_PARAMETERS: dict[str, frozenset[str]] = {
     "CheckResonatorSpectroscopy": frozenset({"readout_frequency", "readout_amplitude"}),
     "CheckQubitSpectroscopy": frozenset({"control_frequency", "coarse_control_amplitude"}),

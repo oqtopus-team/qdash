@@ -6,6 +6,8 @@ docs/developer-guide/api/testing\.md
 docs/developer-guide/conventions/credential-scan\.md
 docs/development/api/testing\.md
 docs/development/credential-scan\.md
+docs/src/content/docs/developer-guide/api/testing\.md
+docs/src/content/docs/developer-guide/conventions/credential-scan\.md
 poetry\.lock
 scripts/migrate_user_tokens\.py
 tests/conftest\.py

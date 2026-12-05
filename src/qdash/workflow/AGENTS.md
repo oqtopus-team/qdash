@@ -2,9 +2,9 @@
 
 This package holds the Prefect workflow engine and calibration tasks. Follow the
 repository-root `AGENTS.md` for shared policies, checks, and commits. Read
-[engine architecture](../../../docs/developer-guide/workflow/engine-architecture.md),
-[parameter resolution](../../../docs/developer-guide/workflow/parameter-resolution.md), and
-[workflow testing](../../../docs/developer-guide/workflow/testing.md) before changing tasks or
+[engine architecture](../../../docs/src/content/docs/developer-guide/workflow/engine-architecture.mdx),
+[parameter resolution](../../../docs/src/content/docs/developer-guide/workflow/parameter-resolution.md), and
+[workflow testing](../../../docs/src/content/docs/developer-guide/workflow/testing.md) before changing tasks or
 the engine.
 
 ## Calibration tasks
@@ -19,7 +19,7 @@ the engine.
   `qdash.datamodel.parameter_spec` and the `ParameterDef` registry in
   `calibtasks/qubex/params.py`; do not repeat a parameter's unit, type, or description.
 - Store values in the canonical units in
-  [Units](../../../docs/developer-guide/conventions/units.md). Convert to and from Qubex
+  [Units](../../../docs/src/content/docs/developer-guide/conventions/units.md). Convert to and from Qubex
   units only at the backend boundary.
 - Keep hardware calls in the run phase and publication policy in the engine.
 

@@ -11,7 +11,7 @@
  * it sees only its stdin and stdout pipes. When the job ends, times out, or the
  * API disconnects, every process and file of the job uid is removed before the
  * slot (and so the uid) is reused. See
- * docs/developer-guide/architecture/metric-scripts.md.
+ * docs/src/content/docs/developer-guide/architecture/metric-scripts.md.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -683,7 +683,7 @@ export function metricRunnerOptionsFromEnv(
  * share the container's memory cgroup, which also charges the /tmp tmpfs.
  * The baselines are Linux measurements in the metric-runner image (python
  * 3.11, numpy 2, scipy 1.16, pint), rounded up generously; see "Memory budget"
- * in docs/developer-guide/architecture/metric-scripts.md for the numbers.
+ * in docs/src/content/docs/developer-guide/architecture/metric-scripts.md for the numbers.
  */
 /** Resident set of one worker after its imports, before the script runs. */
 export const WORKER_BASELINE_RSS_MB = 128;

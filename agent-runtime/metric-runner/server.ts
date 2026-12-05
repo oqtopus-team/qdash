@@ -6,7 +6,7 @@
  * container's limit, and stops cleanly on SIGTERM or SIGINT. The container has
  * one job: validate and evaluate metric scripts for the API. It holds no QDash
  * credentials and has no network; see
- * docs/developer-guide/architecture/metric-scripts.md.
+ * docs/src/content/docs/developer-guide/architecture/metric-scripts.md.
  */
 import { containerMemoryBudget, metricRunnerOptionsFromEnv, startMetricRunner } from "./runner.ts";
 
