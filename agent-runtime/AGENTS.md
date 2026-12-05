@@ -1,0 +1,32 @@
+# QDash Agent Runtime
+
+This directory holds the Bun service that runs QDash Agent conversations on Pi. Follow the
+repository-root `AGENTS.md` for shared policies, checks, and commits. Read
+[agent architecture](../docs/developer-guide/agent/architecture.md),
+[chat streaming](../docs/developer-guide/agent/chat-streaming.md),
+[pi extensions](../docs/developer-guide/agent/extensions.md), and the
+[package guide](../docs/developer-guide/agent/packages.md) before changing the runtime.
+
+## Ownership
+
+- The runtime owns sessions, durable conversations, context assembly, streaming, Code Mode,
+  and tool policy. QDash tools, skills, and calibration guidance belong in
+  `packages/pi-qdash/` or `packages/pi-qcaleval/`, which also run under pi CLI.
+- The API owns authentication, projects, and permissions. The runtime acts as the signed-in
+  user through the token the API forwards on each turn.
+- Shell and file operations run in the separate agent workspace, never in the runtime process.
+
+## Secrets
+
+- Never put user access tokens, the API-to-runtime shared secret, or other internal
+  credentials into model input, tool output, logs, or the SQLite conversation store.
+- Keep tests and fixtures free of real credentials.
+
+## Development
+
+- Install dependencies from the repository root; the runtime shares a Bun workspace with the
+  pi packages, `clients/typescript/`, and `sdks/typescript/`.
+- Run `task build-client-ts` before running the runtime or its tests directly. Rebuild the
+  runtime after changing a pi extension or skill so it bundles the new version.
+- Run `task ci-agent-runtime` for tests and typecheck, and `task ci-pi-packages` when a change
+  also touches a pi package.

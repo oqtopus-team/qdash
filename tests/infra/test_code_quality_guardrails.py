@@ -87,6 +87,9 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
 
+# macOS Finder drops .DS_Store into directories it opens; it is not a skill entry.
+_IGNORED_SKILL_ENTRIES = frozenset({".DS_Store"})
+
 
 def _relative(path: Path) -> str:
     return path.relative_to(REPO_ROOT).as_posix()
@@ -163,6 +166,34 @@ def test_production_source_file_line_limits() -> None:
     assert not violations, (
         "These modules grew past their line limit. Split the module by responsibility "
         "into focused modules instead of growing a monolith:\n" + "\n".join(violations)
+    )
+
+
+def test_claude_skills_match_agent_skills() -> None:
+    """Every shared skill in `.agents/skills/` is linked once into `.claude/skills/`."""
+    agent_skills = REPO_ROOT / ".agents/skills"
+    claude_skills = REPO_ROOT / ".claude/skills"
+    expected = {
+        path.name: path.resolve()
+        for path in agent_skills.iterdir()
+        if path.is_dir() and (path / "SKILL.md").is_file()
+    }
+    entries = sorted(p for p in claude_skills.iterdir() if p.name not in _IGNORED_SKILL_ENTRIES)
+    problems = []
+    for entry in entries:
+        target = expected.get(entry.name)
+        if not entry.is_symlink():
+            problems.append(f"{entry.name}: not a symlink")
+        elif target is None:
+            problems.append(f"{entry.name}: no matching skill in .agents/skills/")
+        elif entry.resolve() != target:
+            problems.append(f"{entry.name}: resolves to {entry.resolve()}, expected {target}")
+    linked = {entry.name for entry in entries}
+    problems.extend(f"{name}: missing link" for name in sorted(expected.keys() - linked))
+
+    assert not problems, (
+        "Claude Code loads skills from `.claude/skills/`. Link each skill with "
+        "`ln -s ../../.agents/skills/<name> .claude/skills/<name>`:\n" + "\n".join(problems)
     )
 
 
