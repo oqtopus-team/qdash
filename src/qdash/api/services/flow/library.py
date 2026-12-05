@@ -211,7 +211,7 @@ class FlowLibrary:
             code=request.code,
         )
 
-    async def list_flows(self, username: str, project_id: str) -> ListFlowsResponse:
+    def list_flows(self, username: str, project_id: str) -> ListFlowsResponse:
         """List the flows stored for a project."""
         try:
             flows = self._flow_repo.list_by_project(project_id)
@@ -240,7 +240,7 @@ class FlowLibrary:
             logger.exception("Failed to list flows")
             raise HTTPException(status_code=500, detail=f"Failed to list flows: {exc}") from exc
 
-    async def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
+    def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
@@ -273,7 +273,7 @@ class FlowLibrary:
             folder=flow.folder,
         )
 
-    async def move_flow(self, name: str, project_id: str, folder: str) -> MoveFlowResponse:
+    def move_flow(self, name: str, project_id: str, folder: str) -> MoveFlowResponse:
         """Move a Flow to another folder; only the stored metadata changes.
 
         The name, file and Prefect deployment stay as they are, so a move is
