@@ -306,6 +306,35 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
     assert "--bind :5730" in " ".join(services["api"]["command"])
 
 
+CALIBTASKS_TARGETS = ("/app/qdash/workflow/calibtasks", "/app/source/qdash/workflow/calibtasks")
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"CALIB_TASKS_PATH": "/srv/tasks"}, "/srv/tasks"),
+        ({"CALIB_TASKS_PATH": "/srv/tasks", "CALIBTASKS_PATH": "/srv/legacy"}, "/srv/tasks"),
+        ({"CALIBTASKS_PATH": "/srv/legacy"}, "/srv/legacy"),
+        ({}, str(REPO_ROOT / "src/qdash/workflow/calibtasks")),
+    ],
+    ids=["new-name", "new-name-wins", "legacy-name", "default"],
+)
+def test_api_mounts_calibtasks_from_calib_tasks_path(
+    tmp_path: Path, settings: dict[str, str], expected: str
+) -> None:
+    """CALIB_TASKS_PATH, the name the Python services read, sets both API task mounts.
+
+    The earlier Compose-only name CALIBTASKS_PATH still works when the new one is unset.
+    """
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    volumes = render(tmp_path, env)["services"]["api"]["volumes"]
+    sources = {volume["target"]: volume["source"] for volume in volumes}
+
+    assert {target: sources[target] for target in CALIBTASKS_TARGETS} == dict.fromkeys(
+        CALIBTASKS_TARGETS, expected
+    )
+
+
 def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> None:
     """Caddy derives the browser scheme from CLIENT_URL; the API uses the header it sets."""
     env = LEGACY_ENV.replace(

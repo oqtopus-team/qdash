@@ -3,7 +3,7 @@
 Prepare Qubex hardware configuration before starting a lab deployment.
 
 Copy `.env.example.qubex` to `.env` as in [Setup](../setup.md), keep `DEFAULT_BACKEND=qubex`,
-and set `CONFIG_PATH` to the configuration root.
+and set `CONFIG_PATH` to the configuration root when it is not the default `./config/qubex-config`.
 
 ## Place the Qubex Configuration
 

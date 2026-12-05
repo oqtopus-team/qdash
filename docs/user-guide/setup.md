@@ -43,9 +43,9 @@ Set a unique administrator password in `.env`. The examples otherwise work for a
 | `QDASH_ADMIN_USERNAME`, `QDASH_ADMIN_PASSWORD` | Initial administrator credentials |
 | `ENV` | Deployment and Compose project name |
 | `UI_PORT` | Published port; default `5714` |
-| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Persistent database directories |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
-| `CALIB_DATA_PATH` | Figures, raw data, and artifacts |
+| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./mongo_data/data/db` and `./postgres_data` |
+| `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./calib_data` |
 | `CLIENT_URL` | Public UI URL for links and redirects |
 
 For existing MongoDB data, [pin its running release](./mongodb-upgrade.md) before starting.
