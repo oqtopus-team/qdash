@@ -8,8 +8,6 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
-from bunnet import SortDirection
-
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
     convert_metric_value,
@@ -17,6 +15,7 @@ from qdash.common.units.metrics import (
 )
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
 

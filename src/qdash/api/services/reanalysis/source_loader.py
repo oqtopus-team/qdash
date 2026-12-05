@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.services.reanalysis.inline_figure import MARKED_FIGURE_ROLE, RAW_FIGURE_ROLE
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:

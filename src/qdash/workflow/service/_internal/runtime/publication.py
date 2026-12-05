@@ -125,14 +125,13 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
         return
 
     try:
-        from bunnet import SortDirection
-
         from qdash.datamodel.task import (
             CalibDataModel,
             ParameterModel,
             TaskResultOutputParameterModel,
             TaskTypes,
         )
+        from qdash.dbmodel.odm import SortDirection
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
         docs = (

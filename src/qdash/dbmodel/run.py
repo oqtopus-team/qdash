@@ -10,7 +10,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
@@ -25,6 +24,7 @@ from qdash.datamodel.run import (
     RunFlowEndState,
 )
 from qdash.datamodel.run_triage import RunTriageState  # noqa: TC001 - Bunnet field
+from qdash.dbmodel.odm import Document
 
 RUN_COLLECTION = "calibration_pipeline_runs"
 # The unique index of the run scope (see ``RunDocument.idempotency_scope``).

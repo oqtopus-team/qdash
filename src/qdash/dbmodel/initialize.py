@@ -2,13 +2,13 @@ import logging
 import os
 from typing import Any
 
-from bunnet import init_bunnet
 from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import OperationFailure
 
 from qdash.config import get_settings
 from qdash.dbmodel.document_models import document_models
+from qdash.dbmodel.odm import init_odm
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ def initialize() -> None:
     db_name = os.getenv("MONGO_DB_NAME", "qdash")
     database = _get_client()[db_name]
     _prepare_flow_indexes(database)
-    init_bunnet(
+    init_odm(
         database=database,
         document_models=document_models(),
     )

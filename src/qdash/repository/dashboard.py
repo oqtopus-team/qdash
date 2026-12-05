@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from bunnet.exceptions import DocumentNotFound
-
 from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.dbmodel.odm import DocumentNotFound
 
 
 class MongoDashboardRepository:

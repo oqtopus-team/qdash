@@ -8,13 +8,13 @@ import logging
 import time
 from typing import Any
 
-from bunnet import SortDirection
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.dbmodel.calibration_note import CalibrationNoteDocument
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)
 

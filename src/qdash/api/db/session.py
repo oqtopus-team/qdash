@@ -6,12 +6,12 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from bunnet import init_bunnet
 from fastapi import FastAPI
 from pymongo import MongoClient
 from pymongo.database import Database
 
 from qdash.dbmodel.document_models import document_models
+from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
 _client: MongoClient[Any] | None = None
@@ -82,7 +82,7 @@ def init_db(database: Database[Any] | None = None) -> None:
         return
     db = database or get_database()
     _database = db
-    init_bunnet(database=db, document_models=document_models())
+    init_odm(database=db, document_models=document_models())
 
 
 def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
@@ -99,7 +99,7 @@ def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
     global _client, _database
     _client = client
     _database = client[db_name]
-    init_bunnet(database=_database, document_models=document_models())
+    init_odm(database=_database, document_models=document_models())
 
 
 def close_db() -> None:

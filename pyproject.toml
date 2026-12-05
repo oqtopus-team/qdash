@@ -74,6 +74,7 @@ lint.select = [
     "ERA", # eradicate (commented-out code)
     "G",   # flake8-logging-format
     "ANN", # flake8-annotations
+    "TID251", # banned-api (ODM import boundary)
 ]
 lint.ignore = [
     "E501",  # line-too-long (handled by formatter)
@@ -103,7 +104,11 @@ extend-immutable-calls = [
     "fastapi.Security",
 ]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"bunnet".msg = "Import ODM primitives from qdash.dbmodel.odm instead of bunnet directly."
+
 [tool.ruff.lint.per-file-ignores]
+"src/qdash/dbmodel/odm.py" = ["TID251"]  # The ODM shim is the only module that imports bunnet
 "src/qdash/workflow/service/calib_service.py" = ["E402"]  # Circular import avoidance
 "src/qdash/workflow/paths.py" = ["F401"]  # Re-exports for backward compatibility
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports

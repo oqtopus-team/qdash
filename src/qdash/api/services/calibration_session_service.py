@@ -40,7 +40,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.schemas.calibration_session import (
@@ -92,6 +91,7 @@ from qdash.dbmodel.calibration_session import (
 )
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.repository.run_ledger import NOTE_RUN_KEY
 
 if TYPE_CHECKING:

@@ -7,9 +7,8 @@ from a previous execution and provides input/run parameters for snapshot re-exec
 import logging
 from typing import Any, cast
 
-from bunnet import SortDirection
-
 from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 logger = logging.getLogger(__name__)

@@ -8,12 +8,12 @@ usable for teams that add cool-down documents after notes were written.
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 MetricNoteTargetType = Literal["qubit", "coupling"]
 MetricNoteScopeType = Literal["cooldown", "time_range", "global"]

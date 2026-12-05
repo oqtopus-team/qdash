@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.dbmodel.calibration_note import CalibrationNoteDocument

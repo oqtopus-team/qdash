@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
 from typing import Annotated, Any, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -19,6 +18,7 @@ from qdash.datamodel.task import (
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class TaskResultHistoryDocument(Document):

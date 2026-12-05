@@ -1,13 +1,13 @@
 from datetime import datetime
 from typing import Annotated, ClassVar, cast
 
-from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class ExecutionLockClaim(BaseModel):
