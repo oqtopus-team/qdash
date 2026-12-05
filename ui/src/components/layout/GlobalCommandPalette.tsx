@@ -7,6 +7,7 @@ import {
   FolderKanban,
   Gauge,
   Inbox,
+  Keyboard,
   Link,
   MessageSquarePlus,
   Palette,
@@ -14,9 +15,10 @@ import {
   SquarePen,
 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
+import { openKeyboardShortcutsHelp } from "@/components/layout/keyboardShortcuts";
 import { getNavigationSections } from "@/components/layout/navigation";
 import {
   Command,
@@ -35,6 +37,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { AVAILABLE_THEMES } from "@/constants/themes";
 import { useToast } from "@/components/ui/Toast";
 import { copyText } from "@/lib/utils/clipboard";
+import { isMacPlatform } from "@/lib/utils/keyboard";
 
 /**
  * The new-thread form. From the forum list it carries the list filters, as the forum's own New
@@ -61,6 +64,9 @@ export function GlobalCommandPalette() {
   const { openGeneralChat } = useChatDock();
   const [shortcut, setShortcut] = useState("Ctrl K");
   const [open, setOpen] = useState(false);
+  // Focus is inside the palette when it hands off to the shortcuts dialog, so remember what had
+  // focus before the palette opened and pass that on as the dialog's return target.
+  const openerRef = useRef<HTMLElement | null>(null);
   const isOverview = pathname === "/overview";
   const isMetrics = pathname === "/metrics";
   const isTasks = pathname === "/tasks";
@@ -84,7 +90,13 @@ export function GlobalCommandPalette() {
   });
 
   useEffect(() => {
-    setShortcut(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K");
+    setShortcut(isMacPlatform() ? "⌘K" : "Ctrl K");
+    const rememberOpener = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !active.closest('[role="dialog"]')) {
+        openerRef.current = active;
+      }
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         (event.metaKey || event.ctrlKey) &&
@@ -95,6 +107,7 @@ export function GlobalCommandPalette() {
         !event.defaultPrevented
       ) {
         event.preventDefault();
+        rememberOpener();
         setOpen((current) => !current);
       }
     };
@@ -112,6 +125,13 @@ export function GlobalCommandPalette() {
   const openAgentChat = () => {
     setOpen(false);
     openGeneralChat();
+  };
+
+  const showKeyboardShortcuts = () => {
+    setOpen(false);
+    // Open after the palette has closed so its focus restore does not race the new dialog.
+    const returnFocus = openerRef.current;
+    window.setTimeout(() => openKeyboardShortcutsHelp(returnFocus), 0);
   };
 
   const copyPageLink = async () => {
@@ -163,7 +183,10 @@ export function GlobalCommandPalette() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+          openerRef.current = event.currentTarget;
+          setOpen(true);
+        }}
         className="btn btn-ghost btn-sm text-base-content/60"
         aria-label="Open navigation search"
       >
@@ -242,6 +265,15 @@ export function GlobalCommandPalette() {
               >
                 <Link size={15} className="shrink-0 opacity-60" aria-hidden="true" />
                 <span>Copy current page link</span>
+              </CommandItem>
+              <CommandItem
+                value="Keyboard shortcuts"
+                keywords={["keys", "hotkeys", "help", "ショートカット", "キーボード"]}
+                onSelect={showKeyboardShortcuts}
+              >
+                <Keyboard size={15} className="shrink-0 opacity-60" aria-hidden="true" />
+                <span>Keyboard shortcuts</span>
+                <kbd className="kbd kbd-xs ml-auto">?</kbd>
               </CommandItem>
             </CommandGroup>
             {isTasks && taskCommands.length > 0 && (
