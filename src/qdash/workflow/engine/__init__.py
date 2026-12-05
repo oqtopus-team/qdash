@@ -26,9 +26,10 @@ The engine is organized into layers:
    - CRScheduler: 2-qubit (Cross-Resonance) scheduling with graph coloring
    - OneQubitScheduler: 1-qubit scheduling with Box-aware grouping
 
-5. **Data Persistence** (repository/)
-   - Protocol-based repository abstractions
-   - MongoDB and filesystem implementations
+5. **Data Persistence** (``qdash.repository``)
+   - Lives outside the engine in the shared ``qdash.repository`` package
+   - Protocol-based abstractions with MongoDB, filesystem, and in-memory
+     implementations, used by both the API and the workflow
 
 6. **Backend Abstraction** (backend/)
    - BaseBackend: Abstract interface for hardware

@@ -125,7 +125,7 @@ def create_initial_admin() -> None:
     import secrets
 
     from qdash.api.lib.auth import get_password_hash
-    from qdash.api.lib.project_service import ProjectService
+    from qdash.api.services.project_service import ProjectService
     from qdash.datamodel.system_info import SystemInfoModel
     from qdash.datamodel.user import SystemRole, generate_user_id
     from qdash.dbmodel.user import UserDocument

@@ -558,7 +558,7 @@ class AdminService:
 
     def create_project_for_user(self, username: str) -> UserDetailResponse:
         """Create a default project for a user."""
-        from qdash.api.lib.project_service import ProjectService
+        from qdash.api.services.project_service import ProjectService
 
         user = UserDocument.find_one({"username": username}).run()
         if not user:
