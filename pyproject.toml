@@ -225,7 +225,7 @@ omit = [
     # API schemas - request/response models
     "src/qdash/api/schemas/*",
     # Repository protocols - interface declarations only
-    "src/qdash/repository/protocols.py",
+    "src/qdash/repository/protocols/*",
     # Auto-generated client code
     "clients/python/src/qdash/client/*",
     "sdks/python/src/qdash/sdk/_generated/*",
