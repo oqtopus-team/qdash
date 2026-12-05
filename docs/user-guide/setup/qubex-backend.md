@@ -79,7 +79,7 @@ wiring, including the QuEL-1 and QuEL-3 templates:
 
 | Operation | Checks | Does not establish |
 | --- | --- | --- |
-| One-qubit parallel modes | One qubit per MUX at a time | Independence of MUXes sharing a box |
+| One-qubit parallel modes | One qubit per MUX at a time; MUXes sharing a box run in different stages | Independence of MUXes on different boxes |
 | Two-qubit CR grouping | Shared MUXes and readout/control modules | Cross-role, read-in, pump, or finer port conflicts |
 | Hardware reservation | Conflicts between executions | Safety of parallel groups within a run |
 

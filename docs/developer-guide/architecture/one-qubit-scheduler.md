@@ -5,26 +5,32 @@ an order; execution and hardware reservations belong to the workflow service.
 
 ## Wiring Model
 
-MUX membership comes from the [topology](./square-lattice-topology.md). Wiring classifies MUXes
-as A, B, or MIXED. Stages run in that order; MIXED MUXes sharing a recognized Box B control
-module go into separate stages. Standalone qubits run last, one at a time.
+MUX membership comes from the [topology](./square-lattice-topology.md). A physical controller
+module accepts commands from one process at a time, so two MUXes conflict when the modules of
+their `ctrl`, `read_out`, `read_in`, and `pump` channels overlap. The scheduler colors this
+conflict graph into stages (waves): MUXes in one stage share no module, so a stage can mix Box A,
+Box B, and MIXED MUXes. Standalone qubits run last, one at a time.
 
 ```mermaid
 flowchart LR
-    targets[Qubit or MUX targets] --> wiring[Classify from wiring]
-    wiring --> a[Box A stage]
-    wiring --> b[Box B stage]
-    wiring --> mixed[MIXED MUXes]
-    mixed --> shared[Separate shared Box B modules]
-    shared --> mixedStages[One or more MIXED stages]
-    a --> order[Execution order]
-    b --> order
-    mixedStages --> order
+    targets[Qubit or MUX targets] --> modules[Modules per MUX from wiring]
+    modules --> conflict_graph["Conflict graph: MUXes sharing a module"]
+    conflict_graph --> color[Color each connected component]
+    color --> waves[Balanced stages without shared modules]
+    waves --> order[Execution order]
 ```
 
-Classification reads channel names, not `box.yaml`. Names such as `R21B-5` identify Box B;
-`<box ID>:<port>` names do not identify A/B, so those MUXes are MIXED. Without recognized Box B
-control names, this scheduler does not detect shared-box conflicts. Use the
+Each connected component is colored on its own: a bipartite component by 2-coloring, any other
+by DSATUR. Color classes then fill the stages, largest class into the stage with the fewest
+MUXes. A MUX without recognized channels conflicts with every MUX and runs in a stage of its own.
+The result is deterministic. On the 64Qv3 wiring every component is a path, so all MUXes fit in
+two stages.
+
+Module IDs come from channel names, not `box.yaml`: `R21B-5` belongs to module `R21B`, and a
+`<box ID>:<port>` channel to its whole box. A stage is labeled `A` or `B` when all its MUXes use
+only that box type (a module name ending in `A` or `B`), otherwise `MIXED`. The label names the
+stage's result key and does not constrain parallelism. Module sharing is the only modeled
+conflict; see the
 [hardware guidance](../../user-guide/setup/qubex-backend.md#check-parallel-execution-on-quel-3).
 
 ## Schedule Forms
@@ -68,7 +74,7 @@ mapping behavior. Keep stage and target ordering deterministic.
 ## Source and Tests
 
 The scheduler and ordering contracts live under `src/qdash/workflow/engine/scheduler/`;
-`one_qubit_grouping.py` holds the box classification and shared Box B grouping rules.
+`one_qubit_grouping.py` holds the box classification and the module-conflict stage partition.
 `src/qdash/workflow/service/strategy.py` maps modes to execution strategies.
 
 Run `uv run pytest tests/qdash/workflow/engine/scheduler/test_one_qubit_scheduler.py` and the

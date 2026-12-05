@@ -1,14 +1,15 @@
 """Box and MUX grouping rules of the 1-qubit scheduler.
 
-Pure functions over ``wiring.yaml`` MUX entries: which box types a MUX uses,
-which MUXes share a Box B control module, how qubits split into Box A, Box B
-and MIXED, and how MIXED MUXes are staggered so no Box B module runs twice in
-one stage.
+Pure functions over ``wiring.yaml`` MUX entries: which box types and physical
+controller modules a MUX uses, how qubits split into Box A, Box B and MIXED,
+and how MUXes are split into waves so that no physical module is driven by two
+MUXes of one wave.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.manual_rounds import channel_box_type, channel_module_id
@@ -84,6 +85,166 @@ def group_mixed_muxes_by_box_b(
         for idx, mux_id in enumerate(muxes):
             groups[idx].append(mux_id)
     return [sorted(group) for group in groups if group]
+
+
+def channel_physical_module(channel: str) -> str | None:
+    """Physical controller module of a wiring channel, or None for a blank one.
+
+    ``R21B-5`` -> ``R21B``. Other forms fall back to the token before the first
+    ``:`` (``<box ID>:<port>``), else before the first ``-``, as
+    :func:`qdash.common.wiring_resources.mux_module_resources` does; a channel
+    without either separator is its own module. Whitespace around the module
+    token is dropped, so ``"box :2"`` and ``"box:1"`` name the same module.
+    """
+    channel = channel.strip()
+    module_id = channel_module_id(channel)
+    if module_id is not None:
+        return module_id
+    separator = ":" if ":" in channel else "-"
+    return channel.split(separator, 1)[0].strip() or None
+
+
+def build_mux_module_map(wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
+    """MUX ID -> physical modules of its ``ctrl``, ``read_out``, ``read_in`` and ``pump``.
+
+    One module accepts commands from one process at a time, so MUXes sharing a
+    module cannot run together. A MUX whose set is empty has unknown hardware.
+    Rows repeating a MUX ID add to its modules instead of replacing them.
+
+    Example:
+        ``{"mux": 0, "ctrl": ["R21B-5"], "read_out": "Q73A-1"}`` gives
+        ``{0: {"R21B", "Q73A"}}``.
+    """
+    mux_module_map: dict[int, set[str]] = {}
+    for mux_entry in wiring_config:
+        channels = [
+            *(mux_entry.get("ctrl") or []),
+            *(mux_entry.get(key) for key in _OPTIONAL_CHANNEL_KEYS),
+        ]
+        modules = mux_module_map.setdefault(mux_entry["mux"], set())
+        for channel in channels:
+            if not isinstance(channel, str):
+                continue
+            module_id = channel_physical_module(channel)
+            if module_id is not None:
+                modules.add(module_id)
+    return mux_module_map
+
+
+def partition_muxes_by_module_conflict(
+    mux_ids: list[int], mux_module_map: dict[int, set[str]]
+) -> list[list[int]]:
+    """Split MUXes into waves in which no two MUXes share a physical module.
+
+    Two MUXes conflict when their module sets intersect. Each connected
+    component of the conflict graph is colored on its own: a bipartite
+    component by BFS 2-coloring, any other by DSATUR. Color classes then fill
+    the global waves, the largest class first into the least loaded wave, so
+    waves stay balanced. A MUX without known modules conflicts with every
+    other MUX and gets a wave of its own, after the others.
+
+    The result is deterministic; each wave lists MUX IDs in ascending order.
+
+    Example:
+        ``[0, 1, 4, 5]`` with 0-1 sharing ``Q73A``, 0-4 sharing ``R21B`` and
+        4-5 sharing ``Q2A`` gives ``[[0, 5], [1, 4]]``.
+    """
+    targets = sorted(set(mux_ids))
+    known = [mux_id for mux_id in targets if mux_module_map.get(mux_id, set())]
+    unknown = [mux_id for mux_id in targets if not mux_module_map.get(mux_id, set())]
+    if unknown:
+        logger.warning("MUXes %s have no known modules; each runs alone", unknown)
+
+    adjacency = _conflict_graph(known, mux_module_map)
+    waves: list[list[int]] = []
+    for component in _connected_components(known, adjacency):
+        _place_color_classes(_color_component(component, adjacency), waves)
+    return [sorted(wave) for wave in waves if wave] + [[mux_id] for mux_id in unknown]
+
+
+def _conflict_graph(mux_ids: list[int], mux_module_map: dict[int, set[str]]) -> dict[int, set[int]]:
+    adjacency: dict[int, set[int]] = {mux_id: set() for mux_id in mux_ids}
+    muxes_by_module: dict[str, list[int]] = {}
+    for mux_id in mux_ids:
+        for module_id in mux_module_map[mux_id]:
+            muxes_by_module.setdefault(module_id, []).append(mux_id)
+    for sharing in muxes_by_module.values():
+        for mux_id in sharing:
+            adjacency[mux_id].update(other for other in sharing if other != mux_id)
+    return adjacency
+
+
+def _connected_components(mux_ids: list[int], adjacency: dict[int, set[int]]) -> list[list[int]]:
+    """Sorted components, ordered by their smallest MUX ID."""
+    seen: set[int] = set()
+    components: list[list[int]] = []
+    for start in mux_ids:
+        if start in seen:
+            continue
+        seen.add(start)
+        component = [start]
+        queue = deque([start])
+        while queue:
+            for neighbor in sorted(adjacency[queue.popleft()]):
+                if neighbor not in seen:
+                    seen.add(neighbor)
+                    component.append(neighbor)
+                    queue.append(neighbor)
+        components.append(sorted(component))
+    return components
+
+
+def _two_color(component: list[int], adjacency: dict[int, set[int]]) -> dict[int, int] | None:
+    """BFS 2-coloring from the smallest MUX ID, or None for a non-bipartite component."""
+    colors: dict[int, int] = {component[0]: 0}
+    queue = deque([component[0]])
+    while queue:
+        mux_id = queue.popleft()
+        for neighbor in sorted(adjacency[mux_id]):
+            if neighbor not in colors:
+                colors[neighbor] = 1 - colors[mux_id]
+                queue.append(neighbor)
+            elif colors[neighbor] == colors[mux_id]:
+                return None
+    return colors
+
+
+def _dsatur(component: list[int], adjacency: dict[int, set[int]]) -> dict[int, int]:
+    """DSATUR: saturation, then degree, then the smallest MUX ID picks the next MUX."""
+    colors: dict[int, int] = {}
+
+    def neighbor_colors(mux_id: int) -> set[int]:
+        return {colors[n] for n in adjacency[mux_id] if n in colors}
+
+    while len(colors) < len(component):
+        mux_id = min(
+            (m for m in component if m not in colors),
+            key=lambda m: (-len(neighbor_colors(m)), -len(adjacency[m]), m),
+        )
+        used = neighbor_colors(mux_id)
+        colors[mux_id] = next(color for color in range(len(component)) if color not in used)
+    return colors
+
+
+def _color_component(component: list[int], adjacency: dict[int, set[int]]) -> list[list[int]]:
+    """Color classes of one component, in color order."""
+    colors = _two_color(component, adjacency)
+    if colors is None:
+        colors = _dsatur(component, adjacency)
+    classes: dict[int, list[int]] = {}
+    for mux_id in component:
+        classes.setdefault(colors[mux_id], []).append(mux_id)
+    return [classes[color] for color in sorted(classes)]
+
+
+def _place_color_classes(classes: list[list[int]], waves: list[list[int]]) -> None:
+    """Put each class of one component in a distinct wave, largest class into the lightest."""
+    waves.extend([] for _ in range(len(classes) - len(waves)))
+    free = set(range(len(waves)))
+    for color_class in sorted(classes, key=lambda c: (-len(c), c[0])):
+        wave_index = min(free, key=lambda i: (len(waves[i]), i))
+        free.remove(wave_index)
+        waves[wave_index].extend(color_class)
 
 
 def qubit_box_type(qid: str, qid_to_mux: dict[str, int], mux_box_map: dict[int, set[str]]) -> str:

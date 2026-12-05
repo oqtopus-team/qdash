@@ -111,17 +111,18 @@ class OneQubitStrategy(ABC):
 class OneQubitParallelByMuxStrategy(OneQubitStrategy):
     """``parallel_by_mux``: MUXes in parallel, the qubits of each MUX in turn.
 
-    Groups qubits by Box type (A/B/MIXED) and executes MUX groups in parallel
-    with qubits within each group running sequentially. MUXes do not wait for
-    each other between qubits: with MUX0 = {Q0, Q1} and MUX1 = {Q4, Q5}, Q1 may
-    start as soon as Q0 finishes while Q4 is still running (illustrative; the
-    scheduler decides grouping and order).
+    Runs the scheduler's stages (waves of MUXes that share no physical module)
+    in order, and the MUX groups of a stage in parallel with qubits within each
+    group running sequentially. MUXes do not wait for each other between
+    qubits: with MUX0 = {Q0, Q1} and MUX1 = {Q4, Q5}, Q1 may start as soon as
+    Q0 finishes while Q4 is still running (illustrative; the scheduler decides
+    grouping and order).
 
     Execution pattern:
-        Box_A:
-            [MUX0 qubits] parallel with [MUX4 qubits] parallel with ...
-        Box_MIXED:
-            [MUX1 qubits] parallel with [MUX2 qubits] parallel with ...
+        Stage 0 (e.g. Box_MIXED):
+            [MUX0 qubits] parallel with [MUX5 qubits] parallel with ...
+        Stage 1 (e.g. Box_MIXED):
+            [MUX1 qubits] parallel with [MUX4 qubits] parallel with ...
     """
 
     @override
@@ -138,41 +139,31 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             standalone_qids=config.standalone_qids,
         )
 
-        # Stages of one box type run back to back under one stage key; this also
-        # joins MIXED stages that the scheduler split by Box B module sharing.
-        # Box types keep the order of their first stage in the schedule.
-        box_sequential_groups: dict[str, list[list[list[str]]]] = {}
+        # Stages run in schedule order: each stage is a module-conflict wave,
+        # and a box type can label several non-adjacent waves. Results of
+        # stages with one box type share the ``Box_<type>`` key.
+        stages: list[tuple[str, list[list[str]]]] = []
         for stage_info in schedule.stages:
-            sequential_groups = box_sequential_groups.setdefault(stage_info.box_type, [])
             filtered_groups = [
                 self._filter_qids(group, config.qids) for group in stage_info.parallel_groups
             ]
             if parallel_groups := [group for group in filtered_groups if group]:
-                sequential_groups.append(parallel_groups)
-        box_sequential_groups = {
-            box_type: sequential_groups
-            for box_type, sequential_groups in box_sequential_groups.items()
-            if sequential_groups
-        }
+                stages.append((stage_info.box_type, parallel_groups))
 
-        if not box_sequential_groups:
+        if not stages:
             return {}
 
         # Workers borrow the Execution owned by the pipeline step.
         worker = session.worker_spec()
 
         all_results: StageResultsMap = {}
-        for box_type, sequential_groups in box_sequential_groups.items():
-            stage_results: TargetResultsMap = {}
-            for parallel_groups in sequential_groups:
-                stage_results.update(
-                    run_mux_calibrations_parallel(
-                        mux_groups=parallel_groups,
-                        plan=config.plan,
-                        worker=worker,
-                    )
-                )
-            all_results[f"Box_{box_type}"] = stage_results
+        for box_type, parallel_groups in stages:
+            mux_results = run_mux_calibrations_parallel(
+                mux_groups=parallel_groups,
+                plan=config.plan,
+                worker=worker,
+            )
+            all_results.setdefault(f"Box_{box_type}", {}).update(mux_results)
 
         # Record all box results within the current step Execution
         session.record_stage_result("1q_parallel_by_mux", all_results)

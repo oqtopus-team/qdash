@@ -1,19 +1,20 @@
 """1-Qubit Calibration Scheduler for Workflow Engine.
 
-This module provides scheduling for 1-qubit calibration based on box (筐体) constraints.
-Different box types (Type A, Type B) cannot execute simultaneously, so qubits must be
-grouped by their box dependencies.
+This module provides scheduling for 1-qubit calibration based on physical
+controller module constraints: one module accepts commands from one process at
+a time.
 
-Box Detection:
-    The scheduler analyzes wiring configuration to determine box dependencies:
-    - Module names ending with 'A' (e.g., "Q73A", "R20A") belong to Box A
-    - Module names ending with 'B' (e.g., "R21B", "U10B") belong to Box B
-    - MUXes using modules from both box types cannot run in parallel with either
+Module Conflicts:
+    The scheduler reads the physical modules (e.g. "Q73A", "R21B") of every
+    MUX's ``ctrl``, ``read_out``, ``read_in`` and ``pump`` channels from the
+    wiring. MUXes that share a module conflict. The conflict graph is colored
+    into waves (stages) so that the MUXes of one stage share no module; a MUX
+    without recognized modules runs in a stage of its own.
 
-Conflict Rules:
-    - Qubits using the same box cannot execute in parallel (sequential within stage)
-    - Qubits using different boxes can execute in parallel (different stages)
-    - MUXes with mixed box dependencies conflict with both Box A and Box B
+Box Labels:
+    Module names ending with 'A' belong to Box A and with 'B' to Box B. A stage
+    is labeled ``A`` or ``B`` when all its MUXes use only that box, else
+    ``MIXED``. The label is informational; it does not constrain parallelism.
 
 Standalone Qubits:
     Qubits that the chip topology lists in no MUX are standalone. The wiring
@@ -66,10 +67,12 @@ from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_grouping import (
     build_box_b_module_map,
     build_mux_box_map,
+    build_mux_module_map,
     classify_qubits,
     group_by_local_slot,
     group_mixed_muxes_by_box_b,
     mux_ids_of,
+    partition_muxes_by_module_conflict,
 )
 from qdash.workflow.engine.scheduler.one_qubit_types import (
     BOX_A,
@@ -106,6 +109,7 @@ class _Targets:
     wiring_config: list[dict[str, Any]]
     mux_box_map: dict[int, set[str]]
     qid_to_mux: dict[str, int]
+    muxed: list[str]  # box_a + box_b + mixed, in input order
     box_a: list[str]
     box_b: list[str]
     mixed: list[str]
@@ -124,11 +128,8 @@ class _Targets:
 class OneQubitScheduler:
     """1-Qubit Calibration Scheduler.
 
-    Generates optimized scheduling for 1-qubit calibration operations based on
-    box (筐体) constraints:
-    - Box A: Modules with names ending in 'A'
-    - Box B: Modules with names ending in 'B'
-    - MUXes using both types cannot run in parallel with either
+    Generates scheduling for 1-qubit calibration operations: MUXes run in
+    parallel within a stage unless they share a physical controller module.
 
     Example:
         ```python
@@ -169,6 +170,7 @@ class OneQubitScheduler:
         self._mux_box_map: dict[int, set[str]] | None = None
         self._qid_to_mux: dict[str, int] | None = None
         self._box_b_module_to_muxes: dict[str, list[int]] | None = None
+        self._mux_module_map: dict[int, set[str]] | None = None
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
         """Load wiring configuration from YAML file (cached per instance)."""
@@ -206,6 +208,12 @@ class OneQubitScheduler:
         if self._box_b_module_to_muxes is None:
             self._box_b_module_to_muxes = build_box_b_module_map(wiring_config)
         return self._box_b_module_to_muxes
+
+    def _build_mux_module_map(self, wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
+        """MUX ID -> physical modules it uses (cached per instance)."""
+        if self._mux_module_map is None:
+            self._mux_module_map = build_mux_module_map(wiring_config)
+        return self._mux_module_map
 
     def _group_mixed_muxes_by_box_b(
         self,
@@ -326,6 +334,7 @@ class OneQubitScheduler:
             wiring_config=wiring_config,
             mux_box_map=mux_box_map,
             qid_to_mux=qid_to_mux,
+            muxed=muxed_qids,
             box_a=box_a,
             box_b=box_b,
             mixed=mixed,
@@ -333,33 +342,46 @@ class OneQubitScheduler:
         )
 
     def _box_partitions(self, targets: _Targets) -> list[BoxPartition]:
-        """MUX-qubit partitions in execution order: Box A, Box B, then MIXED groups.
+        """MUX-qubit partitions (waves) in execution order.
 
-        MIXED qubits conflict with both boxes, and MIXED MUXes sharing a Box B
-        module cannot run together, so each Box B sharing group is its own
-        partition. MIXED qubits without a wired MUX are in no partition.
+        MUXes of one wave share no physical controller module (``ctrl``,
+        ``read_out``, ``read_in`` or ``pump``), so a wave may mix Box A, Box B
+        and MIXED MUXes; see :func:`partition_muxes_by_module_conflict`. A wave
+        is labeled ``A`` or ``B`` when all its MUXes use only that box, else
+        ``MIXED``. Qubits keep their input order; qubits without a wired MUX
+        are in no partition.
         """
         qid_to_mux = targets.qid_to_mux
-        partitions: list[BoxPartition] = [
-            (box_type, mux_ids_of(box_qids, qid_to_mux), box_qids)
-            for box_type, box_qids in ((BOX_A, targets.box_a), (BOX_B, targets.box_b))
-            if box_qids
-        ]
-        if targets.mixed:
-            mux_groups = self._group_mixed_muxes_by_box_b(
-                mux_ids_of(targets.mixed, qid_to_mux),
-                self._build_box_b_module_map(targets.wiring_config),
-            )
-            logger.info("  MIXED MUX groups (Box B sharing): %s", mux_groups)
-            for mux_group in mux_groups:
-                group_qids = [
-                    qid
-                    for qid in targets.mixed
-                    if qid in qid_to_mux and qid_to_mux[qid] in mux_group
-                ]
-                if group_qids:
-                    partitions.append((BOX_MIXED, mux_group, group_qids))
+        wired_qids = [qid for qid in targets.muxed if qid in qid_to_mux]
+        if not wired_qids:
+            return []
+        waves = partition_muxes_by_module_conflict(
+            mux_ids_of(wired_qids, qid_to_mux),
+            self._build_mux_module_map(targets.wiring_config),
+        )
+        partitions: list[BoxPartition] = []
+        for wave in waves:
+            wave_set = set(wave)
+            box_type = self._wave_box_type(wave, targets.mux_box_map)
+            wave_qids = [qid for qid in wired_qids if qid_to_mux[qid] in wave_set]
+            partitions.append((box_type, wave, wave_qids))
+        logger.info(
+            "  Module-conflict waves: %s",
+            [f"{box_type}:{mux_ids}" for box_type, mux_ids, _ in partitions],
+        )
         return partitions
+
+    @staticmethod
+    def _wave_box_type(wave: list[int], mux_box_map: dict[int, set[str]]) -> str:
+        """``A`` or ``B`` when every MUX uses only that box, else ``MIXED``.
+
+        A MUX with no recognized box counts as MIXED, so it never lets a wave
+        pass as single-box.
+        """
+        for box_type in (BOX_A, BOX_B):
+            if all(mux_box_map.get(mux_id) == {box_type} for mux_id in wave):
+                return box_type
+        return BOX_MIXED
 
     def _mux_ids_to_qids(
         self,
@@ -409,8 +431,8 @@ class OneQubitScheduler:
     ) -> OneQubitScheduleResult:
         """Generate 1-qubit execution schedule.
 
-        Stages run in order: Box A, Box B, one MIXED stage per Box B sharing
-        group, then standalone qubits. Within a stage, ``parallel_groups`` holds
+        Stages run in order: one per module-conflict wave (see
+        :meth:`_box_partitions`), then standalone qubits. Within a stage, ``parallel_groups`` holds
         one group per MUX; groups run in parallel and the qubits of a group run
         in order (``ordering_strategy``, e.g. ``CheckerboardOrderingStrategy``,
         or local slot order when None).
@@ -553,15 +575,15 @@ class OneQubitScheduler:
         MUXes wait for each other between rounds. A round is not a per-task
         barrier and does not synchronize pulse timing.
 
-        Execution pattern (with checkerboard strategy):
-            Box A (4 rounds):
+        Execution pattern (with checkerboard strategy), per module-conflict wave:
+            Wave 0 (4 rounds):
                 Round 0: [0, 6, 8, 14, 16, 22, ...] - in parallel
                 Round 1: [1, 7, 9, 15, 17, 23, ...] - in parallel
                 Round 2: [2, 4, 10, 12, 18, 20, ...] - in parallel
                 Round 3: [3, 5, 11, 13, 19, 21, ...] - in parallel
 
-            Box Mixed (4 rounds per Box B sharing group):
-                Round 0-3: Similar pattern for MIXED MUXes
+            Wave 1 (4 rounds):
+                Round 4-7: Similar pattern for the MUXes of the next wave
 
             Standalone qubits follow, one round each.
 
