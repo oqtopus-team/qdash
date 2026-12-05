@@ -76,6 +76,7 @@ See [Pi Extension Design](./extensions.md) before adding tools.
 | `src/qdash/api/services/pi_chat/` | API-to-runtime bridge |
 | `src/qdash/api/services/runtime_presentation.py` | Validated presentation relay and evaluation recording |
 | `agent-runtime/src/presentation/presentation.ts` | Chat presentation events and answer blocks |
-| `agent-runtime/src/runtime.ts` | Durable sessions and runtime lifecycle |
+| `agent-runtime/src/runtime.ts` | Runtime startup and lifecycle |
+| `agent-runtime/src/chat/session-store.ts` | Durable session stores: open, fork, and remove |
 | `agent-runtime/src/chat/chat-registry.ts` | Per-chat tools, context, and policy |
 | `agent-runtime/src/context/page-context.ts` | Page context and edit proposals |

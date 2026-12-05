@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
 
 /** Load the deployment secret; explicit credentials support standalone runtimes. */
 export function runtimeToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -49,4 +50,10 @@ export function hasBearerToken(authorization: string | undefined, token: string 
   const actual = Buffer.from(authorization.slice("Bearer ".length));
   const expected = Buffer.from(token);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+/** Send one JSON response. */
+export function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
 }

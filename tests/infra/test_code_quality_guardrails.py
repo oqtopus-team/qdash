@@ -38,7 +38,7 @@ _BG_50_ALLOWED_FILES = frozenset({"ui/src/app/global-error.tsx"})
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
 _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/qcal/qcal-hydration-hook.ts": 1,
-    "packages/pi-qdash/extensions/lib/connection/qdash-connection.ts": 2,
+    "packages/pi-qdash/extensions/lib/connection/qdash-connection-core.ts": 2,
     "packages/pi-qdash/extensions/lib/policy/tool-selection.ts": 1,
     "packages/pi-qdash/extensions/tools/task-knowledge.ts": 1,
     "sdks/typescript/src/calibration.ts": 4,
@@ -65,8 +65,6 @@ _DEFAULT_LINE_LIMIT = 1000
 # Current line counts of files over the default limit. Lower an entry when a file shrinks
 # and delete it once the file is at or under the default; never raise one.
 _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
-    "packages/pi-qdash/extensions/lib/connection/qdash-connection.ts": 1336,
-    "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
     "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1247,
     "src/qdash/datamodel/calibration_pipeline.py": 1277,
     "src/qdash/dbmodel/migration.py": 2489,
