@@ -16,7 +16,7 @@ import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useHistogramUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
+import { useHistogramUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import { naturalSortQIDs } from "@/lib/utils/qid";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme } from "@/lib/chartTheme";

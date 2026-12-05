@@ -1,4 +1,4 @@
-import { NewFlowPageContent } from "@/components/features/flow/NewFlowPageContent";
+import { NewFlowPageContent } from "@/components/features/workflow/NewFlowPageContent";
 
 export default function NewFlowPage() {
   return <NewFlowPageContent />;

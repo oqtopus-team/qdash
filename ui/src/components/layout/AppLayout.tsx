@@ -7,7 +7,7 @@ import { FolderLock, Settings, ShieldCheck } from "lucide-react";
 
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
-import { AGENT_TAB_WIDTH, ChatSidebar, useAgentTabShown } from "./ChatSidebar";
+import { AGENT_TAB_WIDTH, AgentDockSidebar, useAgentTabShown } from "./AgentDockSidebar";
 import { MiniChatWindow } from "./MiniChatWindow";
 import { MobileTabBar } from "./MobileTabBar";
 
@@ -129,7 +129,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               </AppMain>
               <MobileTabBar />
             </div>
-            <ChatSidebar />
+            <AgentDockSidebar />
           </div>
           {!showProjectAccessState && <MiniChatWindow />}
           {!showProjectAccessState && (

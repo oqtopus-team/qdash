@@ -147,7 +147,7 @@ vi.mock("@/hooks/useMetricsQueryParams", () => ({
   }),
 }));
 
-vi.mock("@/hooks/useUrlState", () => ({
+vi.mock("@/hooks/url-state", () => ({
   useMetricsUrlState: () => ({
     selectedChip: "chip-1",
     selectionMode: "latest",

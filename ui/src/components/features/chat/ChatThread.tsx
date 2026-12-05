@@ -29,7 +29,7 @@ import { DetachedTurnRow } from "@/components/features/chat/ChatTurnStatus";
 import { ChatAgentSessionStatus } from "@/components/features/chat/ChatAgentSessionStatus";
 import { ChatCalibrationSessions } from "@/components/features/chat/ChatCalibrationSessions";
 import { linkedAgentSessions } from "@/lib/chatAgentSession";
-import { linkedCalibrationSessions } from "@/lib/chatCalibrationSession";
+import { linkedCalibrationSessions } from "@/lib/agentChat/chatCalibrationSession";
 import { QdashBotAvatar } from "@/components/ui/UserAvatar";
 import {
   AssistantMessage,
