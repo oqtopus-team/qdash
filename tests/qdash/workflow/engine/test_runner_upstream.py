@@ -8,17 +8,22 @@ single-qubit, MUX-distributed, and batch tasks.
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.common.mux_mapping import canonical_qid
+import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the MUX-level qubex tasks
+from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.datamodel.task import CalibDataModel, TaskTypes
+from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
+from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.runner import ExecutionRunner
+from qdash.workflow.engine.runner import DistributedFailure, ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 MUX_MEMBERS = ["0", "1", "2", "3"]
 
@@ -32,6 +37,11 @@ class FakeRun:
         self.mux_level = False
         self.skipped: set[str] = set()
         self.failed: set[str] = set()
+        # Tasks that distribute like ``mux_level`` whenever they run, with the siblings
+        # that fail on each successive run (``failed`` once the queue is empty).
+        self.mux_tasks: set[str] = set()
+        self.failed_per_run: list[set[str]] = []
+        self.rejected_representatives: set[str] = set()
         monkeypatch.setattr(runner, "_plan_task_run", self._plan)
         monkeypatch.setattr(runner, "_run_prefect_task", self._run_single)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", self._run_batch)
@@ -41,18 +51,20 @@ class FakeRun:
 
     def _execute(self, task_instance: Any, context: "TaskContext", qids: list[str]) -> None:
         state = context.state
+        mux_level = self.mux_level or task_instance.name in self.mux_tasks
+        failed = self.failed_per_run.pop(0) if mux_level and self.failed_per_run else self.failed
         for qid in qids:
             state.start_task(task_instance.name, self.task_type, qid)
             state.update_task_status_to_completed(
                 task_instance.name, "Completed", self.task_type, qid
             )
-            if self.mux_level:
+            if mux_level:
                 # Mirrors MuxDistributor: siblings are created on the same context.
                 for sibling in MUX_MEMBERS:
                     if sibling == canonical_qid(qid) or sibling in self.skipped:
                         continue
                     state.ensure_task_exists(task_instance.name, self.task_type, sibling)
-                    if sibling in self.failed:
+                    if sibling in failed:
                         state.update_task_status_to_failed(
                             task_instance.name, "rejected", self.task_type, sibling
                         )
@@ -64,6 +76,9 @@ class FakeRun:
 
     def _run_single(self, task_instance: Any, context: "TaskContext", qid: str) -> "TaskContext":
         self._execute(task_instance, context, [qid])
+        if qid in self.rejected_representatives:
+            # Mirrors TaskExecutor: the representative's error is raised after fan-out.
+            raise RuntimeError(f"Task {task_instance.name} failed: rejected")
         return context
 
     def _run_batch(
@@ -211,6 +226,142 @@ def test_failed_distributed_sibling_is_still_upstream_of_next_task(fake: FakeRun
     mapping = run_mux(fake, "CheckResonatorQubitMapping")
 
     assert mapping["2"][0] == resonator["2"][1]
+
+
+def test_failed_distributed_sibling_is_reported_until_the_task_reruns(fake: FakeRun) -> None:
+    fake.failed = {"2"}
+    resonator = run_mux(fake, "CheckResonatorQubitMapping")
+    runner = fake.runner
+
+    failure = runner.distributed_failure("CheckResonatorQubitMapping", "Q02")
+    assert failure is not None
+    assert (failure.representative_qid, failure.task_id, failure.error) == (
+        "0",
+        resonator["2"][1],
+        "rejected",
+    )
+    assert runner.distributed_failure("CheckResonatorQubitMapping", "1") is None
+    assert runner.distributed_failure("CheckResonatorSpectroscopy", "2") is None
+
+    fake.failed = set()
+    run_mux(fake, "CheckResonatorQubitMapping")
+    assert runner.distributed_failure("CheckResonatorQubitMapping", "2") is None
+
+
+def test_rerun_that_fails_before_distributing_forgets_stale_failures(
+    fake: FakeRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake.failed = {"2"}
+    run_mux(fake, "CheckResonatorQubitMapping")
+
+    def raise_before_distribution(*_args: Any) -> "TaskContext":
+        raise RuntimeError("hardware error")
+
+    monkeypatch.setattr(fake.runner, "_run_prefect_task", raise_before_distribution)
+    with pytest.raises(RuntimeError):
+        fake.runner.run_task("CheckResonatorQubitMapping", "0")
+
+    assert fake.runner.distributed_failure("CheckResonatorQubitMapping", "2") is None
+
+
+def test_rejected_representative_still_reports_failed_siblings(fake: FakeRun) -> None:
+    fake.mux_tasks = {"CheckResonatorQubitMapping"}
+    fake.failed = {"2"}
+    fake.rejected_representatives = {"0"}
+
+    with pytest.raises(RuntimeError, match="rejected"):
+        fake.runner.run_task("CheckResonatorQubitMapping", "0")
+
+    failure = fake.runner.distributed_failure("CheckResonatorQubitMapping", "2")
+    assert failure is not None
+    sibling = fake.last_context.state.get_task("CheckResonatorQubitMapping", TaskTypes.QUBIT, "2")
+    assert failure.task_id == sibling.task_id
+    assert fake.runner._last_executed_task_id_by_qid["2"] == sibling.task_id
+    assert fake.runner.distributed_failure("CheckResonatorQubitMapping", "1") is None
+
+
+def test_two_calls_of_one_mux_task_keep_separate_outcomes(fake: FakeRun) -> None:
+    fake.mux_tasks = {"CheckResonatorQubitMapping"}
+    fake.failed_per_run = [{"2"}, set()]
+    first = TaskInvocation(step_id="bringup", call_id="mapping_1")
+    second = TaskInvocation(step_id="bringup", call_id="mapping_2")
+
+    fake.runner.run_task("CheckResonatorQubitMapping", "0", invocation=first)
+    fake.runner.run_task("CheckResonatorQubitMapping", "0", invocation=second)
+
+    assert fake.runner.distributed_failure("CheckResonatorQubitMapping", "2", first) is not None
+    assert fake.runner.distributed_failure("CheckResonatorQubitMapping", "2", second) is None
+    assert fake.runner.distributed_failure("CheckResonatorQubitMapping", "2") is None
+
+
+class _RunnerSession:
+    """The slice of ExecutionRuntime that ``run_target_calls`` uses, over a real runner."""
+
+    backend_name = "qubex"
+    mux_mapping = MuxMapping.legacy()
+
+    def __init__(self, runner: ExecutionRunner) -> None:
+        self.runner = runner
+
+    def execute_task(
+        self, task_name: str, qid: str, *, parameters: Any = None, invocation: Any = None
+    ) -> dict[str, Any]:
+        return self.runner.run_task(task_name, qid, parameters, invocation=invocation)
+
+    def distributed_task_failure(
+        self, task_name: str, qid: str, invocation: TaskInvocation | None = None
+    ) -> DistributedFailure | None:
+        return self.runner.distributed_failure(task_name, qid, invocation)
+
+
+def _run_mux_step(fake: FakeRun, calls: list[TaskCall]) -> dict[str, list[tuple[str, str]]]:
+    from qdash.workflow.service._internal.scheduling_tasks import (
+        _execute_mux_qubits_with_session,
+    )
+
+    plan = StepCalls(step_id="bringup", calls=normalize_calls(calls))
+    session = cast("ExecutionRuntime", _RunnerSession(fake.runner))
+    results = _execute_mux_qubits_with_session(session, MUX_MEMBERS, plan, MagicMock())
+    return {
+        qid: [(call["call_id"], call["status"]) for call in result["calls"]]
+        for qid, result in results.items()
+    }
+
+
+def test_siblings_stop_after_a_failed_mux_call_when_the_representative_fails(
+    fake: FakeRun,
+) -> None:
+    fake.mux_tasks = {"CheckResonatorSpectroscopy"}
+    fake.failed = {"1", "2", "3"}
+    fake.rejected_representatives = {"0"}
+
+    calls = _run_mux_step(
+        fake, [TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")]
+    )
+
+    for qid in MUX_MEMBERS:
+        assert calls[qid] == [("CheckResonatorSpectroscopy", "failed"), ("CheckT1", "skipped")]
+
+
+def test_siblings_stop_at_the_first_of_two_calls_of_one_mux_task(fake: FakeRun) -> None:
+    fake.mux_tasks = {"CheckResonatorSpectroscopy"}
+    fake.failed_per_run = [{"2"}, set()]
+
+    calls = _run_mux_step(
+        fake,
+        [
+            TaskCall(name="CheckResonatorSpectroscopy", call_id="reso_1"),
+            TaskCall(name="CheckT1"),
+            TaskCall(name="CheckResonatorSpectroscopy", call_id="reso_2"),
+        ],
+    )
+
+    assert calls["2"] == [("reso_1", "failed"), ("CheckT1", "skipped"), ("reso_2", "skipped")]
+    assert calls["1"] == [
+        ("reso_1", "skipped"),
+        ("CheckT1", "success"),
+        ("reso_2", "skipped"),
+    ]
 
 
 def test_state_manager_resolves_qubit_aliases_but_keeps_coupling_ids() -> None:

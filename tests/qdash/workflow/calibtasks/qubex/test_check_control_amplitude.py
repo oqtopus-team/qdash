@@ -1,12 +1,16 @@
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
 import plotly.graph_objects as go
 import pytest
 
 from qdash.datamodel.task import InputParameterModel as ParameterModel
 from qdash.workflow.calibtasks.base import RunResult
-from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import CheckControlAmplitude
+from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import (
+    CheckControlAmplitude,
+    retry_amplitudes,
+)
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.qubex import QubexBackend
@@ -125,45 +129,201 @@ def test_check_control_amplitude_propagates_spectroscopy_coarse_values_when_fit_
     assert result.output_parameters["coarse_qubit_frequency"].value == 4.25
 
 
-@pytest.mark.parametrize("simultaneous_drive", [None, True, False])
-def test_check_control_amplitude_run_uses_coarse_control_amplitude_without_extra_uplift(
-    monkeypatch,
-    simultaneous_drive,
-) -> None:
+GOOD_FIT = {"estimated_amplitude": 0.05, "rabi_rate": 0.012, "f0": 4.251, "r2": 0.98}
+
+
+class _ScriptedExperiment:
+    """Returns one scripted ``measure_qubit_resonance`` result per call, in order."""
+
+    def __init__(self, responses: list[dict[str, Any]]) -> None:
+        self.responses = responses
+        self.calls: list[dict[str, Any]] = []
+
+    def measure_qubit_resonance(self, label: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"label": label, **kwargs})
+        return dict(self.responses[min(len(self.calls), len(self.responses)) - 1])
+
+    def modified_frequencies(self, _frequencies: dict[str, float]) -> Any:
+        return nullcontext()
+
+
+def _amplitude_task(monkeypatch, exp: _ScriptedExperiment) -> CheckControlAmplitude:
     task = CheckControlAmplitude()
     task.input_parameters["control_frequency"] = ParameterModel(value=4.25, unit="GHz")
     task.input_parameters["readout_frequency"] = ParameterModel(value=6.1, unit="GHz")
     task.input_parameters["readout_amplitude"] = ParameterModel(value=0.031, unit="a.u.")
     task.input_parameters["coarse_control_amplitude"] = ParameterModel(value=0.07, unit="a.u.")
-
-    if simultaneous_drive is not None:
-        task.run_parameters["simultaneous_drive"].value = simultaneous_drive
-
-    captured: dict[str, object] = {}
-
-    class _DummyExperiment:
-        def measure_qubit_resonance(self, label: str, **kwargs):
-            captured["label"] = label
-            captured.update(kwargs)
-            return {}
-
-        def modified_frequencies(self, _frequencies: dict[str, float]):
-            return nullcontext()
-
-    monkeypatch.setattr(task, "get_experiment", lambda _backend: _DummyExperiment())
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(task, "get_resonator_label", lambda _backend, _qid: "RQ00")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    return task
+
+
+def _run_and_postprocess(task: CheckControlAmplitude) -> tuple[dict[str, Any], Any]:
+    backend = cast("QubexBackend", object())
+    run_result = task.run(backend=backend, qid="0")
+    return run_result.raw_result["Q00"], task.postprocess(backend, "exec-1", run_result, "0")
+
+
+@pytest.mark.parametrize("simultaneous_drive", [None, True, False])
+def test_check_control_amplitude_run_uses_coarse_control_amplitude_without_extra_uplift(
+    monkeypatch,
+    simultaneous_drive,
+) -> None:
+    exp = _ScriptedExperiment([GOOD_FIT])
+    task = _amplitude_task(monkeypatch, exp)
+    if simultaneous_drive is not None:
+        task.run_parameters["simultaneous_drive"].value = simultaneous_drive
 
     task.run(backend=cast("QubexBackend", object()), qid="0")
 
+    [captured] = exp.calls
     assert captured["label"] == "Q00"
     assert captured["control_amplitude"] == 0.07
     assert captured["readout_amplitude"] == 0.031
-
+    assert captured["n_shots"] == 8192
     assert captured["simultaneous_drive"] is (
         True if simultaneous_drive is None else simultaneous_drive
     )
+
+
+def test_retry_amplitudes_cap_at_the_drive_ceiling_and_skip_repeats() -> None:
+    assert retry_amplitudes(0.07, [10.0, 20.0]) == pytest.approx([0.07, 0.07 * 10**0.5, 0.7])
+    assert retry_amplitudes(0.5, [10.0, 20.0]) == [0.5, 1.0]
+    assert retry_amplitudes(1.0, [10.0, 20.0]) == [1.0]
+    assert retry_amplitudes(0.07, []) == [0.07]
+
+
+class TestAdaptiveRetry:
+    def test_an_accepted_first_attempt_stops_immediately(self, monkeypatch) -> None:
+        exp = _ScriptedExperiment([GOOD_FIT])
+
+        raw, result = _run_and_postprocess(_amplitude_task(monkeypatch, exp))
+
+        assert len(exp.calls) == 1
+        assert raw["fit_accepted"] is True
+        assert result.output_parameters["coarse_qubit_frequency"].value == 4.251
+        assert result.output_parameters["coarse_control_amplitude"].value == 0.07
+        assert result.warnings == []
+
+    def test_a_low_r2_retries_at_the_next_power(self, monkeypatch) -> None:
+        weak = {**GOOD_FIT, "r2": 0.2, "f0": 4.3}
+        strong = {**GOOD_FIT, "estimated_amplitude": 0.09}
+        exp = _ScriptedExperiment([weak, strong])
+
+        raw, result = _run_and_postprocess(_amplitude_task(monkeypatch, exp))
+
+        assert [call["control_amplitude"] for call in exp.calls] == pytest.approx(
+            [0.07, 0.07 * 10**0.5]
+        )
+        assert raw["control_amplitude"] == pytest.approx(0.07 * 10**0.5)
+        assert [attempt["accepted"] for attempt in raw["attempts"]] == [False, True]
+        assert result.output_parameters["coarse_control_amplitude"].value == 0.09
+        assert result.output_parameters["coarse_qubit_frequency"].value == 4.251
+
+    def test_a_fit_pinned_at_the_sweep_edge_retries(self, monkeypatch) -> None:
+        low = float(CheckControlAmplitude()._build_frequency_range(4.25)[0])
+        exp = _ScriptedExperiment([{**GOOD_FIT, "f0": low + 0.001}, GOOD_FIT])
+
+        raw, _ = _run_and_postprocess(_amplitude_task(monkeypatch, exp))
+
+        assert len(exp.calls) == 2
+        assert "sweep edge" in raw["attempts"][0]["reason"]
+
+    def test_no_accepted_attempt_keeps_the_input_frequency_and_seed(self, monkeypatch) -> None:
+        responses = [
+            {**GOOD_FIT, "r2": 0.1, "f0": 4.30, "estimated_amplitude": 0.5},
+            {**GOOD_FIT, "r2": 0.3, "f0": 4.31, "estimated_amplitude": 0.4},
+            {"estimated_amplitude": None, "rabi_rate": None, "fig": None},
+        ]
+        exp = _ScriptedExperiment(responses)
+
+        raw, result = _run_and_postprocess(_amplitude_task(monkeypatch, exp))
+
+        assert len(exp.calls) == 3
+        assert raw["fit_accepted"] is False
+        assert raw["r2"] == 0.3
+        assert result.validation_error is None
+        assert result.output_parameters["coarse_qubit_frequency"].value == 4.25
+        assert result.output_parameters["coarse_control_amplitude"].value == 0.07
+        [warning] = result.warnings
+        assert warning.code == "low_fit_r2"
+        assert "best R²=0.300" in warning.message
+        assert "over 3 drive amplitude(s)" in warning.message
+
+    def test_an_empty_retry_list_measures_once(self, monkeypatch) -> None:
+        exp = _ScriptedExperiment([{**GOOD_FIT, "r2": 0.1}])
+        task = _amplitude_task(monkeypatch, exp)
+        task.run_parameters["retry_power_offsets_db"].value = []
+
+        raw, result = _run_and_postprocess(task)
+
+        assert len(exp.calls) == 1
+        assert raw["fit_accepted"] is False
+        assert result.output_parameters["coarse_qubit_frequency"].value == 4.25
+
+    def test_the_edge_detrended_refit_recovers_a_sloped_resonance(self, monkeypatch) -> None:
+        sweep = CheckControlAmplitude()._build_frequency_range(4.25)
+        omega = 0.0125
+        phases = 1.0 / np.sqrt(1.0 + ((sweep - 4.262) / omega) ** 2) + 25.0 * (sweep - 4.25)
+        sloped = {
+            "frequency_range": sweep,
+            "phases": phases,
+            "estimated_amplitude": 0.2,
+            "rabi_rate": 0.1,
+            "f0": float(sweep[-1]),
+            "r2": 0.4,
+        }
+        exp = _ScriptedExperiment([sloped])
+
+        raw, result = _run_and_postprocess(_amplitude_task(monkeypatch, exp))
+
+        assert len(exp.calls) == 1
+        assert raw["fit_method"] == "detrended"
+        assert raw["fit_accepted"] is True
+        assert raw["r2"] > 0.9
+        assert raw["f0"] == pytest.approx(4.262, abs=0.002)
+        assert raw["rabi_rate"] == pytest.approx(omega, rel=0.2)
+        frequency = result.output_parameters["coarse_qubit_frequency"].value
+        assert frequency == pytest.approx(4.262, abs=0.002)
+
+
+def test_the_detrended_fit_rescales_amplitude_and_figure_for_its_attempt(monkeypatch) -> None:
+    sweep = CheckControlAmplitude()._build_frequency_range(4.25)
+    phases = 1.0 / np.sqrt(1.0 + ((sweep - 4.262) / 0.0125) ** 2) + 25.0 * (sweep - 4.25)
+    raw_figure = go.Figure(layout={"title": {"text": "raw fit"}})
+    exp = _ScriptedExperiment(
+        [
+            {**GOOD_FIT, "r2": 0.1},
+            {
+                "frequency_range": sweep,
+                "phases": phases,
+                "estimated_amplitude": 0.9,
+                "rabi_rate": 0.1,
+                "f0": float(sweep[0]),
+                "r2": 0.3,
+                "fig": raw_figure,
+            },
+        ]
+    )
+    task = _amplitude_task(monkeypatch, exp)
+    task.run_parameters["target_rabi_rate"].value = 0.02
+
+    raw, result = _run_and_postprocess(task)
+
+    attempt_amplitude = 0.07 * 10**0.5
+    assert raw["control_amplitude"] == pytest.approx(attempt_amplitude)
+    assert raw["fit_method"] == "detrended"
+    assert raw["estimated_amplitude"] == pytest.approx(attempt_amplitude * 0.02 / raw["rabi_rate"])
+    assert result.output_parameters["coarse_control_amplitude"].value == pytest.approx(
+        raw["estimated_amplitude"]
+    )
+    [figure] = result.figures
+    assert figure is raw["fig"]
+    assert figure is not raw_figure
+    annotations = [annotation.text for annotation in figure.layout.annotations]
+    assert f"R² = {raw['r2']:.3f}" in annotations
 
 
 def _postprocess_fit(

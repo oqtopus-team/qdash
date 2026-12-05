@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO = 5.0
 CONTROL_AMPLITUDE_MIN = 1e-4
 CONTROL_AMPLITUDE_MAX = 1.0
+# A fitted amplitude at or below this comes from a spurious matched-transform arc,
+# not a Rabi oscillation; real qubits sit an order of magnitude higher.
+MINIMUM_VALID_CONTROL_AMPLITUDE = 1e-3
 
 
 class CheckAdaptiveChevron(QubexTask):
@@ -125,7 +128,7 @@ class CheckAdaptiveChevron(QubexTask):
             f"CheckAdaptiveChevron qubit frequency for {label}",
             minimum=2.5,
         )
-        target_amplitude_error = self._positive_value_error(
+        target_amplitude_error = self._amplitude_error(
             target_amplitude, f"CheckAdaptiveChevron target control amplitude for {label}"
         )
         threshold_error = finite_value_error(
@@ -267,12 +270,15 @@ class CheckAdaptiveChevron(QubexTask):
         return values.get(label)
 
     @staticmethod
-    def _positive_value_error(value: Any, name: str) -> str | None:
+    def _amplitude_error(value: Any, name: str) -> str | None:
         error = finite_value_error(value, name, minimum=0.0)
         if error is not None:
             return error
-        if float(value) == 0.0:
-            return f"{name} must be positive: {value}"
+        if float(value) <= MINIMUM_VALID_CONTROL_AMPLITUDE:
+            return (
+                f"{name} must be above {MINIMUM_VALID_CONTROL_AMPLITUDE:g}: {value} "
+                "(likely a spurious low-amplitude chevron arc)"
+            )
         return None
 
     def _build_figures(

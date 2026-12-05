@@ -58,6 +58,9 @@ DEFAULT_MAPPING_MIN_RESPONSE_SCORE = 5.0
 DEFAULT_MAPPING_MIN_MARGIN_RATIO = 2.0
 MIN_RESONATOR_CANDIDATES = 2
 DUPLICATE_CANDIDATE_TOLERANCE = 0.0005
+# A mapped qubit publishes over a measured, unmapped holder of its resonator once
+# its score there is this many times the holder's; ``None`` always withholds.
+WITHHELD_OVERRIDE_RATIO: float | None = 5.0
 """Candidates closer than this (GHz) are the same resonator stored on two qubits."""
 WINDOW_EDGE_MARGIN_GHZ = 0.10
 """Padding around the detected response cluster, as in CheckQubitFrequencyWindow."""
@@ -724,11 +727,17 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"({len(selection.mean_mapping.mapped_qids)} mapped)"
             )
         # Unpublished qubits keep their stored resonator, so a mapped qubit must not
-        # publish a resonator that one of them still holds.
+        # publish a resonator that one of them still holds, unless the holder was
+        # measured unmapped and scores far below the mapped qubit on it.
         retained: dict[str, float | None] = {}
         retained.update(dict.fromkeys(mux_qids))
         retained.update({readout.qid: readout.readout_frequency for readout in stored})
-        withheld = withheld_mapped_qids(mapping, retained, tolerance=DUPLICATE_CANDIDATE_TOLERANCE)
+        withheld = withheld_mapped_qids(
+            mapping,
+            retained,
+            tolerance=DUPLICATE_CANDIDATE_TOLERANCE,
+            min_override_ratio=WITHHELD_OVERRIDE_RATIO,
+        )
         windows = self._estimate_windows(
             frequencies, powers, traces_by_power, mapping, withheld, window_width
         )

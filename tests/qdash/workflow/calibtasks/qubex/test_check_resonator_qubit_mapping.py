@@ -741,8 +741,22 @@ def test_unchanged_representative_input_keeps_optimal_power(monkeypatch) -> None
     assert next(c for c in mapping.candidates if c.source_qid == "0").optimal_power == -20.0
 
 
+def test_strong_mapping_publishes_over_a_silent_measured_holder(monkeypatch) -> None:
+    # Q00 maps to C1, which qid 1 stores; qid 1 was measured silent on C1.
+    exp = FakeExperiment({("Q00", 10.20): 0.5, ("Q02", 10.30): 0.5, ("Q03", 10.40): 0.5})
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+
+    assert run_result.raw_result["mapping"].outcomes["1"].status == "no_response"
+    assert run_result.raw_result["withheld"] == {}
+    published = task.postprocess(backend, "exec-1", run_result, "0")
+    assert published.validation_error is None
+    assert published.output_parameters["resonator_frequency"].value == pytest.approx(10.20)
+
+
 def test_mapping_onto_a_resonator_kept_by_a_failed_qubit_is_withheld(monkeypatch) -> None:
     # Q00 maps to C1, which qid 1 stores; qid 1 has no response and keeps C1.
+    monkeypatch.setattr(check_resonator_qubit_mapping, "WITHHELD_OVERRIDE_RATIO", None)
     exp = FakeExperiment({("Q00", 10.20): 0.5, ("Q02", 10.30): 0.5, ("Q03", 10.40): 0.5})
     task, backend = _make_task(monkeypatch, exp)
     run_result = task.run(backend, "0")

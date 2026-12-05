@@ -914,6 +914,7 @@ def withheld_mapped_qids(
     retained_frequencies: Mapping[str, float | None],
     *,
     tolerance: float,
+    min_override_ratio: float | None = 5.0,
 ) -> dict[str, str]:
     """Return the mapped qubits that must not publish, with the reason.
 
@@ -925,12 +926,22 @@ def withheld_mapped_qids(
     keeps its own frequency too. A complete swap among mapped qubits stays
     publishable; a partial chain that ends at an unpublished qubit is withheld.
 
+    A holder that was measured and came out ``ambiguous`` or ``no_response``
+    does not block the mapped qubit when the mapped qubit's score on the shared
+    candidate is at least ``min_override_ratio`` times the holder's score on it:
+    the measurement shows the resonator belongs to the mapped qubit, and the
+    holder's stored value is the stale one. Unmeasured holders and withheld
+    mapped qubits always block, because there is no score to compare.
+
     Args:
         result: Solved mapping.
         retained_frequencies: Stored resonator frequency of each MUX qubit in GHz,
             ``None`` when it has none. Qubits that were not measured belong here
             too.
         tolerance: Frequencies closer than this (GHz) are the same resonator.
+        min_override_ratio: Minimum ratio of the mapped qubit's score to a
+            measured, unmapped holder's score on the shared candidate for the
+            mapped qubit to publish anyway. ``None`` disables the override.
 
     Returns:
         Withheld qid -> reason, in no particular order.
@@ -948,6 +959,8 @@ def withheld_mapped_qids(
                 if other == qid or other in publishable or frequency is None:
                     continue
                 if abs(frequency - candidate.frequency) < tolerance:
+                    if _overrides_unmapped_holder(result, qid, other, min_override_ratio):
+                        continue
                     publishable.discard(qid)
                     withheld[qid] = (
                         f"candidate C{candidate.candidate_index} "
@@ -957,3 +970,25 @@ def withheld_mapped_qids(
                     changed = True
                     break
     return withheld
+
+
+def _overrides_unmapped_holder(
+    result: ResonatorQubitMappingResult,
+    qid: str,
+    holder: str,
+    min_override_ratio: float | None,
+) -> bool:
+    """Return whether mapped ``qid`` clearly outscores ``holder`` on its candidate."""
+    if min_override_ratio is None:
+        return False
+    holder_outcome = result.outcome(holder)
+    if holder_outcome is None or holder_outcome.status not in ("ambiguous", "no_response"):
+        return False
+    position = result.outcomes[qid].candidate_position
+    if position is None:
+        return False
+    winner_score = float(result.score_matrix[result.qids.index(qid), position])
+    holder_score = float(result.score_matrix[result.qids.index(holder), position])
+    if not math.isfinite(winner_score):
+        return False
+    return winner_score / max(holder_score, 1e-9) >= min_override_ratio
