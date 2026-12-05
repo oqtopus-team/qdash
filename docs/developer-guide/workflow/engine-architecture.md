@@ -126,9 +126,12 @@ write Qubex params YAML through `QubexParamsUpdater`. Test connection and suppor
 
 The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
 fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
-in the matching `FakeExperiment` mixin under `engine/backend/fake/fake_qubex/` (`calibration.py`,
-`two_qubit.py`, `measurement.py`, `benchmarking.py`, or `characterization.py`), reusing Qubex
-analysis.
+in the matching `FakeExperiment` mixin under `engine/backend/fake/fake_qubex/`, reusing Qubex
+analysis. Single-qubit pulses are in `calibration.py`; cross-resonance, two-qubit gates, and Bell
+states in `cross_resonance.py`, `two_qubit.py`, and `bell_state.py`; measurement, sweeps, and
+tomography in `measurement.py`, `sweep.py`, and `tomography.py`; and the remaining experiments in
+`benchmarking.py` and `characterization.py`. `simulation.py` assembles `FakeExperiment`, with
+device topology in `topology.py` and session stubs in `session.py`.
 Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 `tests/qdash/workflow/engine/backend/test_fake_faults.py`.
 
