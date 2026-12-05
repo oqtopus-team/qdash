@@ -17,10 +17,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { QDashApi } from "@oqtopus-team/qdash-sdk";
 import { Type } from "typebox";
 
-import type { QDashConnection } from "../lib/qdash-connection.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
-import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/links.js";
-import { toFigureToolResult } from "../lib/results.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
+import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/render/links.js";
+import { toFigureToolResult } from "../lib/query/results.js";
 
 export const REANALYZE_RESONATOR_TOOL = "qdash_reanalyze_resonator_spectroscopy";
 export const REANALYZE_QUBIT_TOOL = "qdash_reanalyze_qubit_spectroscopy";

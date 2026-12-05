@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildSystemPrompt } from "../src/prompt.ts";
+import { buildSystemPrompt } from "../src/context/prompt.ts";
 
 test("Japanese language codes become an explicit user-facing instruction", () => {
   const prompt = buildSystemPrompt("ja", "en");
@@ -69,7 +69,7 @@ test("local extension tools are introduced after the pi-qdash tool guide", () =>
   assert.doesNotMatch(buildSystemPrompt("auto", "en", [], "qdash guide"), /Additional tools/);
 });
 
-import { buildUserInstructionsSection, MAX_USER_INSTRUCTIONS_CHARS } from "../src/prompt.ts";
+import { buildUserInstructionsSection, MAX_USER_INSTRUCTIONS_CHARS } from "../src/context/prompt.ts";
 
 test("user instructions become a section that cannot lift the approval rule", () => {
   const section = buildUserInstructionsSection("  Answer in Japanese.  ");
@@ -88,7 +88,7 @@ test("a language in the user's preferences sets the reply language under auto", 
 });
 
 test("code mode and deferred tools are explained when offered", async () => {
-  const { CODEMODE_GUIDELINE, deferredToolsGuideline } = await import("../src/codemode.ts");
+  const { CODEMODE_GUIDELINE, deferredToolsGuideline } = await import("../src/tools/codemode.ts");
   const prompt = buildSystemPrompt("en", "en", [], "Tool list", null, false, null, null, {
     codemode: CODEMODE_GUIDELINE,
     deferredTools: deferredToolsGuideline(["qdash_list_cryostats", "qdash_list_cooldowns"]),
@@ -111,14 +111,14 @@ test("code mode and deferred tools are explained when offered", async () => {
 });
 
 test("the investigation policy shared with pi CLI sits beside the runtime's own rules", async () => {
-  const { investigationPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { investigationPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   const prompt = buildSystemPrompt("auto", "en");
   const guidelines = prompt.slice(prompt.indexOf("Guidelines:\n"));
   for (const bullet of investigationPolicyBullets()) {
     assert.ok(guidelines.includes(`${bullet}\n`), `missing shared rule: ${bullet}`);
     assert.equal(prompt.split(bullet).length, 2, `shared rule appears more than once: ${bullet}`);
   }
-  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   for (const bullet of requestPolicyBullets()) {
     assert.ok(guidelines.includes(`${bullet}\n`), `missing request rule: ${bullet}`);
     assert.equal(prompt.split(bullet).length, 2, `request rule appears more than once: ${bullet}`);

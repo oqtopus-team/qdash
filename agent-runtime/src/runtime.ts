@@ -24,46 +24,46 @@ import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
-import { createQDashConnection, type QDashAuth, type QDashConnection } from "./auth.ts";
+import { createQDashConnection, type QDashAuth, type QDashConnection } from "./server/auth.ts";
 import {
   ALLOWED_TOOL_NAMES,
   ALLOWLISTED_PACKAGES,
   isDeferredTool,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
-} from "./allowed-tools.ts";
-import { compactionBudget, type CompactionBudget } from "./budget.ts";
-import { chartTool } from "./chart-tool.ts";
-import { buildCompactionExtension } from "./compaction.ts";
+} from "./tools/allowed-tools.ts";
+import { compactionBudget, type CompactionBudget } from "./chat/budget.ts";
+import { chartTool } from "./tools/chart-tool.ts";
+import { buildCompactionExtension } from "./chat/compaction.ts";
 import {
   buildChatRegistry as buildChatRegistryFor,
   buildAgentExtension,
   USER_PREFERENCES_SECTION,
   type ChatRegistry,
   type ChatRegistryParts,
-} from "./chat-registry.ts";
-import { BranchError, branchFrom, openBranch } from "./branch.ts";
-import { CHAT_QUEUE_SETTINGS, isUserMessage, readSteerReceipt, type SteerOutcome } from "./chat-control.ts";
-import { removeStore, workspaceMarker } from "./store-identity.ts";
+} from "./chat/chat-registry.ts";
+import { BranchError, branchFrom, openBranch } from "./chat/branch.ts";
+import { CHAT_QUEUE_SETTINGS, isUserMessage, readSteerReceipt, type SteerOutcome } from "./chat/chat-control.ts";
+import { removeStore, workspaceMarker } from "./chat/store-identity.ts";
 import {
   CODEMODE_GUIDELINE,
   CODEMODE_TOOL_NAME,
   deferredToolsGuideline,
   TOOL_SEARCH_TOOL_NAME,
-} from "./codemode.ts";
-import { uiTool } from "./ui-tool.ts";
+} from "./tools/codemode.ts";
+import { uiTool } from "./tools/ui-tool.ts";
 import {
   buildPresentationTools,
   PRESENTATION_GUIDELINE,
   PRESENTATION_INTERNAL_CALLS,
   PRESENT_TOOL,
   configurePresentation,
-} from "./presentation-tool.ts";
-import { configureClassifierModels, readClassifierConfig } from "./classifier-models.ts";
-import { buildClassifyChatTool, CLASSIFY_CHAT_TOOL, CLASSIFY_GUIDELINE, configureClassify } from "./classify-tool.ts";
-import { loadLanguageConfig } from "./config.ts";
-import { ExecWorkspace, execConfigFromEnv, removeWorkspace, WORKSPACE_TOOL_NAMES } from "./exec-env.ts";
-import { askUserTool } from "./ask-tool.ts";
+} from "./tools/presentation-tool.ts";
+import { configureClassifierModels, readClassifierConfig } from "./config/classifier-models.ts";
+import { buildClassifyChatTool, CLASSIFY_CHAT_TOOL, CLASSIFY_GUIDELINE, configureClassify } from "./tools/classify-tool.ts";
+import { loadLanguageConfig } from "./config/config.ts";
+import { ExecWorkspace, execConfigFromEnv, removeWorkspace, WORKSPACE_TOOL_NAMES } from "./workspace/exec-env.ts";
+import { askUserTool } from "./tools/ask-tool.ts";
 import {
   buildLocalToolGuide,
   bundledExtensions,
@@ -73,12 +73,12 @@ import {
   isTrustedExtension,
   localToolNames,
   trustedBundleRoots,
-} from "./bundled-extensions.ts";
+} from "./config/bundled-extensions.ts";
 import {
   runCodingAgentTool,
   type ApprovalRequest,
   type QDashWriteTools,
-} from "./durable-tools.ts";
+} from "./durable/durable-tools.ts";
 import {
   EVALUATION_TOOL,
   EVIDENCE_TOOL,
@@ -94,24 +94,24 @@ import {
   type PromptPreview,
   type PromptPreviewRequest,
   type ToolRun,
-} from "./evaluate.ts";
-import { formatSettledDetail } from "./events.ts";
-import { createBoundedImageProcessor } from "./image-fit.ts";
-import { logDurableReport } from "./durable-report.ts";
-import { examplesOf, fetchKnowledgeDraft, fetchTaskKnowledgeResponse, renderReference } from "./knowledge-context.ts";
-import type { TaskKnowledgeLike } from "./knowledge-context.ts";
-import { resolveAgentConfigPaths, resolveAgentModelFiles } from "./agent-profile.ts";
-import { chatCompactionOverrides, chatModelAvailability, missingCredentialMessage, NATIVE_API_KEY_ENV, PROVIDER_ALIASES, supportedThinkingLevel, writeModelsConfig, type ChatModelAvailability } from "./models-config.ts";
-import type { PageContext } from "./page-context.ts";
-import { buildSystemPrompt, buildUserInstructionsSection } from "./prompt.ts";
+} from "./context/evaluate.ts";
+import { formatSettledDetail } from "./presentation/events.ts";
+import { createBoundedImageProcessor } from "./context/image-fit.ts";
+import { logDurableReport } from "./durable/durable-report.ts";
+import { examplesOf, fetchKnowledgeDraft, fetchTaskKnowledgeResponse, renderReference } from "./context/knowledge-context.ts";
+import type { TaskKnowledgeLike } from "./context/knowledge-context.ts";
+import { resolveAgentConfigPaths, resolveAgentModelFiles } from "./config/agent-profile.ts";
+import { chatCompactionOverrides, chatModelAvailability, missingCredentialMessage, NATIVE_API_KEY_ENV, PROVIDER_ALIASES, supportedThinkingLevel, writeModelsConfig, type ChatModelAvailability } from "./config/models-config.ts";
+import type { PageContext } from "./context/page-context.ts";
+import { buildSystemPrompt, buildUserInstructionsSection } from "./context/prompt.ts";
 import {
   buildSkillTool,
   expandSkillCommand,
   skillCommands,
   type SkillCommand,
   type SkillSummary,
-} from "./skill-tool.ts";
-import { buildIntentGuide, extractToolGuide, TOOL_GUIDE_SKILL, toolGuideNames } from "./tool-guide.ts";
+} from "./tools/skill-tool.ts";
+import { buildIntentGuide, extractToolGuide, TOOL_GUIDE_SKILL, toolGuideNames } from "./tools/tool-guide.ts";
 
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? "/app/.pi-agent";
 const WORK_DIR = process.env.AGENT_WORK_DIR ?? "/app/workspace";

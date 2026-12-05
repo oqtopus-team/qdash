@@ -11,8 +11,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { configProfiles, connectClient, connectionSource } from "../.test-dist/lib/connection.js";
-import { connectionClient } from "../.test-dist/lib/waits.js";
+import { configProfiles, connectClient, connectionSource } from "../.test-dist/lib/connection/connection.js";
+import { connectionClient } from "../.test-dist/lib/session/waits.js";
 
 const pi = fileURLToPath(new URL("..", import.meta.url));
 const sdkCli = join(realpathSync(join(pi, "node_modules", "@oqtopus-team/qdash-sdk")), "dist", "cli.js");

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Type } from "typebox";
 
-import { buildSystemPrompt } from "../src/prompt.ts";
+import { buildSystemPrompt } from "../src/context/prompt.ts";
 import {
   CLASSIFY_TOOL,
   PRESENTATION_GUIDELINE,
@@ -21,9 +21,9 @@ import {
   configurePresentation,
   decideCategory,
   renderTemplate,
-} from "../src/presentation-tool.ts";
-import { classifierEndpointProvider, configureClassifierModels } from "../src/classifier-models.ts";
-import { uiBlockFromDetails, uiTool, validateUiSpec } from "../src/ui-tool.ts";
+} from "../src/tools/presentation-tool.ts";
+import { classifierEndpointProvider, configureClassifierModels } from "../src/config/classifier-models.ts";
+import { uiBlockFromDetails, uiTool, validateUiSpec } from "../src/tools/ui-tool.ts";
 
 const thresholds = { minProbability: 0.6, minMargin: 0.2 };
 const config = (overrides = {}) => ({

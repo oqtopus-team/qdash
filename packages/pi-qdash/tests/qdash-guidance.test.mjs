@@ -8,7 +8,7 @@ import {
   BUNDLED_QDASH_SKILL_PATH,
   installQDashGuidance,
   QDASH_GUIDANCE_SECTION,
-} from "../.test-dist/lib/guidance-hook.js";
+} from "../.test-dist/lib/guidance/guidance-hook.js";
 import {
   extractToolRouting,
   investigationPolicyBullets,
@@ -16,7 +16,7 @@ import {
   QDASH_REQUEST_POLICY,
   requestPolicyBullets,
   toolRoutingNames,
-} from "../.test-dist/lib/qdash-guidance.js";
+} from "../.test-dist/lib/guidance/qdash-guidance.js";
 import qdashExtension from "../.test-dist/qdash.js";
 
 const SKILL = readFileSync(new URL("../skills/qdash/SKILL.md", import.meta.url), "utf8");
@@ -255,7 +255,7 @@ test("with pi's codemode and tool_search active, the section gives chat's script
 });
 
 test("the script rule says tool results are parsed values, not JSON text", async () => {
-  const { QDASH_SCRIPT_GUIDELINE } = await import("../.test-dist/lib/qdash-guidance.js");
+  const { QDASH_SCRIPT_GUIDELINE } = await import("../.test-dist/lib/guidance/qdash-guidance.js");
   assert.match(QDASH_SCRIPT_GUIDELINE, /resolves to its response data as a JavaScript value \(an object or array, already parsed\)/);
   assert.match(QDASH_SCRIPT_GUIDELINE, /do not call `JSON\.parse` on it, which fails on an object; parse only a value that is actually a JSON string/);
   // The example awaits the call and reads a field of the page object directly.
@@ -266,7 +266,7 @@ test("the script rule says tool results are parsed values, not JSON text", async
 });
 
 test("chat and the pi CLI give the same script and deferred-tool rules", async () => {
-  const { QDASH_SCRIPT_GUIDELINE, deferredToolsGuideline } = await import("../.test-dist/lib/qdash-guidance.js");
+  const { QDASH_SCRIPT_GUIDELINE, deferredToolsGuideline } = await import("../.test-dist/lib/guidance/qdash-guidance.js");
   const section = buildQDashGuidanceSection(["codemode", "tool_search", "qdash_list_chips"], null, { deferredTools: ["qdash_list_cryostats"] });
   assert.ok(section.includes(QDASH_SCRIPT_GUIDELINE));
   assert.ok(section.includes(deferredToolsGuideline(["qdash_list_cryostats"])));

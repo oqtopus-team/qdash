@@ -14,12 +14,12 @@ import {
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
-} from "../src/allowed-tools.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+} from "../src/tools/allowed-tools.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 import {
   bundledExtensions, bundledSourceVersion, createBundledResourceLoader, extensionPackage,
   trustedBundleRoots,
-} from "../src/bundled-extensions.ts";
+} from "../src/config/bundled-extensions.ts";
 
 const packagesDir = fileURLToPath(new URL("../../packages/", import.meta.url));
 

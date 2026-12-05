@@ -52,8 +52,8 @@ missing evidence, project access, and record reproducibility.
 
 | File | Responsibility |
 | --- | --- |
-| `agent-runtime/src/evaluate.ts` | Evaluation and prompt preview |
-| `agent-runtime/src/knowledge-context.ts` | Authorized knowledge fetching |
-| `agent-runtime/src/durable-tools.ts` | Host metadata on tool results |
+| `agent-runtime/src/context/evaluate.ts` | Evaluation and prompt preview |
+| `agent-runtime/src/context/knowledge-context.ts` | Authorized knowledge fetching |
+| `agent-runtime/src/durable/durable-tools.ts` | Host metadata on tool results |
 | `src/qdash/datamodel/evaluation.py` | Stored record shape |
 | `src/qdash/datamodel/task_knowledge.py` | Reference derivation |

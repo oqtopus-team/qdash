@@ -5,16 +5,16 @@ import { runInNewContext } from "node:vm";
 // The SDK's dedicated export, resolved through its package.json and built dist.
 import * as calibration from "@oqtopus-team/qdash-sdk/calibration";
 
-import { installQDashToolPolicy } from "../.test-dist/lib/script-policy.js";
+import { installQDashToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
 import {
   directivePrologueEnd,
   prepareScriptSource,
   SCRIPT_HELPERS_GLOBAL,
   scriptPreludeLine,
   withScriptHelpers,
-} from "../.test-dist/lib/script-prelude.js";
-import { DEFAULT_SCRIPT_TIMEOUT_MS, QDASH_TOOL_NAMESPACE, withScriptDeadline } from "../.test-dist/lib/tool-policy.js";
-import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/qdash-guidance.js";
+} from "../.test-dist/lib/scripts/script-prelude.js";
+import { DEFAULT_SCRIPT_TIMEOUT_MS, QDASH_TOOL_NAMESPACE, withScriptDeadline } from "../.test-dist/lib/policy/tool-policy.js";
+import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/guidance/qdash-guidance.js";
 
 const OPTIONS = `// @options: {"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}`;
 

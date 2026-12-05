@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import { buildModelsConfig, missingCredentialMessage, NATIVE_API_KEY_ENV, supportedThinkingLevel } from "../src/models-config.ts";
+import { buildModelsConfig, missingCredentialMessage, NATIVE_API_KEY_ENV, supportedThinkingLevel } from "../src/config/models-config.ts";
 
 // The committed default chat model, resolved the way the runtime resolves it: models.json
 // built from config/agent/*.yaml, then pi's bundled catalog. Offline: no model is called,

@@ -33,13 +33,13 @@ import {
   type RecentCalibrationSummary,
   type RecommendedNextAction,
   type TargetOperationsReport,
-} from "../lib/calibration-reports.js";
-import { buildDashboard, dashboardComponent, dashboardLines } from "../lib/dashboard.js";
-import { formatItem } from "../lib/payload.js";
-import { qdashContext } from "../lib/qdash-context.js";
-import { ansi, boxed, textComponent } from "../lib/render.js";
-import { toTextToolResult } from "../lib/results.js";
-import { chipScopedParams, connectionParams } from "../lib/tool-params.js";
+} from "../lib/reports/calibration-reports.js";
+import { buildDashboard, dashboardComponent, dashboardLines } from "../lib/reports/dashboard.js";
+import { formatItem } from "../lib/render/payload.js";
+import { qdashContext } from "../lib/context/qdash-context.js";
+import { ansi, boxed, textComponent } from "../lib/render/render.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { chipScopedParams, connectionParams } from "../lib/query/tool-params.js";
 import { registerQueryTool } from "./query.js";
 
 export function registerCalibrationReportTools(pi: ExtensionAPI): void {

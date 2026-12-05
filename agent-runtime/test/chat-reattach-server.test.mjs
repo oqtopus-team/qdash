@@ -21,7 +21,7 @@ const preamble = (dir) => `
   import { AssistantEntry, createRegistry, defineExtension, defineTool, Harness, ROOT_CONVERSATION_ID, UserEntry } from "@earendil-works/pi-durable";
   import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
   import { Type } from "typebox";
-  import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat-control.ts";
+  import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat/chat-control.ts";
 
   const dir = ${JSON.stringify(dir)};
   let server;

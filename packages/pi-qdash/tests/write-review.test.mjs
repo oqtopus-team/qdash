@@ -13,9 +13,9 @@ import { test } from "node:test";
 
 import { KeybindingsManager, setKeybindings, stripTerminalSequences, TUI_KEYBINDINGS, TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
 
-import { canonicalArgs, requireWriteApproval } from "../.test-dist/lib/write-approval.js";
-import { gateDialogMessage } from "../.test-dist/lib/write-gate.js";
-import { reviewWrite, WriteReviewView } from "../.test-dist/lib/write-review.js";
+import { canonicalArgs, requireWriteApproval } from "../.test-dist/lib/approval/write-approval.js";
+import { gateDialogMessage } from "../.test-dist/lib/approval/write-gate.js";
+import { reviewWrite, WriteReviewView } from "../.test-dist/lib/approval/write-review.js";
 
 const KEY = { down: "\x1b[B", up: "\x1b[A", pageDown: "\x1b[6~", pageUp: "\x1b[5~", home: "\x1b[H", end: "\x1b[F", escape: "\x1b" };
 const keybindings = new KeybindingsManager(TUI_KEYBINDINGS);

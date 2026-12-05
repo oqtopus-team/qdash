@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { registerTimeseriesComparisonTool } from "../.test-dist/tools/timeseries.js";
-import { timeseriesPoints } from "../.test-dist/lib/timeseries-points.js";
+import { timeseriesPoints } from "../.test-dist/lib/analysis/timeseries-points.js";
 
 test("comparison tool fills only omitted inputs from investigation context", async () => {
   const tools = new Map();
