@@ -24,7 +24,7 @@ import {
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   isNestedReadTool,
-} from "../src/allowed-tools.ts";
+} from "../src/tools/allowed-tools.ts";
 import {
   buildCodemodeExtensions,
   CODEMODE_TOOL_NAME,
@@ -37,12 +37,12 @@ import {
   toolPolicyExtension,
   prepareScript,
   withScriptDeadline,
-} from "../src/codemode.ts";
-import { buildQDashExtension, QDASH_DATA_SCHEMA } from "../src/durable-tools.ts";
-import { QDASH_TOOL_NAMESPACE, SCRIPT_DATA_DESCRIPTION } from "@oqtopus-team/pi-qdash/extensions/lib/tool-policy.ts";
-import { TASK_RESULT_PAGE_SCHEMA } from "@oqtopus-team/pi-qdash/extensions/lib/query-contracts.ts";
-import { buildPresentationTools, PRESENT_TOOL, PRESENTATION_INTERNAL_CALLS } from "../src/presentation-tool.ts";
-import { nestedCallSummary, toNdjsonEvents } from "../src/events.ts";
+} from "../src/tools/codemode.ts";
+import { buildQDashExtension, QDASH_DATA_SCHEMA } from "../src/durable/durable-tools.ts";
+import { QDASH_TOOL_NAMESPACE, SCRIPT_DATA_DESCRIPTION } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { TASK_RESULT_PAGE_SCHEMA } from "@oqtopus-team/pi-qdash/extensions/lib/query/query-contracts.ts";
+import { buildPresentationTools, PRESENT_TOOL, PRESENTATION_INTERNAL_CALLS } from "../src/tools/presentation-tool.ts";
+import { nestedCallSummary, toNdjsonEvents } from "../src/presentation/events.ts";
 import { pendingApproval } from "../src/runtime.ts";
 
 const context = BACKGROUND_CONTEXT;

@@ -9,7 +9,7 @@ import {
   configureClassifierModels,
   readClassifierConfig,
   selectClassifierModel,
-} from "../src/classifier-models.ts";
+} from "../src/config/classifier-models.ts";
 
 function fakeRuntime({ providers = [], catalog = [], auth = [] } = {}) {
   const registered = [];

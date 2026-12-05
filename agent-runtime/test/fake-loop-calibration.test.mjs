@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
-import { resolvePipelinePlanPreview } from "../../packages/pi-qdash/extensions/lib/pipeline-plan-preview.ts";
-import { canonicalArgs } from "../../packages/pi-qdash/extensions/lib/write-approval.ts";
-import { gateDialogMessage } from "../../packages/pi-qdash/extensions/lib/write-gate.ts";
+import { resolvePipelinePlanPreview } from "../../packages/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { canonicalArgs } from "../../packages/pi-qdash/extensions/lib/approval/write-approval.ts";
+import { gateDialogMessage } from "../../packages/pi-qdash/extensions/lib/approval/write-gate.ts";
 import { PIPELINE_TOOL_ORIGIN as PI_QDASH_ORIGIN } from "../../packages/pi-qdash/extensions/tools/calibration-pipeline.ts";
 import { decideApproval } from "../validation/fake-loop/approval.ts";
 import { evaluateScenario, storedPlanProblems } from "../validation/fake-loop/evaluate.ts";

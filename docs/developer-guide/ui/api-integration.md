@@ -6,7 +6,10 @@ Use the generated TanStack Query client for backend requests.
 
 `ui/orval.config.cjs` generates `ui/src/client/` and `ui/src/schemas/` from OpenAPI.
 Do not edit those directories. After a backend contract change, run `task generate` at the
-repository root and review both generated surfaces.
+repository root and review both generated surfaces. To regenerate only the UI client from the
+committed `docs/oas/openapi.json`, run `task generate-ui-client` (`bun run generate:api` in `ui/`).
+Orval is pinned in the root Bun workspace, not in `ui/package.json`, because the UI's dependency
+overrides pin versions that Orval cannot run with.
 
 ## Use Generated Queries
 

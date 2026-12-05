@@ -7,14 +7,14 @@ use the same calibration knowledge.
 | --- | --- |
 | Task background and labeled examples | `config/task-knowledge`, a checkout of the [task-knowledge repository](https://github.com/qiqb-osaka/qdash-task-knowledge) |
 | Tools, routing, and calibration procedures | `packages/pi-qdash/extensions/` and `packages/pi-qdash/skills/` |
-| Web chat behavior and host context | `agent-runtime/src/prompt.ts` |
+| Web chat behavior and host context | `agent-runtime/src/context/prompt.ts` |
 
 ## Rules
 
 - Put physics and expected plots in the task's `task.md`, not in prompts or tool skills.
 - Keep the task-knowledge template, headings, and identity fields unchanged; its generator
   produces the versioned `task-knowledge.json` read by the API.
-- Put shared tool policy in `packages/pi-qdash/extensions/lib/qdash-guidance.ts`. The runtime's
+- Put shared tool policy in `packages/pi-qdash/extensions/lib/guidance/qdash-guidance.ts`. The runtime's
   `tool-guide.ts` adapts it to the tools offered by that host.
 - Keep web-only instructions out of pi-qdash skills, which also serve pi CLI.
 - Repository `.agents/skills/` helps developers edit QDash; it is not distributed to Agent sessions.
@@ -34,7 +34,7 @@ For tool procedures, edit the bundled skill, run `task ci-pi-packages` and
 
 ## Chat prompts
 
-`agent-runtime/src/prompt.ts` defines runtime prompts.
+`agent-runtime/src/context/prompt.ts` defines runtime prompts.
 `src/qdash/agent/prompts/task_chat.py` builds a task chat's opening message.
 `src/qdash/datamodel/task_knowledge.py` derives task references on read, keeping old documents
 consistent with current interpretation.

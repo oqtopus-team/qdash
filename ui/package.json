@@ -7,6 +7,7 @@
     "dev": "next dev --turbo",
     "build": "next build --turbo",
     "build:webpack": "next build",
+    "generate:api": "orval --config ./orval.config.cjs",
     "start": "next start",
     "lint": "oxlint src/app src/components src/contexts src/hooks src/lib src/test src/types src/proxy.ts",
     "lint:fix": "oxlint src/app src/components src/contexts src/hooks src/lib src/test src/types src/proxy.ts --fix",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { logDurableReport } from "../src/durable-report.ts";
+import { logDurableReport } from "../src/durable/durable-report.ts";
 
 function capture(fn) {
   const lines = [];

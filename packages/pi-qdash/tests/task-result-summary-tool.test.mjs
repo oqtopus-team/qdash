@@ -8,9 +8,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { DEFERRED_TOOL_NAMES, NESTED_READ_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
-import { toolIntents } from "../.test-dist/lib/tool-intents.js";
-import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/qdash-guidance.js";
+import { DEFERRED_TOOL_NAMES, NESTED_READ_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
+import { toolIntents } from "../.test-dist/lib/guidance/tool-intents.js";
+import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/guidance/qdash-guidance.js";
 import { summaryOptions, TASK_RESULT_SUMMARY_SCHEMA, TASK_RESULT_SUMMARY_TOOL } from "../.test-dist/tools/task-result-summary.js";
 
 const row = (i, overrides = {}) => ({

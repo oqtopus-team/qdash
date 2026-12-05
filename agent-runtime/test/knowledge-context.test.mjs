@@ -24,7 +24,7 @@ import {
   requestedTaskName,
   toolExample,
   withKnowledge,
-} from "../src/knowledge-context.ts";
+} from "../src/context/knowledge-context.ts";
 
 test("only tools declaring both task_name and knowledge are filled", () => {
   assert.equal(acceptsKnowledge(Type.Object({ context: Type.String() })), false);

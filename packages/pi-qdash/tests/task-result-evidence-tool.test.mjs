@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
 import { EVIDENCE_BOUNDS, evidenceText, presentEvidence, registerTaskResultEvidenceTool, TASK_RESULT_EVIDENCE_TOOL } from "../.test-dist/tools/task-result-evidence.js";
-import { applyToolPolicy } from "../.test-dist/lib/script-policy.js";
+import { applyToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
 import {
   DEFERRED_TOOL_NAMES,
   isDeferredTool,
   isNestedReadTool,
   isReviewedWriteTool,
   isSessionGrantedWriteTool,
-} from "../.test-dist/lib/tool-policy.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
 import { sdkOver } from "./helpers/sdk-session.mjs";
 
 const RESULT = {

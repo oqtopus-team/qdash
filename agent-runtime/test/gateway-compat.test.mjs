@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { buildModelsConfig } from "../src/models-config.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
 
 /** A replayed turn whose assistant message holds only a tool call, then no tools offered. */
 const HISTORY = [
