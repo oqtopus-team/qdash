@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from bunnet.exceptions import DocumentNotFound
-
 from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.dbmodel.odm import DocumentNotFound
 
 
 def _pin_path(dashboard_id: str) -> str:

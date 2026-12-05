@@ -1,6 +1,5 @@
 from typing import Annotated, Any, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -8,6 +7,7 @@ from qdash.common.utils.datetime import local_now
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class QubitHistoryDocument(Document):

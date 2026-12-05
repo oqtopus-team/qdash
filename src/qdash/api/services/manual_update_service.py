@@ -16,7 +16,6 @@ from typing import Any, cast
 
 import plotly.graph_objects as go
 import plotly.io as pio
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.schemas.calibration import (
@@ -36,6 +35,7 @@ from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import ParameterVersionDocument, ProvenanceRelationType
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument

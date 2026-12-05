@@ -3,11 +3,11 @@
 from datetime import datetime
 from typing import Annotated, Any, ClassVar, cast
 
-from bunnet import Document, SortDirection
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document, SortDirection
 
 
 class FlowDocument(Document):

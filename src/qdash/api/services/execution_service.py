@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
@@ -60,6 +59,7 @@ from qdash.datamodel.step_record import (
     read_transform_record,
     step_keys,
 )
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_finalizer import mark_executions_cancelling_by_flow_run_id
 

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.agent_session_gate import given
@@ -16,6 +15,7 @@ from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
 from qdash.dbmodel.agent_session import AgentActionDocument
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 # Most sessions one list request reads before filtering by settled status.

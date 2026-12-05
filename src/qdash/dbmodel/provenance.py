@@ -17,11 +17,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document
 
 
 class ProvenanceRelationType(StrEnum):

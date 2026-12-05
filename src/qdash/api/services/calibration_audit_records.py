@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.audit_timeline import scalar, scalar_parameters, utc
@@ -25,6 +24,7 @@ from qdash.dbmodel.calibration_session import (
     CalibrationSessionDocument,
 )
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:

@@ -6,7 +6,6 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.evaluation.models import (
@@ -17,6 +16,7 @@ from qdash.api.services.evaluation.models import (
 from qdash.common.utils.datetime import end_of_day, ensure_timezone, parse_date, start_of_day
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.api.services.knowledge_draft_service import KnowledgeDraft

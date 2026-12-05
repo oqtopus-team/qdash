@@ -16,7 +16,6 @@ import os
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.schemas.evaluation import EvaluationRunDetailResponse
@@ -46,6 +45,7 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.evaluation import EvaluationVerdictIssue, EvaluationVerdictModel
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

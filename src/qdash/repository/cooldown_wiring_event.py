@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from bunnet import SortDirection
-
 from qdash.dbmodel.cooldown_wiring_event import CooldownWiringEventDocument
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import SortDirection
 
 
 class MongoCooldownWiringEventRepository:

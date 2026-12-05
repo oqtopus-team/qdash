@@ -2,11 +2,11 @@
 
 from typing import ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.user_avatar import UserAvatarModel
+from qdash.dbmodel.odm import Document
 
 
 class UserAvatarDocument(UserAvatarModel, Document):

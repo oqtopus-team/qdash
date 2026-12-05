@@ -44,7 +44,6 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 import pymongo
-from bunnet import SortDirection
 from pymongo.errors import PyMongoError
 
 from qdash.api.metric_runtime.sdk import coupling_id, qid, timestamp
@@ -53,6 +52,7 @@ from qdash.api.services.metrics_service import (
     _get_task_timestamp,
 )
 from qdash.common.config.metrics import load_metrics_config
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping

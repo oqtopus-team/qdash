@@ -11,8 +11,6 @@ import math
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Required, TypedDict, cast
 
-from bunnet import SortDirection
-
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
 from qdash.api.services.agent_session.service import AgentSessionService
 from qdash.api.services.agent_session_gate import given
@@ -28,6 +26,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:

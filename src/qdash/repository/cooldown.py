@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from bunnet import SortDirection
-
 from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from datetime import datetime

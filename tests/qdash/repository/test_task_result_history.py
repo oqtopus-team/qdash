@@ -182,7 +182,8 @@ def test_find_accepts_a_query_time_limit_inside_a_pymongo_timeout(init_db) -> No
     mongomock ignores both; this only checks that the metric broker's bounded query runs.
     """
     import pymongo
-    from bunnet import SortDirection
+
+    from qdash.dbmodel.odm import SortDirection
 
     _insert_task_result_row(_seq=1, start_at=datetime(2026, 1, 2, tzinfo=UTC))
     _insert_task_result_row(_seq=2, start_at=datetime(2026, 1, 1, tzinfo=UTC))

@@ -8,10 +8,10 @@ import logging
 from datetime import datetime
 from typing import Any, cast
 
-from bunnet import SortDirection
 from pydantic import BaseModel
 
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)
 

@@ -47,7 +47,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.agent_session_gate import (
@@ -75,6 +74,7 @@ from qdash.dbmodel.agent_session import (
     AgentInterventionDocument,
     AgentSessionDocument,
 )
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
