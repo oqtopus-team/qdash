@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CooldownItem } from "@/components/features/cryo/CooldownItem";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({ updateMutateAsync: vi.fn() }));
 
@@ -88,6 +89,23 @@ describe("CooldownItem date form", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe(error.id);
     expect(mocks.updateMutateAsync).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
+  });
+
+  it.each([
+    ["start", "Started", "2026-01-11"],
+    ["end", /Ended/, "2026-01-21"],
+  ])("clears the server error when the %s date is edited", async (_, label, value) => {
+    mocks.updateMutateAsync.mockRejectedValue({
+      response: { data: { detail: "Cooldown overlaps another cooldown" } },
+    });
+    renderAndEditDates();
+    save();
+    await screen.findByRole("alert");
+
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("re-syncs an open editor when the saved dates change", async () => {

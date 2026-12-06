@@ -132,6 +132,13 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
     [allChips, cooldown.chip_ids],
   );
 
+  // A server error describes the draft that was sent, so editing either date
+  // clears it and starts a new draft generation.
+  const handleDateEdit = () => {
+    draftGenerationRef.current += 1;
+    setDateServerError(null);
+  };
+
   /** Opens the date editor with values reset from the current cooldown. */
   const startEditingDates = () => {
     draftGenerationRef.current += 1;
@@ -298,7 +305,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
                       className={`input input-xs input-bordered tabular-nums${
                         errors.startedAt ? " input-error" : ""
                       }`}
-                      {...register("startedAt")}
+                      {...register("startedAt", { onChange: handleDateEdit })}
                       aria-required="true"
                       aria-invalid={Boolean(errors.startedAt)}
                       aria-describedby={errors.startedAt ? startedAtErrorId : undefined}
@@ -321,7 +328,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
                       className={`input input-xs input-bordered tabular-nums${
                         errors.endedAt ? " input-error" : ""
                       }`}
-                      {...register("endedAt")}
+                      {...register("endedAt", { onChange: handleDateEdit })}
                       min={draftStartedAt || undefined}
                       aria-invalid={Boolean(errors.endedAt)}
                       aria-describedby={errors.endedAt ? endedAtErrorId : undefined}
