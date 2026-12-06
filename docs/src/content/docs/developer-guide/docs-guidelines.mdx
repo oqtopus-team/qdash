@@ -65,7 +65,9 @@ and write a bare URL as `[http://localhost:5714](http://localhost:5714)`, not `<
 Use a component where it makes a page easier to scan, not for decoration: `<Steps>` around a
 numbered procedure, `<Tabs>` for alternatives such as backends or environments,
 `<Aside type="caution">` for a warning the reader must not miss, and `<CardGrid>` with `<Card>`
-for entry points on a landing page. Name a configuration block's file by adding `title=".env"`
+for entry points on a landing page, `<FileTree>` for a folder layout, `<Collapsible title="...">`
+for detail most readers skip, such as a recovery note, and `<Badge>` for a status such as
+Experimental. Name a configuration block's file by adding `title=".env"`
 after the fence's language. The components are registered in `docs/src/components.ts`.
 
 ### Diagrams and Media
@@ -89,13 +91,13 @@ when shortening a page. Never remove backup, access-control, hardware, or migrat
 just to meet a length target.
 
 ```bash
-task build-docs
-(cd docs && bun run docs:check && bun run docs:lint)
+task check-docs
 task check-docs-links
 ```
 
-`docs:check` runs Nimbus's checks: configuration, frontmatter, MDX syntax and components, and
-links. `docs:lint` reports the authoring findings of every `.mdx` page. `task check-docs-links` checks the links of every page in the built site.
+`task check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
+MDX, and link checks), `docs:lint` (the authoring findings of every `.mdx` page), and
+`docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page in the built site.
 
 After Mermaid changes, also run `task check-docs-mermaid`; the build alone does not parse diagrams.
 Use `#59;` for semicolons in sequence messages. `task dev-local-setup` installs the link checker.
@@ -129,6 +131,13 @@ search, or delete its folder, route, collection, and `versions` entry. The sideb
 version reuses `sidebar.items` and omits pages the version lacks
 (`docs/src/lib/version-sidebar.ts`). Diagrams in `docs/diagrams/` and the API reference are
 not versioned.
+
+## Agent Skills
+
+`docs/skills/<name>/SKILL.md` holds an [Agent Skill](https://agentskills.io/) that the build
+publishes under `/qdash/.well-known/agent-skills/`. A skill condenses public pages for AI agents:
+link to those pages, update the skill when they change, and never include private repositories,
+hosts, or credentials.
 
 ## Exceptions
 

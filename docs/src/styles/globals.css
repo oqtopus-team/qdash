@@ -948,3 +948,60 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 		padding-top: 2rem;
 	}
 }
+
+/* Disclosure (src/components/Disclosure.astro): a titled section that starts closed. */
+.qd-disclosure {
+	margin: 1rem 0;
+	border-radius: var(--nb-radius);
+	box-shadow: 0 0 0 1px var(--nb-border);
+	background: var(--nb-card);
+}
+
+.qd-disclosure-trigger {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.75rem 1rem;
+	font-weight: 600;
+	color: var(--nb-foreground);
+	border-radius: var(--nb-radius);
+}
+
+.qd-disclosure-trigger:hover {
+	background: var(--nb-accent);
+}
+
+.qd-disclosure-trigger:focus-visible {
+	outline: 2px solid var(--nb-ring);
+	outline-offset: -2px;
+}
+
+.qd-disclosure-chevron {
+	width: 1rem;
+	height: 1rem;
+	flex-shrink: 0;
+	color: var(--nb-muted-foreground);
+	transition: transform 150ms ease;
+}
+
+.qd-disclosure-trigger[aria-expanded="true"] .qd-disclosure-chevron {
+	transform: rotate(90deg);
+}
+
+.qd-disclosure-body {
+	padding: 0 1rem 0.75rem 2.5rem;
+}
+
+.qd-disclosure-body > :first-child {
+	margin-top: 0;
+}
+
+.qd-disclosure-body > :last-child {
+	margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.qd-disclosure-chevron {
+		transition: none;
+	}
+}

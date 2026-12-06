@@ -96,12 +96,22 @@ Some file and workflow errors display **Error ID** after the message.
 
 Not every error has an ID. For those errors, use the operation and time to locate the API logs.
 
-### A Page Shows No Data
+### Other Failures
+
+Open the symptom you see.
+
+<a id="a-page-shows-no-data"></a>
+
+<Collapsible title="A Page Shows No Data">
 
 Check the active project, chip, time range, and filters. If requests fail, inspect `caddy` and
 `api` logs.
 
-### A Workflow Run Reports a Missing Work Pool
+</Collapsible>
+
+<a id="a-workflow-run-reports-a-missing-work-pool"></a>
+
+<Collapsible title="A Workflow Run Reports a Missing Work Pool">
 
 ```bash
 docker compose restart deployment-service user-flow-worker
@@ -109,19 +119,33 @@ docker compose restart deployment-service user-flow-worker
 
 Both services create the missing work pool.
 
-### Task Figures Do Not Render
+</Collapsible>
+
+<a id="task-figures-do-not-render"></a>
+
+<Collapsible title="Task Figures Do Not Render">
 
 Check `CALIB_DATA_PATH` in `.env`, then recreate with `docker compose up -d`. Existing figures
 remain in the old directory when the path changes.
 
-### Configuration Pages Report a Missing Path
+</Collapsible>
+
+<a id="configuration-pages-report-a-missing-path"></a>
+
+<Collapsible title="Configuration Pages Report a Missing Path">
 
 Check `CONFIG_PATH` against the [Qubex tree](/user-guide/setup/qubex-backend/#place-the-qubex-configuration),
 then recreate with `docker compose up -d`.
 
-### Files Are Missing from a Configuration ZIP
+</Collapsible>
+
+<a id="files-are-missing-from-a-configuration-zip"></a>
+
+<Collapsible title="Files Are Missing from a Configuration ZIP">
 
 **Download as ZIP** skips symbolic links to directories, files outside the configuration
 tree, and cyclic links. Links to regular files inside the tree are included. If a required file is missing,
 place a regular copy inside the configuration tree and download again. Check the API logs
 for skipped links.
+
+</Collapsible>

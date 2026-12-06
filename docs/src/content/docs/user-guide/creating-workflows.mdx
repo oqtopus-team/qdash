@@ -85,7 +85,7 @@ unique `call_id` values, such as `ramsey_coarse` and `ramsey_fine`.
 | `parallel_by_round` | One qubit per MUX per round; wait for the round to finish |
 | `sequential` | One qubit at a time |
 | `manual` | Run the [rounds you specify](/user-guide/manual-execution-rounds/) |
-| `simultaneous_spectroscopy` | Experimental batch measurement for supported tasks |
+| `simultaneous_spectroscopy` | <Badge text="Experimental" variant="caution" /> Batch measurement for supported tasks |
 
 ![Three timelines on one time axis for qubits 0 and 1 on MUX 0 and qubits 8 and 9 on MUX 2. Each qubit's bar is split into its tasks: CheckRabi, then CreateHPIPulse, then CheckT1. In sequential, the qubits run one at a time in the order 0, 1, 8, 9. In parallel_by_mux, qubit 0 moves to CreateHPIPulse while qubit 8 is still on CheckRabi, and qubit 1 starts CheckRabi when qubit 0 finishes CheckT1, while qubit 8 is still on CheckT1. In parallel_by_round, qubits 0 and 8 also move through their tasks independently, but qubit 1 waits until qubit 8 finishes CheckT1, its last task, then qubits 1 and 9 start together as round 2.](/qdash/images/guides/one-qubit-execution-modes.gif)
 

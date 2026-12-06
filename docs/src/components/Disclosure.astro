@@ -1,0 +1,29 @@
+---
+/**
+ * A titled section that starts closed, for detail most readers skip, such as
+ * recovery notes. Built on the registry Collapsible primitive. The generated
+ * Markdown keeps its title and content (`componentMap` in astro.config.ts).
+ * Styled in src/styles/globals.css.
+ */
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+
+interface Props {
+  title: string;
+  open?: boolean;
+}
+
+const { title, open = false } = Astro.props;
+---
+
+<Collapsible open={open} class="qd-disclosure">
+  <CollapsibleTrigger class="qd-disclosure-trigger">
+    <Icon name="ph:caret-right" class="qd-disclosure-chevron" />
+    <span>{title}</span>
+  </CollapsibleTrigger>
+  <CollapsibleContent>
+    <div class="qd-disclosure-body">
+      <slot />
+    </div>
+  </CollapsibleContent>
+</Collapsible>
