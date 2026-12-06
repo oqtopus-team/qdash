@@ -32,12 +32,15 @@ function mockMembers(members: MemberItem[]) {
   });
 }
 
-/** Builds the modal element with the given add-member handler. */
-function modalElement(onAddMember: (username: string, role: string) => Promise<void>) {
+/** Builds the modal element with an add-member handler and optional candidate users. */
+function modalElement(
+  onAddMember: (username: string, role: string) => Promise<void>,
+  candidates: UserListItem[] = users,
+) {
   return (
     <MembersModal
       project={project}
-      users={users}
+      users={candidates}
       onClose={vi.fn()}
       onAddMember={onAddMember}
       onRemoveMember={vi.fn().mockResolvedValue(undefined)}
@@ -120,6 +123,30 @@ describe("MembersModal", () => {
 
     expect(await screen.findByText("Added 1 members. 1 failed: bob")).toBeTruthy();
     expect(screen.getByText("1 selected")).toBeTruthy();
+  });
+
+  it("preserves users selected while a bulk add is pending", async () => {
+    mockMembers([]);
+    let rejectBob!: (reason: Error) => void;
+    const bobRequest = new Promise<void>((_resolve, reject) => {
+      rejectBob = reject;
+    });
+    const onAddMember = vi.fn((username: string) =>
+      username === "bob" ? bobRequest : Promise.resolve(),
+    );
+    render(modalElement(onAddMember, [...users, { user_id: "u3", username: "carol" }]));
+
+    fireEvent.click(screen.getByText("alice"));
+    fireEvent.click(screen.getByText("bob"));
+    fireEvent.click(screen.getByRole("button", { name: "Add Selected" }));
+    await waitFor(() => expect(onAddMember).toHaveBeenCalledWith("bob", "viewer"));
+    fireEvent.click(screen.getByText("carol"));
+    rejectBob(new Error("boom"));
+
+    expect(await screen.findByText("Added 1 members. 1 failed: bob")).toBeTruthy();
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect((screen.getByLabelText(/bob/) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/carol/) as HTMLInputElement).checked).toBe(true);
   });
 
   it("drops users who became members and does not add anyone", async () => {

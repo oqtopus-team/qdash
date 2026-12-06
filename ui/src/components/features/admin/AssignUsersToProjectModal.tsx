@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useController, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import type { ProjectListItem, ProjectRole, UserListItem } from "@/schemas";
@@ -43,14 +43,18 @@ export function AssignUsersToProjectModal({
     handleSubmit,
     control,
     setError,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<AssignUsersFormInput, unknown, AssignUsersFormData>({
     resolver: zodResolver(assignUsersSchema),
     defaultValues: { projectId: "", role: "viewer" },
   });
   const selectedProjectId = useWatch({ control, name: "projectId" });
+  const { field: projectField } = useController({ control, name: "projectId" });
   const { data: selectedProjectMembersData, isLoading: selectedProjectMembersLoading } =
-    useListProjectMembersAdmin(selectedProjectId);
+    useListProjectMembersAdmin(selectedProjectId, {
+      query: { enabled: Boolean(selectedProjectId) },
+    });
 
   const filteredProjects = projects.filter((project) => {
     const normalizedSearch = projectSearch.trim().toLowerCase();
@@ -203,14 +207,21 @@ export function AssignUsersToProjectModal({
                     aria-describedby={errors.projectId ? "assign-project-error" : undefined}
                     className="divide-y divide-base-300"
                   >
-                    {filteredProjects.map((project) => (
+                    {filteredProjects.map((project, index) => (
                       <li key={project.project_id}>
                         <label className="choice-field gap-3 p-3 hover:bg-base-200">
                           <input
                             type="radio"
+                            ref={index === 0 ? projectField.ref : undefined}
                             className="radio radio-sm"
+                            name="assign-project"
                             value={project.project_id}
-                            {...register("projectId")}
+                            checked={selectedProjectId === project.project_id}
+                            onChange={() =>
+                              setValue("projectId", project.project_id, {
+                                shouldValidate: errors.projectId !== undefined,
+                              })
+                            }
                           />
                           <div className="min-w-0 flex-1">
                             <div className="font-medium">{project.name}</div>

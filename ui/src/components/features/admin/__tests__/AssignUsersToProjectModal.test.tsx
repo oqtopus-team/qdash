@@ -59,9 +59,11 @@ describe("AssignUsersToProjectModal", () => {
     mockMembers([]);
     const { onAssign, onClose } = renderModal();
 
+    expect(useListProjectMembersAdmin).toHaveBeenCalledWith("", { query: { enabled: false } });
     fireEvent.click(screen.getByRole("button", { name: "Assign Users" }));
 
     expect(await screen.findByText("Select a project")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText(/Alpha/));
     expect(screen.getByRole("radiogroup", { name: "Projects" }).getAttribute("aria-invalid")).toBe(
       "true",
     );
@@ -71,7 +73,7 @@ describe("AssignUsersToProjectModal", () => {
     fireEvent.click(screen.getByLabelText(/Alpha/));
 
     await waitFor(() => expect(screen.queryByText("Select a project")).toBeNull());
-    expect(useListProjectMembersAdmin).toHaveBeenLastCalledWith("p1");
+    expect(useListProjectMembersAdmin).toHaveBeenLastCalledWith("p1", { query: { enabled: true } });
   });
 
   it("reports when no users are selected", async () => {
@@ -103,7 +105,19 @@ describe("AssignUsersToProjectModal", () => {
     fireEvent.click(screen.getByLabelText(/Beta/));
 
     await waitFor(() => expect(screen.queryByText(alreadyMembers)).toBeNull());
-    expect(useListProjectMembersAdmin).toHaveBeenLastCalledWith("p2");
+    expect(useListProjectMembersAdmin).toHaveBeenLastCalledWith("p2", { query: { enabled: true } });
+  });
+
+  it("submits the selected project after filtering out the previous selection", async () => {
+    mockMembers([]);
+    const { onAssign } = renderModal();
+
+    fireEvent.click(screen.getByLabelText(/Beta/));
+    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "Alpha" } });
+    fireEvent.click(screen.getByLabelText(/Alpha/));
+    fireEvent.click(screen.getByRole("button", { name: "Assign Users" }));
+
+    await waitFor(() => expect(onAssign).toHaveBeenCalledWith("p1", "viewer", ["alice", "bob"]));
   });
 
   it("assigns only non-member users with the chosen role and closes", async () => {

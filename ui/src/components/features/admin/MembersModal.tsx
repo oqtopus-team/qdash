@@ -51,6 +51,7 @@ export function MembersModal({
     register,
     handleSubmit,
     control,
+    getValues,
     setValue,
     setError,
     formState: { errors, isSubmitting },
@@ -153,7 +154,7 @@ export function MembersModal({
 
       setValue(
         "usernames",
-        usernames.filter((username) => !added.includes(username)),
+        getValues("usernames").filter((username) => !added.includes(username)),
       );
       refetch();
       setMembersFeedback({
