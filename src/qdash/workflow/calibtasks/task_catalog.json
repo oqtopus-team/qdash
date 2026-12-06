@@ -1664,9 +1664,9 @@
       },
       {
         "class_name": "CheckAdaptiveChevron",
-        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
+        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
-          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
+          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy and CheckControlAmplitude."
           ],
@@ -1717,10 +1717,22 @@
           "control_amplitude"
         ],
         "run_parameters": {
+          "allow_adjacent_multiplex": {
+            "description": "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer measurements.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
+          },
           "interval": {
             "description": "Time interval between shots",
             "unit": "ns",
             "value": 153600.0,
+            "value_type": "float"
+          },
+          "max_readout_span_ghz": {
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "unit": "GHz",
+            "value": 0.375,
             "value_type": "float"
           },
           "minimum_peak_background_rms_ratio": {
@@ -1728,6 +1740,12 @@
             "unit": "a.u.",
             "value": 5.0,
             "value_type": "float"
+          },
+          "multiplex_qubits": {
+            "description": "Beta. Measure the qubits of one MUX together, a readout-band pair at a time (diagonal MUX slots first), through a temporary QDash-side shim. Steps then run this call as one batch per MUX; drive-power retries rerun only the qubits that failed. False measures one qubit at a time.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
           },
           "readout_duration": {
             "description": "Readout pulse duration shared by the Qubex calibration session.",
@@ -3279,9 +3297,9 @@
       },
       {
         "class_name": "CheckControlAmplitude",
-        "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning.",
+        "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time, and retries rerun only the qubits not yet accepted.",
         "documentation": {
-          "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning.",
+          "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time, and retries rerun only the qubits not yet accepted.",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy."
           ],
@@ -3330,6 +3348,12 @@
           "coarse_qubit_frequency"
         ],
         "run_parameters": {
+          "allow_adjacent_multiplex": {
+            "description": "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer measurements.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
+          },
           "frequency_span": {
             "description": "Half-span around control_frequency for the sweep (±span, default ±150 MHz)",
             "unit": "GHz",
@@ -3348,11 +3372,23 @@
             "value": 153600.0,
             "value_type": "int"
           },
+          "max_readout_span_ghz": {
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "unit": "GHz",
+            "value": 0.375,
+            "value_type": "float"
+          },
           "min_r2": {
             "description": "Minimum sqrt-Lorentzian fit R² for a result to be accepted. A rejected result keeps the input control_frequency and the seed amplitude.",
             "unit": "",
             "value": 0.5,
             "value_type": "float"
+          },
+          "multiplex_qubits": {
+            "description": "Beta. Measure the qubits of one MUX together, a readout-band pair at a time (diagonal MUX slots first), through a temporary QDash-side shim. Steps then run this call as one batch per MUX; drive-power retries rerun only the qubits not yet accepted. Pairs whose drive sweeps share a control port are measured one qubit at a time. False measures one qubit at a time.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
           },
           "retry_power_offsets_db": {
             "description": "Drive-power offsets in dB above coarse_control_amplitude, tried in order only while no fit passes the acceptance gate. Amplitudes are capped at 1.0 a.u. and repeated amplitudes are skipped. Empty measures once.",
@@ -6334,9 +6370,9 @@
       },
       {
         "class_name": "CheckQubitSpectroscopy",
-        "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures.",
+        "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
-          "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures.",
+          "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored."
           ],
@@ -6384,6 +6420,12 @@
           "coarse_control_amplitude"
         ],
         "run_parameters": {
+          "allow_adjacent_multiplex": {
+            "description": "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer measurements.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
+          },
           "frequency_range": {
             "description": "Frequency range as [start, stop, step] in GHz. Leave blank to use the connected control box's qubex default: low band [3.0, 5.75, 0.005], high band [6.5, 9.75, 0.005].",
             "unit": "GHz",
@@ -6395,6 +6437,18 @@
             "unit": "ns",
             "value": 1024.0,
             "value_type": "float"
+          },
+          "max_readout_span_ghz": {
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "unit": "GHz",
+            "value": 0.375,
+            "value_type": "float"
+          },
+          "multiplex_qubits": {
+            "description": "Beta. Measure the qubits of one MUX together, a readout-band pair at a time (diagonal MUX slots first), through a temporary QDash-side shim. Steps then run this call as one batch per MUX. Pairs whose drive sweeps share a control port are measured one qubit at a time. False measures one qubit at a time.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
           },
           "power_range": {
             "description": "Power range as [start, stop, step] in dB. The QDash default is [-60, 0, 5] dB. The stop value is exclusive.",
