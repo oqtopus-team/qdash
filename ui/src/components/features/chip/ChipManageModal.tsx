@@ -1,6 +1,9 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
 import { AlertTriangle, Save, Trash2, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,12 +20,44 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";
+import {
+  UpdateChipRequestActivityStatus,
+  type ChipResponse,
+  type UpdateChipRequest,
+} from "@/schemas";
 
 interface ChipManageModalProps {
   chipId: string;
   onClose: () => void;
   /** Called after a successful delete — caller should clear the selected chip. */
   onDeleted?: () => void;
+}
+
+/** Maximum note length accepted by `UpdateChipRequest`. */
+const NOTE_MAX_LENGTH = 5000;
+
+/** Zod schema for the chip settings form; output matches `UpdateChipRequest`. */
+const chipSettingsSchema = z.object({
+  topologyId: z
+    .string()
+    .trim()
+    .transform((value) => (value === "" ? null : value)),
+  activityStatus: z.enum(UpdateChipRequestActivityStatus, {
+    error: "Select an activity status",
+  }),
+  note: z.string().max(NOTE_MAX_LENGTH, `Note must be ${NOTE_MAX_LENGTH} characters or fewer`),
+});
+
+type ChipSettingsFormInput = z.input<typeof chipSettingsSchema>;
+type ChipSettingsFormData = z.output<typeof chipSettingsSchema>;
+
+/** Builds the settings form values from the stored chip. */
+function toFormValues(chip: ChipResponse | undefined): ChipSettingsFormInput {
+  return {
+    topologyId: chip?.topology_id ?? "",
+    activityStatus: chip?.activity_status ?? "active",
+    note: chip?.note?.content ?? "",
+  };
 }
 
 export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalProps) {
@@ -35,20 +70,29 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
   const chip = chipData?.data;
   const impact = impactData?.data;
 
-  const [topologyId, setTopologyId] = useState("");
-  const [activityStatus, setActivityStatus] = useState<"active" | "inactive">("active");
-  const [note, setNote] = useState("");
+  const [serverError, setServerError] = useState<string | null>(null);
   const [forceDelete, setForceDelete] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const isPending = updateChip.isPending || deleteChip.isPending;
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ChipSettingsFormInput, unknown, ChipSettingsFormData>({
+    resolver: zodResolver(chipSettingsSchema),
+    defaultValues: toFormValues(chip),
+  });
+  const isSaving = isSubmitting || updateChip.isPending;
+  const isPending = isSaving || deleteChip.isPending;
 
   useEffect(() => {
     if (chip) {
-      setTopologyId(chip.topology_id ?? "");
-      setActivityStatus(chip.activity_status ?? "active");
-      setNote(chip.note?.content ?? "");
+      reset(toFormValues(chip));
+      // A save failure belongs to the values it was submitted with, not to the reloaded chip.
+      setServerError(null);
     }
-  }, [chip]);
+  }, [chip, reset]);
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: getListChipsQueryKey() });
@@ -58,15 +102,20 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
     });
   };
 
-  const handleSave = async () => {
-    await updateChip.mutateAsync({
-      chipId,
-      data: {
-        topology_id: topologyId || null,
-        activity_status: activityStatus,
-        note,
-      },
-    });
+  /** Saves the validated settings and surfaces an API failure as a server error. */
+  const handleSave = async (data: ChipSettingsFormData) => {
+    setServerError(null);
+    const body: UpdateChipRequest = {
+      topology_id: data.topologyId,
+      activity_status: data.activityStatus,
+      note: data.note,
+    };
+    try {
+      await updateChip.mutateAsync({ chipId, data: body });
+    } catch (err) {
+      setServerError(getApiErrorMessage(err, "Failed to update chip."));
+      return;
+    }
     invalidate();
   };
 
@@ -137,41 +186,60 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
             </div>
 
             {/* Edit form */}
-            <div className="space-y-3">
-              <Field label="Topology ID">
+            <form className="space-y-3" onSubmit={handleSubmit(handleSave)} noValidate>
+              <Field label="Topology ID" htmlFor="chip-manage-topology-id">
                 <input
-                  className="input input-sm input-bordered w-full"
-                  value={topologyId}
-                  onChange={(e) => setTopologyId(e.target.value)}
+                  id="chip-manage-topology-id"
+                  className={`input input-sm input-bordered w-full ${errors.topologyId ? "input-error" : ""}`}
                   placeholder={`square-lattice-mux-${chip.size}`}
+                  aria-invalid={Boolean(errors.topologyId)}
+                  aria-describedby={describedBy("chip-manage-topology-id", errors.topologyId)}
+                  {...register("topologyId")}
                 />
-                <p className="text-xs text-base-content/50 mt-1">
+                <FieldError
+                  id="chip-manage-topology-id-error"
+                  message={errors.topologyId?.message}
+                />
+                <p id="chip-manage-topology-id-hint" className="text-xs text-base-content/50 mt-1">
                   Topology template applied to qubit/coupling layout.
                 </p>
               </Field>
-              <Field label="Activity status">
+              <Field label="Activity status" htmlFor="chip-manage-activity-status">
                 <select
-                  className="select select-sm select-bordered w-full"
-                  value={activityStatus}
-                  onChange={(e) =>
-                    setActivityStatus(e.target.value === "inactive" ? "inactive" : "active")
-                  }
+                  id="chip-manage-activity-status"
+                  className={`select select-sm select-bordered w-full ${errors.activityStatus ? "select-error" : ""}`}
+                  aria-invalid={Boolean(errors.activityStatus)}
+                  aria-describedby={describedBy(
+                    "chip-manage-activity-status",
+                    errors.activityStatus,
+                  )}
+                  {...register("activityStatus")}
                 >
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </select>
-                <p className="text-xs text-base-content/50 mt-1">
+                <FieldError
+                  id="chip-manage-activity-status-error"
+                  message={errors.activityStatus?.message}
+                />
+                <p
+                  id="chip-manage-activity-status-hint"
+                  className="text-xs text-base-content/50 mt-1"
+                >
                   Inactive chips remain available but are de-emphasized in chip selection.
                 </p>
               </Field>
-              <Field label="Note">
+              <Field label="Note" htmlFor="chip-manage-note">
                 <textarea
-                  className="textarea textarea-bordered w-full text-sm"
+                  id="chip-manage-note"
+                  className={`textarea textarea-bordered w-full text-sm ${errors.note ? "textarea-error" : ""}`}
                   rows={3}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
                   placeholder="Serial number, fabrication batch, design doc link…"
+                  aria-invalid={Boolean(errors.note)}
+                  aria-describedby={errors.note ? "chip-manage-note-error" : undefined}
+                  {...register("note")}
                 />
+                <FieldError id="chip-manage-note-error" message={errors.note?.message} />
                 {chip.note?.updated_by && (
                   <p className="text-xs text-base-content/50 mt-1">
                     Last edited by {chip.note.updated_by}
@@ -184,18 +252,18 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
                   </p>
                 )}
               </Field>
+              {serverError && (
+                <div className="alert alert-error py-2" role="alert">
+                  <span className="text-sm">{serverError}</span>
+                </div>
+              )}
               <div className="flex justify-end">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={handleSave}
-                  disabled={updateChip.isPending}
-                >
+                <button type="submit" className="btn btn-sm btn-primary" disabled={isPending}>
                   <Save data-icon="inline-start" />
-                  {updateChip.isPending ? "Saving…" : "Save changes"}
+                  {isSaving ? "Saving…" : "Save changes"}
                 </button>
               </div>
-            </div>
+            </form>
 
             {/* Danger zone */}
             <div className="rounded-lg border border-error/40 bg-error/5 p-3 space-y-3">
@@ -289,11 +357,35 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/** Joins a field's hint ID with its error ID when the field has an error. */
+function describedBy(fieldId: string, error: unknown): string {
+  return error ? `${fieldId}-hint ${fieldId}-error` : `${fieldId}-hint`;
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
   return (
     <div>
-      <label className="block text-xs text-base-content/60 mb-1">{label}</label>
+      <label className="block text-xs text-base-content/60 mb-1" htmlFor={htmlFor}>
+        {label}
+      </label>
       {children}
     </div>
+  );
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} className="mt-1 text-xs text-error">
+      {message}
+    </p>
   );
 }
