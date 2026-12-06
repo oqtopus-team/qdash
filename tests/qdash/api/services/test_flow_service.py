@@ -3,7 +3,7 @@
 import asyncio
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -15,23 +15,23 @@ from typing_extensions import override
 
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
-from qdash.api.services.flow_service import service as flow_service_module
-from qdash.api.services.flow_service.deployment_client import DeploymentRegistrationError
-from qdash.api.services.flow_service.execution import DispatchResult, FlowDispatchError
-from qdash.api.services.flow_service.prefect_gateway import (
+from qdash.api.services.flow import library as flow_library_module
+from qdash.api.services.flow.deployment_client import DeploymentRegistrationError
+from qdash.api.services.flow.execution import DispatchResult, FlowDispatchError
+from qdash.api.services.flow.prefect_gateway import (
     SystemDeployment,
     SystemDeploymentUnavailable,
 )
-from qdash.api.services.flow_service.service import FlowService
-from qdash.api.services.flow_service.source_store import FlowSourceStore
+from qdash.api.services.flow.service import FlowService
+from qdash.api.services.flow.source_store import FlowSourceStore
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
-    from qdash.api.services.flow_service.execution import ExecutionCoordinator
+    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.repository import MongoFlowRepository
 
 FLOW_CODE = "from prefect import flow\n\n\n@flow\ndef my_flow():\n    pass\n"
-TIMESTAMP = datetime(2024, 1, 1, tzinfo=timezone.utc)
+TIMESTAMP = datetime(2024, 1, 1, tzinfo=UTC)
 
 
 class _FakeFlowRepository:
@@ -230,7 +230,7 @@ async def test_save_flow_writes_the_source_and_registers_the_deployment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Saving writes the file, registers the deployment and records metadata."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
@@ -262,7 +262,7 @@ async def test_save_flow_keeps_the_stored_folder_when_the_request_omits_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An omitted folder leaves the existing folder and replaces the deployment."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     repo = _FakeFlowRepository(flow=_make_flow(file_path, folder="daily"))
     service = _service(tmp_path, repo=repo)
@@ -285,7 +285,7 @@ async def test_save_flow_removes_the_file_when_registration_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed registration does not leave the new source behind."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     service = _service(
         tmp_path,
         deployment=_StubDeploymentClient(
@@ -311,7 +311,7 @@ async def test_save_flow_removes_the_file_when_metadata_cannot_be_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed metadata write does not leave the new source behind."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     repo.create_failure = RuntimeError("mongo is down")
     service = _service(tmp_path, repo=repo)
@@ -348,8 +348,7 @@ async def test_save_flow_rejects_an_invalid_name_before_touching_storage(
     assert not (tmp_path / "user_flows" / "project-1").exists()
 
 
-@pytest.mark.asyncio
-async def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
+def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
     """Reading a flow returns its metadata and code."""
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
@@ -359,59 +358,54 @@ async def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
         repo=_FakeFlowRepository(flow=_make_flow(file_path, description="daily run")),
     )
 
-    response = await service.get_flow("my_flow", "operator", "project-1")
+    response = service.get_flow("my_flow", "operator", "project-1")
 
     assert response.code == FLOW_CODE
     assert response.description == "daily run"
     assert response.file_path == str(file_path)
 
 
-@pytest.mark.asyncio
-async def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """A flow without metadata is reported as not found."""
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path).get_flow("missing", "operator", "project-1")
+        _service(tmp_path).get_flow("missing", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
+def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
     """Metadata whose file disappeared is reported as not found."""
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(file_path)))
 
     with pytest.raises(HTTPException) as exc_info:
-        await service.get_flow("my_flow", "operator", "project-1")
+        service.get_flow("my_flow", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
     assert "Flow file not found" in str(exc_info.value.detail)
 
 
-@pytest.mark.asyncio
-async def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
+def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
     """Moving a flow rewrites its folder and nothing else."""
     repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
     service = _service(tmp_path, repo=repo)
 
-    response = await service.move_flow("my_flow", "project-1", "/daily/t1/")
+    response = service.move_flow("my_flow", "project-1", "/daily/t1/")
 
     assert repo.updated == [{"flow": repo.flow, "folder": "daily/t1"}]
     assert response.folder == "daily/t1"
     assert response.message == "Flow 'my_flow' moved to 'daily/t1'"
 
 
-@pytest.mark.asyncio
-async def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Moving a flow that does not exist is reported as not found."""
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path).move_flow("missing", "project-1", "daily")
+        _service(tmp_path).move_flow("missing", "project-1", "daily")
 
     assert exc_info.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> None:
+def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> None:
     """A summary flags flows whose source is gone."""
     present = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     present.parent.mkdir(parents=True)
@@ -423,19 +417,18 @@ async def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> No
     ]
     service = _service(tmp_path, repo=repo)
 
-    response = await service.list_flows("operator", "project-1")
+    response = service.list_flows("operator", "project-1")
 
     assert [summary.file_exists for summary in response.flows] == [True, False]
 
 
-@pytest.mark.asyncio
-async def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
+def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
     """A failing flow list is reported as a server error."""
     repo = _FakeFlowRepository()
     repo.list_failure = RuntimeError("mongo is down")
 
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path, repo=repo).list_flows("operator", "project-1")
+        _service(tmp_path, repo=repo).list_flows("operator", "project-1")
 
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Failed to list flows: mongo is down"
@@ -985,20 +978,19 @@ def test_check_execution_availability_asks_for_a_chip_when_none_resolves(
     assert coordinator.availability_calls == []
 
 
-@pytest.mark.asyncio
-async def test_template_accessors_delegate_to_the_catalog() -> None:
+def test_template_accessors_delegate_to_the_catalog() -> None:
     """Templates and helper files are served from the shipped workflow tree."""
     service = FlowService(
         flow_repository=cast("MongoFlowRepository", _FakeFlowRepository()),
     )
 
-    templates = await service.list_templates()
-    helpers = await service.list_helper_files()
+    templates = service.list_templates()
+    helpers = service.list_helper_files()
 
     assert any(template.id == "full_calibration" for template in templates)
     assert "__init__.py" in helpers
-    assert await service.get_helper_file("__init__.py") is not None
-    assert (await service.get_template("full_calibration")).code
+    assert service.get_helper_file("__init__.py") is not None
+    assert service.get_template("full_calibration").code
 
 
 @pytest.mark.asyncio
@@ -1007,7 +999,7 @@ async def test_save_flow_restores_old_source_when_update_metadata_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """On update, a failed metadata write restores the previous source."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1035,7 +1027,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """On update, a failed registration restores the previous source."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1091,7 +1083,7 @@ async def test_create_only_save_creates_a_new_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A create-only save of a free name stores and registers the flow."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     service = _service(tmp_path, repo=repo)
 
@@ -1113,7 +1105,7 @@ async def test_create_only_save_rejects_an_existing_flow_without_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A create-only save of a taken name returns 409 and leaves the flow as it was."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1144,7 +1136,7 @@ async def test_create_only_save_never_replaces_a_source_without_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A flow file left without metadata still blocks a create-only save of its name."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text("# someone else's work\n", encoding="utf-8")
@@ -1171,7 +1163,7 @@ async def test_create_only_save_reports_a_concurrent_metadata_insert_as_conflict
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A unique-index violation on insert is a 409 and removes the file this save wrote."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     repo.create_failure = DuplicateKeyError("E11000 duplicate key")
     service = _service(tmp_path, repo=repo)
@@ -1193,7 +1185,7 @@ async def test_concurrent_create_only_saves_create_the_flow_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Of two concurrent create-only saves of one name, one wins and the other gets 409."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _StatefulFlowRepository()
     deployment = _SlowDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
@@ -1231,12 +1223,13 @@ async def test_create_only_save_waits_for_a_save_in_another_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A save holding the lock in another process finishes first; the create-only save then 409s."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     project_dir = tmp_path / "user_flows" / "project-1"
     project_dir.mkdir(parents=True)
     file_path = project_dir / "my_flow.py"
     ready = tmp_path / "ready"
-    holder = subprocess.Popen(  # noqa: S603
+    # Popen only spawns; the test needs a real second process holding the lock.
+    holder = subprocess.Popen(  # noqa: S603, ASYNC220
         [
             sys.executable,
             "-c",
@@ -1284,7 +1277,7 @@ async def test_save_without_create_only_still_overwrites_an_existing_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The default save keeps its overwrite behavior for the flow editor."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1353,16 +1346,15 @@ def _pair_service(tmp_path: Path, coordinator: _StubCoordinator, **flow: Any) ->
     )
 
 
-@pytest.mark.asyncio
-async def test_get_flow_offers_pairs_only_for_automatic_coupling_flows(tmp_path: Path) -> None:
+def test_get_flow_offers_pairs_only_for_automatic_coupling_flows(tmp_path: Path) -> None:
     coordinator = _StubCoordinator()
-    response = await _pair_service(tmp_path, coordinator).get_flow("my_flow", "op", "project-1")
+    response = _pair_service(tmp_path, coordinator).get_flow("my_flow", "op", "project-1")
     assert response.target_modes == ["coupling_pairs"]
     assert response.target_defaults is None
 
     (tmp_path / "my_flow.py").write_text(FLOW_CODE)
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(tmp_path / "my_flow.py")))
-    assert (await service.get_flow("my_flow", "op", "project-1")).target_modes == [
+    assert service.get_flow("my_flow", "op", "project-1").target_modes == [
         "mux_ids",
         "qids",
     ]

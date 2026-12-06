@@ -34,8 +34,8 @@ from qdash.api.schemas.flow import (
 from qdash.api.schemas.source_format import FormatSourceRequest, FormatSourceResponse
 from qdash.api.services.calibration_run_launch import launch_run
 from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.flow_schedule_service import FlowScheduleService
-from qdash.api.services.flow_service import FlowService
 from qdash.api.services.source_format_service import format_source
 from qdash.datamodel.run import RunKind
 
@@ -48,7 +48,6 @@ logger = getLogger("uvicorn.app")
 
 @router.post(
     "/flows",
-    response_model=SaveFlowResponse,
     summary="Save a flow",
     operation_id="saveFlow",
     responses={
@@ -78,7 +77,6 @@ async def save_flow(
 
 @router.post(
     "/flows/format",
-    response_model=FormatSourceResponse,
     summary="Format flow source without saving it",
     operation_id="formatFlowSource",
     responses={
@@ -100,16 +98,15 @@ def format_flow_source(
 
 @router.get(
     "/flows",
-    response_model=ListFlowsResponse,
     summary="List all flows",
     operation_id="listFlows",
 )
-async def list_flows(
+def list_flows(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     service: Annotated[FlowService, Depends(get_flow_service)],
 ) -> ListFlowsResponse:
     """List all Flows for the current project."""
-    return await service.list_flows(ctx.user.username, ctx.project_id)
+    return service.list_flows(ctx.user.username, ctx.project_id)
 
 
 # Flow Templates Endpoints (static paths - before /flow/{name})
@@ -117,11 +114,10 @@ async def list_flows(
 
 @router.get(
     "/flows/templates",
-    response_model=list[FlowTemplate],
     summary="List all flow templates",
     operation_id="listFlowTemplates",
 )
-async def list_flow_templates(
+def list_flow_templates(
     service: Annotated[FlowService, Depends(get_flow_service)],
     backend: Annotated[
         str | None,
@@ -129,21 +125,20 @@ async def list_flow_templates(
     ] = None,
 ) -> list[FlowTemplate]:
     """List the flow templates, optionally filtered to one backend."""
-    return await service.list_templates(backend)
+    return service.list_templates(backend)
 
 
 @router.get(
     "/flows/templates/{template_id}",
-    response_model=FlowTemplateWithCode,
     summary="Get a flow template",
     operation_id="getFlowTemplate",
 )
-async def get_flow_template(
+def get_flow_template(
     template_id: str,
     service: Annotated[FlowService, Depends(get_flow_service)],
 ) -> FlowTemplateWithCode:
     """Get flow template details including code content."""
-    return await service.get_template(template_id)
+    return service.get_template(template_id)
 
 
 # Flow Helper Files Endpoints (static paths - before /flow/{name})
@@ -151,29 +146,27 @@ async def get_flow_template(
 
 @router.get(
     "/flows/helpers",
-    response_model=list[str],
     summary="List flow helper files",
     operation_id="listFlowHelperFiles",
 )
-async def list_flow_helper_files(
+def list_flow_helper_files(
     service: Annotated[FlowService, Depends(get_flow_service)],
 ) -> list[str]:
     """List all Python files in the qdash.workflow.service module."""
-    return await service.list_helper_files()
+    return service.list_helper_files()
 
 
 @router.get(
     "/flows/helpers/{filename}",
-    response_model=str,
     summary="Get flow helper file content",
     operation_id="getFlowHelperFile",
 )
-async def get_flow_helper_file(
+def get_flow_helper_file(
     filename: str,
     service: Annotated[FlowService, Depends(get_flow_service)],
 ) -> str:
     """Get the content of a flow helper file."""
-    return await service.get_helper_file(filename)
+    return service.get_helper_file(filename)
 
 
 # Flow Schedules Endpoints (static paths - before /flow/{name})
@@ -181,7 +174,6 @@ async def get_flow_helper_file(
 
 @router.get(
     "/flows/schedules",
-    response_model=ListFlowSchedulesResponse,
     summary="List all flow schedules for current project",
     operation_id="listAllFlowSchedules",
 )
@@ -199,7 +191,6 @@ async def list_all_flow_schedules(
 
 @router.delete(
     "/flows/schedules/{schedule_id}",
-    response_model=DeleteScheduleResponse,
     summary="Delete a flow schedule",
     operation_id="deleteFlowSchedule",
 )
@@ -214,7 +205,6 @@ async def delete_flow_schedule(
 
 @router.patch(
     "/flows/schedules/{schedule_id}",
-    response_model=UpdateScheduleResponse,
     summary="Update a flow schedule",
     operation_id="updateFlowSchedule",
 )
@@ -235,7 +225,6 @@ async def update_flow_schedule(
 
 @router.get(
     "/flows/{name}",
-    response_model=GetFlowResponse,
     summary="Get flow details",
     operation_id="getFlow",
     responses={
@@ -243,18 +232,17 @@ async def update_flow_schedule(
         500: {"model": OperationErrorDetail, "description": "The flow file could not be read"},
     },
 )
-async def get_flow(
+def get_flow(
     name: str,
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     service: Annotated[FlowService, Depends(get_flow_service)],
 ) -> GetFlowResponse:
     """Get Flow details including code content."""
-    return await service.get_flow(name, ctx.user.username, ctx.project_id)
+    return service.get_flow(name, ctx.user.username, ctx.project_id)
 
 
 @router.get(
     "/flows/{name}/execution-plan",
-    response_model=FlowExecutionPlanResponse,
     summary="Preview a flow's execution plan",
     operation_id="getFlowExecutionPlan",
     responses={
@@ -263,7 +251,7 @@ async def get_flow(
         500: {"model": OperationErrorDetail, "description": "The flow file could not be read"},
     },
 )
-async def get_flow_execution_plan(
+def get_flow_execution_plan(
     name: str,
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     service: Annotated[FlowService, Depends(get_flow_service)],
@@ -277,15 +265,21 @@ async def get_flow_execution_plan(
     the chip's wiring and directed couplings with the checks the worker repeats
     before any target measures. Automatic groups are described, not computed.
     """
-    return await service.get_execution_plan(name, ctx.user.username, ctx.project_id, chip_id)
+    return service.get_execution_plan(name, ctx.user.username, ctx.project_id, chip_id)
 
 
 @router.post(
     "/flows/{name}/execute",
-    response_model=ExecuteFlowResponse,
     summary="Execute a flow",
     operation_id="executeFlow",
     responses={
+        400: {
+            "model": Detail,
+            "description": (
+                "The run cannot be recorded as requested, or its triage cannot run "
+                "(the Agent is disabled or the run names no chip)"
+            ),
+        },
         500: {
             "model": OperationErrorDetail,
             "description": "The flow file could not be read or the run could not be started",
@@ -305,7 +299,8 @@ async def execute_flow(
     (refused before launch if that session cannot take it); otherwise an automatic session
     created for it. Every step execution of the run
     carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-    return the recorded run instead of starting another.
+    return the recorded run instead of starting another. ``triage`` opts the run into a
+    post-run Agent triage of its failed and borderline tasks.
     """
     prepared = service.prepare_flow_run(name, request, ctx.user.username, ctx.project_id)
     return await launch_run(
@@ -327,6 +322,7 @@ async def execute_flow(
         },
         calibration_session_id=request.calibration_session_id,
         idempotency_key=request.idempotency_key,
+        triage=request.triage,
         validate=lambda: prepared,
         dispatch=service.dispatch_flow_run,
         # A saved flow claims the whole chip; refuse it before anything is recorded.
@@ -341,18 +337,17 @@ async def execute_flow(
 
 @router.patch(
     "/flows/{name}/folder",
-    response_model=MoveFlowResponse,
     summary="Move a flow to another folder",
     operation_id="moveFlow",
 )
-async def move_flow(
+def move_flow(
     name: str,
     request: MoveFlowRequest,
     ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
     service: Annotated[FlowService, Depends(get_flow_service)],
 ) -> MoveFlowResponse:
     """Change the folder a Flow is filed under; its code and deployment are untouched."""
-    return await service.move_flow(name, ctx.project_id, request.folder)
+    return service.move_flow(name, ctx.project_id, request.folder)
 
 
 @router.delete(
@@ -378,7 +373,6 @@ async def delete_flow(
 
 @router.post(
     "/flows/{name}/schedule",
-    response_model=ScheduleFlowResponse,
     summary="Schedule a flow execution (cron or one-time)",
     operation_id="scheduleFlow",
 )
@@ -394,7 +388,6 @@ async def schedule_flow(
 
 @router.get(
     "/flows/{name}/schedules",
-    response_model=ListFlowSchedulesResponse,
     summary="List schedules for a specific flow",
     operation_id="listFlowSchedules",
 )

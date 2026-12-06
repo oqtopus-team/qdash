@@ -20,6 +20,7 @@ import { useGetQubitTaskHistory } from "@/client/task-result/task-result";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { ReanalysisPanel } from "@/components/features/qubit/ReanalysisPanel";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 const REANALYZABLE_TASKS = new Set(["CheckResonatorSpectroscopy", "CheckQubitSpectroscopy"]);
@@ -303,6 +304,7 @@ export function TaskHistoryViewer({
                               ? formatDateTime(task.start_at, "MM/dd HH:mm")
                               : "No start time"}
                           </span>
+                          <TaskWarningsBadge warnings={task.warnings} />
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs opacity-70">
                           <span className="font-mono">{task.taskId.slice(-8)}</span>
@@ -437,6 +439,7 @@ export function TaskHistoryViewer({
                     </div>
                   </div>
 
+                  <TaskWarningsPanel warnings={selectedTask.warnings} />
                   <TaskMessagePanel status={selectedTask.status} message={selectedTask.message} />
                 </div>
 

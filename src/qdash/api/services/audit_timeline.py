@@ -29,12 +29,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentModelIdentity
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -236,25 +236,26 @@ def encode_cursor(position: CursorPosition) -> str:
 
 def decode_cursor(cursor: str) -> CursorPosition:
     """The position a cursor names; 400 for anything that is not a v2 cursor."""
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Invalid audit cursor; read the audit again from the first page",
+    )
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
         prefix, project_id, scope_id, snapshot_id, offset = json.loads(
             base64.urlsafe_b64decode(padded.encode())
         )
-        if (
-            prefix != CURSOR_PREFIX
-            or not all(isinstance(item, str) for item in (project_id, scope_id, snapshot_id))
-            or not isinstance(offset, int)
-            or isinstance(offset, bool)
-            or offset < 1
-        ):
-            raise ValueError("unknown cursor")
-        return CursorPosition(project_id, scope_id, snapshot_id, offset)
     except (ValueError, TypeError, binascii.Error, json.JSONDecodeError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid audit cursor; read the audit again from the first page",
-        ) from exc
+        raise invalid from exc
+    if (
+        prefix != CURSOR_PREFIX
+        or not all(isinstance(item, str) for item in (project_id, scope_id, snapshot_id))
+        or not isinstance(offset, int)
+        or isinstance(offset, bool)
+        or offset < 1
+    ):
+        raise invalid
+    return CursorPosition(project_id, scope_id, snapshot_id, offset)
 
 
 @dataclass(frozen=True)
@@ -355,7 +356,7 @@ D = TypeVar("D", bound=_HashedDecision)
 class DecisionLedger(Generic[D]):
     """Append-only decisions of one scope, with a quota and idempotent recording.
 
-    ``document`` is the Bunnet document class; its collection has unique indexes on (scope,
+    ``document`` is the ODM document class; its collection has unique indexes on (scope,
     idempotency key) and (scope, quota slot), so the quota check and the record are one insert.
     """
 

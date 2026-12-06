@@ -17,7 +17,7 @@ import {
 import { isExecutionCancellable } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
-import { formatDateTime as formatDateTimeUtil } from "@/lib/utils/datetime";
+import { formatDateTime as formatDateTimeUtil, normalizeUtcInput } from "@/lib/utils/datetime";
 
 import { ExecutionAgentSessionNotice } from "./ExecutionAgentSessionNotice";
 import { ExecutionBreadcrumbs } from "./ExecutionAreaNav";
@@ -26,11 +26,13 @@ import { ExecutionDAG } from "./ExecutionDAG";
 import { ExecutionParameterChanges } from "./ExecutionParameterChanges";
 import { ExecutionRunSummary } from "./ExecutionRunSummary";
 import { TransformStepOutcome } from "./TransformStepOutcome";
+import { useLiveElapsedTime } from "./useLiveElapsedTime";
 
 import type { ExecutionResponseDetail } from "@/schemas";
 
 import { useGetExecution, useCancelExecution } from "@/client/execution/execution";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { CancelExecutionModal } from "@/components/features/execution/CancelExecutionModal";
 import { ExecutionTopologyView } from "@/components/features/execution/ExecutionTopologyView";
 import {
@@ -62,6 +64,30 @@ interface ExecutionDetailClientProps {
   executionId: string;
 }
 
+function formatDetailedDuration(diffMs: number): string {
+  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
+
+  const parts = [];
+  if (days > 0) parts.push(`${days} days`);
+  if (hours > 0) parts.push(`${hours} hours`);
+  if (minutes > 0) parts.push(`${minutes} minutes`);
+  if (seconds > 0) parts.push(`${seconds} seconds`);
+
+  return parts.length > 0 ? parts.join(", ") : "0 seconds";
+}
+
+function calculateDetailedDuration(
+  start: string | null | undefined,
+  end: string | null | undefined,
+): string {
+  if (!start || !end) return "-";
+  const diffMs = Date.parse(normalizeUtcInput(end)) - Date.parse(normalizeUtcInput(start));
+  return Number.isFinite(diffMs) ? formatDetailedDuration(diffMs) : "-";
+}
+
 export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailClientProps) {
   const [topologyMode, setTopologyMode] = useState<TopologyMode>("1q");
   const [filterTaskName, setFilterTaskName] = useState<string>("");
@@ -69,29 +95,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   // Folded by default; the comparison is fetched only once the user opens it.
   const [parameterChangesOpen, setParameterChangesOpen] = useState(false);
   const { isFullscreen, toggleFullscreen } = useFullscreenPanel();
-
-  const calculateDetailedDuration = (
-    start: string | null | undefined,
-    end: string | null | undefined,
-  ) => {
-    if (!start || !end) return "-";
-    const startDate = new Date(start);
-    const endDate = new Date(end);
-    const diff = endDate.getTime() - startDate.getTime();
-
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-    const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-    const parts = [];
-    if (days > 0) parts.push(`${days} days`);
-    if (hours > 0) parts.push(`${hours} hours`);
-    if (minutes > 0) parts.push(`${minutes} minutes`);
-    if (seconds > 0) parts.push(`${seconds} seconds`);
-
-    return parts.join(", ");
-  };
 
   // The project the execution was read from; links to its calibration session stay in it.
   const { projectId } = useProject();
@@ -120,6 +123,12 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
         flow_name?: string;
       })
     | undefined;
+
+  const liveDuration = useLiveElapsedTime({
+    status: execution?.status,
+    startAt: execution?.start_at,
+    elapsedTime: execution?.elapsed_time,
+  });
 
   const flowRunId = execution?.note?.flow_run_id as string | undefined;
 
@@ -212,6 +221,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           figure_path: task.figure_path || undefined,
           input_parameters: task.input_parameters || undefined,
           output_parameters: task.output_parameters || undefined,
+          warnings: task.warnings,
         };
       });
   }, [execution?.task]);
@@ -267,6 +277,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           >
             <h1 className="text-xl font-medium break-all">{execution.name}</h1>
             <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+              <CopyLinkButton />
               {isCancellable && (
                 <button
                   onClick={() => setShowCancelConfirm(true)}
@@ -296,11 +307,13 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
                 <div className="flex items-center text-base-content/70" tabIndex={0}>
                   <Clock className="mr-2 text-info/70 flex-shrink-0" size={14} />
                   <span className="font-medium mr-1">Duration:</span>
-                  <span>{execution.elapsed_time}</span>
+                  <span className="tabular-nums">{liveDuration.display ?? "-"}</span>
                 </div>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {calculateDetailedDuration(execution.start_at, execution.end_at)}
+                {liveDuration.elapsedMs !== null && !execution.end_at
+                  ? formatDetailedDuration(liveDuration.elapsedMs)
+                  : calculateDetailedDuration(execution.start_at, execution.end_at)}
               </TooltipContent>
             </Tooltip>
             <div className="flex items-center text-base-content/70 min-w-0">
@@ -333,7 +346,12 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             projectId={projectId}
             sessionReturn={sessionReturn}
           />
-          <ExecutionRunSummary status={execution.status} tasks={execution.task ?? []} />
+          <ExecutionRunSummary
+            status={execution.status}
+            tasks={execution.task ?? []}
+            startAt={execution.start_at}
+            elapsedTime={execution.elapsed_time}
+          />
           {execution.status === "failed" && (
             <TaskMessagePanel
               status="failed"

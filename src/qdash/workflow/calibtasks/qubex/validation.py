@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 if TYPE_CHECKING:
     from qubex import Experiment
 
@@ -43,6 +45,9 @@ def finite_value_error(
 ) -> str | None:
     if value is None:
         return f"{name} is missing"
+    # bool is an int subclass, so float(True) would otherwise pass as 1.0.
+    if isinstance(value, (bool, np.bool_)):
+        return f"{name} is not numeric: {value}"
     try:
         numeric_value = float(value)
     except (TypeError, ValueError):

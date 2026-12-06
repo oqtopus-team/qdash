@@ -20,6 +20,7 @@ import { TaskResultMemo } from "@/components/features/metrics/TaskResultMemo";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import type { InvestigationTarget, TaskChatContext } from "@/types/agentChat";
 import { firstPublishedParameter, inExecution } from "@/lib/provenanceTarget";
@@ -174,9 +175,12 @@ export function ExecutionTaskDetailModal({
                       <div className="text-xs opacity-70 mt-1">
                         {task.start_at ? formatDateTimeCompact(String(task.start_at)) : ""}
                       </div>
-                      <span className={`badge badge-xs mt-1 ${statusBadgeClass(task.status)}`}>
-                        {task.status}
-                      </span>
+                      <div className="mt-1 flex items-center gap-1">
+                        <span className={`badge badge-xs ${statusBadgeClass(task.status)}`}>
+                          {task.status}
+                        </span>
+                        <TaskWarningsBadge warnings={task.warnings} />
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-xs opacity-60">#{idx + 1}</span>
@@ -300,6 +304,8 @@ export function ExecutionTaskDetailModal({
           </div>
         </div>
       )}
+
+      <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
 
       {investigation && (
         <TaskMessagePanel

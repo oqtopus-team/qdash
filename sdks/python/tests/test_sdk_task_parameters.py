@@ -301,7 +301,8 @@ def test_snapshots_are_independent_of_the_response_and_each_other() -> None:
     assert first.definition.run_parameters == definition.run_parameters
     assert first.definition.run_parameters is not None
     assert first.definition.run_parameters["time_range"]["value"] == [2, 5, 51]
-    assert first.definition is not first.definition
+    read_once, read_again = first.definition, first.definition
+    assert read_once is not read_again
 
 
 def loaded(data: dict[str, Any] | None = None) -> TaskParameters:

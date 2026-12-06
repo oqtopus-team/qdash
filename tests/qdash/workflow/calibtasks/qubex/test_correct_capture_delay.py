@@ -1,11 +1,16 @@
+from collections import Counter
 from contextlib import contextmanager
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
 from qdash.workflow.calibtasks.qubex.box_setup.correct_capture_delay import CorrectCaptureDelay
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 SAMPLING_NS = 8.0
 SAMPLES = 192
@@ -48,6 +53,10 @@ class _FakeQuel1:
             experiment_system=SimpleNamespace(get_readout_box_for_qubit=lambda _: box)
         )
         self.readout_duration = DURATION_NS
+        # Extra pulse length for the n-th capture at a delay, mimicking ring-down
+        # that fluctuates between captures at the same setting.
+        self.ringdown_ns: Callable[[float, int], float] = lambda _delay, _n: 0.0
+        self.capture_counts: Counter[float] = Counter()
 
     def get_qubit_label(self, qid: int) -> str:
         return f"Q{qid:02d}"
@@ -84,6 +93,8 @@ class _FakeQuel1:
         assert not plot
         assert self.applied_ns is not None
         self.captured.append(list(targets))
+        readout_duration += self.ringdown_ns(self.applied_ns, self.capture_counts[self.applied_ns])
+        self.capture_counts[self.applied_ns] += 1
         rng = np.random.default_rng(round(self.applied_ns * 10))
         time = np.arange(self.samples) * self.sampling_ns
         start = self.arrival_ns - self.applied_ns
@@ -269,3 +280,121 @@ def test_capture_failure_restores_frequency_and_delay(experiment_class, monkeypa
 
     assert experiment.applied_ns is None
     assert experiment.active_frequencies == {"RQ00": 8.1}
+
+
+# With arrival 1400 ns the sweeps select 9/0 (1152 ns), which is captured by the
+# coarse sweep, the word sweep, the verification, and then the final check (n=3).
+# Every other swept delay is captured once by a sweep, so n >= 1 is a fallback capture.
+PRIMARY_NS = 1152.0
+NEIGHBOR_NS = 1184.0
+LOST_FALL_NS = 400.0
+THIN_MARGIN_NS = 240.0
+
+
+def _margins(edge):
+    return edge.rise_ns - edge.time_start_ns, edge.time_stop_ns - edge.fall_ns
+
+
+def test_final_check_missing_fall_falls_back_to_neighbor_delay():
+    experiment = _FakeQuel1(1400.0)
+    experiment.ringdown_ns = lambda delay, n: (
+        LOST_FALL_NS if delay == PRIMARY_NS and n == 3 else 0.0
+    )
+    backend = _backend(experiment)
+    task = CorrectCaptureDelay()
+
+    run_result = _run(task, backend)
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    raw = run_result.raw_result
+    assert raw.error is None
+    # The neighbor's verification rounds back to 9/0; keep 9/4 instead of bouncing.
+    assert raw.final.final_total_ns == NEIGHBOR_NS
+    assert [edge.waveform.label for edge in raw.verification] == ["9/4"]
+    assert [edge.waveform.label for edge in raw.final_check] == ["9/4"]
+    assert experiment.capture_counts[PRIMARY_NS] == 4
+    assert result.validation_error is None
+    assert result.output_parameters["capture_delay"].value == 9
+    assert result.output_parameters["capture_delay_word"].value == 4
+
+
+def test_final_check_below_margin_switches_to_fallback_with_margin():
+    experiment = _FakeQuel1(1400.0)
+    experiment.ringdown_ns = lambda delay, n: (
+        THIN_MARGIN_NS if delay == PRIMARY_NS and n == 3 else 0.0
+    )
+    task = CorrectCaptureDelay()
+
+    raw = _run(task, _backend(experiment)).raw_result
+
+    assert raw.error is None
+    assert raw.final.final_total_ns == NEIGHBOR_NS
+    pre_margin, post_margin = _margins(raw.final_check[0])
+    assert pre_margin >= 32.0
+    assert post_margin >= 32.0
+
+
+def test_final_check_below_margin_keeps_primary_without_better_fallback():
+    experiment = _FakeQuel1(1400.0)
+
+    def ringdown(delay, n):
+        if delay == PRIMARY_NS:
+            return THIN_MARGIN_NS if n == 3 else 0.0
+        return LOST_FALL_NS if n >= 1 else 0.0
+
+    experiment.ringdown_ns = ringdown
+    backend = _backend(experiment)
+    task = CorrectCaptureDelay()
+
+    run_result = _run(task, backend)
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    raw = run_result.raw_result
+    assert raw.error is None
+    assert raw.final.final_total_ns == PRIMARY_NS
+    assert [edge.waveform.label for edge in raw.final_check] == ["9/0"]
+    _, post_margin = _margins(raw.final_check[0])
+    assert 0.0 < post_margin < 32.0
+    # Each swept delay with both edges is tried once and rejected at verification.
+    candidates = {
+        edge.waveform.total_delay_ns
+        for edge in (*raw.fine, *raw.coarse)
+        if edge.rise_ns is not None and edge.fall_ns is not None and min(_margins(edge)) >= 32.0
+    } - {PRIMARY_NS}
+    assert NEIGHBOR_NS in candidates
+    retried = {delay for delay, count in experiment.capture_counts.items() if count == 2}
+    assert retried - {PRIMARY_NS} == candidates
+    assert result.validation_error is None
+    assert result.output_parameters["capture_delay"].value == 9
+    assert result.output_parameters["capture_delay_word"].value == 0
+
+
+def test_final_check_missing_edges_everywhere_fails_with_diagnostics():
+    experiment = _FakeQuel1(1400.0)
+
+    def ringdown(delay, n):
+        if delay == PRIMARY_NS:
+            return LOST_FALL_NS if n == 3 else 0.0
+        if delay == NEIGHBOR_NS:
+            return LOST_FALL_NS if n == 2 else 0.0
+        return LOST_FALL_NS if n >= 1 else 0.0
+
+    experiment.ringdown_ns = ringdown
+    backend = _backend(experiment)
+    task = CorrectCaptureDelay()
+
+    run_result = _run(task, backend)
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    raw = run_result.raw_result
+    assert raw.error == "final check: pulse edges not captured for Q00"
+    assert experiment.capture_counts[NEIGHBOR_NS] == 3
+    assert raw.final.final_total_ns == PRIMARY_NS
+    assert [edge.waveform.label for edge in raw.verification] == ["9/0"]
+    assert [edge.waveform.label for edge in raw.final_check] == ["9/0"]
+    assert raw.final_check[0].fall_ns is None
+    assert result.output_parameters == {}
+    assert result.validation_error == (
+        "CorrectCaptureDelay MUX0: final check: pulse edges not captured for Q00"
+    )
+    assert len(result.figures) == 3

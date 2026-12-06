@@ -11,6 +11,9 @@ from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
+from ..errors.bad_request_error import BadRequestError
+from ..errors.conflict_error import ConflictError
+from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.agent_decision_assessment import AgentDecisionAssessment
 from ..types.agent_decision_next_action import AgentDecisionNextAction
@@ -24,8 +27,11 @@ from ..types.calibration_session_detail_response import CalibrationSessionDetail
 from ..types.calibration_session_origin import CalibrationSessionOrigin
 from ..types.calibration_session_response import CalibrationSessionResponse
 from ..types.calibration_session_status import CalibrationSessionStatus
+from ..types.detail import Detail
 from ..types.list_calibration_decisions_response import ListCalibrationDecisionsResponse
 from ..types.list_calibration_sessions_response import ListCalibrationSessionsResponse
+from ..types.run_triage_config import RunTriageConfig
+from ..types.run_triage_state import RunTriageState
 from pydantic import ValidationError
 
 # this is used as the default value for optional parameters
@@ -284,6 +290,113 @@ class RawCalibrationSessionClient:
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def triage_calibration_session_run(
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        request: typing.Optional[RunTriageConfig] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[RunTriageState]:
+        """
+        Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+
+        The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+        first, and the Agent chat only for flagged tasks; both run in the background, so the
+        response is the triage as started (``evaluating_gate``). Without a body the triage is
+        ``triage_only``. A run triaged before is triaged again.
+
+        Parameters
+        ----------
+        calibration_session_id : str
+
+        run_id : str
+
+        request : typing.Optional[RunTriageConfig]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[RunTriageState]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"calibration-sessions/{quote_path_param(calibration_session_id)}/runs/{quote_path_param(run_id)}/triage",
+            method="POST",
+            json=convert_and_respect_annotation_metadata(
+                object_=request, annotation=typing.Optional[RunTriageConfig], direction="write"
+            ),
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    RunTriageState,
+                    parse_obj_as(
+                        type_=RunTriageState,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -934,6 +1047,113 @@ class AsyncRawCalibrationSessionClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def triage_calibration_session_run(
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        request: typing.Optional[RunTriageConfig] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[RunTriageState]:
+        """
+        Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+
+        The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+        first, and the Agent chat only for flagged tasks; both run in the background, so the
+        response is the triage as started (``evaluating_gate``). Without a body the triage is
+        ``triage_only``. A run triaged before is triaged again.
+
+        Parameters
+        ----------
+        calibration_session_id : str
+
+        run_id : str
+
+        request : typing.Optional[RunTriageConfig]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[RunTriageState]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"calibration-sessions/{quote_path_param(calibration_session_id)}/runs/{quote_path_param(run_id)}/triage",
+            method="POST",
+            json=convert_and_respect_annotation_metadata(
+                object_=request, annotation=typing.Optional[RunTriageConfig], direction="write"
+            ),
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    RunTriageState,
+                    parse_obj_as(
+                        type_=RunTriageState,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),

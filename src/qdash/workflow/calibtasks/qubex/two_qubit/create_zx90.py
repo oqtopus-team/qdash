@@ -9,6 +9,8 @@ from qubex.experiment.models.result import Result
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -19,6 +21,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -106,7 +109,7 @@ class CreateZX90(QubexTask):
         ),
         when_to_use=(
             "Run it after CheckCrossResonance. CheckZX90, the Bell tasks, "
-            "ZX90InterleavedRandomizedBenchmarking, and Check2QGateCoherenceLimit use its "
+            "ZX90InterleavedRandomizedBenchmarkingV2, and Check2QGateCoherenceLimit use its "
             "result."
         ),
         prerequisites=(
@@ -127,19 +130,19 @@ class CreateZX90(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
         "duration": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description=(
@@ -148,13 +151,13 @@ class CreateZX90(QubexTask):
             ),
         ),
         "ramptime": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=None,
             description="CR ramp time. Unset uses the input cr_ramptime.",
         ),
         "amplitude_range": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="np.linspace",
             default=None,
             description=(
@@ -163,7 +166,7 @@ class CreateZX90(QubexTask):
             ),
         ),
         "adiabatic_safe_factor": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=None,
             description=(
@@ -173,7 +176,7 @@ class CreateZX90(QubexTask):
             ),
         ),
         "max_amplitude": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=None,
             description=(
@@ -183,7 +186,7 @@ class CreateZX90(QubexTask):
             ),
         ),
         "rotary_multiple": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=None,
             description=(
@@ -192,7 +195,7 @@ class CreateZX90(QubexTask):
             ),
         ),
         "duration_buffer": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=None,
             description=(
@@ -203,185 +206,67 @@ class CreateZX90(QubexTask):
     }
 
     # Input parameters from control and target qubits
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        # CR parameters (from CheckCrossResonance)
+        params.cr_duration.role("coupling"),
+        params.cr_amplitude.role("control"),
+        params.cr_phase.role("control"),
+        params.cr_beta.role("control"),
+        params.cancel_amplitude.role("target"),
+        params.cancel_phase.role("target"),
+        params.cancel_beta.role("target"),
+        params.rotary_amplitude.role("control"),
+        params.zx_rotation_rate.role("coupling"),
+        params.cr_ramptime.role("coupling"),
+        # Bounds approved by CheckCrossResonance; absent for pairs characterized before
+        # CheckCrossResonance recorded them.
+        params.cr_max_amplitude.role("coupling").optional(),
+        params.cr_adiabatic_safe_factor.role("coupling").optional(),
         # Control/target RabiParams calibrate ZX90 and normalize IQ; validate both contexts.
         **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
         **required_rabi_normalization_inputs(prefix="target_", qid_role="target"),
         # Control qubit parameters
-        "control_qubit_frequency": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="control_frequency",
-            fallback_parameter_names=("qubit_frequency",),
-            qid_role="control",
-            unit="GHz",
+        control_qubit_frequency=params.control_frequency.role("control").or_default(
+            0, fallback_parameter_names=("qubit_frequency",)
         ),
-        "control_drag_hpi_amplitude": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_amplitude",
-            qid_role="control",
-            unit="a.u.",
+        control_drag_hpi_amplitude=params.drag_hpi_amplitude.role("control"),
+        control_drag_hpi_duration=params.drag_hpi_duration.role("control").required(
+            parameter_aliases=("drag_hpi_length",)
         ),
-        "control_drag_hpi_duration": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_duration",
-            parameter_aliases=("drag_hpi_length",),
-            qid_role="control",
-            unit="ns",
+        control_drag_hpi_beta=params.drag_hpi_beta.role("control"),
+        control_drag_pi_amplitude=params.drag_pi_amplitude.role("control"),
+        control_drag_pi_duration=params.drag_pi_duration.role("control").required(
+            parameter_aliases=("drag_pi_length",)
         ),
-        "control_drag_hpi_beta": InputParameterSpec.required_database(
-            parameter_name="drag_hpi_beta",
-            qid_role="control",
-            unit="a.u.",
+        control_drag_pi_beta=params.drag_pi_beta.role("control"),
+        control_readout_frequency=params.readout_frequency.role("control").or_default(
+            0, fallback_parameter_names=("resonator_frequency",)
         ),
-        "control_drag_pi_amplitude": InputParameterSpec.required_database(
-            parameter_name="drag_pi_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "control_drag_pi_duration": InputParameterSpec.required_database(
-            parameter_name="drag_pi_duration",
-            parameter_aliases=("drag_pi_length",),
-            qid_role="control",
-            unit="ns",
-        ),
-        "control_drag_pi_beta": InputParameterSpec.required_database(
-            parameter_name="drag_pi_beta",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "control_readout_frequency": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="readout_frequency",
-            fallback_parameter_names=("resonator_frequency",),
-            qid_role="control",
-            unit="GHz",
-        ),
-        "control_readout_amplitude": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="readout_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
+        control_readout_amplitude=params.readout_amplitude.role("control").or_default(0),
         # Target qubit parameters
-        "target_qubit_frequency": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="control_frequency",
-            fallback_parameter_names=("qubit_frequency",),
-            qid_role="target",
-            unit="GHz",
+        target_qubit_frequency=params.control_frequency.role("target").or_default(
+            0, fallback_parameter_names=("qubit_frequency",)
         ),
-        "target_readout_frequency": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="readout_frequency",
-            fallback_parameter_names=("resonator_frequency",),
-            qid_role="target",
-            unit="GHz",
+        target_readout_frequency=params.readout_frequency.role("target").or_default(
+            0, fallback_parameter_names=("resonator_frequency",)
         ),
-        "target_readout_amplitude": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_name="readout_amplitude",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        # CR parameters (from CheckCrossResonance)
-        "cr_duration": InputParameterSpec.required_database(
-            parameter_name="cr_duration",
-            qid_role="coupling",
-            unit="ns",
-        ),
-        "cr_amplitude": InputParameterSpec.required_database(
-            parameter_name="cr_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "cr_phase": InputParameterSpec.required_database(
-            parameter_name="cr_phase",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "cr_beta": InputParameterSpec.required_database(
-            parameter_name="cr_beta",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "cancel_amplitude": InputParameterSpec.required_database(
-            parameter_name="cancel_amplitude",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "cancel_phase": InputParameterSpec.required_database(
-            parameter_name="cancel_phase",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "cancel_beta": InputParameterSpec.required_database(
-            parameter_name="cancel_beta",
-            qid_role="target",
-            unit="a.u.",
-        ),
-        "rotary_amplitude": InputParameterSpec.required_database(
-            parameter_name="rotary_amplitude",
-            qid_role="control",
-            unit="a.u.",
-        ),
-        "zx_rotation_rate": InputParameterSpec.required_database(
-            parameter_name="zx_rotation_rate",
-            qid_role="coupling",
-            unit="a.u.",
-        ),
-        "cr_ramptime": InputParameterSpec.required_database(
-            parameter_name="cr_ramptime",
-            qid_role="coupling",
-            unit="ns",
-        ),
-        # Bounds approved by CheckCrossResonance; absent for pairs characterized before
-        # CheckCrossResonance recorded them.
-        "cr_max_amplitude": InputParameterSpec.database_optional(
-            parameter_name="cr_max_amplitude",
-            qid_role="coupling",
-            unit="a.u.",
-        ),
-        "cr_adiabatic_safe_factor": InputParameterSpec.database_optional(
-            parameter_name="cr_adiabatic_safe_factor",
-            qid_role="coupling",
-            unit="a.u.",
-        ),
-    }
+        target_readout_amplitude=params.readout_amplitude.role("target").or_default(0),
+    )
 
     # Output parameters with qid_role specifying where each is stored
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "cr_duration": OutputParameterSpec(
-            qid_role="coupling", unit="ns", description="Duration of the CR pulse."
-        ),
-        "cr_amplitude": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Amplitude of the CR pulse."
-        ),
-        "cr_phase": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Phase of the CR pulse."
-        ),
-        "cr_beta": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Beta of the CR pulse."
-        ),
-        "cancel_amplitude": OutputParameterSpec(
-            qid_role="target", unit="a.u.", description="Amplitude of the cancel pulse."
-        ),
-        "cancel_phase": OutputParameterSpec(
-            qid_role="target", unit="a.u.", description="Phase of the cancel pulse."
-        ),
-        "cancel_beta": OutputParameterSpec(
-            qid_role="target", unit="a.u.", description="Beta of the cancel pulse."
-        ),
-        "rotary_amplitude": OutputParameterSpec(
-            qid_role="control", unit="a.u.", description="Amplitude of the rotary pulse."
-        ),
-        "zx_rotation_rate": OutputParameterSpec(
-            qid_role="coupling", unit="a.u.", description="ZX rotation rate."
-        ),
-        "zx90_gate_time": OutputParameterSpec(
-            qid_role="coupling", unit="ns", description="Duration of the ZX90 pulse."
-        ),
-        "cr_ramptime": OutputParameterSpec(
-            qid_role="coupling", unit="ns", description="CR pulse ramp time."
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.cr_duration.role("coupling"),
+        params.cr_amplitude.role("control"),
+        params.cr_phase.role("control"),
+        params.cr_beta.role("control"),
+        params.cancel_amplitude.role("target"),
+        params.cancel_phase.role("target"),
+        params.cancel_beta.role("target"),
+        params.rotary_amplitude.role("control"),
+        params.zx_rotation_rate.role("coupling"),
+        params.zx90_gate_time.role("coupling"),
+        params.cr_ramptime.role("coupling"),
+    )
 
     # The pair's CR note entry before this run's fit, put back when the fit is rejected.
     _previous_cr_entry: dict[str, Any] | None = None

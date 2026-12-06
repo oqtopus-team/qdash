@@ -1,8 +1,7 @@
 """Resonator frequency estimation from spectroscopy data.
 
-This module provides functions to estimate resonator frequencies from
-2D power-frequency spectroscopy data by detecting peaks in high-power
-and low-power regions and scoring them to identify genuine resonances.
+This module estimates resonator frequencies from 2D power-frequency spectroscopy data by
+detecting peaks in high- and low-power regions and scoring them to identify genuine resonances.
 """
 
 from __future__ import annotations
@@ -24,7 +23,38 @@ from scipy.ndimage import convolve1d
 from scipy.signal import find_peaks as scipy_find_peaks
 
 from qdash.analysis.spectroscopy.bare_shift import BareShiftBoundary
-from qdash.analysis.spectroscopy.mux import qid_for_sorted_slot
+
+# The figure helpers moved to resonator_frequency_figure; __all__ re-exports them
+# for callers that still import them from this module.
+from qdash.analysis.spectroscopy.resonator_frequency_figure import (
+    MARKER_COLORS,
+    annotate_resonator_assignments,
+    create_marked_figure,
+)
+
+__all__ = [
+    "MARKER_COLORS",
+    "ComposeResonancesConfig",
+    "CorrelationBasedMinimumUsablePowerEstimator",
+    "EstimateResonatorFrequencyConfig",
+    "FindPeaksConfig",
+    "GroupPeaksConfig",
+    "GroupResonancesConfig",
+    "Peak",
+    "PeakGroup",
+    "Resonance",
+    "annotate_resonator_assignments",
+    "create_marked_figure",
+    "estimate_and_mark_figure",
+    "estimate_local_bare_shift_boundary",
+    "estimate_minimum_usable_power",
+    "estimate_optimal_powers",
+    "estimate_resonator_frequency",
+    "estimate_resonator_frequency_from_figure",
+]
+
+# Readout resonators bare-shift across several bins; Purcell filters stay within two.
+MIN_BARE_SHIFT_X_SPAN = 3
 
 
 class Peak(NamedTuple):
@@ -38,7 +68,7 @@ class Peak(NamedTuple):
 class PeakGroup:
     """A group of related peaks in the high-power region."""
 
-    def __init__(self, peaks: Sequence[Peak]):
+    def __init__(self, peaks: Sequence[Peak]) -> None:
         self.peaks = list(peaks)
 
     @functools.cached_property
@@ -66,7 +96,7 @@ class Resonance:
         low_power_peak: Peak | None,
         complementary_peaks: list[Peak] | None = None,
         representative_x: int | None = None,
-    ):
+    ) -> None:
         self.high_power_peaks = high_power_peaks
         self.low_power_peak = low_power_peak
         self.complementary_peaks = complementary_peaks or []
@@ -132,6 +162,13 @@ class Resonance:
         return float(max(xs) - min(xs))
 
     @functools.cached_property
+    def high_power_top_y(self) -> int | None:
+        """Highest power row in which the high-power group is still detected."""
+        if not self.high_power_peaks:
+            return None
+        return max(peak.y for peak in self.high_power_peaks.peaks)
+
+    @functools.cached_property
     def high_power_prominence(self) -> float:
         if not self.high_power_peaks:
             return float("-inf")
@@ -193,9 +230,15 @@ class ComposeResonancesConfig:
 
 @dataclass
 class GroupResonancesConfig:
-    """Configuration for nearby-resonance grouping."""
+    """Configuration for nearby-resonance grouping.
+
+    ``purcell_filter_x_distance_max`` is the widest resonator-to-filter spacing
+    (60 MHz at the default 2 MHz frequency step) within which a power-invariant
+    resonance is treated as the Purcell filter of a power-dependent neighbor.
+    """
 
     x_distance_max: int = 25
+    purcell_filter_x_distance_max: int = 30
 
 
 @dataclass
@@ -301,11 +344,32 @@ def _group_peaks(
     return groups
 
 
+def _rescue_low_power_peak(
+    peak_group: PeakGroup,
+    reserve_low_power_peaks: Sequence[Peak],
+    used: set[Peak],
+    x_distance_max: int,
+    x_backward_max: int,
+) -> Peak | None:
+    """Return the closest unused weak low-power peak within pairing range of a group."""
+    candidates = [
+        peak
+        for peak in reserve_low_power_peaks
+        if peak not in used
+        and peak.y < peak_group.y
+        and -x_backward_max <= peak.x - peak_group.x < x_distance_max
+    ]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda peak: (abs(peak.x - peak_group.x), -peak.prominence))
+
+
 def _compose_resonances(
     peak_groups: Sequence[PeakGroup],
     low_power_peaks: Sequence[Peak],
     x_distance_max: int,
     x_backward_max: int,
+    reserve_low_power_peaks: Sequence[Peak] = (),
 ) -> list[Resonance]:
     """Pair adjacent high-power groups and low-power peaks into resonances.
 
@@ -314,7 +378,23 @@ def _compose_resonances(
     geometric tolerances, the two are paired into a single Resonance and the
     second item is consumed (``skip``). Otherwise the leading item becomes a
     standalone resonance.
+
+    A bare shift spans at most ``x_distance_max`` bins however many power rows
+    separate the two peaks, so a group never pairs with an unrelated peak far
+    away. A group left without a partner takes the closest weak low-power peak
+    from ``reserve_low_power_peaks`` (peaks dropped by the top-N prominence
+    cut) within the same range.
     """
+    used: set[Peak] = set(low_power_peaks)
+
+    def standalone_group(group: PeakGroup) -> Resonance:
+        rescued = _rescue_low_power_peak(
+            group, reserve_low_power_peaks, used, x_distance_max, x_backward_max
+        )
+        if rescued is not None:
+            used.add(rescued)
+        return Resonance(group, rescued)
+
     arr_high: list[tuple[PeakGroup | Peak, int]] = [(peak_group, 0) for peak_group in peak_groups]
     arr_low: list[tuple[PeakGroup | Peak, int]] = [(peak, 1) for peak in low_power_peaks]
 
@@ -338,15 +418,15 @@ def _compose_resonances(
                 else:
                     resonances.append(Resonance(None, p0))
             case PeakGroup(), Peak():
-                if p1.x - p0.x < (p0.y - p1.y) * x_distance_max:
+                if p0.y > p1.y and p1.x - p0.x < x_distance_max:
                     resonances.append(Resonance(p0, p1))
                     skip = True
                 else:
-                    resonances.append(Resonance(p0, None))
+                    resonances.append(standalone_group(p0))
             case Peak(), (Peak() | None):
                 resonances.append(Resonance(None, p0))
             case PeakGroup(), (PeakGroup() | None):
-                resonances.append(Resonance(p0, None))
+                resonances.append(standalone_group(p0))
 
     return resonances
 
@@ -422,11 +502,11 @@ def _detect_low_power_peaks(
     zs: Sequence[Sequence[float]],
     config: EstimateResonatorFrequencyConfig,
 ) -> list[Peak]:
-    """Detect peaks in the low-power row of zs."""
+    """Detect every peak in the low-power row of zs, sorted by x."""
     y_idx_low = _arg_closest(ys, config.low_power)
     peak_xs, prominences = _detect_peaks(
         trace=zs[y_idx_low],
-        num_resonators=config.num_resonators * 2,
+        num_resonators=len(zs[y_idx_low]),
         smooth_sigma=config.find_peaks_conf_low.smooth_sigma,
         distance=config.find_peaks_conf_low.distance,
         prominence=config.find_peaks_conf_low.prominence,
@@ -435,6 +515,12 @@ def _detect_low_power_peaks(
         Peak(peak_idx, y_idx_low, prominence)
         for peak_idx, prominence in zip(peak_xs, prominences, strict=False)
     ]
+
+
+def _most_prominent_peaks(peaks: Sequence[Peak], count: int) -> list[Peak]:
+    """Keep the ``count`` most prominent peaks, sorted by x (same order as ``_detect_peaks``)."""
+    ranked = sorted(peaks, key=lambda peak: (peak.prominence, peak.x), reverse=True)
+    return sorted(ranked[:count], key=attrgetter("x"))
 
 
 def _detect_complementary_peaks(
@@ -567,15 +653,22 @@ def _deduplicate_nearby_resonances(
 
 def _diverse_resonance_score(
     resonance: Resonance,
-) -> tuple[bool, bool, bool, float, float, float]:
+) -> tuple[bool, bool, bool, bool, float, float, float]:
+    """Rank candidates; a bare shift outranks sharpness so a Purcell filter cannot win.
+
+    The shift is a ranking key, not a filter, so chips without filters still rank.
+    """
     high_power_prominence = (
         resonance.high_power_prominence if resonance.has_high_power_peaks else 0.0
     )
     high_power_x_span_capped = (
         min(max(resonance.high_power_x_span, 0), 12) if resonance.has_high_power_peaks else 0.0
     )
+    # high_power_x_span is -inf without high-power peaks, so they never count as shifting.
+    has_bare_shift = resonance.high_power_x_span >= MIN_BARE_SHIFT_X_SPAN
     return (
         resonance.has_high_power_peaks,
+        has_bare_shift,
         resonance.has_adjacent_low_power_peak,
         resonance.has_low_power_peak,
         high_power_prominence,
@@ -689,10 +782,67 @@ def _select_local_resonance(resonances: Sequence[Resonance]) -> tuple[Resonance,
     return selected, [resonance for resonance in sorted_resonances if resonance is not selected]
 
 
+def _split_purcell_filters(
+    resonances: Sequence[Resonance], x_distance_max: int
+) -> tuple[list[Resonance], list[Resonance]]:
+    """Separate Purcell filters from resonance candidates; return (kept, filters).
+
+    A readout resonator is nonlinear: with readout power it either bare-shifts
+    or punches out, so its high-power group shifts or ends below the strongest
+    power row. A Purcell filter is linear: it stays put up to that row. A
+    power-invariant resonance within ``x_distance_max`` of a power-dependent
+    one is that resonator's filter. A power-invariant resonance with no such
+    neighbor is kept, so chips without filters, or a resonator whose qubit
+    barely shifts it, still rank.
+    """
+    top_ys = [res.high_power_top_y for res in resonances if res.high_power_top_y is not None]
+    if not top_ys:
+        return list(resonances), []
+    y_top = max(top_ys)
+
+    def is_shifting(resonance: Resonance) -> bool:
+        return resonance.high_power_x_span >= MIN_BARE_SHIFT_X_SPAN
+
+    power_dependent = [
+        res
+        for res in resonances
+        if res.high_power_top_y is not None and (is_shifting(res) or res.high_power_top_y < y_top)
+    ]
+    kept: list[Resonance] = []
+    filters: list[Resonance] = []
+    for resonance in resonances:
+        is_power_invariant = resonance.high_power_top_y == y_top and not is_shifting(resonance)
+        if is_power_invariant and any(
+            abs(resonance.x - neighbor.x) <= x_distance_max for neighbor in power_dependent
+        ):
+            filters.append(resonance)
+        else:
+            kept.append(resonance)
+    return kept, filters
+
+
+def _demote_purcell_filters(
+    resonances: Sequence[Resonance], num_resonators: int, x_distance_max: int
+) -> list[Resonance]:
+    """Drop likely Purcell filters only while ``num_resonators`` candidates remain.
+
+    A stationary resonance next to a shifting one may be a genuine resonator on
+    a chip without filters, so when too few candidates are left the strongest
+    demoted ones are restored to fill the shortfall.
+    """
+    kept, filters = _split_purcell_filters(resonances, x_distance_max)
+    shortfall = num_resonators - len(kept)
+    if shortfall <= 0:
+        return kept
+    restored = sorted(filters, key=attrgetter("score"), reverse=True)[:shortfall]
+    return [*kept, *restored]
+
+
 def _select_resonances(
     peak_groups: Sequence[PeakGroup],
     low_power_peaks: Sequence[Peak],
     config: EstimateResonatorFrequencyConfig,
+    reserve_low_power_peaks: Sequence[Peak] = (),
 ) -> tuple[list[Resonance], list[Resonance]]:
     """Compose, group and rank resonances; return (selected, rejected)."""
     composed = _compose_resonances(
@@ -700,12 +850,20 @@ def _select_resonances(
         low_power_peaks,
         config.compose_resonances_conf.x_distance_max,
         config.compose_resonances_conf.x_backward_max,
+        reserve_low_power_peaks,
+    )
+    resonator_candidates = _demote_purcell_filters(
+        composed,
+        config.num_resonators,
+        config.group_resonances_conf.purcell_filter_x_distance_max,
     )
 
     selected: list[Resonance] = []
     rejected: list[Resonance] = []
     candidates: list[Resonance] = []
-    for res_group in _group_resonances(composed, config.group_resonances_conf.x_distance_max):
+    for res_group in _group_resonances(
+        resonator_candidates, config.group_resonances_conf.x_distance_max
+    ):
         candidates.extend(res_group)
         resonance, rest = _select_local_resonance(res_group)
         selected.append(resonance)
@@ -723,13 +881,12 @@ def _select_resonances(
         refill_candidates = sorted(rejected, key=_refill_resonance_score, reverse=True)
         selected_ids = {id(resonance) for resonance in selected}
         selected_next = selected[:]
-        rejected_next: list[Resonance] = []
 
         for resonance in refill_candidates:
             if id(resonance) in selected_ids:
                 continue
 
-            trial_selected, trial_rejected = _deduplicate_nearby_resonances(
+            trial_selected, _ = _deduplicate_nearby_resonances(
                 [*selected_next, resonance],
                 config.group_resonances_conf.x_distance_max,
             )
@@ -739,12 +896,8 @@ def _select_resonances(
             ):
                 selected_next = trial_selected
                 selected_ids = {id(item) for item in selected_next}
-                rejected_next.extend(trial_rejected)
-            else:
-                rejected_next.append(resonance)
 
         selected = selected_next
-        rejected = rejected_next
 
     selected = sorted(selected, key=attrgetter("score"), reverse=True)[: config.num_resonators]
     selected_ids = {id(resonance) for resonance in selected}
@@ -905,14 +1058,16 @@ def estimate_optimal_powers(
     minimum_usable_power: float,
     *,
     boundary_offset_db: float = 5.0,
+    fallback_low_power: float | None = None,
 ) -> list[float]:
-    """Estimate optimal powers below each local bare-shift boundary."""
-
-    def compute_power(boundary_low_power: float) -> float:
-        target_power = max(boundary_low_power - boundary_offset_db, minimum_usable_power)
-        return float(ys[_arg_closest(ys, target_power)])
-
-    return [compute_power(boundary.low_power) for boundary in local_boundaries]
+    """Estimate optimal powers below local boundaries; unresolved ones are capped at the fallback."""
+    cap = float("inf") if fallback_low_power is None else fallback_low_power
+    powers: list[float] = []
+    for b in local_boundaries:
+        low_power = b.low_power if b.high_power_min is not None else min(b.low_power, cap)
+        target_power = max(low_power - boundary_offset_db, minimum_usable_power)
+        powers.append(float(ys[_arg_closest(ys, target_power)]))
+    return powers
 
 
 def estimate_resonator_frequency(
@@ -946,8 +1101,11 @@ def estimate_resonator_frequency(
             y_idx_high_max = _arg_closest(ys, config.high_power_max)
             y_idx_high_min = min(y_idx_high_min, y_idx_high_max)
 
-    low_power_peaks = _detect_low_power_peaks(ys, zs, config)
-    selected, rejected = _select_resonances(peak_groups, low_power_peaks, config)
+    all_low_power_peaks = _detect_low_power_peaks(ys, zs, config)
+    low_power_peaks = _most_prominent_peaks(all_low_power_peaks, config.num_resonators * 2)
+    selected, rejected = _select_resonances(
+        peak_groups, low_power_peaks, config, reserve_low_power_peaks=all_low_power_peaks
+    )
     selected = [
         _refine_high_power_only_resonance_x(
             resonance,
@@ -996,224 +1154,6 @@ def estimate_resonator_frequency_from_figure(
     zs = list(trace.z)
 
     return estimate_resonator_frequency(xs, ys, zs, config)
-
-
-# Default color palette for marking peaks
-MARKER_COLORS = [
-    "#636EFA",  # blue
-    "#EF553B",  # red
-    "#00CC96",  # green
-    "#AB63FA",  # purple
-    "#FFA15A",  # orange
-    "#19D3F3",  # cyan
-    "#FF6692",  # pink
-    "#B6E880",  # lime
-    "#FF97FF",  # magenta
-    "#FECB52",  # yellow
-]
-
-
-def create_marked_figure(
-    fig: go.Figure,
-    resonances: list[Resonance],
-    rejected_resonances: list[Resonance] | None = None,
-    local_boundaries: list[BareShiftBoundary] | None = None,
-    optimal_powers: list[float] | None = None,
-    minimum_usable_power: float | None = None,
-    show_high_power_peaks: bool = True,
-    selected_color: str = "red",
-    rejected_color: str = "orange",
-) -> go.Figure:
-    """Create a copy of the figure with resonance markers added.
-
-    Args:
-        fig: Original plotly figure containing the spectroscopy data.
-        resonances: List of detected resonances to mark as selected.
-        rejected_resonances: List of rejected resonances to mark differently.
-        local_boundaries: Optional local bare-shift boundaries for resonances
-            followed by rejected_resonances.
-        optimal_powers: Optional optimal powers for resonances followed by
-            rejected_resonances.
-        minimum_usable_power: Optional minimum usable power to draw as a
-            horizontal guide.
-        show_high_power_peaks: Whether to show high-power peak markers.
-        selected_color: Color for selected resonance vertical lines.
-        rejected_color: Color for rejected resonance vertical lines.
-
-    Returns:
-        A new figure with markers added.
-    """
-    import plotly.graph_objects as pgo
-
-    marked_fig = pgo.Figure(fig)
-
-    trace = fig.data[0]
-    xs = list(trace.x)
-    ys = list(trace.y)
-
-    all_resonances = list(resonances)
-    if rejected_resonances is not None:
-        all_resonances.extend(rejected_resonances)
-
-    x_diff = float(xs[1] - xs[0]) if len(xs) > 1 else 0.0
-
-    if show_high_power_peaks:
-        peak_groups = sorted(
-            [res.high_power_peaks for res in all_resonances if res.high_power_peaks is not None],
-            key=lambda pg: pg.x,
-        )
-
-        for i, peak_group in enumerate(peak_groups):
-            marker_xs = []
-            marker_ys = []
-
-            for peak in peak_group.peaks:
-                marker_xs.append(xs[peak.x])
-                marker_ys.append(ys[peak.y])
-
-            color = MARKER_COLORS[i % len(MARKER_COLORS)]
-            marked_fig.add_trace(
-                pgo.Scatter(
-                    x=marker_xs,
-                    y=marker_ys,
-                    mode="markers",
-                    marker={"color": color, "size": 8, "symbol": "x"},
-                    showlegend=False,
-                )
-            )
-
-    for i, resonance in enumerate(all_resonances):
-        color = MARKER_COLORS[i % len(MARKER_COLORS)]
-        if resonance.low_power_peak:
-            marked_fig.add_trace(
-                pgo.Scatter(
-                    x=[xs[resonance.low_power_peak.x]],
-                    y=[ys[resonance.low_power_peak.y]],
-                    mode="markers",
-                    marker={"color": color, "size": 8, "symbol": "circle"},
-                    showlegend=False,
-                )
-            )
-
-        if resonance.complementary_peaks:
-            marked_fig.add_trace(
-                pgo.Scatter(
-                    x=[xs[peak.x] for peak in resonance.complementary_peaks],
-                    y=[ys[peak.y] for peak in resonance.complementary_peaks],
-                    mode="markers",
-                    marker={"color": color, "size": 8, "symbol": "diamond"},
-                    showlegend=False,
-                )
-            )
-
-        if local_boundaries is not None and i < len(local_boundaries):
-            marked_fig.add_trace(
-                pgo.Scatter(
-                    x=[xs[resonance.x] + x_diff * 8],
-                    y=[local_boundaries[i].low_power],
-                    mode="markers",
-                    marker={"color": color, "size": 6, "symbol": "triangle-left"},
-                    showlegend=False,
-                )
-            )
-
-        if optimal_powers is not None and i < len(optimal_powers):
-            marked_fig.add_trace(
-                pgo.Scatter(
-                    x=[xs[resonance.x]],
-                    y=[optimal_powers[i]],
-                    mode="markers",
-                    marker={
-                        "color": color,
-                        "size": 10,
-                        "symbol": "star",
-                        "line": {"color": "white", "width": 1},
-                    },
-                    showlegend=False,
-                )
-            )
-
-    for resonance in resonances:
-        marked_fig.add_vline(
-            x=xs[resonance.x],
-            line_width=1,
-            line_color=selected_color,
-            line_dash="dash",
-        )
-
-    if rejected_resonances is not None:
-        for resonance in rejected_resonances:
-            marked_fig.add_vline(
-                x=xs[resonance.x],
-                line_width=1,
-                line_color=rejected_color,
-                line_dash="dash",
-            )
-
-    if minimum_usable_power is not None:
-        marked_fig.add_hline(
-            y=minimum_usable_power,
-            line_width=1,
-            line_color="yellow",
-            line_dash="dot",
-        )
-
-    return marked_fig
-
-
-def annotate_resonator_assignments(
-    fig: go.Figure,
-    *,
-    mux_index: int,
-    sorted_slots: Sequence[int | None],
-    frequencies: Sequence[float],
-    peak_positions: dict[int, int],
-    assignment_mode: str,
-) -> go.Figure:
-    """Label each assigned resonance with its qubit and sorted slot.
-
-    Each resonance with a sorted slot gets a ``Qnn / sK`` label above the plot,
-    and a partial assignment mode is noted in the top-left corner.
-
-    Args:
-        fig: Marked figure to annotate in place.
-        mux_index: Index of the MUX (``qid // NUM_RESONATORS``).
-        sorted_slots: Sorted resonator slot per detected frequency, as returned by
-            ``guess_sorted_slots_for_partial_mux``.
-        frequencies: Detected resonance frequencies (GHz).
-        peak_positions: Mapping from qubit offset in the MUX to its sorted slot.
-        assignment_mode: Assignment mode from ``guess_sorted_slots_for_partial_mux``.
-
-    Returns:
-        The annotated ``fig``.
-    """
-    assigned_slots = set(peak_positions.values())
-    for sorted_slot, frequency in zip(sorted_slots, frequencies, strict=False):
-        # Extra resonances beyond the MUX's slots have no qubit to label.
-        if sorted_slot is None or sorted_slot not in assigned_slots:
-            continue
-        qubit = qid_for_sorted_slot(mux_index, sorted_slot, peak_positions)
-        fig.add_annotation(
-            x=frequency,
-            y=1.02,
-            yref="paper",
-            text=f"Q{qubit:02d} / s{sorted_slot}",
-            showarrow=False,
-            font={"color": "red", "size": 11},
-            align="center",
-        )
-    if assignment_mode != "full":
-        fig.add_annotation(
-            xref="paper",
-            yref="paper",
-            x=0.01,
-            y=1.08,
-            text=assignment_mode,
-            showarrow=False,
-            font={"color": "red", "size": 11},
-            align="left",
-        )
-    return fig
 
 
 def estimate_and_mark_figure(

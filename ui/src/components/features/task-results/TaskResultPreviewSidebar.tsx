@@ -12,6 +12,7 @@ import { useRecordJourneyResultView } from "@/components/features/first-calibrat
 import { TaskLineageSection } from "@/components/features/provenance/TaskLineageSection";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
 import { failedTaskInvestigation } from "@/lib/agentInvestigation";
 import { useEscapeLayer } from "@/hooks/useFullscreenPanel";
@@ -207,6 +208,7 @@ export function TaskResultPreviewSidebar({
                   {taskResult.status}
                 </span>
               )}
+              <TaskWarningsBadge warnings={taskResult?.warnings} />
               {taskResult?.qid && <QubitTile qid={taskResult.qid} />}
             </div>
             <h2 className="text-sm font-medium">{taskResult?.task_name || "Task result"}</h2>
@@ -310,6 +312,8 @@ export function TaskResultPreviewSidebar({
                 }
                 className="rounded-lg bg-base-200/60 p-3"
               />
+
+              <TaskWarningsPanel warnings={taskResult.warnings} />
 
               <TaskMessagePanel
                 status={taskResult.status}

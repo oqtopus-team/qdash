@@ -392,3 +392,47 @@ test("a script beyond the concurrency limit is refused with a message, and the s
   }
   await scriptsIdle();
 });
+
+test("a read-only chat registry offers no reviewed or session-granted write tool", () => {
+  const names = [
+    "qdash_list_chips",
+    "qdash_reanalyze_qubit_spectroscopy",
+    "qdash_run_pipeline",
+    "qdash_execute_flow",
+    "qdash_submit_agent_action",
+    "qdash_run_agent_session_step",
+    "qdash_commit_agent_session_update",
+    "qdash_request_agent_human",
+  ];
+  const parts = {
+    extensions: [piExtension(names.map((name) => piTool(name)))],
+    modelRuntime,
+    workDir: "/tmp/work",
+    extensionPaths: [LOCAL],
+    agent: buildAgentExtension("QDash test prompt", []),
+    internalCalls: PRESENTATION_INTERNAL_CALLS,
+  };
+  const offered = (options) => {
+    const chat = buildChatRegistry(parts, connection, undefined, undefined, options);
+    const tools = new Set(chat.registry.snapshot().tools().map(({ tool }) => tool.name));
+    void chat.close();
+    return tools;
+  };
+
+  const full = offered(undefined);
+  for (const name of names) assert.ok(full.has(name), `${name} is offered to a normal chat`);
+
+  const readOnly = offered({ readOnly: true });
+  assert.ok(readOnly.has("qdash_list_chips"));
+  assert.ok(readOnly.has("qdash_reanalyze_qubit_spectroscopy"));
+  for (const write of [
+    "qdash_run_pipeline",
+    "qdash_execute_flow",
+    "qdash_submit_agent_action",
+    "qdash_run_agent_session_step",
+    "qdash_commit_agent_session_update",
+    "qdash_request_agent_human",
+  ]) {
+    assert.ok(!readOnly.has(write), `${write} is left out of a read-only chat`);
+  }
+});

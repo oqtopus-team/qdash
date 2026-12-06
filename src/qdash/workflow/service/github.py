@@ -17,7 +17,8 @@ from prefect import get_run_logger
 from pydantic import BaseModel, Field
 
 from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 
 class ConfigFileType(Enum):
@@ -183,13 +184,13 @@ class GitHubIntegration:
             from qdash.workflow.worker.tasks.pull_github import pull_github
 
             commit_id = pull_github(target_dir=target_dir)
-            self.logger.info(f"Pulled config from GitHub: {commit_id}")
+            self.logger.info("Pulled config from GitHub: %s", commit_id)
             return str(commit_id) if commit_id else None
         except Exception as e:
-            self.logger.warning(f"Failed to pull from GitHub: {e}")
+            self.logger.warning("Failed to pull from GitHub: %s", e)
             return None
 
-    def push_files(self, push_config: GitHubPushConfig) -> dict[str, Any]:
+    def push_files(self, push_config: GitHubPushConfig) -> GitHubPushResultsDict:
         """Push calibration results to GitHub repository.
 
         This method handles different file types with appropriate strategies:
@@ -214,7 +215,7 @@ class GitHubIntegration:
             # {"calib_note": "abc123def", "props": "def456ghi"}
             ```
         """
-        results: dict[str, Any] = {}
+        results: GitHubPushResultsDict = {}
         pushed_any = False
         had_error = False
 
@@ -236,8 +237,8 @@ class GitHubIntegration:
                     pushed_any = True
                 if isinstance(result, dict) and "error" in result:
                     had_error = True
-            except Exception as e:  # noqa: PERF203
-                self.logger.error(f"Failed to push {file_type.value}: {e}")
+            except Exception as e:
+                self.logger.exception("Failed to push %s", file_type.value)
                 results[file_type.value] = f"Error: {e}"
                 had_error = True
 
@@ -305,7 +306,7 @@ class GitHubIntegration:
         with Path(source_path).open("w", encoding="utf-8") as f:
             json.dump(master_note, f, indent=4, ensure_ascii=False, sort_keys=True)
 
-        self.logger.info(f"Wrote master note to {source_path}")
+        self.logger.info("Wrote master note to %s", source_path)
 
         # 3. Push to GitHub
         repo_subpath = f"{self.chip_id}/calibration/calib_note.json"
@@ -321,7 +322,7 @@ class GitHubIntegration:
             sync_local=False,
         )
 
-        self.logger.info(f"Pushed calib_note.json: {commit_sha}")
+        self.logger.info("Pushed calib_note.json: %s", commit_sha)
         return str(commit_sha)
 
     def _push_props(self, config: GitHubPushConfig) -> str:
@@ -366,7 +367,7 @@ class GitHubIntegration:
             sync_local=False,
         )
 
-        self.logger.info(f"Pushed props.yaml: {commit_sha}")
+        self.logger.info("Pushed props.yaml: %s", commit_sha)
         return str(commit_sha)
 
     def _push_params_file(self, config: GitHubPushConfig) -> str:
@@ -402,7 +403,7 @@ class GitHubIntegration:
             sync_local=False,
         )
 
-        self.logger.info(f"Pushed params.yaml: {commit_sha}")
+        self.logger.info("Pushed params.yaml: %s", commit_sha)
         return str(commit_sha)
 
     def _push_all_params(self, config: GitHubPushConfig) -> dict[str, Any]:
@@ -419,7 +420,7 @@ class GitHubIntegration:
         params_dir = get_qubex_paths().params_dir(self.chip_id)
 
         if not params_dir.exists():
-            self.logger.warning(f"Params directory not found: {params_dir}")
+            self.logger.warning("Params directory not found: %s", params_dir)
             return {"error": f"Directory not found: {params_dir}"}
 
         # Collect yaml files. By default this preserves the historical ALL_PARAMS
@@ -448,10 +449,10 @@ class GitHubIntegration:
                 sync_local=False,
             )
             file_names = [Path(f[0]).name for f in files]
-            self.logger.info(f"Pushed {len(files)} param files in single commit: {commit_sha}")
+            self.logger.info("Pushed %s param files in single commit: %s", len(files), commit_sha)
             return {"commit": str(commit_sha), "files": file_names}
         except Exception as e:
-            self.logger.error(f"Failed to push params: {e}")
+            self.logger.exception("Failed to push params")
             return {"error": str(e)}
 
     def _select_param_yaml_files(
@@ -477,5 +478,5 @@ class GitHubIntegration:
             if yaml_file.exists():
                 files.append(yaml_file)
             else:
-                self.logger.warning(f"Configured params file not found, skipping: {yaml_file}")
+                self.logger.warning("Configured params file not found, skipping: %s", yaml_file)
         return files

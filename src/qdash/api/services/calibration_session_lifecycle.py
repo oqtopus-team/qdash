@@ -58,6 +58,10 @@ The same sweep then reconciles the execution lock of every locked project
 (``ExecutionService.reconcile_project_locks``) and every unsettled agent backend apply
 (``reconcile_unsettled_applies``), so a lock claim or chip apply lease whose run died without
 releasing it is freed even when no one reads it or launches on it.
+
+The sweeper loop (``run_lifecycle_sweeper``) also starts post-run Agent triages
+(``run_triage_service``): for every run whose triage is pending, in any session, once Prefect
+reports its flow run ended.
 """
 
 from __future__ import annotations
@@ -67,10 +71,9 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.services.agent_execution_links import effective_session_status
@@ -89,6 +92,7 @@ from qdash.datamodel.calibration_session import (
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.run import RunDocument
 
 if TYPE_CHECKING:
@@ -268,8 +272,7 @@ class CalibrationSessionLifecycle:
                 )
 
     def _sweep_sessions(self, *, limit: int, stop: threading.Event | None) -> list[LifecycleCheck]:
-        docs = cast(
-            "list[CalibrationSessionDocument]",
+        docs = (
             CalibrationSessionDocument.find(
                 {
                     "status": CalibrationSessionStatus.OPEN.value,
@@ -283,7 +286,7 @@ class CalibrationSessionLifecycle:
                 ]
             )
             .limit(limit)
-            .run(),
+            .run()
         )
         return self.reconcile(docs, stop=stop)
 
@@ -357,7 +360,7 @@ class CalibrationSessionLifecycle:
     def _lock_reconciler(self) -> Callable[[str], None]:
         if self._reconcile_locks is not None:
             return self._reconcile_locks
-        from qdash.api.services.execution_service import ExecutionService
+        from qdash.api.services.execution import ExecutionService
         from qdash.repository.execution_history import MongoExecutionHistoryRepository
         from qdash.repository.execution_lock import MongoExecutionLockRepository
 
@@ -509,7 +512,7 @@ def _failed(doc: CalibrationSessionDocument) -> LifecycleCheck:
 
 
 def _mark_checked(doc: CalibrationSessionDocument) -> None:
-    CalibrationSessionDocument.get_motor_collection().update_one(
+    CalibrationSessionDocument.get_collection().update_one(
         {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id},
         {"$set": {"lifecycle_checked_at": now()}},
     )
@@ -532,7 +535,7 @@ def _record_flow_state(
         if end is None
         else {"flow_end_state": end.value, "flow_end_observed_at": observed_at}
     )
-    RunDocument.get_motor_collection().update_one(
+    RunDocument.get_collection().update_one(
         {
             "project_id": run.project_id,
             "run_id": run.run_id,
@@ -547,7 +550,7 @@ def _close(doc: CalibrationSessionDocument, ended: _Ended) -> LifecycleCheck:
     """The conditional close, on the session as it was read before its children."""
     session_id = doc.calibration_session_id
     timestamp = now()
-    collection = CalibrationSessionDocument.get_motor_collection()
+    collection = CalibrationSessionDocument.get_collection()
     scope = {"project_id": doc.project_id, "calibration_session_id": session_id}
     result = collection.update_one(
         {
@@ -596,14 +599,8 @@ def _children(doc: CalibrationSessionDocument) -> tuple[list[str], _Ended, list[
         kind = "run" if reservation.kind == CalibrationChildKind.PIPELINE_RUN else "agent session"
         waiting.append(f"{kind} {reservation.child_id} is being started")
     scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-    runs = cast(
-        "list[RunDocument]",
-        RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run(),
-    )
-    agents = cast(
-        "list[AgentSessionDocument]",
-        AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run(),
-    )
+    runs = RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run()
+    agents = AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run()
     if not runs and not agents and not waiting:
         waiting.append("nothing has been recorded in it yet")
     for run in runs:
@@ -670,10 +667,17 @@ def _agent_waiting(project_id: str, session_id: str) -> tuple[str | None, str | 
     return None, status_now.value
 
 
+class TriageSweep(Protocol):
+    """Starts the post-run triages whose runs ended (``RunTriageService.sweep``)."""
+
+    async def sweep(self, *, stop: threading.Event | None = None) -> int: ...
+
+
 def run_lifecycle_sweeper(
     lifecycle: CalibrationSessionLifecycle | None = None,
     *,
     interval_seconds: float = SWEEP_INTERVAL_SECONDS,
+    triage: TriageSweep | None = None,
 ) -> asyncio.Task[None]:
     """Start the loop that closes automatic sessions whose work ended and releases stale locks.
 
@@ -682,9 +686,24 @@ def run_lifecycle_sweeper(
     Cancelling the task asks a sweep in progress to stop between sessions and Prefect
     requests, and waits up to ``SHUTDOWN_WAIT_SECONDS`` for it, so await the cancelled task
     before closing the database.
+
+    After each sweep the loop starts the post-run triage of every run whose flow run ended
+    (``triage``, by default ``RunTriageService``). Each triage claims its run atomically and
+    runs in its own task, so the loop never waits for an Agent turn.
     """
     checker = lifecycle or CalibrationSessionLifecycle()
     stop = threading.Event()
+
+    # One service for the loop's lifetime, so its sweeps rotate through the pending runs.
+    triage_service: list[TriageSweep] = [triage] if triage is not None else []
+
+    def triage_sweep() -> TriageSweep:
+        if not triage_service:
+            # Imported here: the triage service builds on this module.
+            from qdash.api.services.run_triage_service import RunTriageService
+
+            triage_service.append(RunTriageService())
+        return triage_service[0]
 
     async def sweep() -> None:
         while True:
@@ -700,6 +719,10 @@ def run_lifecycle_sweeper(
                 raise
             except Exception:
                 logger.exception("Automatic calibration session sweep failed")
+            try:
+                await triage_sweep().sweep(stop=stop)
+            except Exception:
+                logger.exception("Starting post-run triages failed")
 
     return asyncio.get_running_loop().create_task(sweep())
 
@@ -720,6 +743,7 @@ __all__ = [
     "SYSTEM_CLOSE_ACTOR",
     "CalibrationSessionLifecycle",
     "LifecycleCheck",
+    "TriageSweep",
     "check_automatic_session",
     "read_prefect_flow_states",
     "run_lifecycle_sweeper",

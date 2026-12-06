@@ -13,7 +13,12 @@ vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => ({ investigate }),
 }));
 vi.mock("@/components/features/task-history/ExecutionHistoryModalContent", () => ({
-  ExecutionHistoryModalContent: ({ details }: { details: ReactNode }) => <div>{details}</div>,
+  ExecutionHistoryModalContent: ({ tasks, details }: { tasks: ReactNode; details: ReactNode }) => (
+    <div>
+      {tasks}
+      {details}
+    </div>
+  ),
 }));
 vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
 vi.mock("@/components/features/evaluations/AskAiButton", () => ({ AskAiButton: () => null }));
@@ -81,5 +86,30 @@ describe("ExecutionTaskDetailModal task calls", () => {
     // The selected run names its planned call as step.call.
     expect(screen.getByText("ramsey.ramsey_coarse")).not.toBeNull();
     expect(screen.queryByText("ramsey.ramsey_fine")).toBeNull();
+  });
+});
+
+describe("ExecutionTaskDetailModal quality warnings", () => {
+  it("flags a warned task in the list and explains its warnings", () => {
+    renderModal([
+      {
+        name: "CheckQubitSpectroscopy",
+        status: "completed",
+        task_id: "t1",
+        warnings: [{ code: "amplitude_saturated", message: "Amplitude hit the upper bound" }],
+      },
+    ]);
+
+    expect(screen.getByRole("img", { name: "1 quality warning" })).not.toBeNull();
+    const panel = screen.getByRole("region", { name: "Quality warnings" });
+    expect(panel.textContent).toContain("amplitude_saturated");
+    expect(panel.textContent).toContain("Amplitude hit the upper bound");
+  });
+
+  it("adds nothing for a clean task", () => {
+    renderModal([{ name: "CheckRabi", status: "completed", task_id: "t1", warnings: [] }]);
+
+    expect(screen.queryByRole("img", { name: /quality warning/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Quality warnings" })).toBeNull();
   });
 });

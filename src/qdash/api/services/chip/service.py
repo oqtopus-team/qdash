@@ -7,7 +7,7 @@ abstracting away the repository layer from the routers.
 import logging
 from datetime import datetime
 from functools import lru_cache
-from typing import Any, cast
+from typing import Any
 
 from starlette.exceptions import HTTPException
 
@@ -24,8 +24,10 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.common.config.metrics import load_metrics_config
+from qdash.api.services.note.scope import apply_scope, resolve_metric_note_scope, scope_fields
+from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
+from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
 from qdash.datamodel.note import NoteModel
 from qdash.dbmodel.chip import ChipDocument
@@ -57,13 +59,13 @@ def _get_task_names_cached() -> tuple[str, ...]:
     try:
         default_backend = get_default_backend()
     except Exception as e:
-        logger.warning(f"Failed to load default backend: {e}")
+        logger.warning("Failed to load default backend: %s", e)
         default_backend = "qubex"
 
     service = get_task_file_service()
     backend_path = service.base_path / default_backend
     if not backend_path.exists() or not backend_path.is_dir():
-        logger.warning(f"Backend directory not found: {backend_path}")
+        logger.warning("Backend directory not found: %s", backend_path)
         return ()
     tasks = service.discover_source_tasks(backend_path)
     return tuple(task.name for task in tasks)
@@ -291,6 +293,7 @@ class ChipService:
                         end_at=result.end_at,
                         elapsed_time=result.elapsed_time,
                         task_type=result.task_type,
+                        warnings=list(result.warnings),
                     )
                 detail[qid][task_name] = task_result
 
@@ -315,22 +318,7 @@ class ChipService:
 
         """
         summaries = self._chip_repo.list_summary_by_project(project_id)
-        return [
-            ChipResponse.model_validate(
-                {
-                    "chip_id": s["chip_id"],
-                    "size": s.get("size", 64),
-                    "topology_id": s.get("topology_id"),
-                    "qubit_count": s.get("qubit_count", 0),
-                    "coupling_count": s.get("coupling_count", 0),
-                    "installed_at": s.get("installed_at"),
-                    "activity_status": s.get("activity_status", "active"),
-                    "current_cooldown_id": s.get("current_cooldown_id"),
-                    "note": s.get("note") or {},
-                }
-            )
-            for s in summaries
-        ]
+        return [ChipResponse.model_validate(summary) for summary in summaries]
 
     def get_chip_summary(self, project_id: str, chip_id: str) -> ChipResponse | None:
         """Get chip details.
@@ -351,19 +339,7 @@ class ChipService:
         summary = self._chip_repo.find_summary_by_id(project_id, chip_id)
         if summary is None:
             return None
-        return ChipResponse.model_validate(
-            {
-                "chip_id": summary["chip_id"],
-                "size": summary.get("size", 64),
-                "topology_id": summary.get("topology_id"),
-                "qubit_count": summary.get("qubit_count", 0),
-                "coupling_count": summary.get("coupling_count", 0),
-                "installed_at": summary.get("installed_at"),
-                "activity_status": summary.get("activity_status", "active"),
-                "current_cooldown_id": summary.get("current_cooldown_id"),
-                "note": summary.get("note") or {},
-            }
-        )
+        return ChipResponse.model_validate(summary)
 
     # ---------- chip metadata edit ----------
 
@@ -402,27 +378,16 @@ class ChipService:
 
     @staticmethod
     def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
-        doc = cast(
-            "ChipDocument | None",
-            ChipDocument.find_one(
-                ChipDocument.project_id == project_id,
-                ChipDocument.chip_id == chip_id,
-            ).run(),
-        )
+        doc = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         if doc is None:
             raise HTTPException(status_code=404, detail="Chip not found")
         return doc
 
     @staticmethod
     def _find_chip_note(project_id: str, chip_id: str, scope_key: str) -> ChipNoteDocument | None:
-        return cast(
-            "ChipNoteDocument | None",
-            ChipNoteDocument.find_one(
-                ChipNoteDocument.project_id == project_id,
-                ChipNoteDocument.chip_id == chip_id,
-                ChipNoteDocument.scope_key == scope_key,
-            ).run(),
-        )
+        return ChipNoteDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "scope_key": scope_key}
+        ).run()
 
     def get_chip_note(
         self,
@@ -433,10 +398,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        from qdash.api.services.note_service import NoteService
-
         doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -462,10 +425,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        from qdash.api.services.note_service import NoteService
-
         doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -485,12 +446,12 @@ class ChipService:
                 project_id=project_id,
                 chip_id=chip_id,
                 note=note,
-                **NoteService._scope_fields(scope),
+                **scope_fields(scope),
             )
             scoped_doc.insert()
         else:
             scoped_doc.note = note
-            NoteService._apply_scope(scoped_doc, scope)
+            apply_scope(scoped_doc, scope)
             scoped_doc.system_info.update_time()
             scoped_doc.save()
         return note
@@ -504,10 +465,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> SuccessResponse:
-        from qdash.api.services.note_service import NoteService
-
         doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -568,11 +527,11 @@ class ChipService:
             )
 
         # Cascade: hard-delete qubit + coupling docs (history retained for audit)
-        QubitDocument.get_motor_collection().delete_many(scope)
-        CouplingDocument.get_motor_collection().delete_many(scope)
+        QubitDocument.get_collection().delete_many(scope)
+        CouplingDocument.get_collection().delete_many(scope)
 
         # Detach this chip from any cool-downs that reference it
-        CooldownDocument.get_motor_collection().update_many(
+        CooldownDocument.get_collection().update_many(
             {"project_id": project_id, "chip_ids": chip_id},
             {"$pull": {"chip_ids": chip_id}},
         )
@@ -616,22 +575,7 @@ class ChipService:
             offset=offset,
             qids=qids,
         )
-        return (
-            [
-                QubitResponse.model_validate(
-                    {
-                        "qid": q["qid"],
-                        "chip_id": q["chip_id"],
-                        "status": q.get("status", "pending"),
-                        "data": q.get("data", {}),
-                        "note": q.get("note") or {},
-                        "metric_notes": q.get("metric_notes") or {},
-                    }
-                )
-                for q in qubits
-            ],
-            total,
-        )
+        return [QubitResponse.model_validate(record) for record in qubits], total
 
     def get_qubit(self, project_id: str, chip_id: str, qid: str) -> QubitResponse | None:
         """Get a single qubit by ID.
@@ -654,16 +598,7 @@ class ChipService:
         qubit = self._chip_repo.find_qubit(project_id, chip_id, qid)
         if qubit is None:
             return None
-        return QubitResponse.model_validate(
-            {
-                "qid": qubit["qid"],
-                "chip_id": qubit["chip_id"],
-                "status": qubit.get("status", "pending"),
-                "data": qubit.get("data", {}),
-                "note": qubit.get("note") or {},
-                "metric_notes": qubit.get("metric_notes") or {},
-            }
-        )
+        return QubitResponse.model_validate(qubit)
 
     def list_couplings(
         self,
@@ -697,22 +632,7 @@ class ChipService:
             limit=limit,
             offset=offset,
         )
-        return (
-            [
-                CouplingResponse.model_validate(
-                    {
-                        "qid": c["qid"],
-                        "chip_id": c["chip_id"],
-                        "status": c.get("status", "pending"),
-                        "data": c.get("data", {}),
-                        "note": c.get("note") or {},
-                        "metric_notes": c.get("metric_notes") or {},
-                    }
-                )
-                for c in couplings
-            ],
-            total,
-        )
+        return [CouplingResponse.model_validate(record) for record in couplings], total
 
     def get_coupling(
         self, project_id: str, chip_id: str, coupling_id: str
@@ -737,16 +657,7 @@ class ChipService:
         coupling = self._chip_repo.find_coupling(project_id, chip_id, coupling_id)
         if coupling is None:
             return None
-        return CouplingResponse.model_validate(
-            {
-                "qid": coupling["qid"],
-                "chip_id": coupling["chip_id"],
-                "status": coupling.get("status", "pending"),
-                "data": coupling.get("data", {}),
-                "note": coupling.get("note") or {},
-                "metric_notes": coupling.get("metric_notes") or {},
-            }
-        )
+        return CouplingResponse.model_validate(coupling)
 
     def get_metrics_summary(self, project_id: str, chip_id: str) -> MetricsSummaryResponse | None:
         """Get aggregated metrics summary.
@@ -771,13 +682,18 @@ class ChipService:
         metrics_config = load_metrics_config()
         metric_keys = list(metrics_config.qubit_metrics.keys())
 
-        summary = self._chip_repo.aggregate_metrics_summary(project_id, chip_id, metric_keys)
+        summary = self._chip_repo.aggregate_metrics_summary(
+            project_id,
+            chip_id,
+            metric_keys,
+            target_units=metric_storage_units(metrics_config.qubit_metrics),
+        )
         if summary is None:
             return None
         return MetricsSummaryResponse(
             chip_id=chip_id,
-            qubit_count=summary.get("qubit_count", 0),
-            averages=summary.get("averages", {}),
+            qubit_count=summary["qubit_count"],
+            averages=summary["averages"],
         )
 
     def get_metric_heatmap(
@@ -802,13 +718,18 @@ class ChipService:
             Metric values keyed by qubit/coupling ID
 
         """
-        is_coupling = metric in load_metrics_config().coupling_metrics
+        config = load_metrics_config()
+        is_coupling = metric in config.coupling_metrics
+        metadata = (config.coupling_metrics if is_coupling else config.qubit_metrics).get(metric)
 
         result = self._chip_repo.aggregate_metric_heatmap(
             project_id=project_id,
             chip_id=chip_id,
             metric=metric,
             is_coupling=is_coupling,
+            target_unit=(
+                resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
+            ),
         )
         if result is None:
             return None
@@ -816,6 +737,6 @@ class ChipService:
         return MetricHeatmapResponse(
             chip_id=chip_id,
             metric=metric,
-            values=result.get("values", {}),
-            unit=result.get("unit"),
+            values=result["values"],
+            unit=result["unit"],
         )

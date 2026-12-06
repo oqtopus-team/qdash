@@ -51,7 +51,7 @@ def knowledge_response(knowledge: TaskKnowledge) -> TaskKnowledgeResponse:
 
     def _figure(fig: KnowledgeFigure) -> KnowledgeFigureResponse:
         loaded = knowledge.load_figure_base64(fig.path)
-        data, mime = loaded if loaded else ("", "")
+        data, mime = loaded or ("", "")
         return KnowledgeFigureResponse(alt=fig.alt, path=fig.path, base64_data=data, mime_type=mime)
 
     return TaskKnowledgeResponse(
@@ -198,6 +198,7 @@ class TaskService:
             tags=task_result.tags,
             message=task_result.message,
             stack_trace=task_result.stack_trace,
+            warnings=list(task_result.warnings),
             source_task_id=task_result.source_task_id,
             re_executions=re_executions,
             start_at=task_result.start_at,
@@ -232,7 +233,7 @@ class TaskService:
             if md_path and md_path.is_file()
             else knowledge.to_prompt()
         )
-        content = re.sub(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", "", content, flags=re.S)
+        content = re.sub(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", "", content, flags=re.DOTALL)
         content = content.lstrip()
 
         def _inline(match: re.Match[str]) -> str:

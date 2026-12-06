@@ -1,6 +1,6 @@
 """Database Models.
 
-Defines Bunnet Document classes for MongoDB persistence.
+Defines ODM Document classes (``qdash.dbmodel.odm``) for MongoDB persistence.
 Each Document class includes collection name, indexes, and CRUD operations.
 
 Related modules:

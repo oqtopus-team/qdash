@@ -27,6 +27,11 @@ if (!path || !owner || argv.length === 0) {
 
 const socket = connect({ path }, () => {
   socket.write(`${JSON.stringify({ owner, argv })}\n`);
+  // pipe() does not forward a source error, so report it like a socket error.
+  process.stdin.on("error", (error) => {
+    console.error(`exec-relay: stdin: ${error.message}`);
+    process.exit(1);
+  });
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);
 });

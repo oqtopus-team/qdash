@@ -5,22 +5,21 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from qdash.api.schemas.agent_session import SubmitAgentActionRequest
 from qdash.api.schemas.forum import ForumPostCreate, ForumPostUpdate
-from qdash.api.services.agent_intervention_forum import (
-    MAX_CONTENT_CHARS,
+from qdash.api.services.agent_intervention import (
     AgentInterventionForumService,
-)
-from qdash.api.services.agent_intervention_service import (
     AgentInterventionService,
     run_notification_sweeper,
 )
-from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.agent_intervention import forum as intervention_forum
+from qdash.api.services.agent_intervention.forum import MAX_CONTENT_CHARS
+from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.forum import ForumService
 from qdash.client.services.models import (
     AgentInterventionForumThreadResponse as ClientForumThread,
 )
@@ -90,10 +89,7 @@ def _open(sessions: AgentSessionService, interventions: AgentInterventionService
 
 
 def _record(intervention_id: str) -> AgentInterventionDocument:
-    doc = cast(
-        "AgentInterventionDocument | None",
-        AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run(),
-    )
+    doc = AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run()
     assert doc is not None
     return doc
 
@@ -105,14 +101,11 @@ def _forum_thread(intervention_id: str) -> AgentInterventionForumThread:
 
 
 def _threads(project_id: str = PROJECT) -> list[ForumPostDocument]:
-    return cast(
-        "list[ForumPostDocument]",
-        ForumPostDocument.find({"project_id": project_id, "parent_id": None}).to_list(),
-    )
+    return ForumPostDocument.find({"project_id": project_id, "parent_id": None}).to_list()
 
 
 def _make_due(intervention_id: str) -> None:
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": intervention_id},
         {"$set": {"forum_thread.next_attempt_at": now() - timedelta(seconds=1)}},
     )
@@ -249,10 +242,10 @@ def test_a_crash_after_the_insert_records_the_existing_thread(
     [thread] = _threads()
     # The process died after inserting the thread, before the link was stored; the thread
     # was archived meanwhile, and the lease ran out.
-    ForumPostDocument.get_motor_collection().update_one(
+    ForumPostDocument.get_collection().update_one(
         {"_id": thread.id}, {"$set": {"is_deleted": True}}
     )
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -320,7 +313,7 @@ def test_a_held_lease_blocks_a_second_attempt(
     forum_threads: AgentInterventionForumService,
 ) -> None:
     _, opened = _open(sessions, interventions)
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -346,7 +339,7 @@ def test_a_forum_failure_keeps_the_pause_and_is_retried(
     def broken(_: str) -> int:
         raise RuntimeError("forum counter unavailable: mongodb://user:secret@host")
 
-    monkeypatch.setattr(ForumService, "_next_thread_number", staticmethod(broken))
+    monkeypatch.setattr(intervention_forum, "next_thread_number", broken)
     forum_threads.ensure_thread(opened.intervention_id)
 
     state = _record(opened.intervention_id).forum_thread
@@ -491,7 +484,7 @@ def test_threads_stay_in_the_intervention_project(
     _, opened = _open(sessions, interventions)
     # The cited task result left the project after the intervention was recorded, and a
     # result with the same id exists in the other project.
-    TaskResultHistoryDocument.get_motor_collection().update_one(
+    TaskResultHistoryDocument.get_collection().update_one(
         {"project_id": PROJECT, "task_id": "task-a-1"},
         {"$set": {"project_id": OTHER_PROJECT}},
     )
@@ -549,7 +542,7 @@ def test_an_intervention_from_before_forum_threads_gets_none(
     forum_threads: AgentInterventionForumService,
 ) -> None:
     session, opened = _open(sessions, interventions)
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id}, {"$unset": {"forum_thread": ""}}
     )
 
@@ -570,13 +563,13 @@ def test_a_pause_whose_record_was_never_written_still_gets_its_thread(
 ) -> None:
     session, opened = _open(sessions, interventions)
     # Simulate a crash between the pausing update and the record write.
-    raw = AgentInterventionDocument.get_motor_collection().find_one(
+    raw = AgentInterventionDocument.get_collection().find_one(
         {"intervention_id": opened.intervention_id}, {"_id": 0}
     )
-    AgentInterventionDocument.get_motor_collection().delete_one(
+    AgentInterventionDocument.get_collection().delete_one(
         {"intervention_id": opened.intervention_id}
     )
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {"$set": {"pending_intervention": {"intervention": raw, "action": None}}},
     )
@@ -644,8 +637,8 @@ def test_stored_naive_thread_timestamps_parse_in_the_python_client(
 ) -> None:
     session, opened = _open(sessions, interventions)
     forum_threads.ensure_thread(opened.intervention_id)
-    naive = datetime(2026, 11, 26, 9, 30)
-    AgentInterventionDocument.get_motor_collection().update_one(
+    naive = datetime(2026, 11, 26, 9, 30)  # noqa: DTZ001 - naive on purpose
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -670,7 +663,7 @@ def test_stored_naive_thread_timestamps_parse_in_the_python_client(
 
 
 def _expire_lease(intervention_id: str) -> None:
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": intervention_id},
         {"$set": {"forum_thread.lease_until": now() - timedelta(seconds=1)}},
     )
@@ -718,7 +711,7 @@ def test_a_stale_successful_attempt_cannot_overwrite_a_newer_claim(
     def insert_then_stall(doc: AgentInterventionDocument) -> ForumPostDocument:
         post = original_insert(doc)
         # The attempt stalls past its lease after the insert; a newer attempt claims it.
-        AgentInterventionDocument.get_motor_collection().update_one(
+        AgentInterventionDocument.get_collection().update_one(
             {"intervention_id": doc.intervention_id},
             {
                 "$set": {"forum_thread.lease_until": held_until},
@@ -769,7 +762,7 @@ def test_the_whole_body_fits_the_forum_limit_in_the_worst_case(
         "task_id": "task-a-1",
         "evaluation_id": "e" * 64,
     }
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -801,14 +794,14 @@ def test_the_whole_body_fits_the_forum_limit_in_the_worst_case(
     assert content.count("(Shortened. The full text is on the [intervention page]") == 2
     # Evidence entries are kept whole, and the rest are counted with a pointer.
     evidence = content.split("### Evidence", 1)[1]
-    shown = re.findall(r"^(\d+)\. ", evidence, flags=re.M)
+    shown = re.findall(r"^(\d+)\. ", evidence, flags=re.MULTILINE)
     assert 0 < len(shown) < 30
     assert evidence.count("Agent's note:") == len(shown)
     assert evidence.count("[task result](") == len(shown)
     assert f"{30 - len(shown)} more attempts are on the [intervention page]" in evidence
     # Nothing was cut inside an escape: no line ends in a lone backslash, and every
     # unescaped "[" opens one of QDash's own links.
-    assert re.search(r"(?<!\\)(?:\\\\)*\\$", content, flags=re.M) is None
+    assert re.search(r"(?<!\\)(?:\\\\)*\\$", content, flags=re.MULTILINE) is None
     opened_brackets = re.findall(r"(?<!\\)\[([^\]]*)\]\(", content)
     assert len(opened_brackets) == len(re.findall(r"(?<!\\)\[", content))
     assert set(opened_brackets) <= {
@@ -851,6 +844,6 @@ def test_a_body_at_the_limit_keeps_its_sections_instead_of_the_links_only_fallba
     assert "did not fit in a Forum post" not in content
     assert content.count("(Shortened. The full text is on the [intervention page]") == 2
     evidence = content.split("### Evidence", 1)[1]
-    shown = len(re.findall(r"^(\d+)\. ", evidence, flags=re.M))
+    shown = len(re.findall(r"^(\d+)\. ", evidence, flags=re.MULTILINE))
     assert shown > 0
     assert f"{30 - shown} more attempts are on the [intervention page]" in evidence

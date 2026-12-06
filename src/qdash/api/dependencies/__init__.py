@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
     from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
     from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.flow_schedule_service import FlowScheduleService
-    from qdash.api.services.flow_service import FlowService
 
 from qdash.agent.runtime import AgentRuntime
 from qdash.api.dependencies.cache import (
@@ -22,13 +22,14 @@ from qdash.api.dependencies.cache import (
     clear_dependency_caches as _clear_dependency_caches,
 )
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent_chat_session_service import AgentChatSessionService
+from qdash.api.services.agent_chat import AgentChatSessionService
 from qdash.api.services.agent_chat_share_service import AgentChatShareService
-from qdash.api.services.agent_intervention_forum import AgentInterventionForumService
-from qdash.api.services.agent_intervention_service import AgentInterventionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionForumService,
+    AgentInterventionService,
+)
 from qdash.api.services.agent_investigation_service import AgentInvestigationService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.calibration_service import CalibrationService
 from qdash.api.services.chip import ChipConfigScaffolder, ChipService
@@ -38,20 +39,20 @@ from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEvent
 from qdash.api.services.cryostat_service import CryostatService
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.device_topology_service import DeviceTopologyService
-from qdash.api.services.evaluation_service import EvaluationService
+from qdash.api.services.evaluation import EvaluationService
+from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_service import ExecutionService
 from qdash.api.services.file_service import FileService
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.api.services.metrics_service import MetricsService
-from qdash.api.services.note_service import NoteService
+from qdash.api.services.note import NoteService
 from qdash.api.services.notification_service import NotificationService
 from qdash.api.services.project_service import ProjectService
-from qdash.api.services.provenance_service import ProvenanceService
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.provenance import ProvenanceService
+from qdash.api.services.reanalysis import ReanalysisService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.api.services.slack_notification_service import SlackNotificationService
 from qdash.api.services.source_access_service import SourceAccessService
@@ -678,7 +679,7 @@ def get_calibration_session_service() -> "CalibrationSessionService":
 @cached_dependency_provider
 def get_flow_service() -> "FlowService":
     """Get the flow service instance."""
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
 
     return FlowService(
         flow_repository=get_flow_repository(),

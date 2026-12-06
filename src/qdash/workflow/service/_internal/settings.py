@@ -1,11 +1,11 @@
-"""Typed settings shared by every session of one calibration run.
+"""Typed settings shared by every runtime of one calibration run.
 
-``SessionSettings`` is the single record of how a run measures and publishes:
+``RuntimeSettings`` is the single record of how a run measures and publishes:
 context, backend, configuration mode, shared and per-task defaults, snapshot
 source, quality override and GitHub policy. Parent, worker, single-task and
-rerun sessions are all built from it, so no caller enumerates fields again.
+rerun runtimes are all built from it, so no caller enumerates fields again.
 
-Inheritance policy for isolated workers (``SessionSettings.for_worker``):
+Inheritance policy for isolated workers (``RuntimeSettings.for_worker``):
 
 - inherited unchanged: context, backend, configuration mode, run metadata,
   ``default_run_parameters``, per-task defaults, the snapshot source
@@ -101,7 +101,7 @@ class GitHubPolicy(BaseModel):
 
         github_settings = ConfigLoader.load_workflow().get("github") or {}
         if not isinstance(github_settings, dict):
-            raise ValueError("workflow.github must be a mapping")
+            raise ValueError("workflow.github must be a mapping")  # noqa: TRY004  # invalid config value, like the branch check
         if github_settings.get("enabled", True) is not True or backend_name != "qubex":
             return cls.disabled()
         branch = github_settings.get("branch", "main")
@@ -127,8 +127,8 @@ class ReservationScope(BaseModel):
         return ExecutionResourceScope(self.chip_id, self.resources, self.exclusive)
 
 
-class SessionSettings(BaseModel):
-    """Everything that decides how the sessions of one run measure and publish."""
+class RuntimeSettings(BaseModel):
+    """Everything that decides how the runtimes of one run measure and publish."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -158,15 +158,15 @@ class SessionSettings(BaseModel):
 
     def with_metadata(
         self, *, flow_name: str | None, note: dict[str, Any] | None
-    ) -> SessionSettings:
+    ) -> RuntimeSettings:
         """The same settings for one pipeline step's Execution."""
         return self.model_copy(update={"flow_name": flow_name, "note": note})
 
-    def with_configuration_mode(self, configuration_mode: str | None) -> SessionSettings:
+    def with_configuration_mode(self, configuration_mode: str | None) -> RuntimeSettings:
         """Record the configuration mode the owner resolved, for its workers."""
         return self.model_copy(update={"configuration_mode": configuration_mode})
 
-    def for_worker(self) -> SessionSettings:
+    def for_worker(self) -> RuntimeSettings:
         """Settings of an isolated worker; see the module docstring for the policy."""
         return self.model_copy(update={"github": GitHubPolicy.disabled()})
 
@@ -193,6 +193,6 @@ class WorkerSpec(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    settings: SessionSettings
+    settings: RuntimeSettings
     lease: WorkerLease
     mux_mapping: MuxMappingSnapshot

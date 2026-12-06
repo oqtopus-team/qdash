@@ -51,7 +51,7 @@ def _load_importable_parameter_names() -> set[str] | None:
     workflow_settings = ConfigLoader.load_workflow()
     seed_import_settings = workflow_settings.get("seed_import", {})
     if not isinstance(seed_import_settings, dict):
-        raise ValueError("workflow.seed_import must be a mapping")
+        raise ValueError("workflow.seed_import must be a mapping")  # noqa: TRY004 - invalid config data; callers expect ValueError
     value = seed_import_settings.get("params_file_names")
     if value is None:
         return None
@@ -150,10 +150,9 @@ class SeedImportService:
         """
         if request.source == SeedImportSource.QUBEX_PARAMS:
             return self._import_from_qubex(request, project_id, username)
-        elif request.source == SeedImportSource.MANUAL:
+        if request.source == SeedImportSource.MANUAL:
             return self._import_from_manual(request, project_id, username)
-        else:
-            raise ValueError(f"Unknown source: {request.source}")
+        raise ValueError(f"Unknown source: {request.source}")
 
     def _import_from_qubex(
         self,
@@ -216,7 +215,7 @@ class SeedImportService:
             yaml_path = params_dir / f"{param_name}.yaml"
 
             if not yaml_path.exists():
-                logger.warning(f"Parameter file not found: {yaml_path}")
+                logger.warning("Parameter file not found: %s", yaml_path)
                 skipped_count += 1
                 continue
 
@@ -285,7 +284,7 @@ class SeedImportService:
                         )
                         imported_count += 1
                     except Exception as e:
-                        logger.error(f"Failed to import {param_name} for {yaml_qid}: {e}")
+                        logger.exception("Failed to import %s for %s", param_name, yaml_qid)
                         results.append(
                             SeedImportResultItem(
                                 parameter_name=param_name,
@@ -298,8 +297,8 @@ class SeedImportService:
                         )
                         error_count += 1
 
-            except Exception as e:
-                logger.error(f"Failed to load {yaml_path}: {e}")
+            except Exception:
+                logger.exception("Failed to load %s", yaml_path)
                 error_count += 1
 
         # Update activity status
@@ -433,7 +432,7 @@ class SeedImportService:
                     )
                     imported_count += 1
                 except Exception as e:
-                    logger.error(f"Failed to import {param_name} for {qid}: {e}")
+                    logger.exception("Failed to import %s for %s", param_name, qid)
                     results.append(
                         SeedImportResultItem(
                             parameter_name=param_name,
@@ -475,7 +474,7 @@ class SeedImportService:
             Parsed YAML content with 'meta' and 'data' keys
 
         """
-        with open(path) as f:
+        with path.open() as f:
             result: dict[str, Any] = yaml.safe_load(f)
             return result
 
@@ -545,14 +544,14 @@ class SeedImportService:
                 system_info=SystemInfoModel(),
             )
             qubit_doc.insert()
-            logger.info(f"Created new QubitDocument for {chip_id}/{normalized_qid}")
+            logger.info("Created new QubitDocument for %s/%s", chip_id, normalized_qid)
         else:
             # Update existing document
             qubit_doc.user_id = self._user_id_for_username(username)
             qubit_doc.data = QubitDocument.merge_calib_data(qubit_doc.data, param_data)
             qubit_doc.system_info.update_time()
             qubit_doc.save()
-            logger.info(f"Updated QubitDocument for {chip_id}/{normalized_qid}")
+            logger.info("Updated QubitDocument for %s/%s", chip_id, normalized_qid)
 
     def _record_provenance(
         self,
@@ -629,7 +628,7 @@ class SeedImportService:
         )
 
         logger.debug(
-            f"Recorded provenance for {param_name}:{qid} (entity_id={param_version.entity_id})"
+            "Recorded provenance for %s:%s (entity_id=%s)", param_name, qid, param_version.entity_id
         )
 
     def get_available_parameters(self, chip_id: str) -> list[str]:
@@ -776,8 +775,8 @@ class SeedImportService:
 
                 result["parameters"][param_name] = param_comparison
 
-            except Exception as e:
-                logger.error(f"Failed to load {yaml_path}: {e}")
+            except Exception:
+                logger.exception("Failed to load %s", yaml_path)
                 continue
 
         return result
@@ -812,5 +811,5 @@ class SeedImportService:
     def _normalize_qid(qid: str | int) -> str:
         """Convert a Qubex numeric key or concrete label to QDash's numeric qid."""
         text = str(qid)
-        stripped = text[1:] if text.startswith("Q") else text
+        stripped = text.removeprefix("Q")
         return str(int(stripped)) if stripped.isdigit() else stripped

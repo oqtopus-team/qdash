@@ -24,7 +24,7 @@ from qdash.datamodel.task import compatible_value_type
 if TYPE_CHECKING:
     from qdash.api.schemas.flow import ExecuteFlowResponse
     from qdash.api.schemas.task_file import TaskInfo
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
     from qdash.datamodel.run import RunIdentity
 

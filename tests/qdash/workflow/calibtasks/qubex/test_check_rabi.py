@@ -1,6 +1,6 @@
 import math
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -127,7 +127,7 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
             return None
 
     class DummyData:
-        data = {"iq": [0.0, 1.0]}
+        data: ClassVar = {"iq": [0.0, 1.0]}
 
         def fit(self):
             return FitResult(
@@ -192,7 +192,7 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
             return None
 
     class DummyData:
-        data = {"iq": [0.0, 1.0]}
+        data: ClassVar = {"iq": [0.0, 1.0]}
 
         def fit(self):
             return FitResult(

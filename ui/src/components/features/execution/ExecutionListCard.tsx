@@ -19,6 +19,7 @@ import { formatDateTime } from "@/lib/utils/datetime";
 
 import { ExecutionActor } from "./ExecutionAttribution";
 import { CalibrationSessionBadge } from "./ExecutionCalibrationContext";
+import { useLiveElapsedTime } from "./useLiveElapsedTime";
 
 export { recordedUserLabel as formatActorLabel } from "./ExecutionAttribution";
 
@@ -105,6 +106,11 @@ export function ExecutionListCard({
   footer,
 }: ExecutionListCardProps) {
   const StatusIcon = getStatusIcon(execution.status);
+  const { display: duration } = useLiveElapsedTime({
+    status: execution.status,
+    startAt: execution.start_at,
+    elapsedTime: execution.elapsed_time,
+  });
   return (
     <div
       ref={(element) => registerCard(execution.execution_id, element)}
@@ -140,10 +146,8 @@ export function ExecutionListCard({
         </div>
         <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 mt-0.5 sm:mt-1 text-sm text-base-content/60">
           <span>{formatDateTime(execution.start_at)}</span>
-          {execution.elapsed_time && (
-            <span className="hidden sm:inline">Duration: {execution.elapsed_time}</span>
-          )}
-          {execution.elapsed_time && <span className="sm:hidden">{execution.elapsed_time}</span>}
+          {duration && <span className="hidden sm:inline tabular-nums">Duration: {duration}</span>}
+          {duration && <span className="sm:hidden tabular-nums">{duration}</span>}
           <ExecutionActor
             actor={execution}
             link={execution.agent_session}

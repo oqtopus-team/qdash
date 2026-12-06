@@ -151,6 +151,10 @@ vi.mock("@/client/auth/auth", () => ({
   useGetCurrentUser: () => ({ data: { data: { username: "alice" } } }),
 }));
 
+vi.mock("@/client/agent/agent", () => ({
+  useGetAgentConfig: () => ({ data: { data: { enabled: false } } }),
+}));
+
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({
     data: { data: { chips: [{ chip_id: "chip-a", size: 64 }] } },
@@ -296,6 +300,12 @@ describe("WorkflowEditorPageContent run callbacks", () => {
     } finally {
       FLOW_CHIPS.first_calibration = "chip-a";
     }
+  });
+
+  it("offers a link to the open workflow in its header", async () => {
+    renderEditor();
+    await screen.findByTitle("Execute Flow");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 
   it("marks Execute ready for the guide only while it can start a run", async () => {

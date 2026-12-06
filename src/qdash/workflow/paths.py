@@ -95,9 +95,3 @@ def get_path_resolver() -> PathResolver:
     if _default_resolver is None:
         _default_resolver = PathResolver()
     return _default_resolver
-
-
-def reset_path_resolver() -> None:
-    """Reset the cached PathResolver instance."""
-    global _default_resolver
-    _default_resolver = None

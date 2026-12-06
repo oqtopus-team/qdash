@@ -80,7 +80,7 @@ def one_qubit(
     # rounds=[["0", "8"], ["1", "9"]]: rounds run in order, the qubits of a round in
     # parallel, and the chip checks run before any qubit. The rounds must name
     # exactly the step's current qubits, so a manual OneQubitFineTune fails when
-    # FilterByStatus drops a qubit it lists. See docs/user-guide/manual-execution-rounds.md.
+    # FilterByStatus drops a qubit it lists. See docs/src/content/docs/user-guide/manual-execution-rounds.mdx.
     steps: list[ExecutionStep] = [
         OneQubitCheck(
             execution_mode="parallel_by_round",
@@ -167,6 +167,11 @@ def one_qubit(
             TaskCall(name="ReadoutClassification"),
             TaskCall(name="RandomizedBenchmarking"),
             TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+            # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+            # TaskCall(
+            #     name="X90InterleavedRandomizedBenchmarkingV2",
+            #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+            # ),
         ]
 
         # Run coarse -> filter successful qubits -> fine, with one Execution per stage.

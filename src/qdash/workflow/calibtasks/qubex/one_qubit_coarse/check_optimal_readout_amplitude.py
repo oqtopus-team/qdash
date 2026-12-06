@@ -4,6 +4,8 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -14,6 +16,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -49,29 +52,27 @@ class CheckOptimalReadoutAmplitude(QubexTask):
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "amplitude_range": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="np.arange",
             default=(0.01, 0.25, 0.01),
             description="Readout amplitude range",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "readout_amplitude": OutputParameterSpec(
-            unit="a.u.", description="Optimal Readout Amplitude"
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.readout_amplitude.with_description("Optimal Readout Amplitude"),
+    )
 
     @override
     def postprocess(

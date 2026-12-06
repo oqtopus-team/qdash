@@ -21,7 +21,7 @@ from qdash.api.schemas.note import (
     NoteUpsertRequest,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.note_service import NoteService
+from qdash.api.services.note import NoteService
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 
 router = APIRouter()

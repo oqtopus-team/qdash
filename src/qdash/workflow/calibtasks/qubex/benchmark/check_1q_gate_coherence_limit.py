@@ -5,6 +5,8 @@ import plotly.graph_objects as go
 from qubex.analysis.util import calc_1q_gate_coherence_limit
 from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -15,6 +17,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
 
@@ -39,26 +42,23 @@ class Check1QGateCoherenceLimit(QubexTask):
         ),
     )
 
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "t1_average": InputParameterSpec.required_database(),
-        "t2_echo_average": InputParameterSpec.required_database(),
-    }
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.t1_average,
+        params.t2_echo_average,
+    )
 
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "drag_hpi_duration": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=16,
             description="DRAG half-pi pulse duration",
         ),
     }
 
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "one_qubit_gate_coherence_limit": OutputParameterSpec(
-            unit="a.u.",
-            description="1Q gate coherence limit fidelity",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.one_qubit_gate_coherence_limit,
+    )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

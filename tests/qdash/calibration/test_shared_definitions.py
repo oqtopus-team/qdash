@@ -132,6 +132,8 @@ def test_the_sdk_json_and_the_worker_conversion_agree() -> None:
 TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "box_setup": ("box_setup", {"mux_ids": [0]}),
     "bringup": ("bringup", {"mux_ids": [0]}),
+    "bringupv2": ("bringupv2", {"mux_ids": [0]}),
+    "bringupv3": ("bringupv3", {"mux_ids": [0]}),
     "characterization": ("characterization", {"mux_ids": [0]}),
     "check_waveform": ("check_waveform", {"mux_ids": [0]}),
     "coarse_one": ("coarse_one", {"mux_ids": [0]}),
@@ -143,6 +145,7 @@ TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "fine_one": ("fine_one", {"mux_ids": [0]}),
     "full_calibration": ("full_calibration", {"mux_ids": [0]}),
     "one_qubit": ("one_qubit", {"mux_ids": [0]}),
+    "qubit_health_check": ("qubit_health_check", {"mux_ids": [0]}),
     "simple": ("simple_calibration", {"mux_ids": [0]}),
     "two_qubit": ("two_qubit", {"qids": ["0", "1"]}),
     "two_qubit_manual_rounds": ("two_qubit_manual_rounds", {}),

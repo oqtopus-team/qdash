@@ -12,9 +12,13 @@ from qdash.api.schemas.flow import (
     IDEMPOTENCY_KEY_FIELD,
     ExecuteFlowResponse,
 )
+from qdash.datamodel.calibration_pipeline import PipelineStepKind  # noqa: TC001 - pydantic field
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin  # noqa: TC001 - pydantic field
 from qdash.datamodel.task import TaskDocumentation  # noqa: TC001 - pydantic field type
-from qdash.datamodel.task_call import TaskCall  # noqa: TC001 - pydantic field type
+from qdash.datamodel.task_call import (  # noqa: TC001 - pydantic field types
+    OnFailure,
+    TaskCall,
+)
 
 _SPEC_EXAMPLE: dict[str, Any] = {
     "spec_version": 2,
@@ -94,20 +98,46 @@ class PipelinePlanUnprocessableResponse(BaseModel):
     detail: list[RequestFieldError] | PipelineProblemsDetail | str
 
 
+class ResolvedTaskCallSettings(BaseModel):
+    """A call's effective settings in canonical form."""
+
+    run: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Run parameters by name, each as {value, value_type?, unit?, description?}.",
+    )
+    input: dict[str, Any] = Field(
+        default_factory=dict, description="Calibration input overrides, as plain values."
+    )
+    update_calibration_parameters: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Whether the call writes its results back; omitted when not set.",
+    )
+
+
 class ResolvedTaskCall(BaseModel):
     """One call as it will run: identity and settings after per-task defaults."""
 
     call_id: str = Field(description="Identifier of the call within its step.")
     name: str = Field(description="Task name.")
-    on_failure: str = Field(
+    on_failure: OnFailure = Field(
         description='"stop" or "continue": what the target\'s later calls do if this one fails.'
     )
-    settings: dict[str, Any] = Field(
+    settings: ResolvedTaskCallSettings = Field(
         description=(
             "Effective call settings (run, input, and update_calibration_parameters when "
             "set): the call's own settings over the deprecated task_parameters. default_run_parameters "
             "and task declarations fill in the rest when the task runs."
         )
+    )
+
+
+class ResolvedStepReference(BaseModel):
+    """The step, and optionally the call, whose results a filter reads."""
+
+    step: str = Field(description="step_id of the calibration step the filter reads.")
+    call_id: str | None = Field(
+        default=None, description="Call within that step, or null for its default call."
     )
 
 
@@ -120,14 +150,16 @@ class ResolvedPipelineStep(BaseModel):
     step_id: str | None = Field(
         default=None, description="Plan-scoped id of a calibration step; filters reference it."
     )
-    kind: str = Field(description='"calibration" runs hardware; "transform" only filters.')
+    kind: PipelineStepKind = Field(
+        description='"calibration" runs hardware; "transform" only filters.'
+    )
     tasks: list[str] = Field(
         description="Task names in call order, with repeats; empty for transforms."
     )
     calls: list[ResolvedTaskCall] = Field(
         default_factory=list, description="The calls each target runs, in order."
     )
-    reference: dict[str, Any] | None = Field(
+    reference: ResolvedStepReference | None = Field(
         default=None,
         description="For filters: the step and call they read, or null for the default.",
     )
@@ -388,7 +420,7 @@ class PipelineStepTypeInfo(BaseModel):
     """One step type an agent may use."""
 
     type: str
-    kind: str
+    kind: PipelineStepKind
     description: str
     requires: list[str] = Field(description="Any one of these must come from an earlier step.")
     provides: list[str]

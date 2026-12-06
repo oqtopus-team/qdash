@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
@@ -59,7 +59,7 @@ def _launch(test_client, session_id: str | None, key: str, flow_run_id: str) -> 
         response = _run(test_client, session_id, key)
     assert response.status_code == 202, response.text
     _release_locks()
-    [run] = cast("list[RunDocument]", RunDocument.find({"idempotency_key": key}).to_list())
+    [run] = RunDocument.find({"idempotency_key": key}).to_list()
     return run
 
 
@@ -70,10 +70,7 @@ def _get(test_client, session_id: str, run_id: str, **headers: str):
 
 
 def _session_status(session_id: str) -> CalibrationSessionStatus:
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
-    )
+    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc.status
 
@@ -132,7 +129,7 @@ class TestFlowStatus:
     ):
         session_id = _create_session(test_client)
         run = _launch(test_client, session_id, "m-again", "fr-again")
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run.run_id},
             {"$set": {"flow_end_state": RunFlowEndState.COMPLETED.value}},
         )
@@ -146,7 +143,7 @@ class TestFlowStatus:
         session_id = _create_session(test_client)
         run = _launch(test_client, session_id, "m-down", "fr-down")
         _step_execution(str(run.execution_id), "fr-down", 1, "completed")
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run.run_id},
             {"$set": {"flow_end_state": RunFlowEndState.COMPLETED.value}},
         )
@@ -181,11 +178,11 @@ class TestFlowStatus:
         body = _get(test_client, session_id, lost.run_id).json()
         assert body["flow_status"] == "unknown"
 
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": lost.run_id}, {"$set": {"status": RunDispatchStatus.REJECTED.value}}
         )
         assert _get(test_client, session_id, lost.run_id).json()["flow_status"] == "not_launched"
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": lost.run_id},
             {"$set": {"status": RunDispatchStatus.DISPATCHING.value, "updated_at": now()}},
         )
@@ -209,7 +206,7 @@ class TestLookup:
         session_id = _create_session(test_client)
         oldest = _launch(test_client, session_id, "old", "fr-old")
         base = now() - timedelta(hours=2)
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": oldest.run_id}, {"$set": {"requested_at": base}}
         )
         for index in range(1, MAX_DETAIL_CHILDREN + 1):

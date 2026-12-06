@@ -31,7 +31,7 @@ _AMPLITUDE_TOLERANCE = 1e-9
 def finite_number(value: Any, name: str) -> float:
     """Return ``value`` as a finite float or raise ``ValueError``."""
     if isinstance(value, bool):
-        raise ValueError(f"{name} must be numeric, got {value!r}")
+        raise ValueError(f"{name} must be numeric, got {value!r}")  # noqa: TRY004  # documented ValueError contract
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:
@@ -114,7 +114,8 @@ def _note_timestamp(entry: dict[str, Any] | None) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        return datetime.strptime(value, NOTE_TIMESTAMP_FORMAT)
+        # Qubex stamps notes in naive local time; they are only compared with each other.
+        return datetime.strptime(value, NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ007
     except ValueError:
         return None
 

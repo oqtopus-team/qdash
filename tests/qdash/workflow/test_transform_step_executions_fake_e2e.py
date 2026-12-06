@@ -93,7 +93,7 @@ def _run_as_worker(
     run: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, flow_run_id: str
 ) -> tuple[CalibrationResult, CalibrationResult]:
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None

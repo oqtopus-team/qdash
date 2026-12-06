@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from qdash.api.schemas.reanalysis import ReanalyzeResonatorSpectroscopyParams
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.reanalysis import ReanalysisService
 
 
 def test_resonator_assignment_order_accepts_each_mux_offset_once() -> None:

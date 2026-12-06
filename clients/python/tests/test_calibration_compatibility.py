@@ -144,7 +144,7 @@ def test_invalid_pipeline_recording_fails_without_requests(
     session_id: str, key: str | None
 ) -> None:
     client, methods = make_client()
-    with closing(client), pytest.raises(ValueError):
+    with closing(client), pytest.raises(ValueError, match="must be non-empty"):
         client.execute_calibration_pipeline(
             chip_id="chip-1", spec={}, calibration_session_id=session_id, idempotency_key=key
         )

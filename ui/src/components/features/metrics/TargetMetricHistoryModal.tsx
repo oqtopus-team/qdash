@@ -21,6 +21,7 @@ import { TaskResultExcludeButton } from "./TaskResultExcludeButton";
 import type { TaskChatContext } from "@/types/agentChat";
 import type { MetricHistoryItem } from "./MetricHistoryView";
 import { useChatDock } from "@/contexts/ChatDockContext";
+import { TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import {
   ExecutionTasksColumn,
   TaskDetailsHeader,
@@ -42,6 +43,11 @@ interface TargetMetricHistoryModalProps {
   targetKind: MetricHistoryTargetKind;
   metricName: string;
   metricUnit: string;
+  /**
+   * Factor from the raw API value to `metricUnit`, the `scale` from the metrics config.
+   * Defaults to 100 for `%` and 1 otherwise.
+   */
+  metricScale?: number;
   startAt?: string | null;
   endAt?: string | null;
   query: MetricHistoryQueryState;
@@ -57,10 +63,13 @@ interface ExecutionGroup {
   items: MetricHistoryItem[];
 }
 
-function formatMetricValue(value: number | null, unit: string, precision: number = 2): string {
+function defaultMetricScale(unit: string): number {
+  return unit === "%" ? 100 : 1;
+}
+
+function formatMetricValue(value: number | null, scale: number, precision: number = 2): string {
   if (value === null || value === undefined) return "N/A";
-  const displayValue = unit === "%" ? value * 100 : value;
-  return displayValue.toFixed(precision);
+  return (value * scale).toFixed(precision);
 }
 
 /**
@@ -75,6 +84,7 @@ export function TargetMetricHistoryModal({
   targetKind,
   metricName,
   metricUnit,
+  metricScale = defaultMetricScale(metricUnit),
   startAt,
   endAt,
   query: { history: rawHistory, isLoading, isError },
@@ -294,7 +304,7 @@ export function TargetMetricHistoryModal({
                 <div className="flex justify-between items-start">
                   <div className="min-w-0 flex-1">
                     <div className={`font-medium text-sm ${isExcluded ? "line-through" : ""}`}>
-                      {formatMetricValue(metricItem?.value, metricUnit, 4)}{" "}
+                      {formatMetricValue(metricItem?.value, metricScale, 4)}{" "}
                       <span className="text-sm font-normal opacity-80">{metricUnit}</span>
                     </div>
                     <div className="text-xs opacity-70 mt-1">
@@ -435,7 +445,7 @@ export function TargetMetricHistoryModal({
             <div className="flex items-center gap-2">
               <span className="font-medium">Metric Value:</span>
               <span className="font-mono">
-                {formatMetricValue(selectedGroup.items[0].value, metricUnit, 4)} {metricUnit}
+                {formatMetricValue(selectedGroup.items[0].value, metricScale, 4)} {metricUnit}
               </span>
             </div>
           )}
@@ -460,6 +470,8 @@ export function TargetMetricHistoryModal({
           </div>
         </div>
       )}
+
+      <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
 
       {/* Input/Output Parameters */}
       {selectedTask && (

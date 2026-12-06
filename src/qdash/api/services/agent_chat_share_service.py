@@ -20,7 +20,7 @@ as a project owner may delete any dashboard of the project.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 from pymongo.errors import DuplicateKeyError
 from starlette import status
@@ -206,12 +206,9 @@ def _lineage(chat: AgentChatSessionDocument) -> tuple[list[str], bool]:
         if source_id in sessions or len(sessions) >= _MAX_LINEAGE:
             return sessions, False
         sessions.append(source_id)
-        source = cast(
-            "AgentChatSessionDocument | None",
-            AgentChatSessionDocument.find_one(
-                {"username": chat.username, "session_id": source_id}
-            ).run(),
-        )
+        source = AgentChatSessionDocument.find_one(
+            {"username": chat.username, "session_id": source_id}
+        ).run()
         # A source is created before any branch of it; stored times are rounded to the
         # millisecond, so a tie also counts as a later chat that took the ID.
         if source is None or source.created_at >= origin.created_at:
@@ -245,14 +242,10 @@ class AgentChatShareService:
 
     @staticmethod
     def _require_chat(username: str, session_id: str) -> AgentChatSessionDocument:
-        doc = cast(
-            "AgentChatSessionDocument | None",
-            AgentChatSessionDocument.find_one(
-                AgentChatSessionDocument.username == username,
-                AgentChatSessionDocument.session_id == session_id,
-                _VISIBLE,
-            ).run(),
-        )
+        doc = AgentChatSessionDocument.find_one(
+            {"username": username, "session_id": session_id},
+            _VISIBLE,
+        ).run()
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -264,26 +257,20 @@ class AgentChatShareService:
     def _find_for_chat(
         project_id: str, username: str, session_id: str
     ) -> AgentChatShareDocument | None:
-        return cast(
-            "AgentChatShareDocument | None",
-            AgentChatShareDocument.find_one(
-                {
-                    "project_id": project_id,
-                    "owner_username": username,
-                    "source_session_id": session_id,
-                }
-            ).run(),
-        )
+        return AgentChatShareDocument.find_one(
+            {
+                "project_id": project_id,
+                "owner_username": username,
+                "source_session_id": session_id,
+            }
+        ).run()
 
     @staticmethod
     def _require_share(ctx: ProjectContext, share_id: str) -> AgentChatShareDocument:
         """A share of the caller's project; another project's share is reported as missing."""
-        doc = cast(
-            "AgentChatShareDocument | None",
-            AgentChatShareDocument.find_one(
-                {"share_id": share_id, "project_id": ctx.project_id}
-            ).run(),
-        )
+        doc = AgentChatShareDocument.find_one(
+            {"share_id": share_id, "project_id": ctx.project_id}
+        ).run()
         if doc is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SHARE_NOT_FOUND)
         return doc
@@ -390,7 +377,7 @@ class AgentChatShareService:
                 # Answer with the stored copy, so its timestamps read as they will later.
                 stored = self._find_for_chat(ctx.project_id, username, session_id)
                 return _to_summary(stored or doc)
-        AgentChatShareDocument.get_motor_collection().update_one(
+        AgentChatShareDocument.get_collection().update_one(
             {
                 "project_id": ctx.project_id,
                 "owner_username": username,
@@ -432,7 +419,7 @@ class AgentChatShareService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only the chat's owner or a project owner can stop sharing this chat",
             )
-        AgentChatShareDocument.get_motor_collection().delete_one(
+        AgentChatShareDocument.get_collection().delete_one(
             {"share_id": doc.share_id, "project_id": ctx.project_id}
         )
         return SuccessResponse(message="Stopped sharing the chat")
@@ -440,6 +427,6 @@ class AgentChatShareService:
     @staticmethod
     def delete_for_chat(*, username: str, session_id: str) -> None:
         """Remove every snapshot of a chat its owner deleted, in every project."""
-        AgentChatShareDocument.get_motor_collection().delete_many(
+        AgentChatShareDocument.get_collection().delete_many(
             {"owner_username": username, "source_session_id": session_id}
         )

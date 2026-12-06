@@ -31,6 +31,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # Astro and Nimbus require Node.js 22.23.4 or later.
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -42,6 +48,19 @@ jobs:
 
       - name: Build documentation
         run: bun run docs:build
+        working-directory: docs
+
+      # After the build, so the check also covers the built routes.
+      - name: Check Nimbus configuration and content
+        run: bun run docs:check
+        working-directory: docs
+
+      - name: Lint documentation pages
+        run: bun run docs:lint
+        working-directory: docs
+
+      - name: Type-check documentation site
+        run: bun run docs:typecheck
         working-directory: docs
 
       - name: Install Chromium for the Mermaid render check
@@ -64,18 +83,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node .github/scripts/docs-link-inputs.mjs .lychee-inputs
 
+      # Pages link to site paths without the base (/user-guide/...) and embed assets with it
+      # (/qdash/images/...), so the source root resolves both against the built site.
       - name: Prepare link roots
         shell: bash
         run: |
           mkdir .lychee-source-root .lychee-site-root
-          ln -s "${GITHUB_WORKSPACE}/docs/index.md" .lychee-source-root/index.md
-          for asset in docs/public/*; do
-            ln -s "${GITHUB_WORKSPACE}/${asset}" ".lychee-source-root/$(basename "${asset}")"
+          for entry in docs/dist/*; do
+            ln -s "${GITHUB_WORKSPACE}/${entry}" ".lychee-source-root/$(basename "${entry}")"
           done
-          for section in developer-guide user-guide reference; do
-            ln -s "${GITHUB_WORKSPACE}/docs/${section}" ".lychee-source-root/${section}"
-          done
-          ln -s "${GITHUB_WORKSPACE}/docs/.vitepress/dist" .lychee-site-root/qdash
+          ln -s "${GITHUB_WORKSPACE}/docs/dist" .lychee-source-root/qdash
+          ln -s "${GITHUB_WORKSPACE}/docs/dist" .lychee-site-root/qdash
 
       - name: Check external links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
@@ -90,4 +108,4 @@ jobs:
         run: >-
           lychee --config lychee.toml --offline --scheme file --include-fragments=full
           --root-dir "${GITHUB_WORKSPACE}/.lychee-site-root"
-          -- 'docs/.vitepress/dist/**/*.html'
+          -- 'docs/dist/**/*.html'

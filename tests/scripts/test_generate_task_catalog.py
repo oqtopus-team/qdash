@@ -48,6 +48,31 @@ def test_static_documentation_matches_the_runtime_declaration() -> None:
         assert entries[name]["description"] == cls.documentation.description
 
 
+def test_static_parameters_match_the_runtime_declaration() -> None:
+    import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
+
+    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks")
+    entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
+
+    mismatches: list[str] = []
+    for name, cls in BaseTask.registry["qubex"].items():
+        if not cls.__module__.startswith("qdash.workflow.calibtasks.qubex."):
+            continue  # registered by another test module
+        entry = entries[name]
+        static_inputs = entry["input_parameters"]
+        assert isinstance(static_inputs, dict)
+        assert entry["output_parameters"] == list(cls.output_spec), name
+        assert static_inputs.keys() == cls.input_spec.keys(), name
+        for key, metadata in static_inputs.items():
+            runtime = cls.input_spec[key].model_dump(mode="json")
+            runtime["default_value"] = runtime.pop("default")
+            for field, value in metadata.items():
+                expected = list(value) if isinstance(value, tuple) else value
+                if runtime[field] != expected:
+                    mismatches.append(f"{name}.{key}.{field}: {expected!r} != {runtime[field]!r}")
+    assert mismatches == []
+
+
 # Task names used by templates, step defaults, and the pi-qdash calibration skills must carry
 # documentation in the packaged catalog that the API serves.
 CATALOG_PATH = ROOT / "src/qdash/workflow/calibtasks/task_catalog.json"

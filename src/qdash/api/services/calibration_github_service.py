@@ -20,9 +20,18 @@ from qdash.common.infrastructure.config_github import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 logger = logging.getLogger(__name__)
+
+
+def _params_directory(chip_id: str) -> Path:
+    """Return the chip's qubex-config params directory, rejecting unsafe chip IDs."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", chip_id):
+        raise ValueError("Invalid chip ID")
+    return QUBEX_CONFIG_BASE / chip_id / "params"
 
 
 class CalibrationGitHubService:
@@ -39,9 +48,7 @@ class CalibrationGitHubService:
             names = sorted(resolve_param_yaml_file_names(result.output_parameters))
             if not names:
                 return sync
-            if not re.fullmatch(r"[a-zA-Z0-9_-]+", result.chip_id):
-                raise ValueError("Invalid chip ID")
-            directory = QUBEX_CONFIG_BASE / result.chip_id / "params"
+            directory = _params_directory(result.chip_id)
             # Serialize publication and hold the same file locks as YAML writers.
             # Retries deliberately publish current accepted files, never old values.
             with FileLock(directory / ".github-sync.lock", timeout=10), ExitStack() as stack:
@@ -64,7 +71,7 @@ class CalibrationGitHubService:
             )
             logger.warning("GitHub synchronization failed for manual edit %s", result.task_id)
         try:
-            result.get_motor_collection().update_one(
+            result.get_collection().update_one(
                 {"_id": result.id}, {"$set": {"note.github_sync": sync.model_dump()}}
             )
         except Exception:

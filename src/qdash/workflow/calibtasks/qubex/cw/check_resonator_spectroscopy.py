@@ -20,10 +20,11 @@ from qdash.analysis.spectroscopy import (
     estimate_resonator_frequency_from_figure,
     guess_sorted_slots_for_partial_mux,
     peak_positions_from_assignment_order,
-    qid_for_sorted_slot,
     remove_known_false_spikes_from_figure,
 )
+from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.datamodel.parameter_spec import outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -34,7 +35,10 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
+from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -46,8 +50,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 0.0
 
 _guess_sorted_slots_for_partial_mux = guess_sorted_slots_for_partial_mux
-_qid_for_sorted_slot = qid_for_sorted_slot
-_peak_positions_from_assignment_order = peak_positions_from_assignment_order
 
 
 class CheckResonatorSpectroscopy(QubexTask):
@@ -84,7 +86,7 @@ class CheckResonatorSpectroscopy(QubexTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.arange",
             default=None,
             description=(
@@ -94,7 +96,7 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "power_range": RunParameterSpec(
-            unit="dB",
+            unit=Unit.dB,
             value_type="np.arange",
             default=(-60, 5, 5),
             description=(
@@ -103,19 +105,19 @@ class CheckResonatorSpectroscopy(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=1024,
             description="Number of shots for resonator spectroscopy",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL,
             description="Time interval between shots",
         ),
         "resonator_assignment_order": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="list",
             default=[3, 0, 2, 1],
             description=(
@@ -131,30 +133,18 @@ class CheckResonatorSpectroscopy(QubexTask):
     )
     _bare_shift_estimator_type: ClassVar[str] = "high_frequency_strength"
     _bare_shift_strength_limit: ClassVar[float] = 4.0
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "resonator_frequency": OutputParameterSpec(
-            unit="GHz",
-            description="Estimated resonator frequency from spectroscopy",
-            publish_targets=(
-                "resonator_frequency",
-                "readout_frequency",
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.resonator_frequency.publish(
+            "resonator_frequency", "readout_frequency"
+        ).with_description("Estimated resonator frequency from spectroscopy"),
+        params.optimal_power.with_description(
+            "Estimated optimal readout power from the minimum usable power "
+            "and local bare-shift boundary."
         ),
-        "optimal_power": OutputParameterSpec(
-            unit="dB",
-            description=(
-                "Estimated optimal readout power from the minimum usable power "
-                "and local bare-shift boundary."
-            ),
+        params.readout_amplitude.with_description(
+            "Readout amplitude converted from optimal_power (amplitude = 10**(optimal_power/20))."
         ),
-        "readout_amplitude": OutputParameterSpec(
-            unit="a.u.",
-            description=(
-                "Readout amplitude converted from optimal_power "
-                "(amplitude = 10**(optimal_power/20))."
-            ),
-        ),
-    }
+    )
 
     @override
     def postprocess(
@@ -202,7 +192,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                     list(trace.x), list(trace.y), list(trace.z)
                 )
                 config = config.with_boundary(boundary)
-                print(
+                run_logger(logger).info(
                     f"[BareShift] qid={qid} estimator={estimator_type} "
                     f"low={boundary.low_power} high=[{boundary.high_power_min}, "
                     f"{boundary.high_power_max}]"
@@ -231,6 +221,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                 ys,
                 selected_local_boundaries,
                 minimum_usable_power,
+                fallback_low_power=boundary.low_power,
             )
             marked_fig = create_marked_figure(
                 analysis_fig,
@@ -262,8 +253,8 @@ class CheckResonatorSpectroscopy(QubexTask):
                 estimated_frequency = frequencies[resonance_index]
                 optimal_power = optimal_powers[resonance_index]
                 readout_amplitude = float(10 ** (optimal_power / 20))
-                # Use print for Prefect UI visibility (log_prints=True captures these)
-                print(
+                # The run logger forwards these to the Prefect UI
+                run_logger(logger).info(
                     f"Estimated resonator frequency for qid={qid}: "
                     f"{estimated_frequency:.6f} GHz (id_in_mux={id_in_mux}, "
                     f"assigned_slot={assigned_slot}, "
@@ -280,10 +271,10 @@ class CheckResonatorSpectroscopy(QubexTask):
                     f"mode={assignment_mode}, "
                     f"detected_frequencies={[float(frequency) for frequency in frequencies]}"
                 )
-                print(f"[WARNING] {assignment_error}")
+                run_logger(logger).warning(assignment_error)
         except Exception as exc:
             analysis_error = f"Resonator analysis failed for qid={qid}: {type(exc).__name__}: {exc}"
-            print(f"[ERROR] {analysis_error}")
+            run_logger(logger).error(analysis_error)
             logger.warning(
                 "Failed to estimate resonator frequency for qid=%s",
                 qid,
@@ -327,7 +318,7 @@ class CheckResonatorSpectroscopy(QubexTask):
             error_msg = f"Invalid readout_amplitude for qid={qid}: {readout_amplitude}"
 
         if error_msg is not None:
-            print(f"[ERROR] {error_msg}")
+            run_logger(logger).error(error_msg)
             return PostProcessResult(
                 output_parameters={},
                 figures=figures,
@@ -374,13 +365,14 @@ class CheckResonatorSpectroscopy(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         frequency_range = self._frequency_range()
-        result = exp.resonator_spectroscopy(
-            target=label,
-            frequency_range=frequency_range,
-            power_range=self.run_parameters["power_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-        )
+        with quel3_sweep_port_workaround(exp, f"R{label}"):
+            result = exp.resonator_spectroscopy(
+                target=label,
+                frequency_range=frequency_range,
+                power_range=self.run_parameters["power_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
@@ -391,12 +383,13 @@ class CheckResonatorSpectroscopy(QubexTask):
         exp = self.get_experiment(backend)
         labels = [self.get_qubit_label(backend, qid) for qid in qids]
         frequency_range = self._frequency_range()
-        result = exp.resonator_spectroscopy(
-            labels[0],
-            frequency_range=frequency_range,
-            power_range=self.run_parameters["power_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-        )
+        with quel3_sweep_port_workaround(exp, f"R{labels[0]}"):
+            result = exp.resonator_spectroscopy(
+                labels[0],
+                frequency_range=frequency_range,
+                power_range=self.run_parameters["power_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

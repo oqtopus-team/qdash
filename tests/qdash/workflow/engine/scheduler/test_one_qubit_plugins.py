@@ -117,7 +117,6 @@ class TestCheckerboardOrderingStrategy:
             ordered = strategy.order_qids_in_mux(mux_id, qids, context_64q)
             step1_qids.append(ordered[0])
 
-        # Expected: [0, 6, 8, 14, 16, 22, 24, 30, 32, 38, 40, 46, 48, 54, 56, 62]
         expected = [
             "0",
             "6",

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
@@ -793,11 +793,11 @@ class TestExecute:
         read_deployment, create_flow_run = prefect_gateway_mocks()
         with (
             patch(
-                "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+                "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
                 new=read_deployment,
             ),
             patch(
-                "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+                "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
                 new=create_flow_run,
             ),
         ):
@@ -840,11 +840,11 @@ class TestExecute:
         del spec["name"]
         with (
             patch(
-                "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+                "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
                 new=read_deployment,
             ),
             patch(
-                "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+                "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
                 new=create_flow_run,
             ),
         ):
@@ -870,11 +870,11 @@ class TestExecute:
         spec = {**good_spec(), "name": "pipeline", "tags": ["pipeline", "nightly"]}
         with (
             patch(
-                "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+                "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
                 new=read_deployment,
             ),
             patch(
-                "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+                "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
                 new=create_flow_run,
             ),
         ):
@@ -899,7 +899,7 @@ class TestExecute:
         spec = good_spec()
         spec["targets"] = {"qids": ["99"]}
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -915,7 +915,7 @@ class TestExecute:
     def test_execute_without_worker_deployment_is_503(self, test_client, chip, auth_headers):
         unavailable = AsyncMock(side_effect=SystemDeploymentUnavailable("missing"))
         with patch(
-            "qdash.api.services.flow_service.execution.ExecutionCoordinator.read_deployment_id",
+            "qdash.api.services.flow.execution.ExecutionCoordinator.read_deployment_id",
             new=unavailable,
         ):
             response = test_client.post(
