@@ -90,16 +90,26 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
     never rises enough uses its global minimum below ``strength_limit``, and
     a curve that never drops below ``strength_limit`` uses the last row.
 
+    A dense spectrum, such as resonators paired with Purcell filters, can keep
+    the dressed response above ``strength_limit`` until the resonators punch
+    out. When the curve first drops below the limit only within the top
+    ``min_high_power_rows`` rows, that drop is the punched-out response, so
+    the quietest row below those rows is used instead.
+
     Powers above the picked index are treated as the "high power" region
     (curved response); the picked row itself is used as the low-power sample.
     """
 
     strength_limit: float
     rise_ratio: float = 1.25
+    min_high_power_rows: int = 2
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.rise_ratio) or self.rise_ratio <= 1.0:
             msg = f"rise_ratio must be a finite number greater than 1.0, got {self.rise_ratio}"
+            raise ValueError(msg)
+        if self.min_high_power_rows < 0:
+            msg = f"min_high_power_rows must be non-negative, got {self.min_high_power_rows}"
             raise ValueError(msg)
 
     @override
@@ -142,6 +152,14 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
         if len(high_frequency_strength) == 0:
             msg = "high_frequency_strength must not be empty"
             raise ValueError(msg)
+
+        head_len = len(high_frequency_strength) - self.min_high_power_rows
+        if (
+            0 < head_len < len(high_frequency_strength)
+            and float(np.min(high_frequency_strength[:head_len])) >= self.strength_limit
+            and float(np.min(high_frequency_strength[head_len:])) < self.strength_limit
+        ):
+            return int(np.argmin(high_frequency_strength[:head_len]))
 
         best_idx = 0
         best_val = float(high_frequency_strength[0])
