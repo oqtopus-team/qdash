@@ -50,6 +50,19 @@ jobs:
         run: bun run docs:build
         working-directory: docs
 
+      # After the build, so the check also covers the built routes.
+      - name: Check Nimbus configuration and content
+        run: bun run docs:check
+        working-directory: docs
+
+      - name: Lint documentation pages
+        run: bun run docs:lint
+        working-directory: docs
+
+      - name: Type-check documentation site
+        run: bun run docs:typecheck
+        working-directory: docs
+
       - name: Install Chromium for the Mermaid render check
         run: bunx playwright install --with-deps --only-shell chromium
         working-directory: docs

@@ -5,6 +5,53 @@ description: "Where the application code, generated clients, SDKs, and tooling l
 
 QDash keeps application code and generated clients in the following areas.
 
+## Repository Layout
+
+Generated folders and files are in bold; never edit them by hand.
+
+<FileTree>
+
+- agent-runtime/
+  - ...
+- clients/
+  - python/
+    - ...
+  - typescript/src/
+    - **generated/**
+      - ...
+- config/
+  - ...
+- docs/
+  - oas/
+    - **openapi.json**
+  - src/content/
+    - ...
+- packages/
+  - ...
+- sdks/
+  - python/src/qdash/sdk/
+    - **_generated/**
+      - ...
+  - typescript/src/
+    - **_generated/**
+      - ...
+- src/qdash/
+  - api/
+    - ...
+  - workflow/
+    - ...
+  - ...
+- ui/src/
+  - **client/**
+    - ...
+  - **schemas/**
+    - ...
+  - ...
+
+</FileTree>
+
+## Areas
+
 | Area | Path | Notes |
 | --- | --- | --- |
 | UI | `ui/` | Next.js, React, TypeScript, DaisyUI, TanStack Query |
@@ -24,16 +71,9 @@ for setup and [Pi Extension Design](/developer-guide/agent/extensions/) for exte
 
 ## Generated Files
 
-Do not manually edit:
-
-- `ui/src/client/`
-- `ui/src/schemas/`
-- `clients/typescript/src/generated/`
-- `sdks/python/src/qdash/sdk/_generated/`
-- `sdks/typescript/src/_generated/`
-- `docs/oas/openapi.json`
-
-When API schemas or routes change, run:
+The bold entries above, `ui/src/client/`, `ui/src/schemas/`, `clients/typescript/src/generated/`,
+`sdks/python/src/qdash/sdk/_generated/`, `sdks/typescript/src/_generated/`, and
+`docs/oas/openapi.json`, are generated. When API schemas or routes change, run:
 
 ```bash
 task generate

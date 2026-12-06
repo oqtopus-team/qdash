@@ -32,7 +32,9 @@ docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERN
 
 For an unauthenticated deployment, omit the authentication options throughout this page.
 
-### Check the Release with Docker Directly
+<a id="check-the-release-with-docker-directly"></a>
+
+<Collapsible title="Check the release with Docker directly">
 
 If Compose fails because `MONGO_VERSION` is missing, do not run Compose up, pull, or down yet.
 Find the existing container without Compose:
@@ -63,6 +65,8 @@ docker image inspect <image-id> --format '{{json .Config.Env}}'
 Its `MONGO_VERSION` describes that image, not the data's FCV. Use it only if records confirm
 that container was the last writer. If the container or data history is unknown, stop and
 recover the deployment records; do not guess from `mongo:latest`.
+
+</Collapsible>
 
 ### Pin the Running Release
 

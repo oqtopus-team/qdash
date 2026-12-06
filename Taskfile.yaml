@@ -452,6 +452,15 @@ tasks:
     cmds:
       - bun run docs:build
 
+  check-docs:
+    desc: Build docs, then run the Nimbus checks, the authoring lint, and the Astro type check
+    deps: [build-docs]
+    dir: docs
+    cmds:
+      - bun run docs:check
+      - bun run docs:lint
+      - bun run docs:typecheck
+
   check-docs-mermaid:
     desc: Build docs and render every Mermaid diagram in headless Chromium
     deps: [build-docs]
