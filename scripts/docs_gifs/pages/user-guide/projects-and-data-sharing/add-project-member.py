@@ -12,8 +12,7 @@ Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
 The admin must own "admin's project", which every recording starts in.
 Before recording, the API setup leaves admin as the only row in the members table.
-Removal only marks a membership revoked and revoked rows stay in the list, so any user
-with a membership record in admin's project (john-smith from change_project_role,
+Any other active member of admin's project (john-smith from GIF=change-project-role,
 jane-doe from GIF=manage-project-members) is deleted. Deleting a user also deletes the
 projects they own, including john-smith's default project. john-smith is then
 recreated like GIF=create-user does (display name John, organization Example, a default
@@ -62,10 +61,10 @@ MEMBERS_PATH = f"/projects/{PROJECT_ID}/members"
 
 
 def prepare_members(api: ApiClient, admin_username: str) -> None:
-    """Leave admin as the only member record and make sure john-smith exists.
+    """Leave admin as the only active member and make sure john-smith exists.
 
-    Revoked rows stay in the Settings list, so deleting the account is the only way to
-    clear a membership record. Deleting a user also deletes the projects they own, so
+    The members table lists active members only; deleting the account clears an active
+    membership. Deleting a user also deletes the projects they own, so
     a demo user who owns a project other than their default one is refused.
     """
     # Find the users with a membership record in admin's project.

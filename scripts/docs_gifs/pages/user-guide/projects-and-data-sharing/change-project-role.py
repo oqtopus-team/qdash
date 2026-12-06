@@ -14,10 +14,9 @@ The admin must own "admin's project", which every recording starts in.
 Before recording, the API setup makes john-smith an active Editor of admin's project
 (inviting or re-inviting the user, or resetting the role, as needed), so the macro can
 be rerun.
-The setup also removes leftover rows of the demo user jane-doe (from
-GIF=manage-project-members) from the members table: removal only marks a
-membership revoked, so it deletes jane-doe's account when she has any membership record
-in admin's project. GIF=manage-project-members recreates her on its next run.
+The setup also removes the demo user jane-doe (from GIF=manage-project-members) from the
+members table: it deletes her account when she is still an active member of admin's
+project. GIF=manage-project-members recreates her on its next run.
 The user john-smith must already exist; record GIF=create-user first.
 The video starts on Settings > Project and changes john-smith from Editor to Viewer;
 the role select saves on change, so --preview only hovers it.
@@ -80,11 +79,11 @@ def prepare_membership(api: ApiClient) -> None:
 
 
 def hide_demo_member(api: ApiClient) -> None:
-    """Delete jane-doe when she has any membership record in admin's project.
+    """Delete jane-doe when she is an active member of admin's project.
 
-    Revoked rows stay in the Settings list, so deleting the account is the only way to
-    keep her out of the recording. Deleting a user also deletes the projects they own,
-    so that case is refused.
+    The Settings table lists active members only, so a revoked membership never shows;
+    deleting the account keeps an active one out of the recording. Deleting a user also
+    deletes the projects they own, so that case is refused.
     """
     # Check whether jane-doe has a membership record in admin's project.
     members = api.request("GET", MEMBERS_PATH)["members"]

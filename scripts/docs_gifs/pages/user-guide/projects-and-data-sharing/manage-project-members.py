@@ -12,13 +12,13 @@ Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
 The admin must own "admin's project", which every recording starts in.
 Before recording, the API setup creates the demo user jane-doe when missing (with a
-server-generated password that is never printed and no default project). Removal only
-marks a membership revoked, so when jane-doe has any membership record in admin's
-project the setup deletes and recreates her account; the macro can then be rerun.
+server-generated password that is never printed and no default project). When jane-doe
+is still an active member of admin's project, the setup deletes and recreates her
+account; the macro can then be rerun.
 The video starts on Settings > Project, adds jane-doe as a Viewer (the invite role
 defaults to Viewer, so the cursor skips it), changes the new member to Editor, then
-removes jane-doe and ends on her row with the status revoked. --preview types the
-username and stops on Add Member without submitting.
+removes jane-doe and ends once her row disappears (the member list only shows active
+members). --preview types the username and stops on Add Member without submitting.
 Recordings are saved under .tmp/docs-gifs/user-guide/projects-and-data-sharing/. GIF
 conversion needs ffmpeg.
 """
@@ -56,11 +56,12 @@ MEMBERS_PATH = f"/projects/{PROJECT_ID}/members"
 
 
 def prepare_demo_user(api: ApiClient) -> None:
-    """Ensure jane-doe exists and has no membership record in admin's project.
+    """Ensure jane-doe exists and is not an active member of admin's project.
 
-    Removing a member only marks the membership revoked, and revoked rows stay in the
-    Settings list, so a leftover record is cleared by deleting and recreating jane-doe.
-    Deleting a user also deletes the projects they own, so that case is refused.
+    The members API and the Settings table list active members only, so an earlier
+    removal (which marks the membership revoked) never shows. An active membership is
+    cleared by deleting and recreating jane-doe. Deleting a user also deletes the
+    projects they own, so that case is refused.
     """
     # Check whether jane-doe exists and has a membership record.
     users = api.request("GET", "/admin/users?limit=1000")["users"]
@@ -183,7 +184,7 @@ async def manage_members(
     )
     await page.wait_for_timeout(1200)
 
-    # Remove jane-doe and wait for the row to show revoked.
+    # Remove jane-doe; the member list only shows active members, so her row leaves it.
     remove = row.get_by_role("button", name="Remove", exact=True)
     await glide(page, remove, cursor, move_ms)
     async with page.expect_response(
@@ -191,7 +192,7 @@ async def manage_members(
     ) as removed:
         await remove.click()
     await check_response(removed, "Removing the member")
-    await row.get_by_text("revoked", exact=True).wait_for(state="visible")
+    await row.wait_for(state="detached")
     await page.wait_for_timeout(1800)
 
 
