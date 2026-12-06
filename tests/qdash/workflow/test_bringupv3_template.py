@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -34,21 +35,36 @@ MAPPING_RUN = {
 }
 
 
-def _task_instances(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    multiplex_readout: bool = True,
-    multiplex_chevron: bool = True,
-) -> dict[str, BaseTask]:
+FLAGS = (
+    "multiplex_readout",
+    "multiplex_spectroscopy",
+    "multiplex_control_amplitude",
+    "multiplex_chevron",
+)
+# The run parameter each template flag sets, by task.
+FLAG_PARAMETERS = {
+    "CheckResonatorQubitMapping": ("multiplex_readout", "multiplex_readout"),
+    "CheckQubitSpectroscopy": ("multiplex_spectroscopy", "multiplex_qubits"),
+    "CheckControlAmplitude": ("multiplex_control_amplitude", "multiplex_qubits"),
+    "CheckAdaptiveChevron": ("multiplex_chevron", "multiplex_qubits"),
+}
+
+
+def _task_instances(monkeypatch: pytest.MonkeyPatch, **flags: bool) -> dict[str, BaseTask]:
     install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
     result = bringupv3_module.bringupv3(
         username="alice",
         chip_id="16Q-test",
         mux_ids=[0],
-        multiplex_readout=multiplex_readout,
-        multiplex_chevron=multiplex_chevron,
+        multiplex_readout=flags.get("multiplex_readout", True),
+        multiplex_spectroscopy=flags.get("multiplex_spectroscopy", True),
+        multiplex_control_amplitude=flags.get("multiplex_control_amplitude", True),
+        multiplex_chevron=flags.get("multiplex_chevron", True),
     )
-    calls = result["steps"][1].calls()
+    return _instances(result["steps"][1].calls())
+
+
+def _instances(calls: Any) -> dict[str, BaseTask]:
     registry = BaseTask.registry["qubex"]
     instances = {}
     for call, (task_name, task_settings) in zip(calls, effective_settings(calls), strict=True):
@@ -82,7 +98,7 @@ def test_bringupv3_runs_the_bringupv2_task_order(monkeypatch) -> None:
     assert names(result["steps"][1].tasks) == names(bringupv2_module.BRINGUPV2_TASKS)
 
 
-def test_bringupv3_enables_multiplexed_mapping_and_chevron_by_default(monkeypatch) -> None:
+def test_bringupv3_enables_every_multiplexed_measurement_by_default(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
 
     result = bringupv3_module.bringupv3(username="alice", chip_id="16Q-test", mux_ids=[0])
@@ -95,8 +111,11 @@ def test_bringupv3_enables_multiplexed_mapping_and_chevron_by_default(monkeypatc
     assert effective_settings(result["steps"][1].tasks) == [
         ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 0})),
         ("CheckResonatorQubitMapping", settings(run={**MAPPING_RUN, "multiplex_readout": True})),
-        ("CheckQubitSpectroscopy", settings(run={"shots": 1024, "interval": 1024})),
-        ("CheckControlAmplitude", settings(run={"shots": 8192})),
+        (
+            "CheckQubitSpectroscopy",
+            settings(run={"shots": 1024, "interval": 1024, "multiplex_qubits": True}),
+        ),
+        ("CheckControlAmplitude", settings(run={"shots": 8192, "multiplex_qubits": True})),
         ("CheckAdaptiveChevron", settings(run={"shots": 256, "multiplex_qubits": True})),
     ]
 
@@ -126,24 +145,46 @@ def test_bringupv3_multiplex_chevron_toggle_restores_bringupv2_chevron(monkeypat
     )
 
 
-@pytest.mark.parametrize("multiplex_readout", [True, False])
-@pytest.mark.parametrize("multiplex_chevron", [True, False])
-def test_bringupv3_differs_from_bringupv2_only_in_multiplex_flags(
-    multiplex_readout: bool, multiplex_chevron: bool
-) -> None:
-    v3_calls = [
-        call.model_dump()
-        for call in bringupv3_module.bringupv3_tasks(
-            multiplex_readout=multiplex_readout, multiplex_chevron=multiplex_chevron
-        )
-    ]
+@pytest.mark.parametrize(
+    "flags",
+    [
+        dict.fromkeys(FLAGS, True),
+        dict.fromkeys(FLAGS, False),
+        *({**dict.fromkeys(FLAGS, True), flag: False} for flag in FLAGS),
+        *({**dict.fromkeys(FLAGS, False), flag: True} for flag in FLAGS),
+    ],
+)
+def test_bringupv3_differs_from_bringupv2_only_in_multiplex_flags(flags: dict[str, bool]) -> None:
+    v3_calls = [call.model_dump() for call in bringupv3_module.bringupv3_tasks(**flags)]
     v2_calls = [call.model_dump() for call in bringupv2_module.BRINGUPV2_TASKS]
     for v3, v2 in zip(v3_calls, v2_calls, strict=True):
-        if v3["name"] == "CheckResonatorQubitMapping":
-            assert v3["run"].pop("multiplex_readout") is multiplex_readout
-        if v3["name"] == "CheckAdaptiveChevron":
-            assert v3["run"].pop("multiplex_qubits") is multiplex_chevron
+        if v3["name"] in FLAG_PARAMETERS:
+            flag, parameter = FLAG_PARAMETERS[v3["name"]]
+            assert v3["run"].pop(parameter) is flags[flag]
         assert v3 == v2
+
+
+def test_bringupv3_without_multiplexing_runs_bringupv2_settings(monkeypatch) -> None:
+    """Every flag off gives each task the run parameters Bring-up v2 gives it."""
+    v3 = _task_instances(monkeypatch, **dict.fromkeys(FLAGS, False))
+    install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
+    v2_result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
+    v2 = _instances(v2_result["steps"][1].calls())
+
+    assert v3.keys() == v2.keys()
+    for name, task in v3.items():
+        v3_values = {key: model.model_dump() for key, model in task.run_parameters.items()}
+        v2_values = {key: model.model_dump() for key, model in v2[name].run_parameters.items()}
+        assert v3_values == v2_values, name
+
+
+@pytest.mark.parametrize("flag", FLAGS)
+def test_bringupv3_flag_reaches_only_its_task(monkeypatch, flag: str) -> None:
+    instances = _task_instances(monkeypatch, **{**dict.fromkeys(FLAGS, True), flag: False})
+
+    for name, (task_flag, parameter) in FLAG_PARAMETERS.items():
+        value = instances[name].run_parameters[parameter].get_value()
+        assert value is (task_flag != flag), name
 
 
 def test_bringupv3_requires_explicit_mux_ids(monkeypatch) -> None:
@@ -207,8 +248,8 @@ def test_bringupv3_is_listed_as_a_beta_template() -> None:
     assert entry["backend"] == "qubex"
     assert entry["category"] == "production"
     assert entry["description"].startswith("Beta: do not use in production.")
-    assert "multiplex_readout=False" in entry["description"]
-    assert "multiplex_chevron=False" in entry["description"]
+    for flag in FLAGS:
+        assert f"{flag}=False" in entry["description"]
 
 
 def test_bringupv3_documents_beta_shim_and_batch_limits() -> None:
@@ -218,11 +259,12 @@ def test_bringupv3_documents_beta_shim_and_batch_limits() -> None:
     tasks = bringupv3_module.bringupv3_tasks()
     unsupported = [name for name in names(tasks) if not capable[name]]
 
-    assert unsupported == ["CheckResonatorQubitMapping", "CheckControlAmplitude"]
+    assert unsupported == ["CheckResonatorQubitMapping"]
     docstring = bringupv3_module.bringupv3.__doc__ or ""
     batch_note = docstring.split('"simultaneous_spectroscopy"', 1)[1]
     assert all(name in batch_note for name in unsupported)
     module_doc = bringupv3_module.__doc__ or ""
     assert "Beta" in module_doc
     assert "_multiplexed_sweep" in module_doc
+    assert "_multiplexed_cw" in module_doc
     assert "_multiplexed_chevron" in module_doc

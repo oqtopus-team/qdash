@@ -17,15 +17,22 @@ with the readout side widened from one resonator to a readout-band group.
 The sibling shim module ``_multiplexed_chevron`` builds
 ``multiplexed_adaptive_chevron`` on the grouping and centering helpers here: it
 measures the adaptive chevron of ``qubex.contrib.experiment.chevron_matched_transform``
-for the qubits of one readout-band group at once.
+for the qubits of one readout-band group at once. The sibling shim module
+``_multiplexed_cw`` (with ``_multiplexed_cw_results``) builds
+``multiplexed_scan_qubit_frequencies``, ``multiplexed_multi_qubit_spectroscopy``
+and ``multiplexed_measure_qubit_resonance`` on the same helpers: it scans the
+qubits of one readout-band group at once.
 
 Temporary bridge: these helpers are intended to be upstreamed into Qubex as
 native multi-readout / multi-qubit sweep APIs (for the chevron, a multi-target
-``estimate_qubit_frequency_from_chevron_adaptive``). Callers import them only
-from these two modules, so detaching the shim, or replacing it with the upstream
-API, is a change to these modules and their call sites (``CheckResonatorQubitMapping`` with
-``multiplex_readout=True``, ``CheckAdaptiveChevron`` with
-``multiplex_qubits=True``, and the ``bringupv3`` template).
+``estimate_qubit_frequency_from_chevron_adaptive``; for the CW scans,
+multi-target ``scan_qubit_frequencies``, ``qubit_spectroscopy`` and
+``measure_qubit_resonance``). Callers import them only from these modules, so
+detaching the shim, or replacing it with the upstream API, is a change to these
+modules and their call sites (``CheckResonatorQubitMapping`` with
+``multiplex_readout=True``, ``CheckAdaptiveChevron``, ``CheckQubitSpectroscopy``
+and ``CheckControlAmplitude`` with ``multiplex_qubits=True``, and the
+``bringupv3`` template).
 
 The grouping helpers are chip independent: they look only at frequencies (and,
 for qubits, MUX slots), never at a chip's resonator frequency order.
