@@ -1,9 +1,9 @@
 import copy
 import logging
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 from qubex.analysis.fitting import fit_sqrt_lorentzian
@@ -26,7 +26,23 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.quality_warnings import FLOAT_TOLERANCE, frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._multiplexed_sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.batch_inputs import mux_units, resolve_batch_inputs
+from qdash.workflow.calibtasks.qubex.cw.control_amplitude_batch import (
+    ControlAmplitudeInputs,
+    MultiplexedResonance,
+    chosen_result,
+    run_retry_rounds,
+)
+from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import (
+    MAX_COARSE_CONTROL_AMPLITUDE,
+    detrended_phases,
+    rejection_reason,
+    retry_amplitudes,
+)
+from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import AttemptFit as _AttemptFit
+from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import finite as _finite
 from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
 
@@ -35,94 +51,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MAX_COARSE_CONTROL_AMPLITUDE = 1.0
 # A coarse control amplitude at or above this is at the drive ceiling.
 SATURATED_CONTROL_AMPLITUDE = 0.99
 DEFAULT_RETRY_POWER_OFFSETS_DB = (10.0, 20.0)
 DEFAULT_MIN_R2 = 0.5
-# Each side's share of the sweep used to fit the linear phase background; together
-# the outer 20% of the sweep.
-DETREND_EDGE_FRACTION = 0.1
 # The detrended fit replaces the raw one only when it improves R² by more than this.
 DETREND_MIN_R2_GAIN = 0.05
-# A fitted f0 this close to the sweep bounds is pinned by the fit bounds, not measured.
-FIT_EDGE_MARGIN_GHZ = 0.003
-# Retry amplitudes this close (relative) to one already measured are skipped.
-AMPLITUDE_RTOL = 1e-3
 LOW_FIT_R2 = "low_fit_r2"
 # Run parameters added after snapshots of this task were first recorded.
-SNAPSHOT_DEFAULTED_RUN_PARAMETERS = ("retry_power_offsets_db", "min_r2")
-
-
-@dataclass(frozen=True)
-class _AttemptFit:
-    """One drive amplitude's measurement with the fit chosen for it."""
-
-    control_amplitude: float
-    method: Literal["raw", "detrended"]
-    r2: float | None
-    f0: float | None
-    rabi_rate: float | None
-    estimated_amplitude: float | None
-    fig: Any
-    accepted: bool
-    reason: str
-
-    def summary(self) -> dict[str, Any]:
-        return {
-            "control_amplitude": self.control_amplitude,
-            "method": self.method,
-            "r2": self.r2,
-            "f0": self.f0,
-            "rabi_rate": self.rabi_rate,
-            "estimated_amplitude": self.estimated_amplitude,
-            "accepted": self.accepted,
-            "reason": self.reason,
-        }
-
-
-def _finite(value: Any) -> float | None:
-    """``value`` as a float when it is a finite number, else None."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def retry_amplitudes(seed: float, offsets_db: list[float]) -> list[float]:
-    """Drive amplitudes to try: the seed, then each dB offset from it, capped and deduplicated."""
-    amplitudes: list[float] = [min(seed, MAX_COARSE_CONTROL_AMPLITUDE)]
-    for offset in offsets_db:
-        exponent = float(offset) / 20.0
-        # Saturate in the log domain so a huge offset caps instead of overflowing 10**x.
-        if seed <= 0.0:
-            amplitude = amplitudes[0]
-        elif exponent >= math.log10(MAX_COARSE_CONTROL_AMPLITUDE / seed):
-            amplitude = MAX_COARSE_CONTROL_AMPLITUDE
-        else:
-            amplitude = seed * float(10.0**exponent)
-        if not any(math.isclose(amplitude, tried, rel_tol=AMPLITUDE_RTOL) for tried in amplitudes):
-            amplitudes.append(amplitude)
-    return amplitudes
-
-
-def detrended_phases(frequencies: np.ndarray, phases: np.ndarray) -> np.ndarray | None:
-    """Phases minus a line fitted to the outer edges of the sweep, or None if too short."""
-    count = frequencies.size
-    edge = max(round(count * DETREND_EDGE_FRACTION), 2)
-    if count != phases.size or 2 * edge >= count:
-        return None
-    index = np.r_[0:edge, count - edge : count]
-    x = frequencies[index]
-    y = phases[index]
-    mask = np.isfinite(y)
-    if np.count_nonzero(mask) < 2:
-        return None
-    slope, intercept = np.polyfit(x[mask], y[mask], 1)
-    return phases - (slope * frequencies + intercept)
+SNAPSHOT_DEFAULTED_RUN_PARAMETERS = (
+    "retry_power_offsets_db",
+    "min_r2",
+    "multiplex_qubits",
+    "max_readout_span_ghz",
+    "allow_adjacent_multiplex",
+)
 
 
 class CheckControlAmplitude(QubexTask):
@@ -146,7 +89,9 @@ class CheckControlAmplitude(QubexTask):
             "when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the "
             "sweep is repeated at higher drive powers (retry_power_offsets_db). When no "
             "attempt is accepted, the input control_frequency and seed amplitude are kept "
-            "with a low_fit_r2 warning."
+            "with a low_fit_r2 warning. With multiplex_qubits (Beta), the qubits of one MUX "
+            "are measured together, a readout-band pair at a time, and retries rerun only "
+            "the qubits not yet accepted."
         ),
         when_to_use=(
             "Run it after CheckQubitSpectroscopy to improve the amplitude and frequency seeds "
@@ -238,6 +183,38 @@ class CheckControlAmplitude(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Shot interval",
         ),
+        "multiplex_qubits": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=False,
+            description=(
+                "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
+                "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
+                "run this call as one batch per MUX; drive-power retries rerun only the "
+                "qubits not yet accepted. Pairs whose drive sweeps share a control port are "
+                "measured one qubit at a time. False measures one qubit at a time."
+            ),
+        ),
+        "max_readout_span_ghz": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=DEFAULT_MAX_READOUT_SPAN_GHZ,
+            description=(
+                "Largest readout frequency span in GHz of qubits measured together when "
+                "multiplex_qubits is true; a wider pair is measured one qubit at a time. The "
+                "default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier."
+            ),
+        ),
+        "allow_adjacent_multiplex": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=False,
+            description=(
+                "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
+                "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
+                "measurements."
+            ),
+        ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.coarse_control_amplitude.with_description(
@@ -255,6 +232,13 @@ class CheckControlAmplitude(QubexTask):
         ),
     )
 
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        # A batch resolves each qubit's inputs itself; postprocess reads them from
+        # here, because input_parameters are shared across the batch's qids.
+        self._batch_inputs: dict[str, ControlAmplitudeInputs] = {}
+        self._batch_input_errors: dict[str, str] = {}
+
     def _build_frequency_range(self, qubit_frequency: float) -> Any:
         span = float(self.run_parameters["frequency_span"].get_value())
         step = float(self.run_parameters["frequency_step"].get_value())
@@ -265,6 +249,9 @@ class CheckControlAmplitude(QubexTask):
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Process the results of the task."""
+        input_error = self._batch_input_errors.get(qid)
+        if input_error is not None:
+            return PostProcessResult(output_parameters={}, figures=[], validation_error=input_error)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result[label]
 
@@ -281,16 +268,7 @@ class CheckControlAmplitude(QubexTask):
             figures.append(fig)
 
         output_params_copy = copy.deepcopy(self.output_parameters)
-        coarse_input_param = self.input_parameters["coarse_control_amplitude"]
-        coarse_floor = (
-            float(coarse_input_param.value) if coarse_input_param.value is not None else None
-        )
-        control_frequency_param = self.input_parameters["control_frequency"]
-        coarse_frequency = (
-            float(control_frequency_param.value)
-            if control_frequency_param.value is not None
-            else None
-        )
+        coarse_floor, coarse_frequency = self._coarse_inputs(qid)
         if fit_accepted and estimated_amplitude is not None:
             calibrated_amplitude = float(estimated_amplitude)
             if coarse_floor is not None and calibrated_amplitude < coarse_floor:
@@ -358,6 +336,22 @@ class CheckControlAmplitude(QubexTask):
             output_parameters=output_params_copy,
             figures=figures,
             warnings=warnings,
+        )
+
+    def _coarse_inputs(self, qid: str) -> tuple[float | None, float | None]:
+        """``qid``'s seed amplitude and control frequency: its own in a batch."""
+        batch_inputs = self._batch_inputs.get(qid)
+        if batch_inputs is not None:
+            return batch_inputs.coarse_control_amplitude, batch_inputs.control_frequency
+        coarse_input_param = self.input_parameters["coarse_control_amplitude"]
+        control_frequency_param = self.input_parameters["control_frequency"]
+        return (
+            float(coarse_input_param.value) if coarse_input_param.value is not None else None,
+            (
+                float(control_frequency_param.value)
+                if control_frequency_param.value is not None
+                else None
+            ),
         )
 
     def _rejected_fit_warning(self, result: Mapping[str, Any]) -> TaskWarning:
@@ -472,9 +466,8 @@ class CheckControlAmplitude(QubexTask):
             return candidate
         return raw
 
-    @classmethod
+    @staticmethod
     def _verdict(
-        cls,
         r2: float | None,
         f0: float | None,
         estimated_amplitude: float | None,
@@ -482,7 +475,7 @@ class CheckControlAmplitude(QubexTask):
         min_r2: float,
     ) -> dict[str, Any]:
         """The ``accepted`` and ``reason`` fields of an attempt fit."""
-        reason = cls._rejection_reason(r2, f0, estimated_amplitude, sweep, min_r2)
+        reason = rejection_reason(r2, f0, estimated_amplitude, sweep, min_r2)
         return {"accepted": reason is None, "reason": reason or "passed"}
 
     @staticmethod
@@ -520,30 +513,6 @@ class CheckControlAmplitude(QubexTask):
             else None
         )
         return r2, _finite(fit.get("f0")), rabi_rate, _finite(estimated), fit.figure
-
-    @staticmethod
-    def _rejection_reason(
-        r2: float | None,
-        f0: float | None,
-        estimated_amplitude: float | None,
-        sweep: np.ndarray,
-        min_r2: float,
-    ) -> str | None:
-        """Why a fit fails the acceptance gate, or None when it passes."""
-        if r2 is None:
-            return "fit did not converge"
-        if r2 < min_r2:
-            return f"R²={r2:.3f} < {min_r2:g}"
-        if f0 is None:
-            return "f0 is not finite"
-        if len(sweep) > 0 and (
-            f0 - float(sweep[0]) < FIT_EDGE_MARGIN_GHZ
-            or float(sweep[-1]) - f0 < FIT_EDGE_MARGIN_GHZ
-        ):
-            return f"f0={f0:.6f} GHz is within {FIT_EDGE_MARGIN_GHZ * 1e3:g} MHz of the sweep edge"
-        if estimated_amplitude is None:
-            return "estimated amplitude is not finite"
-        return None
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -646,3 +615,105 @@ class CheckControlAmplitude(QubexTask):
 
         self.save_calibration(backend)
         return RunResult(raw_result={label: result})
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        """Run ``qids`` as one batch, each from its own stored calibration inputs.
+
+        Without ``multiplex_qubits`` each qubit runs ``run`` in turn. With it, the
+        qubits of each MUX are measured together by the multiplexed shim, a
+        readout-band pair at a time: every qubit at its seed amplitude first,
+        then each retry amplitude only for the qubits not yet accepted. A qubit
+        whose inputs cannot be resolved is left out and fails alone in
+        ``postprocess``.
+        """
+        self._batch_inputs = {}
+        self._batch_input_errors = {}
+        labels = {qid: self.get_qubit_label(backend, qid) for qid in qids}
+        for qid, label in labels.items():
+            try:
+                values = resolve_batch_inputs(
+                    self.__class__.input_spec,
+                    backend,
+                    qid,
+                    from_snapshot=self.input_parameters_from_snapshot,
+                )
+                self._batch_inputs[qid] = ControlAmplitudeInputs.from_values(values)
+            except ValueError as error:
+                self._batch_input_errors[qid] = f"CheckControlAmplitude inputs for {label}: {error}"
+                run_logger(logger).error(self._batch_input_errors[qid])
+
+        if self._run_value("multiplex_qubits"):
+            results = self._run_multiplexed_batch(backend, labels)
+        else:
+            results = {}
+            for qid, inputs in self._batch_inputs.items():
+                with self._qubit_inputs(inputs):
+                    results.update(self.run(backend, qid).raw_result)
+        self.save_calibration(backend)
+        return RunResult(raw_result=results)
+
+    @contextmanager
+    def _qubit_inputs(self, inputs: ControlAmplitudeInputs) -> Generator[None, None, None]:
+        """Let ``run`` read one batch qubit's inputs, then restore the shared ones."""
+        shared = self.input_parameters
+        resolved = {name: spec.create_model() for name, spec in self.input_spec.items()}
+        for name, value in inputs.values().items():
+            resolved[name].value = value
+        self.input_parameters = resolved
+        try:
+            yield
+        finally:
+            self.input_parameters = shared
+
+    def _run_multiplexed_batch(
+        self, backend: QubexBackend, labels: Mapping[str, str]
+    ) -> dict[str, Any]:
+        """Retry rounds over every MUX's qubits, measured with the multiplexed shim."""
+        inputs = {labels[qid]: values for qid, values in self._batch_inputs.items()}
+        units, slots = mux_units(backend, list(self._batch_inputs)) if inputs else ([], {})
+        sweeps = {
+            label: self._build_frequency_range(values.control_frequency)
+            for label, values in inputs.items()
+        }
+        target_rabi_rate = float(self._run_value("target_rabi_rate"))
+        min_r2 = float(self._run_value("min_r2"))
+        offsets = self._run_value("retry_power_offsets_db")
+        measure = MultiplexedResonance(
+            exp=self.get_experiment(backend),
+            units=[[labels[qid] for qid in unit] for unit in units],
+            slots={labels[qid]: slot for qid, slot in slots.items()},
+            inputs=inputs,
+            sweeps=sweeps,
+            target_rabi_rate=target_rabi_rate,
+            simultaneous_drive=bool(self.run_parameters["simultaneous_drive"].get_value()),
+            shots=int(self.run_parameters["shots"].get_value()),
+            interval=float(self.run_parameters["interval"].get_value()),
+            max_readout_span_ghz=float(self._run_value("max_readout_span_ghz")),
+            allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
+        )
+
+        def evaluate(label: str, amplitude: float, measured: Mapping[str, Any]) -> _AttemptFit:
+            fit = self._evaluate_attempt(
+                measured, amplitude, sweeps[label], target_rabi_rate, min_r2, label
+            )
+            run_logger(logger).info(
+                f"[batch_run] CheckControlAmplitude attempt for {label}: "
+                f"control_amplitude={amplitude:.6g}, method={fit.method}, "
+                f"R²={'n/a' if fit.r2 is None else f'{fit.r2:.3f}'}, "
+                f"{'accepted' if fit.accepted else 'rejected'} ({fit.reason})"
+            )
+            return fit
+
+        plans = {
+            label: retry_amplitudes(
+                values.coarse_control_amplitude, [] if offsets is None else list(offsets)
+            )
+            for label, values in inputs.items()
+        }
+        attempts = run_retry_rounds(plans, measure, evaluate)
+        return {
+            label: chosen_result(label_attempts, min_r2)
+            for label, label_attempts in attempts.items()
+            if label_attempts
+        }
