@@ -6849,9 +6849,9 @@
       },
       {
         "class_name": "CheckResonatorQubitMapping",
-        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
+        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time.",
         "documentation": {
-          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies.",
+          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
@@ -6910,6 +6910,12 @@
             "value": 1024.0,
             "value_type": "float"
           },
+          "max_readout_span_ghz": {
+            "description": "Largest readout frequency span in GHz of one simultaneous readout group when multiplex_readout is true. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered, NCO-quantized carrier.",
+            "unit": "GHz",
+            "value": 0.375,
+            "value_type": "float"
+          },
           "min_margin_ratio": {
             "description": "Minimum ratio by which a qubit's selected assignment must beat every alternative that moves the qubit. Lower margins are reported as ambiguous.",
             "unit": "a.u.",
@@ -6921,6 +6927,12 @@
             "unit": "a.u.",
             "value": 5.0,
             "value_type": "float"
+          },
+          "multiplex_readout": {
+            "description": "Beta. Read out every resonator candidate of a readout-band group in one measurement while driving a qubit, instead of one pair at a time. Candidates are grouped by frequency so each group spans at most max_readout_span_ghz; lower-power retries use the same groups. False measures one pair at a time.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
           },
           "power_range": {
             "description": "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures -15 and 0 dB; the mapping uses scores averaged over powers unless a single power maps more qubits.",
