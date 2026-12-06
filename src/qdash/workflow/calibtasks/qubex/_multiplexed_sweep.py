@@ -14,11 +14,18 @@ The measurement mirrors ``CharacterizationService.scan_qubit_frequencies`` and
 ``qubit_spectroscopy`` in Qubex (``qubex/experiment/services/characterization_service.py``),
 with the readout side widened from one resonator to a readout-band group.
 
+The sibling shim module ``_multiplexed_chevron`` builds
+``multiplexed_adaptive_chevron`` on the grouping and centering helpers here: it
+measures the adaptive chevron of ``qubex.contrib.experiment.chevron_matched_transform``
+for the qubits of one readout-band group at once.
+
 Temporary bridge: these helpers are intended to be upstreamed into Qubex as
-native multi-readout / multi-qubit sweep APIs. Callers import them only from
-here, so detaching the shim, or replacing it with the upstream API, is a change
-to this module and its call sites (``CheckResonatorQubitMapping`` with
-``multiplex_readout=True`` and the ``bringupv3`` template).
+native multi-readout / multi-qubit sweep APIs (for the chevron, a multi-target
+``estimate_qubit_frequency_from_chevron_adaptive``). Callers import them only
+from these two modules, so detaching the shim, or replacing it with the upstream
+API, is a change to these modules and their call sites (``CheckResonatorQubitMapping`` with
+``multiplex_readout=True``, ``CheckAdaptiveChevron`` with
+``multiplex_qubits=True``, and the ``bringupv3`` template).
 
 The grouping helpers are chip independent: they look only at frequencies (and,
 for qubits, MUX slots), never at a chip's resonator frequency order.

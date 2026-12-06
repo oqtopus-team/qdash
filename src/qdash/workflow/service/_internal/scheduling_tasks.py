@@ -36,7 +36,12 @@ from qdash.common.mux_mapping import canonical_qid
 
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls, TaskCall  # noqa: TC001
-from qdash.workflow.service._internal.call_runner import run_batch_calls, run_target_calls
+from qdash.workflow.service._internal.call_runner import (
+    requests_multiplexed_qubits,
+    run_batch_calls,
+    run_multiplexed_mux_calls,
+    run_target_calls,
+)
 from qdash.workflow.service._internal.runtime import borrowed_session
 from qdash.workflow.service._internal.settings import WorkerSpec  # noqa: TC001
 from qdash.workflow.service._internal.types import (  # noqa: TC001
@@ -64,7 +69,7 @@ except Exception as exc:
     DaskTaskRunner = None
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
@@ -273,6 +278,22 @@ def _representatives_first(
     return sorted(qids, key=lambda qid: not is_representative(qid))
 
 
+def _mux_representative_result(
+    session: ExecutionRuntime, qid: str, results: Mapping[str, TargetCallSummaryDict]
+) -> tuple[str, TargetCallSummaryDict] | None:
+    """The MUX representative of ``qid`` and its result, when it ran in ``results``."""
+    # Resolved only for a skipped MUX call, where the mapping already resolved.
+    mapping = session.mux_mapping
+    mux_id = mapping.find_mux(qid)
+    if mux_id is None:
+        return None
+    rep_qid = canonical_qid(mapping.qids_of(mux_id)[0])
+    return next(
+        ((ran, result) for ran, result in results.items() if canonical_qid(ran) == rep_qid),
+        None,
+    )
+
+
 def _execute_mux_qubits_with_session(
     session: ExecutionRuntime,
     qids: list[str],
@@ -285,30 +306,33 @@ def _execute_mux_qubits_with_session(
     member sees its result: a member stops at a MUX call the representative
     failed or never ran, unless the representative distributed a successful run
     of that call to it. Results keep the order of ``qids``.
+
+    When a call sets ``multiplex_qubits`` in its run settings, the group runs
+    call by call instead (see ``run_multiplexed_mux_calls``) so that call can
+    measure the MUX's remaining qubits together in one batch.
     """
     skip = _mux_skip(session)
-    results: TargetResultsMap = {}
-
-    def representative_of(qid: str) -> tuple[str, TargetCallSummaryDict] | None:
-        # Resolved only for a skipped MUX call, where the mapping already resolved.
-        mapping = session.mux_mapping
-        mux_id = mapping.find_mux(qid)
-        if mux_id is None:
-            return None
-        rep_qid = canonical_qid(mapping.qids_of(mux_id)[0])
-        return next(
-            ((ran, result) for ran, result in results.items() if canonical_qid(ran) == rep_qid),
-            None,
+    ordered = _representatives_first(session, qids, plan)
+    if any(requests_multiplexed_qubits(call) for call in plan.calls):
+        multiplexed = run_multiplexed_mux_calls(
+            session,
+            ordered,
+            plan,
+            logger,
+            skip_call=skip,
+            representative_of=lambda qid, so_far: _mux_representative_result(session, qid, so_far),
         )
+        return {qid: multiplexed[qid] for qid in qids}
 
-    for qid in _representatives_first(session, qids, plan):
+    results: TargetResultsMap = {}
+    for qid in ordered:
         results[qid] = run_target_calls(
             session,
             qid,
             plan,
             logger,
             skip_call=skip,
-            representative=lambda qid=qid: representative_of(qid),
+            representative=lambda qid=qid: _mux_representative_result(session, qid, results),
         )
     return {qid: results[qid] for qid in qids}
 

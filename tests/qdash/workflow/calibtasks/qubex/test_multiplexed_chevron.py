@@ -1,0 +1,369 @@
+"""Tests for the readout-band multiplexed adaptive chevron shim."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import plotly.graph_objects as go
+import pytest
+from qubex.experiment.models.result import Result
+
+from qdash.workflow.calibtasks.qubex import _multiplexed_chevron
+from qdash.workflow.calibtasks.qubex._multiplexed_chevron import (
+    AdaptiveChevronSettings,
+    multiplexed_adaptive_chevron,
+    temporary_readout_amplitudes,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+
+class FakeSystemManager:
+    """Records the readout carrier plans and the enter/exit of every configuration."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, Any]] = []
+
+    def plan_frequency_sweep(self, target: str, frequencies: Any) -> tuple[SimpleNamespace, ...]:
+        center = float(np.asarray(frequencies, dtype=float)[0])
+        return (SimpleNamespace(values=[center], configuration=(target, center)),)
+
+    @contextmanager
+    def modified_sweep_configuration(self, configuration: Any) -> Generator[None, None, None]:
+        self.events.append(("enter", configuration))
+        try:
+            yield
+        finally:
+            self.events.append(("exit", configuration))
+
+
+class FakeContext:
+    def __init__(self) -> None:
+        self.system_manager = FakeSystemManager()
+        self.active_frequencies: dict[str, float] = {}
+
+    @contextmanager
+    def modified_frequencies(self, frequencies: dict[str, float]) -> Generator[None, None, None]:
+        previous = self.active_frequencies
+        self.active_frequencies = {**previous, **frequencies}
+        try:
+            yield
+        finally:
+            self.active_frequencies = previous
+
+
+class FakeMeasurementService:
+    """Rabi oscillations of each driven qubit at its frequency and Rabi rate per amplitude."""
+
+    def __init__(self, exp: SimpleNamespace, qubits: dict[str, tuple[float, float]]) -> None:
+        self.exp = exp
+        self.qubits = qubits
+        self.sweeps: list[dict[str, Any]] = []
+
+    def sweep_parameter(
+        self,
+        *,
+        sequence: Any,
+        sweep_range: Any,
+        n_shots: int,
+        shot_interval: float,
+        plot: bool,
+    ) -> SimpleNamespace:
+        ctx = self.exp.ctx
+        labels = list(sequence(sweep_range[0]))
+        self.sweeps.append(
+            {
+                "labels": labels,
+                "frequencies": dict(ctx.active_frequencies),
+                "readout_amplitudes": dict(self.exp.params.readout_amplitude),
+                "carriers": list(ctx.system_manager.events),
+                "n_shots": n_shots,
+                "shot_interval": shot_interval,
+                "points": len(sweep_range),
+                "plot": plot,
+            }
+        )
+        data = {}
+        for label in labels:
+            frequency, rabi_per_amplitude = self.qubits[label]
+            detuning = ctx.active_frequencies[label] - frequency
+            signals = []
+            for duration in sweep_range:
+                omega = rabi_per_amplitude * sequence(duration)[label].amplitude
+                effective = np.hypot(omega, detuning)
+                excited = (omega / effective) ** 2 * np.sin(np.pi * effective * duration) ** 2
+                signals.append((1 - 2 * excited) * (1 + 0.3j))
+            data[label] = SimpleNamespace(data=np.asarray(signals))
+        return SimpleNamespace(data=data)
+
+
+QUBITS = {"Q00": (4.000, 0.1), "Q01": (4.200, 0.1), "Q02": (4.400, 0.1), "Q03": (4.600, 0.1)}
+READOUT = {"Q00": 10.10, "Q01": 10.20, "Q02": 10.30, "Q03": 10.40}
+SLOTS = {"Q00": 0, "Q01": 1, "Q02": 2, "Q03": 3}
+
+
+def _experiment(readout_amplitudes: dict[str, float] | None = None) -> SimpleNamespace:
+    exp = SimpleNamespace(
+        ctx=FakeContext(),
+        params=SimpleNamespace(readout_amplitude=dict(readout_amplitudes or {})),
+    )
+    exp.measurement_service = FakeMeasurementService(exp, QUBITS)
+    return exp
+
+
+def _run(exp: SimpleNamespace, targets: list[str], **kwargs: Any) -> dict[str, Any]:
+    return multiplexed_adaptive_chevron(
+        exp,
+        targets,
+        frequencies={label: QUBITS[label][0] + 0.03 for label in targets},
+        amplitudes=dict.fromkeys(targets, 0.1),
+        readout_frequencies={label: READOUT[label] for label in targets},
+        readout_amplitudes=dict.fromkeys(targets, 0.05),
+        mux_slots={label: SLOTS[label] for label in targets},
+        n_shots=64,
+        shot_interval=1024.0,
+        **kwargs,
+    )
+
+
+def _stub_analysis(
+    monkeypatch: pytest.MonkeyPatch, search_ratios: dict[str, float]
+) -> list[tuple[str, str]]:
+    """Replace the matched-transform analysis; return the (target, stage) it saw."""
+    seen: list[tuple[str, str]] = []
+
+    def analyze(measurement: Result, target: str, **_kwargs: Any) -> Result:
+        detunings = np.asarray(measurement.data["detuning_range"])
+        span = float(np.ptp(detunings))
+        stage = "extended" if span > 0.3 else "search" if span > 0.15 else "final"
+        seen.append((target, stage))
+        frequency = float(np.asarray(measurement.data["frequency"]))
+        ratio = search_ratios.get(target, 20.0) if stage == "search" else 20.0
+        return Result(
+            data={
+                "omega_q": frequency - 0.01,
+                "omega_rabi": 0.0125,
+                "peak_background_rms_ratio": ratio,
+                "transform": np.zeros((2, 2)),
+            },
+            figure=go.Figure(),
+        )
+
+    monkeypatch.setattr(_multiplexed_chevron, "analyze_chevron_matched_transform", analyze)
+    return seen
+
+
+def test_diagonal_pair_is_measured_together_in_search_and_final(monkeypatch) -> None:
+    seen = _stub_analysis(monkeypatch, {})
+    exp = _experiment()
+
+    result = _run(exp, ["Q00", "Q03"])
+
+    sweeps = exp.measurement_service.sweeps
+    # 41 search detunings, then 41 final detunings, every one driving both qubits.
+    assert len(sweeps) == 82
+    assert all(sweep["labels"] == ["Q00", "Q03"] for sweep in sweeps)
+    assert [sweep["points"] for sweep in sweeps] == [16] * 41 + [26] * 41
+    first = sweeps[0]["frequencies"]
+    assert first["Q00"] == pytest.approx(4.03 - 0.1)
+    assert first["Q03"] == pytest.approx(4.63 - 0.1)
+    assert first["RQ00"] == 10.10
+    assert first["RQ03"] == 10.40
+    final = sweeps[41]["frequencies"]
+    assert final["Q00"] == pytest.approx(4.02 - 0.05)
+    assert final["Q03"] == pytest.approx(4.62 - 0.05)
+    assert all(sweep["n_shots"] == 64 and sweep["shot_interval"] == 1024.0 for sweep in sweeps)
+    assert result["readout_groups"] == [["Q00", "Q03"]]
+    assert sorted(seen) == sorted(
+        [(label, stage) for label in ("Q00", "Q03") for stage in ("search", "final")]
+    )
+
+
+def test_result_has_the_qubex_adaptive_payload(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {})
+
+    result = _run(_experiment(), ["Q00", "Q03"])
+
+    assert result["resonant_frequencies"] == pytest.approx({"Q00": 4.01, "Q03": 4.61})
+    assert result["peak_background_rms_ratios"] == {"Q00": 20.0, "Q03": 20.0}
+    # omega_rabi 0.0125 equals the target, so neither amplitude is rescaled.
+    assert result["target_amplitudes"] == pytest.approx({"Q00": 0.1, "Q03": 0.1})
+    np.testing.assert_allclose(result["detuning_range"], np.linspace(-0.05, 0.05, 41))
+    np.testing.assert_allclose(result["time_range"], np.linspace(0, 250, 26))
+    search = result["search_results"]["Q00"]
+    assert search["frequency_used"] == pytest.approx(4.03)
+    assert search["amplitude_used"] == 0.1
+    assert search["scale"] == 1.0
+    assert search["extended"] is False
+    assert search["chevron_data"].shape == (16, 41)
+    final = result["results"]["Q03"]
+    assert final["frequency_used"] == pytest.approx(4.62)
+    assert final["amplitude_used"] == 0.1
+    assert final["chevron_data"].shape == (26, 41)
+    assert set(result["figures"]) == {
+        f"{label}_{kind}"
+        for label in ("Q00", "Q03")
+        for kind in ("search_measurement", "search_transform", "measurement", "transform")
+    }
+
+
+def test_side_bands_are_measured_only_for_the_weak_qubit(monkeypatch) -> None:
+    seen = _stub_analysis(monkeypatch, {"Q03": 3.0})
+    exp = _experiment()
+
+    result = _run(exp, ["Q00", "Q03"])
+
+    sweeps = exp.measurement_service.sweeps
+    # Search (41) together, 20 lower + 20 upper side-band detunings for Q03 only,
+    # then the final chevron (41) together.
+    assert len(sweeps) == 122
+    assert all(sweep["labels"] == ["Q00", "Q03"] for sweep in sweeps[:41])
+    side = sweeps[41:81]
+    assert all(sweep["labels"] == ["Q03"] for sweep in side)
+    assert all(set(sweep["frequencies"]) >= {"Q03", "RQ03"} for sweep in side)
+    side_detunings = [sweep["frequencies"]["Q03"] - 4.63 for sweep in side]
+    assert min(side_detunings) == pytest.approx(-0.2)
+    assert max(side_detunings) == pytest.approx(0.2)
+    assert all(abs(detuning) > 0.1 for detuning in side_detunings)
+    assert all(sweep["labels"] == ["Q00", "Q03"] for sweep in sweeps[81:])
+    assert ("Q03", "extended") in seen
+    assert ("Q00", "extended") not in seen
+    assert result["search_results"]["Q03"]["extended"] is True
+    assert result["search_results"]["Q03"]["chevron_data"].shape == (16, 81)
+    assert result["search_results"]["Q00"]["extended"] is False
+
+
+def test_side_bands_for_two_weak_qubits_are_measured_together(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {"Q00": 3.0, "Q03": 3.0})
+    exp = _experiment()
+
+    _run(exp, ["Q00", "Q03"])
+
+    side = exp.measurement_service.sweeps[41:81]
+    assert all(sweep["labels"] == ["Q00", "Q03"] for sweep in side)
+
+
+def test_readout_carriers_are_centered_per_group_and_restored(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {})
+    exp = _experiment()
+
+    _run(exp, ["Q00", "Q03"])
+
+    center = (10.10 + 10.40) / 2
+    configurations = [("RQ00", center), ("RQ03", center)]
+    assert exp.measurement_service.sweeps[0]["carriers"] == [
+        ("enter", configuration) for configuration in configurations
+    ]
+    assert exp.ctx.system_manager.events[2:] == [
+        ("exit", configuration) for configuration in reversed(configurations)
+    ]
+
+
+def test_readout_amplitudes_are_set_during_the_group_and_restored(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {})
+    exp = _experiment({"Q00": 0.5})
+
+    _run(exp, ["Q00", "Q03"])
+
+    assert all(
+        sweep["readout_amplitudes"] == {"Q00": 0.05, "Q03": 0.05}
+        for sweep in exp.measurement_service.sweeps
+    )
+    assert exp.params.readout_amplitude == {"Q00": 0.5}
+
+
+def test_readout_amplitudes_are_restored_on_error() -> None:
+    exp = _experiment({"Q00": 0.5})
+
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        temporary_readout_amplitudes(exp, {"Q00": 0.05, "Q01": 0.06}),
+    ):
+        raise RuntimeError("boom")
+
+    assert exp.params.readout_amplitude == {"Q00": 0.5}
+
+
+def test_pair_over_readout_span_falls_back_to_one_qubit_at_a_time(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {})
+    exp = _experiment()
+
+    result = _run(exp, ["Q00", "Q03"], max_readout_span_ghz=0.2)
+
+    sweeps = exp.measurement_service.sweeps
+    assert result["readout_groups"] == [["Q00"], ["Q03"]]
+    assert [sweep["labels"] for sweep in sweeps] == [["Q00"]] * 82 + [["Q03"]] * 82
+    assert sweeps[0]["carriers"] == [("enter", ("RQ00", 10.10))]
+    assert sweeps[82]["carriers"][-1] == ("enter", ("RQ03", 10.40))
+    assert "RQ03" not in sweeps[0]["frequencies"]
+    assert set(result["resonant_frequencies"]) == {"Q00", "Q03"}
+
+
+def test_full_mux_uses_diagonal_pairs(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {})
+    exp = _experiment()
+
+    result = _run(exp, ["Q00", "Q01", "Q02", "Q03"])
+
+    assert result["readout_groups"] == [["Q00", "Q03"], ["Q01", "Q02"]]
+    labels = [sweep["labels"] for sweep in exp.measurement_service.sweeps]
+    assert labels == [["Q00", "Q03"]] * 82 + [["Q01", "Q02"]] * 82
+
+
+def test_matched_transform_recovers_each_simultaneous_qubit() -> None:
+    exp = _experiment()
+
+    result = _run(
+        exp,
+        ["Q00", "Q03"],
+        settings=AdaptiveChevronSettings(omega_rabi_range=np.linspace(0.002, 0.03, 57)),
+    )
+
+    # Each drive starts 30 MHz above its qubit; Rabi rate 0.1 GHz/a.u. at 0.1 a.u.
+    assert result["resonant_frequencies"]["Q00"] == pytest.approx(4.000, abs=2e-3)
+    assert result["resonant_frequencies"]["Q03"] == pytest.approx(4.600, abs=2e-3)
+    assert result["search_results"]["Q00"]["omega_rabi"] == pytest.approx(0.01, rel=0.1)
+    # The final amplitude reaches the 12.5 MHz target Rabi frequency.
+    assert result["target_amplitudes"]["Q00"] == pytest.approx(0.125, rel=0.05)
+    assert result["peak_background_rms_ratios"]["Q03"] > 8.0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"targets": []}, "at least one target"),
+        ({"targets": ["Q00", "Q00"]}, "targets must be distinct"),
+        ({"readout_amplitudes": {}}, "readout_amplitudes has no value"),
+        (
+            {"settings": AdaptiveChevronSettings(search_detuning_width=0.0)},
+            "search_detuning_width must be positive",
+        ),
+        (
+            {"settings": AdaptiveChevronSettings(target_amplitude_scale_bounds=(2.0, 1.0))},
+            "lower bound must be less than or equal",
+        ),
+        (
+            {"settings": AdaptiveChevronSettings(final_time_range=[0.0])},
+            "final_time_range must contain at least two points",
+        ),
+    ],
+)
+def test_invalid_arguments_are_rejected(kwargs: dict[str, Any], match: str) -> None:
+    arguments: dict[str, Any] = {
+        "targets": ["Q00"],
+        "frequencies": {"Q00": 4.0},
+        "amplitudes": {"Q00": 0.1},
+        "readout_frequencies": {"Q00": 10.1},
+        "readout_amplitudes": {"Q00": 0.05},
+        **kwargs,
+    }
+    exp = _experiment()
+
+    with pytest.raises(ValueError, match=match):
+        multiplexed_adaptive_chevron(exp, arguments.pop("targets"), **arguments)
+
+    assert exp.measurement_service.sweeps == []

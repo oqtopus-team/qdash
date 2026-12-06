@@ -1664,9 +1664,9 @@
       },
       {
         "class_name": "CheckAdaptiveChevron",
-        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
+        "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
-          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass.",
+          "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy and CheckControlAmplitude."
           ],
@@ -1717,10 +1717,22 @@
           "control_amplitude"
         ],
         "run_parameters": {
+          "allow_adjacent_multiplex": {
+            "description": "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer measurements.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
+          },
           "interval": {
             "description": "Time interval between shots",
             "unit": "ns",
             "value": 153600.0,
+            "value_type": "float"
+          },
+          "max_readout_span_ghz": {
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "unit": "GHz",
+            "value": 0.375,
             "value_type": "float"
           },
           "minimum_peak_background_rms_ratio": {
@@ -1728,6 +1740,12 @@
             "unit": "a.u.",
             "value": 5.0,
             "value_type": "float"
+          },
+          "multiplex_qubits": {
+            "description": "Beta. Measure the qubits of one MUX together, a readout-band pair at a time (diagonal MUX slots first), through a temporary QDash-side shim. Steps then run this call as one batch per MUX; drive-power retries rerun only the qubits that failed. False measures one qubit at a time.",
+            "unit": "",
+            "value": false,
+            "value_type": "bool"
           },
           "readout_duration": {
             "description": "Readout pulse duration shared by the Qubex calibration session.",
