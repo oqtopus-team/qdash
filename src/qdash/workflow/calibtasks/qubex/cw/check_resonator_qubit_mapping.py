@@ -41,6 +41,7 @@ from qdash.workflow.calibtasks.qubex._multiplexed_sweep import (
     multiplexed_qubit_spectroscopy,
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.cw.mapping_traces import extract_phase_traces
 from qdash.workflow.calibtasks.qubex.cw.resonator_candidates import (
     DUPLICATE_CANDIDATE_TOLERANCE,
     ReadoutGroups,
@@ -75,6 +76,9 @@ MIN_RESONATOR_CANDIDATES = 2
 # A mapped qubit publishes over a measured, unmapped holder of its resonator once
 # its score there is this many times the holder's; ``None`` always withholds.
 WITHHELD_OVERRIDE_RATIO: float | None = 5.0
+_MappingMeasurement = tuple[
+    np.ndarray, np.ndarray, list[list[list[np.ndarray]]], MultiPowerMappingResult, dict[str, Any]
+]
 WINDOW_EDGE_MARGIN_GHZ = 0.10
 """Padding around the detected response cluster, as in CheckQubitFrequencyWindow."""
 
@@ -526,63 +530,6 @@ class CheckResonatorQubitMapping(QubexTask):
 
     # ------------------------------------------------------------------ measurement
 
-    @staticmethod
-    def _as_phase(values: Any) -> np.ndarray:
-        """Return phases in rad; complex IQ signals are converted with ``np.angle``."""
-        array = np.asarray(values)
-        if np.iscomplexobj(array):
-            return np.asarray(np.angle(array), dtype=float)
-        return np.asarray(array, dtype=float)
-
-    @classmethod
-    def _extract_1d_trace(cls, result: Any) -> tuple[np.ndarray, np.ndarray]:
-        """Return ``(frequencies, phases)`` of a single-power qubit spectroscopy.
-
-        ``qubit_spectroscopy`` returns ``data`` with shape ``(n_powers, n_freqs)``;
-        with one power the trace is its only row. A complex trace is read as IQ
-        signals and converted to phase rather than dropping its imaginary part.
-        """
-        data = getattr(result, "data", result)
-        if not isinstance(data, Mapping):
-            raise TypeError("qubit_spectroscopy returned no data mapping")
-        frequencies = np.asarray(data["frequency_range"], dtype=float).ravel()
-        if "data" in data:
-            phases = np.atleast_2d(cls._as_phase(data["data"]))[0]
-        elif "phases" in data:
-            phases = cls._as_phase(data["phases"]).ravel()
-        else:
-            raise ValueError("qubit_spectroscopy result has no phase data")
-        if phases.size != frequencies.size:
-            raise ValueError(
-                f"qubit_spectroscopy returned {phases.size} phases for "
-                f"{frequencies.size} frequencies"
-            )
-        return frequencies, phases
-
-    @classmethod
-    def _extract_traces(cls, result: Any, expected_powers: int) -> tuple[np.ndarray, np.ndarray]:
-        """Return ``(frequencies, phases)`` with phases shaped ``(expected_powers, n_freqs)``.
-
-        A 1D trace is read as a single power row. Complex traces are read as IQ
-        signals and converted to phase.
-        """
-        data = getattr(result, "data", result)
-        if not isinstance(data, Mapping):
-            raise TypeError("qubit_spectroscopy returned no data mapping")
-        frequencies = np.asarray(data["frequency_range"], dtype=float).ravel()
-        if "data" in data:
-            phases = np.atleast_2d(cls._as_phase(data["data"]))
-        elif "phases" in data:
-            phases = np.atleast_2d(cls._as_phase(data["phases"]))
-        else:
-            raise ValueError("qubit_spectroscopy result has no phase data")
-        if phases.shape != (expected_powers, frequencies.size):
-            raise ValueError(
-                f"qubit_spectroscopy returned phases of shape {phases.shape}, expected "
-                f"({expected_powers}, {frequencies.size})"
-            )
-        return frequencies, phases
-
     def _measure_pair(
         self,
         exp: Any,
@@ -685,7 +632,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 ):
                     key = f"{label}@C{candidate.candidate_index}"
                     spectroscopy[key + key_suffix] = result
-                    pair_frequencies, phases = self._extract_traces(result, powers.size)
+                    pair_frequencies, phases = extract_phase_traces(result, powers.size)
                     if frequencies is None:
                         frequencies = pair_frequencies
                     elif pair_frequencies.shape != frequencies.shape or not np.allclose(
@@ -704,10 +651,76 @@ class CheckResonatorQubitMapping(QubexTask):
             for outcome in mapping.outcomes.values()
         )
 
+    def _measure_and_solve_with_retries(
+        self,
+        exp: Any,
+        labels: Mapping[str, str],
+        candidates: list[ResonatorCandidate],
+        powers: np.ndarray,
+        retry_powers: list[float],
+        readout_groups: ReadoutGroups | None,
+        thresholds: tuple[float, float],
+    ) -> _MappingMeasurement:
+        """Measure at ``powers``, retrying lower powers while crosstalk stays ambiguous.
+
+        ``thresholds`` is ``(min_response_score, min_margin_ratio)``. Returns
+        ``(frequencies, powers, traces_by_power, selection, spectroscopy)``.
+        """
+        frequency_range = self._frequency_range()
+        spectroscopy: dict[str, Any] = {}
+        measured, traces_by_power = self._measure_power_grid(
+            exp,
+            labels,
+            candidates,
+            frequency_range,
+            powers,
+            None,
+            spectroscopy,
+            readout_groups=readout_groups,
+        )
+        frequencies = np.array([]) if measured is None else measured
+
+        def solve() -> MultiPowerMappingResult:
+            return solve_resonator_qubit_mapping_multi_power(
+                frequencies,
+                traces_by_power,
+                list(labels),
+                candidates,
+                powers=powers.tolist(),
+                min_response_score=thresholds[0],
+                min_margin_ratio=thresholds[1],
+            )
+
+        selection = solve()
+        for retry_power in retry_powers:
+            if not self._has_crosstalk_ambiguity(selection.mapping):
+                break
+            run_logger(logger).info(
+                f"[{self.name}] a qubit that wins a candidate is still ambiguous; "
+                f"retrying at the lower drive power {retry_power:g} dB"
+            )
+            _, retry_grids = self._measure_power_grid(
+                exp,
+                labels,
+                candidates,
+                frequency_range,
+                np.array([retry_power], dtype=float),
+                frequencies,
+                spectroscopy,
+                key_suffix=f"@{retry_power:.12g}dB",  # distinct beyond the 1e-6 dB dedup
+                readout_groups=readout_groups,
+            )
+            # Keep powers ascending so traces_by_power[-1] stays the highest power.
+            order = np.argsort(np.append(powers, retry_power), kind="stable")
+            powers = np.append(powers, retry_power)[order]
+            traces_by_power = [[*traces_by_power, *retry_grids][index] for index in order]
+            selection = solve()
+        return frequencies, powers, traces_by_power, selection, spectroscopy
+
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
-        powers, retry_powers, min_response_score, min_margin_ratio, window_width = (
+        initial_powers, retry_powers, min_response_score, min_margin_ratio, window_width = (
             self._validated_settings()
         )
         exp = self.get_experiment(backend)
@@ -756,55 +769,30 @@ class CheckResonatorQubitMapping(QubexTask):
                 )
             )
 
-        frequency_range = self._frequency_range()
-        spectroscopy: dict[str, Any] = {}
-        measured, traces_by_power = self._measure_power_grid(
-            exp,
-            labels,
-            candidates,
-            frequency_range,
-            powers,
-            None,
-            spectroscopy,
-            readout_groups=readout_groups,
+        thresholds = (min_response_score, min_margin_ratio)
+        frequencies, powers, traces_by_power, selection, spectroscopy = (
+            self._measure_and_solve_with_retries(
+                exp, labels, candidates, initial_powers, retry_powers, readout_groups, thresholds
+            )
         )
-        frequencies = np.array([]) if measured is None else measured
-
-        def solve() -> MultiPowerMappingResult:
-            return solve_resonator_qubit_mapping_multi_power(
-                frequencies,
-                traces_by_power,
-                measured_qids,
-                candidates,
-                powers=powers.tolist(),
-                min_response_score=min_response_score,
-                min_margin_ratio=min_margin_ratio,
-            )
-
-        selection = solve()
-        for retry_power in retry_powers:
-            if not self._has_crosstalk_ambiguity(selection.mapping):
-                break
+        if (
+            readout_groups is not None
+            and any(len(group) > 1 for group in readout_groups)
+            and self._has_crosstalk_ambiguity(selection.mapping)
+        ):
             run_logger(logger).info(
-                f"[{self.name}] a qubit that wins a candidate is still ambiguous; "
-                f"retrying at the lower drive power {retry_power:g} dB"
+                f"[{self.name}] multiplexed readout left crosstalk ambiguity; "
+                "falling back to single-pair readout for this MUX"
             )
-            _, retry_grids = self._measure_power_grid(
-                exp,
-                labels,
-                candidates,
-                frequency_range,
-                np.array([retry_power], dtype=float),
-                frequencies,
-                spectroscopy,
-                key_suffix=f"@{retry_power:.12g}dB",  # distinct beyond the 1e-6 dB dedup
-                readout_groups=readout_groups,
+            fallback = self._measure_and_solve_with_retries(
+                exp, labels, candidates, initial_powers, retry_powers, None, thresholds
             )
-            # Keep powers ascending so traces_by_power[-1] stays the highest power.
-            order = np.argsort(np.append(powers, retry_power), kind="stable")
-            powers = np.append(powers, retry_power)[order]
-            traces_by_power = [[*traces_by_power, *retry_grids][index] for index in order]
-            selection = solve()
+            fallback_mapped = len(fallback[3].mapping.mapped_qids)
+            mapped = len(selection.mapping.mapped_qids)
+            if fallback_mapped > mapped or (
+                fallback_mapped == mapped and not self._has_crosstalk_ambiguity(fallback[3].mapping)
+            ):
+                frequencies, powers, traces_by_power, selection, spectroscopy = fallback
         mapping = selection.mapping
         if selection.selected_power is not None:
             run_logger(logger).info(

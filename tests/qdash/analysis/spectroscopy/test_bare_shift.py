@@ -60,7 +60,29 @@ def test_estimator_rejects_negative_min_high_power_rows() -> None:
 
 
 def test_boundary_index_stops_at_first_rise_when_ratio_is_small() -> None:
-    assert _boundary_index([3.31, 3.39, 2.05], rise_ratio=1.01) == 0
+    strengths = [3.31, 3.39, 3.35, 1.0]
+
+    assert _boundary_index(strengths, rise_ratio=1.01) == 0
+    assert _boundary_index(strengths) == 3
+
+
+def test_boundary_index_skips_single_row_spike_on_descending_slope() -> None:
+    # The fourth row spikes above 3.56 * rise_ratio, but the next row already
+    # drops below 3.56, so the slope is still descending.
+    strengths = [5.83, 5.91, 3.56, 4.76, 2.30, 1.60, 1.27, 0.97, 0.92, 2.93, 3.05, 2.64, 3.60]
+
+    assert _boundary_index(strengths) == 8
+
+
+def test_boundary_index_stops_at_ridge_that_stays_above_minimum() -> None:
+    # The row after the ridge stays above the minimum; the later drop is punch-out.
+    strengths = [3.81, 3.44, 3.27, 3.47, 2.74, 2.37, 2.15, 2.18, 4.08, 2.50, 2.99, 0.97, 3.22]
+
+    assert _boundary_index(strengths) == 6
+
+
+def test_boundary_index_stops_at_rise_on_last_row() -> None:
+    assert _boundary_index([3.0, 2.0, 1.0, 2.0]) == 2
 
 
 def test_boundary_index_rejects_empty_strengths() -> None:

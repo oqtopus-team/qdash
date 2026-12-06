@@ -86,7 +86,10 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
     tracks the running minimum and stops at the first valley whose value sits
     below ``strength_limit`` and is followed by a rise to at least
     ``rise_ratio`` times that minimum. That rise is the punch-out ridge;
-    smaller bumps are treated as noise on the low-power slope. A curve that
+    smaller bumps are treated as noise on the low-power slope. A rise of a
+    single row right after the minimum, whose next row already drops below
+    that minimum, is a noise spike on a still-descending slope, so the walk
+    continues past it. A curve that
     never rises enough uses its global minimum below ``strength_limit``, and
     a curve that never drops below ``strength_limit`` uses the last row.
 
@@ -168,6 +171,13 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
             if val <= best_val:
                 best_idx, best_val = i, val
             elif best_val < self.strength_limit and val >= best_val * self.rise_ratio:
+                # A lone row flanked by the minimum and a lower next row is noise.
+                if (
+                    best_idx == i - 1
+                    and i + 1 < len(high_frequency_strength)
+                    and float(high_frequency_strength[i + 1]) < best_val
+                ):
+                    continue
                 return best_idx
 
         if best_val < self.strength_limit:
