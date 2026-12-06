@@ -57,6 +57,8 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: docs/dist
+          # Agent Skills are published under .well-known/, a hidden folder.
+          include-hidden-files: true
 
   # Deployment job
   deploy:

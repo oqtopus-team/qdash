@@ -67,6 +67,9 @@ _PER_TARGET_KEYS = (
 )
 
 Attempt = tuple[float, dict[str, Any], str | None]
+# Qubex's default bounds for the search-to-final amplitude rescale.
+QUBEX_TARGET_AMPLITUDE_SCALE_MIN = 0.1
+QUBEX_TARGET_AMPLITUDE_SCALE_MAX = 10.0
 
 
 def _finite(value: Any) -> float | None:
@@ -432,12 +435,29 @@ class CheckAdaptiveChevron(QubexTask):
             amplitudes={label: control_amplitude},
             n_shots=self.run_parameters["shots"].get_value(),
             shot_interval=self.run_parameters["interval"].get_value(),
+            target_amplitude_scale_bounds=self._target_amplitude_scale_bounds(control_amplitude),
             plot=False,
             save_image=False,
         )
         result_data = self._adaptive_result_data(adaptive_result)
         result_data["figures"] = getattr(adaptive_result, "figures", {})
         return result_data
+
+    @staticmethod
+    def _target_amplitude_scale_bounds(control_amplitude: float) -> tuple[float, float]:
+        """Qubex's rescale bounds, capped so the rescaled amplitude stays within full scale.
+
+        Qubex multiplies the search amplitude by the clipped scale without capping it at 1.0,
+        so a saturated seed (e.g. 1.0 from CheckControlAmplitude) scaled up makes the final
+        Rect pulse raise "magnitude of iq signal must not exceed 1".
+        """
+        if not control_amplitude > 0.0:
+            raise ValueError(f"control_amplitude must be positive: {control_amplitude}")
+        max_scale = min(QUBEX_TARGET_AMPLITUDE_SCALE_MAX, 1.0 / control_amplitude)
+        # Keep the product at or below 1.0 even if rounding of 1.0 / a would overshoot it.
+        if control_amplitude * max_scale > 1.0:
+            max_scale = math.nextafter(max_scale, 0.0)
+        return min(QUBEX_TARGET_AMPLITUDE_SCALE_MIN, max_scale), max_scale
 
     def _adaptive_result_data(self, adaptive_result: Any) -> dict[str, Any]:
         data = getattr(adaptive_result, "data", adaptive_result)

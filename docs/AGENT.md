@@ -111,10 +111,12 @@ The reference at `/api` is generated from `oas/openapi.json`, an OpenAPI 3.x spe
 - Replace the spec: run `task generate` from the repository root, which rewrites `oas/openapi.json`, then build. Do not edit the spec by hand.
 - Add a version, link an operation from prose with `api.ref:`, or change the reference's URLs: <https://nimbus-docs.com/api-reference/>.
 - Its components in `src/components/ui/` came from the registry; upgrade them like any registry component.
+- `src/lib/api-overview.ts` adds the local server and the home page's overview (base URL, authentication, project header, SDKs) at build time, through the integration's `api.transform`. Edit it there, not in the spec.
+- The build warns that most operations "have no unambiguous route and use their coordinate as the URL slug". That slug is the `operationId`, which is today's URL; `requireOperationId: true` keeps every operation on one. Pin a slug in `routes.operations` only to move a page.
 
 ## Agent interfaces
 
-Read the release-matched guide at [`node_modules/@cloudflare/nimbus-docs/dist/docs-for-agents.md`](node_modules/@cloudflare/nimbus-docs/dist/docs-for-agents.md), especially for preview packages. Nimbus publishes discovery automatically; add project-owned Skills under `skills/<name>/SKILL.md`. Keep `<WebMCP />` in `BaseLayout.astro` for browser-agent search with default Pagefind, and render `<ConnectMcp />` in `DocsLayout.astro` only when `capabilities.mcpUrl` is set (`agents: { mcp: true }`; needs a server adapter and `@modelcontextprotocol/server`). Markdown negotiation applies to request-rendered pages; static hosting and response headers follow the deployment target's setup.
+Read the release-matched guide at [`node_modules/@cloudflare/nimbus-docs/dist/docs-for-agents.md`](node_modules/@cloudflare/nimbus-docs/dist/docs-for-agents.md), especially for preview packages. Discovery is off (`agents.discovery: false`) because the organization owns `github.io/.well-known`. Agent Skills under `skills/<name>/SKILL.md` still publish, at `/qdash/.well-known/agent-skills/`: `src/integrations/skills-base.ts` adds the base to the index URLs, and the Pages deploy uploads hidden folders (`include-hidden-files`). Keep skills to public documentation: no private repositories, hosts, or credentials. Keep `<WebMCP />` in `BaseLayout.astro` for browser-agent search with default Pagefind, and render `<ConnectMcp />` in `DocsLayout.astro` only when `capabilities.mcpUrl` is set (`agents: { mcp: true }`; needs a server adapter and `@modelcontextprotocol/server`). Markdown negotiation applies to request-rendered pages; static hosting and response headers follow the deployment target's setup.
 
 ## Upgrading Nimbus
 

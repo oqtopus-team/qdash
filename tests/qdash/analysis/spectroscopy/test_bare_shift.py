@@ -42,6 +42,23 @@ def test_boundary_index_stops_at_punchout_ridge(strengths: list[float], expected
     assert _boundary_index(strengths) == expected
 
 
+def test_boundary_index_skips_punched_out_tail_of_dense_spectrum() -> None:
+    # Resonator + Purcell-filter pairs keep the dressed rows above the limit;
+    # only the two punched-out rows at the strongest powers drop below it.
+    strengths = [7.47, 6.03, 6.46, 4.94, 5.18, 4.65, 4.76, 5.31, 5.06, 4.94, 5.08, 3.52, 3.59]
+
+    assert _boundary_index(strengths) == 5
+
+
+def test_boundary_index_keeps_top_valley_when_lower_rows_reach_limit() -> None:
+    assert _boundary_index([6.0, 3.9, 4.5, 3.5, 3.0]) == 4
+
+
+def test_estimator_rejects_negative_min_high_power_rows() -> None:
+    with pytest.raises(ValueError, match="min_high_power_rows must be non-negative"):
+        HighFrequencyStrengthBareShiftBoundaryEstimator(strength_limit=4.0, min_high_power_rows=-1)
+
+
 def test_boundary_index_stops_at_first_rise_when_ratio_is_small() -> None:
     assert _boundary_index([3.31, 3.39, 2.05], rise_ratio=1.01) == 0
 
@@ -63,5 +80,5 @@ def test_factory_keeps_strength_limit_only_args_compatible() -> None:
     )
 
     assert estimator == HighFrequencyStrengthBareShiftBoundaryEstimator(
-        strength_limit=4.0, rise_ratio=1.25
+        strength_limit=4.0, rise_ratio=1.25, min_high_power_rows=2
     )

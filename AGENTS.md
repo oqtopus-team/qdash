@@ -93,7 +93,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
 - Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by `nix develop`)
-- Docs checks: `bun run --cwd docs docs:check` after a build, `task check-docs-links`, `task check-docs-mermaid`
+- Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
 - Optional local CodeQL (GitHub Code Quality) check: `nix develop .#codeql -c task code-quality-local`
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`

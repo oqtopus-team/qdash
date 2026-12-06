@@ -6,6 +6,9 @@ import nimbus, {
 import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
 
 import { legacyRedirects } from "./src/integrations/legacy-redirects";
+import { skillsBase } from "./src/integrations/skills-base";
+import { apiOverview } from "./src/lib/api-overview";
+import { markdownComponents } from "./src/lib/markdown-components";
 import { mermaidFences } from "./src/lib/mermaid-fences";
 
 const SITE = "https://oqtopus-team.github.io";
@@ -70,7 +73,6 @@ const REDIRECTS: Record<string, string> = {
   "/reference/database-indexes": "/reference/database-structure/",
   "/developer-guide/api/endpoint-testing": "/developer-guide/api/testing/#test-an-endpoint",
   "/developer-guide/api/testing-endpoints": "/developer-guide/api/testing/#test-an-endpoint",
-  "/developer-guide/api": "/developer-guide/api/design/",
   "/developer-guide/architecture/one-qubit-ordering-plugins": "/developer-guide/architecture/one-qubit-ordering-strategies/",
   "/developer-guide/copilot/llm-integration-patterns": "/developer-guide/agent/architecture/",
   "/developer-guide/copilot/python-sandbox": "/developer-guide/agent/workspace/",
@@ -93,8 +95,6 @@ const REDIRECTS: Record<string, string> = {
   "/developer-guide/ui/components": "/developer-guide/ui/guidelines/#keep-boundaries-explicit",
   "/developer-guide/ui/styling": "/developer-guide/ui/design-policy/#implement-styles",
   "/developer-guide/ui/typescript": "/developer-guide/ui/guidelines/#write-typescript",
-  "/developer-guide/ui": "/developer-guide/ui/architecture/",
-  "/developer-guide/workflow": "/developer-guide/workflow/engine-architecture/",
   "/developer-guide/workflow/testing-components": "/developer-guide/workflow/testing/",
   "/developer-guide/workflow/testing-fixtures": "/developer-guide/workflow/testing/",
   "/user-guide/authentication": "/user-guide/authentication-and-users/",
@@ -133,6 +133,7 @@ const nimbusConfig = defineNimbusConfig({
     others: ["v1.11"],
   },
   // github.io/.well-known belongs to the organization, not this project site.
+  // Agent Skills from skills/ still publish, under /qdash/.well-known/agent-skills/.
   agents: { discovery: false },
   // Two readers, two guides (developer-guide/docs-guidelines). Each top-level
   // group is a section with its own rail. Docs Tooling and Community link to
@@ -231,6 +232,7 @@ const nimbusConfig = defineNimbusConfig({
             label: "Conventions",
             collapsed: true,
             items: [
+              { label: "Overview", link: "/developer-guide/conventions/" },
               { label: "Datetime Handling", link: "/developer-guide/conventions/datetime/" },
               { label: "Unit Handling", link: "/developer-guide/conventions/units/" },
               { label: "Logging", link: "/developer-guide/conventions/logging/" },
@@ -241,6 +243,7 @@ const nimbusConfig = defineNimbusConfig({
             label: "API",
             collapsed: true,
             items: [
+              { label: "Overview", link: "/developer-guide/api/" },
               { label: "Design Guidelines", link: "/developer-guide/api/design/" },
               { label: "Contracts", link: "/developer-guide/api/contracts/" },
               { label: "Code Structure", link: "/developer-guide/api/structure/" },
@@ -251,6 +254,7 @@ const nimbusConfig = defineNimbusConfig({
             label: "UI",
             collapsed: true,
             items: [
+              { label: "Overview", link: "/developer-guide/ui/" },
               { label: "Architecture", link: "/developer-guide/ui/architecture/" },
               { label: "Guidelines", link: "/developer-guide/ui/guidelines/" },
               { label: "API Integration", link: "/developer-guide/ui/api-integration/" },
@@ -262,6 +266,7 @@ const nimbusConfig = defineNimbusConfig({
             label: "Workflow",
             collapsed: true,
             items: [
+              { label: "Overview", link: "/developer-guide/workflow/" },
               { label: "Quickstart", link: "/developer-guide/workflow/quickstart/" },
               { label: "Engine Architecture", link: "/developer-guide/workflow/engine-architecture/" },
               { label: "Services", link: "/developer-guide/workflow/services/" },
@@ -284,6 +289,7 @@ const nimbusConfig = defineNimbusConfig({
             label: "Agent",
             collapsed: true,
             items: [
+              { label: "Overview", link: "/developer-guide/agent/" },
               {
                 label: "Core",
                 collapsed: false,
@@ -380,11 +386,15 @@ const nimbusConfig = defineNimbusConfig({
   // The API reference, served where its route file is (src/pages/api/ → /api).
   // The spec stays at docs/oas/openapi.json, where `task generate` writes it.
   // `tags` is a reserved top-level segment, so listTags gets its own route.
+  // Every operation must keep an operationId: an operation the convention
+  // cannot route uses it as its slug, so it pins today's URLs.
   api: [
     {
       collection: "api",
       label: "OpenAPI",
       spec: "./oas/openapi.json",
+      requireOperationId: true,
+      samples: { generate: ["curl", "python", "typescript"] },
       routes: {
         convention: "resource-action-v2",
         operations: { listTags: "tag/list" },
@@ -428,10 +438,15 @@ export default defineConfig({
         // (styled by `.nb-table-scroll` in src/styles/prose.css).
         hastPlugins: [tableScroll()],
         features: { headingAttributes: true },
+        componentMap: markdownComponents,
       },
+      // Adds the local server and the reference's overview to the generated spec.
+      api: { api: { transform: apiOverview } },
     }),
     // Old page paths as redirect pages, with targets under the resolved base
     // (a `--base` override included).
     legacyRedirects({ redirects: REDIRECTS, exclude: ["api", "v1.11"] }),
+    // Agent Skills from skills/, served under the base (no origin root on GitHub Pages).
+    skillsBase(),
   ],
 });
