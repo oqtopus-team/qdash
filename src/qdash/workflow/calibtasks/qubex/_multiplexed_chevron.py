@@ -22,6 +22,7 @@ chevron once one is upstreamed into Qubex. Its only call site is
 
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
@@ -308,9 +309,30 @@ def _payload(result: Result) -> dict[str, Any]:
     return cast("dict[str, Any]", result.data)
 
 
-def _amplitude_scale(plan: _ChevronPlan, omega_rabi: float) -> float:
+def _capped_scale_bounds(
+    scale_bounds: tuple[float, float], amplitude: float
+) -> tuple[float, float]:
+    """``scale_bounds`` capped so ``amplitude`` rescaled by them stays within full scale.
+
+    Qubex multiplies the search amplitude by the clipped scale without capping it at
+    1.0, so a saturated seed scaled up makes the final Rect pulse raise "magnitude of
+    iq signal must not exceed 1". Same cap as
+    ``CheckAdaptiveChevron._target_amplitude_scale_bounds``, applied per qubit because
+    the qubits of one readout group can have different seed amplitudes.
+    """
+    if not amplitude > 0.0:
+        raise ValueError(f"control amplitude must be positive: {amplitude}")
+    min_bound, max_bound = scale_bounds
+    max_scale = min(max_bound, 1.0 / amplitude)
+    # Keep the product at or below 1.0 even if rounding of 1.0 / a would overshoot it.
+    if amplitude * max_scale > 1.0:
+        max_scale = math.nextafter(max_scale, 0.0)
+    return min(min_bound, max_scale), max_scale
+
+
+def _amplitude_scale(plan: _ChevronPlan, omega_rabi: float, bounds: tuple[float, float]) -> float:
     target = plan.settings.target_omega_rabi
-    return float(np.clip(target / max(omega_rabi, _MIN_OMEGA_RABI), *plan.scale_bounds))
+    return float(np.clip(target / max(omega_rabi, _MIN_OMEGA_RABI), *bounds))
 
 
 class _GroupRun:
@@ -439,11 +461,16 @@ class _GroupRun:
         output = self.output
         measurements, analyses, weak = self.search(frequencies, amplitudes)
 
+        # Qubex applies one pair of bounds to both rescales; each qubit gets its own.
+        bounds = {
+            label: _capped_scale_bounds(plan.scale_bounds, amplitude)
+            for label, amplitude in amplitudes.items()
+        }
         final_frequencies: dict[str, float] = {}
         final_amplitudes: dict[str, float] = {}
         for label, analysis in analyses.items():
             search = _payload(analysis)
-            scale = _amplitude_scale(plan, search["omega_rabi"])
+            scale = _amplitude_scale(plan, search["omega_rabi"], bounds[label])
             final_frequencies[label] = search["omega_q"]
             final_amplitudes[label] = amplitudes[label] * scale
             measured = _payload(measurements[label])
@@ -493,7 +520,7 @@ class _GroupRun:
             }
             output["resonant_frequencies"][label] = final["omega_q"]
             output["target_amplitudes"][label] = final_amplitudes[label] * _amplitude_scale(
-                plan, final["omega_rabi"]
+                plan, final["omega_rabi"], bounds[label]
             )
             output["peak_background_rms_ratios"][label] = final["peak_background_rms_ratio"]
             output["figures"][f"{label}_measurement"] = measurement.figure
@@ -527,7 +554,10 @@ def multiplexed_adaptive_chevron(
     side-band extension measures, again at once, only the qubits whose search
     peak/background-RMS ratio is below ``peak_background_rms_threshold``; the
     final chevron of every qubit uses its search frequency and rescaled amplitude.
-    A group of one qubit measures exactly what Qubex measures for that qubit.
+    Each qubit's rescale bounds are ``target_amplitude_scale_bounds`` capped so its
+    seed amplitude times the upper bound stays within 1.0.
+    A group of one qubit measures exactly what Qubex measures for that qubit when
+    Qubex is given the same capped bounds.
 
     Shim: replaces a native multi-target
     ``estimate_qubit_frequency_from_chevron_adaptive`` until one exists in Qubex.
@@ -559,7 +589,7 @@ def multiplexed_adaptive_chevron(
 
     Raises:
         ValueError: If ``targets`` is empty or repeats a label, a target lacks an
-            input, or a setting is invalid.
+            input, an amplitude is not positive, or a setting is invalid.
     """
     labels = list(targets)
     if not labels:
@@ -576,6 +606,10 @@ def multiplexed_adaptive_chevron(
         missing = [label for label in labels if label not in values]
         if missing:
             raise ValueError(f"{name} has no value for {missing}")
+    # Reject before measuring; the rescale bounds need a positive seed amplitude.
+    non_positive = [label for label in labels if not float(amplitudes[label]) > 0.0]
+    if non_positive:
+        raise ValueError(f"amplitudes must be positive, got non-positive for {non_positive}")
     plan = _chevron_plan(
         settings or AdaptiveChevronSettings(),
         n_shots=n_shots,

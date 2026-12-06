@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import plotly.graph_objects as go
 import pytest
+from qubex.contrib.experiment import chevron_matched_transform
 from qubex.experiment.models.result import Result
 
 from qdash.workflow.calibtasks.qubex import _multiplexed_chevron
@@ -74,10 +75,12 @@ class FakeMeasurementService:
         plot: bool,
     ) -> SimpleNamespace:
         ctx = self.exp.ctx
-        labels = list(sequence(sweep_range[0]))
+        pulses = sequence(sweep_range[0])
+        labels = list(pulses)
         self.sweeps.append(
             {
                 "labels": labels,
+                "amplitudes": {label: pulse.amplitude for label, pulse in pulses.items()},
                 "frequencies": dict(ctx.active_frequencies),
                 "readout_amplitudes": dict(self.exp.params.readout_amplitude),
                 "carriers": list(ctx.system_manager.events),
@@ -332,12 +335,137 @@ def test_matched_transform_recovers_each_simultaneous_qubit() -> None:
     assert result["peak_background_rms_ratios"]["Q03"] > 8.0
 
 
+class TestCappedScaleBounds:
+    """anemone Q41: a 1.0 seed rescaled by up to 10x crashed the final Rect pulse."""
+
+    @pytest.mark.parametrize(
+        ("amplitude", "expected"),
+        [(1.0, (0.1, 1.0)), (0.5, (0.1, 2.0)), (0.1, (0.1, 10.0)), (0.05, (0.1, 10.0))],
+    )
+    def test_caps_upper_bound_at_full_scale(
+        self, amplitude: float, expected: tuple[float, float]
+    ) -> None:
+        bounds = _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
+
+        assert bounds == expected
+
+    @pytest.mark.parametrize("amplitude", [1e-4, 0.07, 0.29, 0.3, 0.7, 0.95, 0.9999999, 1.0])
+    def test_rescaled_amplitude_never_exceeds_full_scale(self, amplitude: float) -> None:
+        min_scale, max_scale = _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
+
+        assert amplitude * max_scale <= 1.0
+        assert 0.0 < min_scale <= max_scale
+
+    def test_lower_bound_follows_a_capped_upper_bound(self) -> None:
+        assert _multiplexed_chevron._capped_scale_bounds((2.0, 10.0), 1.0) == (1.0, 1.0)
+
+    @pytest.mark.parametrize("amplitude", [0.0, -0.1, float("nan")])
+    def test_rejects_non_positive_amplitude(self, amplitude: float) -> None:
+        with pytest.raises(ValueError, match="control amplitude must be positive"):
+            _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
+
+
+# Rabi frequency in GHz per unit amplitude: Q00 is weak and scales 10x from 0.05;
+# Q03 starts saturated at 1.0 and wants a 2.5x scale that must be capped.
+_HETEROGENEOUS_SEEDS = {"Q00": 0.05, "Q03": 1.0}
+_HETEROGENEOUS_RABI = {"Q00": 0.025, "Q03": 0.005}
+
+
+def _rabi_analysis(measurement: Result, target: str, **_kwargs: Any) -> Result:
+    """Matched-transform stand-in whose Rabi frequency follows the drive amplitude."""
+    frequency = float(np.asarray(measurement.data["frequency"]))
+    amplitude = float(np.asarray(measurement.data["amplitude"]))
+    return Result(
+        data={
+            "omega_q": frequency - 0.01,
+            "omega_rabi": _HETEROGENEOUS_RABI[target] * amplitude,
+            "peak_background_rms_ratio": 20.0,
+            "transform": np.zeros((2, 2)),
+        },
+        figure=go.Figure(),
+    )
+
+
+class _QubexMeasurementService:
+    def sweep_parameter(self, *, sequence: Any, sweep_range: Any, **_kwargs: Any) -> Any:
+        target = next(iter(sequence(0)))
+        signal = np.linspace(-1.0, 1.0, len(sweep_range)) * (1 + 0.3j)
+        return SimpleNamespace(data={target: SimpleNamespace(data=signal)})
+
+
+def _qubex_single_target(label: str, bounds: tuple[float, float]) -> dict[str, Any]:
+    @contextmanager
+    def no_output() -> Generator[None, None, None]:
+        yield
+
+    # A stand-in for the qubex Experiment: only the members the adaptive chevron touches.
+    exp: Any = SimpleNamespace(
+        ctx=SimpleNamespace(util=SimpleNamespace(no_output=no_output)),
+        measurement_service=_QubexMeasurementService(),
+    )
+    result = chevron_matched_transform.estimate_qubit_frequency_from_chevron_adaptive(
+        exp,
+        [label],
+        frequencies={label: QUBITS[label][0] + 0.03},
+        amplitudes={label: _HETEROGENEOUS_SEEDS[label]},
+        target_amplitude_scale_bounds=bounds,
+        n_shots=64,
+        shot_interval=1024.0,
+        plot=False,
+        save_image=False,
+    )
+    return result.data
+
+
+def test_heterogeneous_seeds_get_per_qubit_capped_rescale_matching_qubex(monkeypatch) -> None:
+    monkeypatch.setattr(_multiplexed_chevron, "analyze_chevron_matched_transform", _rabi_analysis)
+    monkeypatch.setattr(
+        chevron_matched_transform, "analyze_chevron_matched_transform", _rabi_analysis
+    )
+    exp = _experiment()
+
+    result = multiplexed_adaptive_chevron(
+        exp,
+        ["Q00", "Q03"],
+        frequencies={label: QUBITS[label][0] + 0.03 for label in _HETEROGENEOUS_SEEDS},
+        amplitudes=_HETEROGENEOUS_SEEDS,
+        readout_frequencies={label: READOUT[label] for label in _HETEROGENEOUS_SEEDS},
+        readout_amplitudes=dict.fromkeys(_HETEROGENEOUS_SEEDS, 0.05),
+        mux_slots={label: SLOTS[label] for label in _HETEROGENEOUS_SEEDS},
+        n_shots=64,
+        shot_interval=1024.0,
+    )
+
+    assert result["readout_groups"] == [["Q00", "Q03"]]
+    final_sweeps = exp.measurement_service.sweeps[41:]
+    assert len(final_sweeps) == 41
+    assert all(sweep["labels"] == ["Q00", "Q03"] for sweep in final_sweeps)
+    assert final_sweeps[0]["amplitudes"] == pytest.approx({"Q00": 0.5, "Q03": 1.0})
+    assert all(sweep["amplitudes"]["Q03"] <= 1.0 for sweep in final_sweeps)
+    assert result["search_results"]["Q00"]["scale"] == pytest.approx(10.0)
+    assert result["search_results"]["Q03"]["scale"] == 1.0
+    assert result["target_amplitudes"] == pytest.approx({"Q00": 0.5, "Q03": 1.0})
+
+    for label, seed in _HETEROGENEOUS_SEEDS.items():
+        bounds = _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), seed)
+        expected = _qubex_single_target(label, bounds)
+        search = result["search_results"][label]
+        assert search["scale"] == pytest.approx(expected["search_results"][label]["scale"])
+        assert result["results"][label]["amplitude_used"] == pytest.approx(
+            expected["results"][label]["amplitude_used"]
+        )
+        assert result["target_amplitudes"][label] == pytest.approx(
+            expected["target_amplitudes"][label]
+        )
+
+
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
         ({"targets": []}, "at least one target"),
         ({"targets": ["Q00", "Q00"]}, "targets must be distinct"),
         ({"readout_amplitudes": {}}, "readout_amplitudes has no value"),
+        ({"amplitudes": {"Q00": 0.0}}, "amplitudes must be positive"),
         (
             {"settings": AdaptiveChevronSettings(search_detuning_width=0.0)},
             "search_detuning_width must be positive",
