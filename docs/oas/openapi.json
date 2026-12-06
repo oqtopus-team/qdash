@@ -30869,11 +30869,23 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 2,
+              "spec_version": 3,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
-                  "type": "OneQubitCheck"
+                  "step_id": "coarse",
+                  "tasks": [
+                    {
+                      "name": "CheckRabi"
+                    },
+                    {
+                      "name": "CreateHPIPulse"
+                    },
+                    {
+                      "name": "CreatePIPulse"
+                    }
+                  ],
+                  "type": "OneQubit"
                 },
                 {
                   "type": "FilterByStatus"
@@ -30881,7 +30893,7 @@
                 {
                   "continue_on_failure": true,
                   "execution_mode": "parallel_by_mux",
-                  "step_name": "coherence",
+                  "step_id": "coherence",
                   "tasks": [
                     {
                       "name": "CheckT1"
@@ -30911,7 +30923,7 @@
                       }
                     }
                   ],
-                  "type": "CustomOneQubit"
+                  "type": "OneQubit"
                 },
                 {
                   "call_id": "ramsey_fine",
@@ -33420,11 +33432,23 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 2,
+              "spec_version": 3,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
-                  "type": "OneQubitCheck"
+                  "step_id": "coarse",
+                  "tasks": [
+                    {
+                      "name": "CheckRabi"
+                    },
+                    {
+                      "name": "CreateHPIPulse"
+                    },
+                    {
+                      "name": "CreatePIPulse"
+                    }
+                  ],
+                  "type": "OneQubit"
                 },
                 {
                   "type": "FilterByStatus"
@@ -33432,7 +33456,7 @@
                 {
                   "continue_on_failure": true,
                   "execution_mode": "parallel_by_mux",
-                  "step_name": "coherence",
+                  "step_id": "coherence",
                   "tasks": [
                     {
                       "name": "CheckT1"
@@ -33462,7 +33486,7 @@
                       }
                     }
                   ],
-                  "type": "CustomOneQubit"
+                  "type": "OneQubit"
                 },
                 {
                   "call_id": "ramsey_fine",
@@ -34265,7 +34289,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "Step class, e.g. CustomOneQubit"
+            "description": "Step class, e.g. OneQubit"
           },
           "name": {
             "type": "string",
@@ -41367,7 +41391,7 @@
             },
             "type": "array",
             "title": "One Qubit Execution Modes",
-            "description": "Values OneQubitCheck, OneQubitFineTune and CustomOneQubit accept for execution_mode; manual requires rounds."
+            "description": "Values OneQubit accepts for execution_mode; manual requires rounds."
           },
           "two_qubit_execution_modes": {
             "items": {
@@ -41375,7 +41399,7 @@
             },
             "type": "array",
             "title": "Two Qubit Execution Modes",
-            "description": "Values TwoQubitCalibration and CustomTwoQubit accept for execution_mode; manual requires rounds."
+            "description": "Values TwoQubit accepts for execution_mode; manual requires rounds."
           },
           "tasks": {
             "additionalProperties": {
@@ -41789,7 +41813,7 @@
             },
             "type": "array",
             "title": "Requires",
-            "description": "Any one of these must come from an earlier step."
+            "description": "Context keys earlier steps must provide."
           },
           "provides": {
             "items": {
@@ -41828,7 +41852,7 @@
             },
             "type": "array",
             "title": "Default Tasks",
-            "description": "Calls the step runs without tasks."
+            "description": "Calls the step runs without tasks; empty for steps that require tasks."
           },
           "step_metrics": {
             "items": {
@@ -48634,11 +48658,23 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 2,
+              "spec_version": 3,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
-                  "type": "OneQubitCheck"
+                  "step_id": "coarse",
+                  "tasks": [
+                    {
+                      "name": "CheckRabi"
+                    },
+                    {
+                      "name": "CreateHPIPulse"
+                    },
+                    {
+                      "name": "CreatePIPulse"
+                    }
+                  ],
+                  "type": "OneQubit"
                 },
                 {
                   "type": "FilterByStatus"
@@ -48646,7 +48682,7 @@
                 {
                   "continue_on_failure": true,
                   "execution_mode": "parallel_by_mux",
-                  "step_name": "coherence",
+                  "step_id": "coherence",
                   "tasks": [
                     {
                       "name": "CheckT1"
@@ -48676,7 +48712,7 @@
                       }
                     }
                   ],
-                  "type": "CustomOneQubit"
+                  "type": "OneQubit"
                 },
                 {
                   "call_id": "ramsey_fine",
@@ -48745,19 +48781,6 @@
             ],
             "title": "Spec",
             "description": "The normalized spec, when it parsed; defaults filled in."
-          },
-          "migrated_spec": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Migrated Spec",
-            "description": "For a convertible version 1 spec: the same pipeline converted to version 2. Absent when a one-qubit step uses a removed mode setting or name. Review it, rename generated call_ids if you like, and submit it instead."
           },
           "plan_digest": {
             "anyOf": [
@@ -48991,9 +49014,9 @@
         "properties": {
           "spec_version": {
             "type": "integer",
-            "const": 2,
+            "const": 3,
             "title": "Spec Version",
-            "description": "Spec format version. Convert a version 1 spec with migrate_pipeline_spec."
+            "description": "Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them."
           },
           "name": {
             "type": "string",
@@ -49014,13 +49037,7 @@
                   "$ref": "#/components/schemas/BringUpStep"
                 },
                 {
-                  "$ref": "#/components/schemas/OneQubitCheckStep"
-                },
-                {
-                  "$ref": "#/components/schemas/OneQubitFineTuneStep"
-                },
-                {
-                  "$ref": "#/components/schemas/CustomOneQubitStep"
+                  "$ref": "#/components/schemas/OneQubitStep"
                 },
                 {
                   "$ref": "#/components/schemas/FilterByStatusStep"
@@ -49032,10 +49049,7 @@
                   "$ref": "#/components/schemas/GenerateCRScheduleStep"
                 },
                 {
-                  "$ref": "#/components/schemas/TwoQubitCalibrationStep"
-                },
-                {
-                  "$ref": "#/components/schemas/CustomTwoQubitStep"
+                  "$ref": "#/components/schemas/TwoQubitStep"
                 }
               ],
               "discriminator": {
@@ -49043,14 +49057,11 @@
                 "mapping": {
                   "BringUp": "#/components/schemas/BringUpStep",
                   "ConfigureAll": "#/components/schemas/ConfigureAllStep",
-                  "CustomOneQubit": "#/components/schemas/CustomOneQubitStep",
-                  "CustomTwoQubit": "#/components/schemas/CustomTwoQubitStep",
                   "FilterByMetric": "#/components/schemas/FilterByMetricStep",
                   "FilterByStatus": "#/components/schemas/FilterByStatusStep",
                   "GenerateCRSchedule": "#/components/schemas/GenerateCRScheduleStep",
-                  "OneQubitCheck": "#/components/schemas/OneQubitCheckStep",
-                  "OneQubitFineTune": "#/components/schemas/OneQubitFineTuneStep",
-                  "TwoQubitCalibration": "#/components/schemas/TwoQubitCalibrationStep"
+                  "OneQubit": "#/components/schemas/OneQubitStep",
+                  "TwoQubit": "#/components/schemas/TwoQubitStep"
                 }
               }
             },
@@ -49150,162 +49161,6 @@
         "title": "ConfigureAllStep",
         "description": "Configure every box of the targeted MUXes once."
       },
-      "CustomOneQubitStep": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "CustomOneQubit",
-            "title": "Type"
-          },
-          "step_name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Step Name",
-            "description": "Name and step_id of this step; unique within the pipeline.",
-            "default": "custom_one_qubit"
-          },
-          "tasks": {
-            "items": {
-              "$ref": "#/components/schemas/TaskCall"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Tasks",
-            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id."
-          },
-          "execution_mode": {
-            "type": "string",
-            "enum": [
-              "parallel_by_round",
-              "parallel_by_mux",
-              "simultaneous_spectroscopy",
-              "sequential",
-              "manual"
-            ],
-            "title": "Execution Mode",
-            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.",
-            "default": "parallel_by_round"
-          },
-          "rounds": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rounds",
-            "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
-          },
-          "continue_on_failure": {
-            "type": "boolean",
-            "title": "Continue On Failure",
-            "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type",
-          "tasks"
-        ],
-        "title": "CustomOneQubitStep",
-        "description": "Any sequence of qubit task calls on the current candidate qubits."
-      },
-      "CustomTwoQubitStep": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "CustomTwoQubit",
-            "title": "Type"
-          },
-          "step_name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Step Name",
-            "description": "Name and step_id of this step; unique within the pipeline.",
-            "default": "custom_two_qubit"
-          },
-          "tasks": {
-            "items": {
-              "$ref": "#/components/schemas/TaskCall"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Tasks",
-            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id."
-          },
-          "execution_mode": {
-            "type": "string",
-            "enum": [
-              "automatic",
-              "manual"
-            ],
-            "title": "Execution Mode",
-            "description": "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.",
-            "default": "automatic"
-          },
-          "rounds": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array",
-                    "maxItems": 2,
-                    "minItems": 2
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rounds",
-            "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[[\"0\", \"1\"], [\"4\", \"5\"]], [[\"8\", \"9\"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split."
-          },
-          "max_parallel_ops": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 100.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Parallel Ops",
-            "description": "Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null."
-          },
-          "continue_on_failure": {
-            "type": "boolean",
-            "title": "Continue On Failure",
-            "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type",
-          "tasks"
-        ],
-        "title": "CustomTwoQubitStep",
-        "description": "Any sequence of coupling task calls on the candidate couplings."
-      },
       "FilterByMetricStep": {
         "properties": {
           "step": {
@@ -49319,7 +49174,7 @@
               }
             ],
             "title": "Step",
-            "description": "step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1."
+            "description": "step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter."
           },
           "call_id": {
             "anyOf": [
@@ -49332,7 +49187,7 @@
               }
             ],
             "title": "Call Id",
-            "description": "call_id within `step` to read; requires `step`."
+            "description": "call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted."
           },
           "type": {
             "type": "string",
@@ -49343,7 +49198,7 @@
             "type": "string",
             "minLength": 1,
             "title": "Metric",
-            "description": "Metric name, e.g. \"x90_fidelity\". With call_id it is an output parameter of that call, e.g. \"t2_star\"."
+            "description": "With call_id, an output parameter of that call, e.g. \"x90_gate_fidelity\" of X90InterleavedRandomizedBenchmarking or \"t2_star\" of CheckRamsey. Without call_id, a metric the step derives; only BringUp derives any, e.g. \"qubit_frequency\"."
           },
           "threshold": {
             "type": "number",
@@ -49374,7 +49229,7 @@
               }
             ],
             "title": "Step",
-            "description": "step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1."
+            "description": "step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter."
           },
           "call_id": {
             "anyOf": [
@@ -49387,7 +49242,7 @@
               }
             ],
             "title": "Call Id",
-            "description": "call_id within `step` to read; requires `step`."
+            "description": "call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted."
           },
           "type": {
             "type": "string",
@@ -49541,11 +49396,11 @@
         "title": "MetricScriptPanelConfig",
         "description": "Config of a ``metric_script`` panel.\n\nThe panel pins ``script_revision``: saving a newer revision of the script never\nchanges what the panel shows until an editor updates the pin. The service checks the\nscript, revision, metric and parameters when the dashboard is saved.\n\nA scalar metric is shown with ``view`` ``map`` or ``table`` and takes no ``targets``. A\nseries metric (``result: \"series\"``) is shown with ``view`` ``timeseries`` for the\n``targets`` it selects, which is also all the server evaluates."
       },
-      "OneQubitCheckStep": {
+      "OneQubitStep": {
         "properties": {
           "type": {
             "type": "string",
-            "const": "OneQubitCheck",
+            "const": "OneQubit",
             "title": "Type"
           },
           "step_id": {
@@ -49559,7 +49414,16 @@
               }
             ],
             "title": "Step Id",
-            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice."
+            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to \"one_qubit\". Set it when a pipeline runs the same step type twice."
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCall"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Tasks",
+            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Put a {\"name\": \"Configure\"} call first to configure each qubit before its tasks."
           },
           "execution_mode": {
             "type": "string",
@@ -49592,116 +49456,21 @@
             "title": "Rounds",
             "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
           },
-          "tasks": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/TaskCall"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tasks",
-            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to CHECK_1Q_TASKS."
-          },
-          "configure": {
+          "continue_on_failure": {
             "type": "boolean",
-            "title": "Configure",
-            "description": "Run Configure before the first task.",
+            "title": "Continue On Failure",
+            "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
             "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "type"
+          "type",
+          "tasks"
         ],
-        "title": "OneQubitCheckStep",
-        "description": "Coarse one-qubit characterization (Rabi, HPI, PI pulses)."
-      },
-      "OneQubitFineTuneStep": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "OneQubitFineTune",
-            "title": "Type"
-          },
-          "step_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_]{0,63}$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step Id",
-            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice."
-          },
-          "execution_mode": {
-            "type": "string",
-            "enum": [
-              "parallel_by_round",
-              "parallel_by_mux",
-              "simultaneous_spectroscopy",
-              "sequential",
-              "manual"
-            ],
-            "title": "Execution Mode",
-            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.",
-            "default": "parallel_by_round"
-          },
-          "rounds": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rounds",
-            "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
-          },
-          "tasks": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/TaskCall"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tasks",
-            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to FULL_1Q_TASKS_AFTER_CHECK."
-          },
-          "configure": {
-            "type": "boolean",
-            "title": "Configure",
-            "description": "Run Configure before the first task.",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type"
-        ],
-        "title": "OneQubitFineTuneStep",
-        "description": "Fine one-qubit calibration (DRAG, readout classification, benchmarking)."
+        "title": "OneQubitStep",
+        "description": "The listed qubit task calls, in order, on every candidate qubit.\n\nThe first one-qubit step runs on the pipeline targets. After a filter or an earlier\nOneQubit or BringUp step it runs on the current candidate qubits."
       },
       "PipelineTargets": {
         "properties": {
@@ -49816,11 +49585,11 @@
         "title": "TaskSettings",
         "description": "Common per-task defaults: run parameters, input overrides, persistence policy.\n\nA workflow's ``task_parameters`` maps a task name to one of these; every call\nof that task starts from it. :class:`TaskCall` carries the same fields for one\ncall."
       },
-      "TwoQubitCalibrationStep": {
+      "TwoQubitStep": {
         "properties": {
           "type": {
             "type": "string",
-            "const": "TwoQubitCalibration",
+            "const": "TwoQubit",
             "title": "Type"
           },
           "step_id": {
@@ -49834,22 +49603,16 @@
               }
             ],
             "title": "Step Id",
-            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice."
+            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to \"two_qubit\". Set it when a pipeline runs the same step type twice."
           },
           "tasks": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/TaskCall"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "items": {
+              "$ref": "#/components/schemas/TaskCall"
+            },
+            "type": "array",
+            "minItems": 1,
             "title": "Tasks",
-            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to FULL_2Q_TASKS."
+            "description": "Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id."
           },
           "execution_mode": {
             "type": "string",
@@ -49897,15 +49660,22 @@
             ],
             "title": "Max Parallel Ops",
             "description": "Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null."
+          },
+          "continue_on_failure": {
+            "type": "boolean",
+            "title": "Continue On Failure",
+            "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "type"
+          "type",
+          "tasks"
         ],
-        "title": "TwoQubitCalibrationStep",
-        "description": "Full coupling calibration on the scheduled pairs."
+        "title": "TwoQubitStep",
+        "description": "The listed coupling task calls, in order, on the candidate couplings.\n\n``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit step, so a\nclient that serializes every field can send ``null`` for a manual step. Dumps leave a\nmanual step's cap out and write the cap an automatic step runs with."
       }
     },
     "securitySchemes": {

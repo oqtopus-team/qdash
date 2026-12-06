@@ -25,7 +25,7 @@ insufficient. Expert guidance provides evidence; it does not enlarge the grant. 
 ## Share experiment definitions across languages
 
 Python and TypeScript describe the same targets, task calls, steps, and sweeps through the
-version 2 [pipeline spec](../workflow/calibration-pipeline.md). SDK builders make those definitions
+version 3 [pipeline spec](../workflow/calibration-pipeline.md). SDK builders make those definitions
 convenient to compose; JSON carries their meaning to the server. Constructing a definition
 performs no measurement and grants no authority.
 

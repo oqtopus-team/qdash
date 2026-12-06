@@ -15,7 +15,7 @@ Here, ``run`` executes in the current flow run and a failed step raises its own 
 
 Example:
     ```python
-    from qdash.calibration import CustomOneQubit, MuxTargets, TaskCall
+    from qdash.calibration import MuxTargets, OneQubit, TaskCall
     from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -25,7 +25,7 @@ Example:
         session = CalibrationSession.from_context(context)
         return session.run(
             targets=MuxTargets(mux_ids),
-            steps=[CustomOneQubit(step_name="rabi", tasks=[TaskCall(name="CheckRabi")])],
+            steps=[OneQubit(step_id="rabi", tasks=[TaskCall(name="CheckRabi")])],
         )
     ```
 

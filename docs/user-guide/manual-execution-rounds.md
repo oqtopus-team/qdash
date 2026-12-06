@@ -9,10 +9,10 @@ Use qubit IDs and couplings from your chip.
 
 ## Write One-Qubit Rounds
 
-`CustomOneQubit`, `OneQubitCheck`, and `OneQubitFineTune` accept rounds of qubit IDs:
+`OneQubit` accepts rounds of qubit IDs:
 
 ```python
-from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -21,8 +21,8 @@ def rabi_in_rounds(username: str, chip_id: str, project_id: str | None = None,
                    flow_name: str | None = None):
     context = resolve_calib_context(username, chip_id, project_id=project_id)
     session = CalibrationSession.from_context(context)
-    steps = [CustomOneQubit(
-        step_name="rabi_rounds",
+    steps = [OneQubit(
+        step_id="rabi_rounds",
         execution_mode="manual",
         rounds=[["0", "8"], ["1", "9"]],
         tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1")],
@@ -31,7 +31,8 @@ def rabi_in_rounds(username: str, chip_id: str, project_id: str | None = None,
 ```
 
 The rounds must cover the step's current targets exactly once, after exclusions and filters.
-`OneQubitCheck` compares against the run's targets. IDs must exist in the topology and use
+The first `OneQubit` step compares against the run's targets; a later one, or one after a
+filter or `BringUp`, compares against the remaining candidates. IDs must exist in the topology and use
 canonical strings, such as `"7"` rather than `"07"`.
 
 Within a round, use different MUXes and compatible wiring stages. Mixed MUXes cannot share a
@@ -44,10 +45,10 @@ Start from **2Q Manual Rounds** and edit `ROUNDS` and `TARGET_PAIRS` together. T
 directed `(control, target)` pairs:
 
 ```python
-from qdash.calibration import CustomTwoQubit, TaskCall
+from qdash.calibration import TaskCall, TwoQubit
 
-CustomTwoQubit(
-    step_name="cr_rounds",
+TwoQubit(
+    step_id="cr_rounds",
     execution_mode="manual",
     rounds=[[("0", "1"), ("4", "5")], [("8", "9")]],
     tasks=[TaskCall(name="CheckCrossResonance")],

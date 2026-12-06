@@ -4,10 +4,10 @@ A `TaskCall` gives one task occurrence its own settings, identity, and results.
 Python flows and [pipeline specs](./calibration-pipeline.md) use the same model.
 
 ```python
-from qdash.calibration import CustomOneQubit, TaskCall
+from qdash.calibration import OneQubit, TaskCall
 
-CustomOneQubit(
-    step_name="ramsey",
+OneQubit(
+    step_id="ramsey",
     tasks=[
         TaskCall(name="Configure", on_failure="stop"),
         TaskCall(name="CheckRamsey", call_id="coarse", run={"detuning": 0.001}),
@@ -20,7 +20,7 @@ CustomOneQubit(
 
 | ID | Scope |
 | --- | --- |
-| `step_id` | Unique calibration step in a pipeline; custom steps use `step_name` |
+| `step_id` | Unique calibration step in a pipeline |
 | `call_id` | Unique call in that step; defaults to the task name |
 | `task_id` | Engine-assigned result for one call on one target |
 
@@ -55,12 +55,14 @@ remaining calls, as the representative does.
 ## Results
 
 Use `data.calls`, `data.call(call_id)`, or `data.latest_call(name)`. Any failed call makes its
-target's step status failed. Built-in metrics use the last call of a task, never an earlier
-successful call in place of a failed last call.
+target's step status failed. `BringUp`'s step-level metrics use the last call of a task, never
+an earlier successful call in place of a failed last call.
 
-Filters with `step` and `call_id` read that exact call; with only `step`, they read step status
-or metrics. Custom-step metric filters need a call ID. Without `step`, filters read the latest
-`OneQubitFineTune` or `OneQubitCheck`. Filters use this run's results, not current database values.
+Filters with `call_id` read that exact call; without it, they read step status or `BringUp`'s
+step-level metrics. A `OneQubit` metric filter needs a call ID. Without `step`, filters read the
+latest earlier `OneQubit` or `BringUp` step; see
+[Filters](./calibration-pipeline.md#filters). Filters use this run's results, not current
+database values.
 Stored results can be queried by `execution_id`, `step_id`, and `call_id`.
 
 ## Re-execution

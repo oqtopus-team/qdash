@@ -191,9 +191,9 @@ or Node.js runtime imports. The package root exports the same builders.
 | `QubitTargets`, `MuxTargets`, `CouplingTargets` | `qubitTargets`, `muxTargets`, `couplingTargets` |
 | `TaskCall` | `taskCall` |
 | `ConfigureAll`, `BringUp` | `configureAll`, `bringUp` |
-| `OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit` | `oneQubitCheck`, `oneQubitFineTune`, `customOneQubit` |
+| `OneQubit` | `oneQubit` |
 | `FilterByStatus`, `FilterByMetric` | `filterByStatus`, `filterByMetric` |
-| `GenerateCRSchedule`, `TwoQubitCalibration`, `CustomTwoQubit` | `generateCRSchedule`, `twoQubitCalibration`, `customTwoQubit` |
+| `GenerateCRSchedule`, `TwoQubit` | `generateCRSchedule`, `twoQubit` |
 | `pipeline_spec`, `sweep` | `calibrationSpec`, `sweep` |
 
 Step and task fields use snake_case. `taskCall` accepts either a name and fields or one object
@@ -212,7 +212,7 @@ This example measures qubits 0 and 1. Choose targets and settings suitable for y
 spec validation is not a physical safety check.
 
 ```ts
-import { QDash, customOneQubit, qubitTargets, sweep } from "@oqtopus-team/qdash-sdk";
+import { QDash, oneQubit, qubitTargets, sweep } from "@oqtopus-team/qdash-sdk";
 
 const qdash = await QDash.fromProfile("local");
 const chip = qdash.chip("64Qv3");
@@ -220,8 +220,8 @@ const chip = qdash.chip("64Qv3");
 const timeRange = sweep.logspace(Math.log10(300), Math.log10(500_000), 51);
 const targets = qubitTargets(["0", "1"]);
 const steps = [
-  customOneQubit({
-    step_name: "coherence",
+  oneQubit({
+    step_id: "coherence",
     tasks: [
       { name: "Configure" },
       { name: "CheckT1", run: { time_range: timeRange } },
@@ -257,14 +257,14 @@ SDK instead requires an explicit project before running.
 ### Run a Stored Plan
 
 Reuse the `qdash` connection above. Plan creation requires a key for retries and starts nothing.
-Creation validates the expanded default task list, so it can reject a spec that ordinary
-validation accepts with omitted tasks. Review any reported problems before retrying:
+Creation validates `BringUp`'s expanded default task list, so it can reject a spec that
+ordinary validation accepts with omitted `BringUp` tasks. Review any reported problems before retrying:
 
 ```ts
 const spec = {
-  spec_version: 2,
+  spec_version: 3,
   targets: { qids: ["0"] },
-  steps: [{ type: "CustomOneQubit", step_name: "t1", tasks: [{ name: "CheckT1" }] }],
+  steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }],
 };
 const plan = await qdash.pipelines.createPlan(spec, { chipId: "64Qv3" }, {
   idempotencyKey: "t1-proposal-001",

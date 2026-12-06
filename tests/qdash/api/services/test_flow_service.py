@@ -745,11 +745,11 @@ async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path:
 
 def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
     return {
-        "spec_version": 2,
+        "spec_version": 3,
         "targets": {"qids": ["0"]},
         "steps": [
-            {"type": "CustomOneQubit", "step_name": "t1", "tasks": [{"name": "CheckT1"}]},
-            {"type": "CustomOneQubit", "step_name": "t2", "tasks": [{"name": "CheckT2Echo"}]},
+            {"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]},
+            {"type": "OneQubit", "step_id": "t2", "tasks": [{"name": "CheckT2Echo"}]},
         ],
         **extra,
     }
@@ -1338,7 +1338,7 @@ async def test_target_override_uses_context_without_adding_unknown_parameters(tm
 PAIR_FLOW = """
 def my_flow(username, chip_id, schedule, project_id=None):
     targets = CouplingTargets(pairs=[pair for group in schedule for pair in group])
-    steps = [GenerateCRSchedule(), TwoQubitCalibration()]
+    steps = [GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]
     return CalibService(username, chip_id, project_id=project_id).run(targets, steps=steps)
 """
 

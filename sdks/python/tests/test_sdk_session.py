@@ -15,7 +15,7 @@ from qdash.sdk import (
     QDashConfigError,
     QDashValidationError,
 )
-from qdash.sdk.pipeline import CustomOneQubit, Pipeline, Qubits, TaskCall
+from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits, TaskCall
 
 CHIP = "64Qv3"
 
@@ -24,7 +24,7 @@ def pipeline() -> Pipeline:
     return Pipeline(
         name="coherence",
         targets=Qubits(["0", "1"]),
-        steps=[CustomOneQubit(step_name="coherence", tasks=[TaskCall(name="CheckT1")])],
+        steps=[OneQubit(step_id="coherence", tasks=[TaskCall(name="CheckT1")])],
     )
 
 
@@ -125,6 +125,39 @@ def test_validate_posts_the_spec_and_returns_problems_as_data() -> None:
     assert request.headers["X-Project-Id"] == "project-a"
 
 
+def test_validate_returns_the_servers_rejection_of_an_older_spec_version() -> None:
+    legacy: dict[str, Any] = {
+        "spec_version": 2,
+        "targets": {"qids": ["0"]},
+        "steps": [{"type": "OneQubitCheck"}],
+    }
+    problems = [
+        {"path": "spec_version", "message": "spec_version 2 is no longer accepted"},
+        {"path": "steps[0]", "message": "step type 'OneQubitCheck' was removed in spec_version 3"},
+        {"path": "spec_version", "message": "spec_version 3 unifies the one- and two-qubit steps"},
+    ]
+    server = Server(
+        {
+            ("POST", "/calibration-pipelines/validate"): [
+                httpx.Response(
+                    200,
+                    json={"valid": False, "problems": problems, "backend_name": "qubex"},
+                )
+            ]
+        }
+    )
+    with server.session() as qdash:
+        result = qdash.pipelines.validate(legacy, chip_id=CHIP, backend_name="qubex")
+
+    assert result.valid is False
+    assert [(p.path, p.message) for p in result.problems or []] == [
+        (p["path"], p["message"]) for p in problems
+    ]
+    # Sent unchanged: the SDK neither converts nor rejects an older spec locally.
+    assert json.loads(server.requests[0].content)["spec"] == legacy
+    assert "migrated_spec" not in type(result).model_fields
+
+
 def test_catalog_passes_the_backend() -> None:
     catalog = {
         "backend_name": "fake",
@@ -132,7 +165,7 @@ def test_catalog_passes_the_backend() -> None:
         "one_qubit_execution_modes": ["parallel_by_round"],
         "two_qubit_execution_modes": ["automatic"],
         "tasks": {"qubit": ["CheckT1"]},
-        "spec_version": 2,
+        "spec_version": 3,
         "spec_schema": {},
     }
     server = Server(

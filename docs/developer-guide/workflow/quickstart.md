@@ -27,7 +27,7 @@ to `session.run()`. The session derives the display name and saved defaults from
 Build the context and session explicitly:
 
 ```python
-from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -38,8 +38,8 @@ def coherence(username: str, chip_id: str, qids: list[str],
     session = CalibrationSession.from_context(context)
     return session.run(
         targets=QubitTargets(qids),
-        steps=[CustomOneQubit(
-            step_name="coherence",
+        steps=[OneQubit(
+            step_id="coherence",
             tasks=[TaskCall(name="Configure"), TaskCall(name="CheckT1")],
         )],
     )

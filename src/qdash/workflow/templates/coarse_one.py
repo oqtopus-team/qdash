@@ -12,7 +12,7 @@ Example:
 
 from typing import Any
 
-from qdash.calibration import CalibrationTargets, MuxTargets, OneQubitCheck, QubitTargets, TaskCall
+from qdash.calibration import CalibrationTargets, MuxTargets, OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -41,7 +41,7 @@ def coarse_one(
         project_id: Project ID (auto-injected)
 
     Returns:
-        Pipeline results with one_qubit_check output
+        Pipeline results with the one_qubit_check step output
     """
     targets: CalibrationTargets
     if mux_ids is not None:
@@ -52,7 +52,8 @@ def coarse_one(
         raise ValueError("mux_ids or qids is required; select targets before running this flow")
 
     steps = [
-        OneQubitCheck(
+        OneQubit(
+            step_id="one_qubit_check",
             execution_mode="parallel_by_round",
             tasks=[
                 # Apply the starting configuration before the readout search.

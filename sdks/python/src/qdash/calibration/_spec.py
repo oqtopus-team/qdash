@@ -1,4 +1,4 @@
-"""Serializing targets and steps to a pipeline spec, version 2."""
+"""Serializing targets and steps to a pipeline spec, version 3."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from qdash.calibration.targets import CalibrationTargets
 
 __all__ = ["SPEC_VERSION", "pipeline_spec", "step_spec", "targets_spec"]
 
-SPEC_VERSION = 2
+SPEC_VERSION = 3
 
 
 def targets_spec(targets: Any) -> dict[str, Any]:

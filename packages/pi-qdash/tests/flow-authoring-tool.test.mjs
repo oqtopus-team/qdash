@@ -53,13 +53,13 @@ test("code that QDash would reject is reported before anyone is asked to approve
 
 test("a calibration_flow needs its import from qdash.workflow, not prefect", () => {
   const code = [
-    "from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall",
+    "from qdash.calibration import OneQubit, QubitTargets, TaskCall",
     "from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context",
     "",
     '@calibration_flow(session_name="T1 check")',
     "def my_check(username: str, chip_id: str, project_id: str | None = None):",
     "    context = resolve_calib_context(username, chip_id, project_id=project_id)",
-    "    return CalibrationSession.from_context(context).run(targets=QubitTargets([\"0\"]), steps=[])",
+    "    return CalibrationSession.from_context(context).run(targets=QubitTargets([\"0\"]), steps=[OneQubit(step_id=\"t1\", tasks=[TaskCall(name=\"CheckT1\")])])",
     "",
   ].join("\n");
   assert.deepEqual(flowCodeProblems("my_check", code, "my_check"), []);

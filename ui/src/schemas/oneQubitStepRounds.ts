@@ -9,4 +9,4 @@
 /**
  * Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
  */
-export type OneQubitCheckStepRounds = string[][] | null;
+export type OneQubitStepRounds = string[][] | null;

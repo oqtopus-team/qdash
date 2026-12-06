@@ -5,25 +5,29 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .task_call import TaskCall
-from .two_qubit_calibration_step_execution_mode import TwoQubitCalibrationStepExecutionMode
+from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 
 
-class TwoQubitCalibrationStep(UniversalBaseModel):
+class TwoQubitStep(UniversalBaseModel):
     """
-    Full coupling calibration on the scheduled pairs.
+    The listed coupling task calls, in order, on the candidate couplings.
+
+    ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit step, so a
+    client that serializes every field can send ``null`` for a manual step. Dumps leave a
+    manual step's cap out and write the cap an automatic step runs with.
     """
 
     step_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "two_qubit". Set it when a pipeline runs the same step type twice.
     """
 
-    tasks: typing.Optional[typing.List[TaskCall]] = pydantic.Field(default=None)
+    tasks: typing.List[TaskCall] = pydantic.Field()
     """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to FULL_2Q_TASKS.
+    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id.
     """
 
-    execution_mode: typing.Optional[TwoQubitCalibrationStepExecutionMode] = pydantic.Field(default=None)
+    execution_mode: typing.Optional[TwoQubitStepExecutionMode] = pydantic.Field(default=None)
     """
     automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
     """
@@ -36,6 +40,11 @@ class TwoQubitCalibrationStep(UniversalBaseModel):
     max_parallel_ops: typing.Optional[int] = pydantic.Field(default=None)
     """
     Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
+    """
+
+    continue_on_failure: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
