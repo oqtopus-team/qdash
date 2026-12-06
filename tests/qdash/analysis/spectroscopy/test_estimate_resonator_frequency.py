@@ -1,3 +1,6 @@
+import numpy as np
+import pytest
+
 from qdash.analysis.spectroscopy import BareShiftBoundary
 from qdash.analysis.spectroscopy.estimate_resonator_frequency import (
     MIN_BARE_SHIFT_X_SPAN,
@@ -7,14 +10,17 @@ from qdash.analysis.spectroscopy.estimate_resonator_frequency import (
     Peak,
     PeakGroup,
     Resonance,
+    _compose_resonances,
     _diverse_resonance_score,
     _needs_diverse_reselection,
     _refine_high_power_only_resonance_x,
     _select_diverse_resonances,
     _select_local_resonance,
     _select_resonances,
+    _split_purcell_filters,
     estimate_local_bare_shift_boundary,
     estimate_optimal_powers,
+    estimate_resonator_frequency,
 )
 from qdash.analysis.spectroscopy.mux import (
     guess_sorted_slots_for_partial_mux,
@@ -302,6 +308,163 @@ def test_select_diverse_resonances_keeps_shifting_resonator_over_purcell_filter(
 
     assert [resonance.x for resonance in selected] == [10, 50, 90, 140]
     assert rejected == [purcell_filter]
+
+
+def _bare_shifting_group(x: int, shifts: list[int], y_bottom: int) -> PeakGroup:
+    """High-power group whose peak moves left by ``shifts`` bins row by row from ``y_bottom``."""
+    return PeakGroup(
+        [Peak(x=x - shift, y=y_bottom + i, prominence=1.0) for i, shift in enumerate(shifts)]
+    )
+
+
+def _mux_with_weak_bare_shifting_resonator() -> tuple[list[PeakGroup], list[Peak], Peak, Peak]:
+    """Resonator at x=239 whose low-power dip is weak; a static dip sits 59 bins from its group."""
+    low_y = 7
+    weak_low_power_peak = Peak(x=239, y=low_y, prominence=0.08)
+    static_peak = Peak(x=288, y=low_y, prominence=0.17)
+    peak_groups = [
+        _bare_shifting_group(60, [0, 5, 10], y_bottom=9),
+        _bare_shifting_group(229, [0, 9, 16], y_bottom=10),
+        _bare_shifting_group(302, [0, 2, 6], y_bottom=8),
+        _bare_shifting_group(399, [0, 6, 11], y_bottom=10),
+    ]
+    low_power_peaks = [
+        Peak(x=61, y=low_y, prominence=0.12),
+        static_peak,
+        Peak(x=302, y=low_y, prominence=0.66),
+        Peak(x=399, y=low_y, prominence=0.2),
+    ]
+    return peak_groups, low_power_peaks, weak_low_power_peak, static_peak
+
+
+def test_compose_resonances_does_not_pair_group_with_distant_static_peak() -> None:
+    peak_groups, low_power_peaks, _, static_peak = _mux_with_weak_bare_shifting_resonator()
+
+    resonances = _compose_resonances(
+        peak_groups, low_power_peaks, x_distance_max=25, x_backward_max=2
+    )
+
+    shifting = next(res for res in resonances if res.high_power_peaks is peak_groups[1])
+    assert shifting.low_power_peak is None
+    assert any(
+        res.low_power_peak == static_peak and res.high_power_peaks is None for res in resonances
+    )
+
+
+def test_compose_resonances_rescues_weak_low_power_peak_for_unpaired_group() -> None:
+    peak_groups, low_power_peaks, weak_peak, _ = _mux_with_weak_bare_shifting_resonator()
+
+    resonances = _compose_resonances(
+        peak_groups,
+        low_power_peaks,
+        x_distance_max=25,
+        x_backward_max=2,
+        reserve_low_power_peaks=[*low_power_peaks, weak_peak],
+    )
+
+    shifting = next(res for res in resonances if res.high_power_peaks is peak_groups[1])
+    assert shifting.low_power_peak == weak_peak
+    assert shifting.x == weak_peak.x
+
+
+def test_select_resonances_keeps_bare_shifting_resonator_over_distant_static_peak() -> None:
+    peak_groups, low_power_peaks, weak_peak, static_peak = _mux_with_weak_bare_shifting_resonator()
+
+    selected, rejected = _select_resonances(
+        peak_groups,
+        low_power_peaks,
+        EstimateResonatorFrequencyConfig(),
+        reserve_low_power_peaks=[*low_power_peaks, weak_peak],
+    )
+
+    assert [resonance.x for resonance in selected] == [61, 239, 302, 399]
+    assert [resonance.x for resonance in rejected] == [static_peak.x]
+
+
+def _resonator_purcell_spectrum(
+    resonator_xs: list[int], filter_xs: list[int], ys: list[float], punch_out_power: float
+) -> list[list[float]]:
+    """Rows of Lorentzian dips: resonators vanish at punch-out, filters never change."""
+    x = np.arange(500, dtype=np.float64)
+
+    def dip(center: int, height: float) -> np.ndarray:
+        return height / (1.0 + ((x - center) / 1.5) ** 2)
+
+    rows: list[list[float]] = []
+    for y in ys:
+        row = np.zeros_like(x)
+        resonator_height = 1.0 if y < punch_out_power else 0.1
+        for center in resonator_xs:
+            row += dip(center, resonator_height)
+        for center in filter_xs:
+            row += dip(center, 1.3)
+        rows.append(row.tolist())
+    return rows
+
+
+def test_estimate_resonator_frequency_skips_power_invariant_purcell_filters() -> None:
+    resonator_xs = [86, 162, 252, 342]
+    filter_xs = [114, 180, 282, 364]
+    xs = [9.75 + 0.002 * i for i in range(500)]
+    ys = [-60.0 + 5.0 * i for i in range(13)]
+    zs = _resonator_purcell_spectrum(resonator_xs, filter_xs, ys, punch_out_power=-5.0)
+    config = EstimateResonatorFrequencyConfig().with_boundary(
+        BareShiftBoundary(low_power=-35.0, high_power_min=-30.0, high_power_max=0.0)
+    )
+
+    selected, rejected, frequencies = estimate_resonator_frequency(xs, ys, zs, config)
+
+    assert [resonance.x for resonance in selected] == resonator_xs
+    assert frequencies == [xs[x] for x in resonator_xs]
+    assert [resonance.x for resonance in rejected] == filter_xs
+
+
+@pytest.mark.parametrize("band_start_ghz", [5.75, 9.75], ids=["low-band", "high-band"])
+def test_estimate_resonator_frequency_keeps_stationary_resonator_without_purcell_filters(
+    band_start_ghz: float,
+) -> None:
+    # Two genuine resonators 56 MHz apart on a filter-free chip: one bare-shifts
+    # from -10 dB, the other stays put. Both must survive when only two are expected.
+    x = np.arange(500, dtype=np.float64)
+    xs = [band_start_ghz + 0.002 * i for i in range(500)]
+    ys = [-60.0 + 5.0 * i for i in range(13)]
+    shifting_x, stationary_x = 100, 128
+    zs: list[list[float]] = []
+    for y in ys:
+        shift = max(0, int((y + 15.0) // 5.0)) * 5
+        row = 1.0 / (1.0 + ((x - (shifting_x - shift)) / 1.5) ** 2)
+        row += 1.0 / (1.0 + ((x - stationary_x) / 1.5) ** 2)
+        zs.append(row.tolist())
+    config = EstimateResonatorFrequencyConfig(num_resonators=2).with_boundary(
+        BareShiftBoundary(low_power=-25.0, high_power_min=-20.0, high_power_max=0.0)
+    )
+
+    selected, _, frequencies = estimate_resonator_frequency(xs, ys, zs, config)
+
+    assert [resonance.x for resonance in selected] == [shifting_x, stationary_x]
+    assert frequencies == pytest.approx([band_start_ghz + 0.2, band_start_ghz + 0.256])
+
+
+def test_split_purcell_filters_keeps_power_invariant_resonance_without_nonlinear_neighbor() -> None:
+    punched_out = Resonance(
+        high_power_peaks=PeakGroup([Peak(x=100, y=8, prominence=1.0)]),
+        low_power_peak=Peak(x=100, y=7, prominence=1.0),
+    )
+    nearby_filter = Resonance(
+        high_power_peaks=PeakGroup([Peak(x=125, y=y, prominence=1.3) for y in range(8, 13)]),
+        low_power_peak=Peak(x=125, y=7, prominence=1.3),
+    )
+    distant_linear = Resonance(
+        high_power_peaks=PeakGroup([Peak(x=300, y=y, prominence=1.0) for y in range(8, 13)]),
+        low_power_peak=Peak(x=300, y=7, prominence=1.0),
+    )
+
+    kept, filters = _split_purcell_filters(
+        [punched_out, nearby_filter, distant_linear], x_distance_max=30
+    )
+
+    assert kept == [punched_out, distant_linear]
+    assert filters == [nearby_filter]
 
 
 def test_needs_diverse_reselection_for_weak_non_adjacent_resonance() -> None:
