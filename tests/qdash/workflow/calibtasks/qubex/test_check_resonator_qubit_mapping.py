@@ -22,6 +22,7 @@ from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )
+from qdash.workflow.calibtasks.qubex.cw.mapping_traces import extract_phase_traces
 from qdash.workflow.calibtasks.qubex.cw.resonator_candidates import assign_readout_groups
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
@@ -225,7 +226,8 @@ def test_complex_trace_is_converted_to_phase() -> None:
     phases = np.array([0.1, -0.4, 1.2, 3.0])
     result = {"frequency_range": [4.0, 4.02, 4.04, 4.06], "data": [np.exp(1j * phases)]}
 
-    frequencies, extracted = CheckResonatorQubitMapping._extract_1d_trace(result)
+    frequencies, rows = extract_phase_traces(result, 1)
+    extracted = rows[0]
 
     np.testing.assert_allclose(frequencies, [4.0, 4.02, 4.04, 4.06])
     np.testing.assert_allclose(extracted, phases)
@@ -235,9 +237,9 @@ def test_complex_trace_is_converted_to_phase() -> None:
 def test_real_trace_and_phases_key_are_read_directly() -> None:
     result = {"frequency_range": [4.0, 4.02], "phases": [0.5, -0.5]}
 
-    _frequencies, extracted = CheckResonatorQubitMapping._extract_1d_trace(result)
+    _frequencies, extracted = extract_phase_traces(result, 1)
 
-    np.testing.assert_allclose(extracted, [0.5, -0.5])
+    np.testing.assert_allclose(extracted, [[0.5, -0.5]])
 
 
 def test_does_not_publish_qubit_frequency_outputs() -> None:
@@ -697,7 +699,7 @@ def test_extract_traces_reads_every_power_row() -> None:
     rows = np.array([[0.1, 0.2, 0.3], [1.1, 1.2, 1.3]])
     result = {"frequency_range": [4.0, 4.02, 4.04], "data": np.exp(1j * rows)}
 
-    frequencies, phases = CheckResonatorQubitMapping._extract_traces(result, 2)
+    frequencies, phases = extract_phase_traces(result, 2)
 
     np.testing.assert_allclose(frequencies, [4.0, 4.02, 4.04])
     np.testing.assert_allclose(phases, rows)
@@ -706,7 +708,7 @@ def test_extract_traces_reads_every_power_row() -> None:
 def test_extract_traces_reads_1d_phases_as_one_power() -> None:
     result = {"frequency_range": [4.0, 4.02], "phases": [0.5, -0.5]}
 
-    _frequencies, phases = CheckResonatorQubitMapping._extract_traces(result, 1)
+    _frequencies, phases = extract_phase_traces(result, 1)
 
     np.testing.assert_allclose(phases, [[0.5, -0.5]])
 
@@ -715,7 +717,7 @@ def test_extract_traces_rejects_unexpected_power_count() -> None:
     result = {"frequency_range": [4.0, 4.02], "data": [[0.5, -0.5]]}
 
     with pytest.raises(ValueError, match=r"expected \(2, 2\)"):
-        CheckResonatorQubitMapping._extract_traces(result, 2)
+        extract_phase_traces(result, 2)
 
 
 def test_frequency_range_is_resolved_from_control_box_with_coarse_step(monkeypatch) -> None:
@@ -1166,3 +1168,119 @@ def test_invalid_readout_span_fails_before_measuring(monkeypatch, span: float) -
         task.run(backend, "0")
     assert calls == []
     assert exp.calls == []
+
+
+class MultiplexOnlyCrosstalkExperiment(CrosstalkAmbiguousExperiment):
+    """Q01 and Q02 crosstalk at every power, but only under multiplexed readout."""
+
+    crosstalk_floor_db = -np.inf
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.multiplexed = False
+        self.modes: list[str] = []
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        self.modes.append("multiplexed" if self.multiplexed else "pair")
+        if self.multiplexed:
+            return super().qubit_spectroscopy(target, **kwargs)
+        return FakeExperiment.qubit_spectroscopy(self, target, **kwargs)
+
+
+def _install_flagged_multiplexing(
+    monkeypatch: pytest.MonkeyPatch,
+    task: CheckResonatorQubitMapping,
+    *,
+    allow_pairs: bool,
+) -> list[dict[str, Any]]:
+    """Fake multiplexing that flags the experiment while a multiplexed readout runs."""
+    measure_pair = task._measure_pair
+    calls = _install_fake_multiplexing(monkeypatch, task)
+    if allow_pairs:
+        monkeypatch.setattr(task, "_measure_pair", measure_pair)
+    fake = check_resonator_qubit_mapping.multiplexed_qubit_spectroscopy
+
+    def flagged(exp: MultiplexOnlyCrosstalkExperiment, *args: Any, **kwargs: Any) -> Any:
+        exp.multiplexed = True
+        try:
+            return fake(exp, *args, **kwargs)
+        finally:
+            exp.multiplexed = False
+
+    monkeypatch.setattr(check_resonator_qubit_mapping, "multiplexed_qubit_spectroscopy", flagged)
+    return calls
+
+
+def test_persistent_multiplexed_crosstalk_falls_back_to_single_pairs(monkeypatch, caplog) -> None:
+    exp = MultiplexOnlyCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    calls = _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+    monkeypatch.setattr(check_resonator_qubit_mapping, "run_logger", lambda fallback: fallback)
+
+    with caplog.at_level("INFO", logger=check_resonator_qubit_mapping.logger.name):
+        run_result = task.run(backend, "0")
+
+    # Initial powers and both retries stay ambiguous when multiplexed.
+    assert [np.asarray(call["power_range"]).tolist() for call in calls] == (
+        [[-15.0, 0.0]] * 4 + [[-25.0]] * 4 + [[-35.0]] * 4
+    )
+    assert exp.modes == ["multiplexed"] * 48 + ["pair"] * 16  # 4 readouts per multiplexed call
+    assert "falling back to single-pair readout" in caplog.text
+    raw = run_result.raw_result
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    assert len(raw["traces_by_power"]) == 2
+    assert not any(key.endswith("dB") for key in raw["spectroscopy"])
+    published = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    assert published["resonator_frequency"].value == 10.10
+
+
+def test_single_pair_fallback_that_does_not_improve_keeps_multiplexed_result(
+    monkeypatch,
+) -> None:
+    exp = MultiplexOnlyCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+    monkeypatch.setattr(
+        MultiplexOnlyCrosstalkExperiment,
+        "qubit_spectroscopy",
+        CrosstalkAmbiguousExperiment.qubit_spectroscopy,
+    )
+
+    raw = task.run(backend, "0").raw_result
+
+    # Both readouts stay ambiguous, so the multiplexed result with its retries is kept.
+    np.testing.assert_array_equal(raw["power_range"], [-35.0, -25.0, -15.0, 0.0])
+    assert "Q01@C0@-35dB" in raw["spectroscopy"]
+
+
+def test_multiplex_missing_dip_ambiguity_does_not_fall_back(monkeypatch) -> None:
+    # Q00 responds only on C0, which the much stronger Q01 claims: no candidate to retry.
+    exp = FakeExperiment(
+        {("Q00", 10.10): 0.3, ("Q01", 10.10): 2.0, ("Q02", 10.30): 0.5, ("Q03", 10.40): 0.5}
+    )
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    calls = _install_fake_multiplexing(monkeypatch, task)  # pair measurements fail
+
+    outcome = task.run(backend, "0").raw_result["mapping"].outcomes["0"]
+
+    assert (outcome.status, outcome.candidate_position) == ("ambiguous", None)
+    assert len(calls) == 4
+
+
+def test_single_resonator_readout_groups_do_not_fall_back(monkeypatch) -> None:
+    exp = MultiplexOnlyCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    task.run_parameters["max_readout_span_ghz"].value = 0.05
+    calls = _install_flagged_multiplexing(monkeypatch, task, allow_pairs=False)
+
+    raw = task.run(backend, "0").raw_result
+
+    assert all(len(call["readouts"]) == 1 for call in calls)
+    assert set(exp.modes) == {"multiplexed"}
+    assert task._has_crosstalk_ambiguity(raw["mapping"])
