@@ -172,6 +172,23 @@ class TaskInputResolver:
             )
         return run_params
 
+    def resolve_and_record_batch_run_parameters(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        qid: str,
+    ) -> dict[str, Any]:
+        """Resolve and record one batch qid's run parameters after its own inputs.
+
+        A task's optional ``prepare_batch_inputs`` hook resolves the qid's stored
+        calibration inputs first, so run parameters that depend on them (such as
+        a sweep narrowed by the qid's frequency window) are recorded as measured.
+        """
+        prepare_batch_inputs = getattr(task, "prepare_batch_inputs", None)
+        if callable(prepare_batch_inputs):
+            prepare_batch_inputs(backend, qid)
+        return self.resolve_and_record_run_parameters(task, backend, qid)
+
     def record_changed_run_parameters(
         self,
         task: "TaskProtocol",

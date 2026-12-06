@@ -393,7 +393,7 @@ class TaskExecutor:
         """
         for qid in qids:
             self._input_resolver.apply_snapshot_if_configured(task, qid)
-            self._input_resolver.resolve_and_record_run_parameters(task, backend, qid)
+            self._input_resolver.resolve_and_record_batch_run_parameters(task, backend, qid)
             if execution_record is not None:
                 self._record_task_start(task, qid, execution_record)
 
