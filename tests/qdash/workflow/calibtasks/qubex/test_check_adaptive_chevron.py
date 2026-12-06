@@ -129,6 +129,7 @@ def test_check_chevron_run_uses_adaptive_helper(monkeypatch) -> None:
     assert captured["n_shots"] == 256
     assert captured["shot_interval"] == 153600.0
     assert "peak_background_rms_threshold" not in captured
+    assert captured["target_amplitude_scale_bounds"] == (0.1, 10.0)
     assert exp.modified_frequency_calls == [{"Q00": 4.25, "RQ00": 6.1}]
     assert captured["plot"] is False
     assert captured["save_image"] is False
@@ -137,6 +138,61 @@ def test_check_chevron_run_uses_adaptive_helper(monkeypatch) -> None:
     assert result.raw_result["control_amplitude_used"] == 0.07
     assert len(result.raw_result["attempts"]) == 1
     assert result.raw_result["readout_amplitude_used"] == 0.031
+
+
+class TestTargetAmplitudeScaleBounds:
+    """anemone Q41: a 1.0 seed rescaled by up to 10x crashed the final Rect pulse."""
+
+    @pytest.mark.parametrize(
+        ("control_amplitude", "expected"),
+        [(1.0, (0.1, 1.0)), (0.5, (0.1, 2.0)), (0.1, (0.1, 10.0)), (0.05, (0.1, 10.0))],
+    )
+    def test_caps_upper_bound_at_full_scale(
+        self, control_amplitude: float, expected: tuple[float, float]
+    ) -> None:
+        assert CheckAdaptiveChevron._target_amplitude_scale_bounds(control_amplitude) == expected
+
+    @pytest.mark.parametrize(
+        "control_amplitude", [1e-4, 0.07, 0.29, 0.3, 0.7, 0.95, 0.9999999, 1.0]
+    )
+    def test_rescaled_amplitude_never_exceeds_full_scale(self, control_amplitude: float) -> None:
+        min_scale, max_scale = CheckAdaptiveChevron._target_amplitude_scale_bounds(
+            control_amplitude
+        )
+
+        assert control_amplitude * max_scale <= 1.0
+        assert 0.0 < min_scale <= max_scale
+
+    @pytest.mark.parametrize("control_amplitude", [0.0, -0.1, float("nan")])
+    def test_rejects_non_positive_amplitude(self, control_amplitude: float) -> None:
+        with pytest.raises(ValueError, match="control_amplitude must be positive"):
+            CheckAdaptiveChevron._target_amplitude_scale_bounds(control_amplitude)
+
+    def test_run_passes_capped_bounds_for_each_attempt(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task = CheckAdaptiveChevron()
+        task.input_parameters["control_frequency"] = ParameterModel(value=4.25, unit="GHz")
+        task.input_parameters["readout_frequency"] = ParameterModel(value=6.1, unit="GHz")
+        task.input_parameters["readout_amplitude"] = ParameterModel(value=0.031, unit="a.u.")
+        task.input_parameters["coarse_control_amplitude"] = ParameterModel(value=0.5, unit="a.u.")
+        calls: list[tuple[dict[str, float], tuple[float, float]]] = []
+
+        def fake_estimate(**kwargs: Any) -> SimpleNamespace:
+            calls.append((kwargs["amplitudes"], kwargs["target_amplitude_scale_bounds"]))
+            return SimpleNamespace(data=_chevron_data(3.2), figures={})
+
+        monkeypatch.setattr(task, "get_experiment", lambda _backend: _DummyExperiment())
+        monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+        monkeypatch.setattr(
+            "qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron."
+            "estimate_qubit_frequency_from_chevron_adaptive",
+            fake_estimate,
+        )
+
+        task.run(backend=cast("QubexBackend", object()), qid="0")
+
+        assert calls == [({"Q00": 0.5}, (0.1, 2.0)), ({"Q00": 1.0}, (0.1, 1.0))]
 
 
 def test_check_chevron_postprocess_handles_adaptive_search_figures(monkeypatch) -> None:
