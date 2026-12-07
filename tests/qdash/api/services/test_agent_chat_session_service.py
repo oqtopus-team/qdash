@@ -3,7 +3,6 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
-from typing import cast
 
 import pytest
 from fastapi import HTTPException
@@ -14,7 +13,7 @@ from qdash.api.schemas.agent_chat_session import (
     CreateAgentChatSessionRequest,
     UpdateAgentChatSessionRequest,
 )
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     AgentChatSessionService,
     BranchRefusedError,
     ChatUnavailableError,
@@ -22,11 +21,13 @@ from qdash.api.services.agent_chat_session_service import (
     ForkSettledError,
     RuntimeTarget,
     StopOutcome,
-    _to_doc_message,
-    _to_schema_message,
+    branching,
+    removal,
     resolve_runtime_target,
+    store,
     store_generation,
 )
+from qdash.api.services.agent_chat.serialization import to_doc_message, to_schema_message
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 
@@ -39,14 +40,14 @@ def test_a_steer_message_round_trips_with_its_placement() -> None:
             "steer": {"request_id": "r1", "entry_id": "12", "placement": "approximate"},
         }
     )
-    loaded = _to_schema_message(_to_doc_message(sent))
+    loaded = to_schema_message(to_doc_message(sent))
     assert loaded.steer is not None
     assert loaded.steer.model_dump() == {
         "request_id": "r1",
         "entry_id": "12",
         "placement": "approximate",
     }
-    plain = _to_schema_message(_to_doc_message(AgentChatMessageSchema(role="user", content="Hi")))
+    plain = to_schema_message(to_doc_message(AgentChatMessageSchema(role="user", content="Hi")))
     assert plain.steer is None
 
 
@@ -57,8 +58,8 @@ def test_a_steer_message_round_trips_with_its_placement() -> None:
 
 def test_an_answer_keeps_its_runtime_entry_id() -> None:
     sent = AgentChatMessageSchema(role="assistant", content="{}", entry_id="42")
-    assert _to_schema_message(_to_doc_message(sent)).entry_id == "42"
-    with pytest.raises(ValueError):
+    assert to_schema_message(to_doc_message(sent)).entry_id == "42"
+    with pytest.raises(ValueError, match="entry_id"):
         AgentChatMessageSchema(role="assistant", content="{}", entry_id="not-an-id")
 
 
@@ -184,10 +185,7 @@ def _visible_ids(service, username: str = "alice") -> set[str]:
 
 
 def _stored(session_id: str) -> AgentChatSessionDocument:
-    doc = cast(
-        "AgentChatSessionDocument | None",
-        AgentChatSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentChatSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 
@@ -259,12 +257,12 @@ def test_a_branch_finishes_on_retry_after_the_runtime_forked_and_saving_failed(
     service = AgentChatSessionService()
     _source(service)
     runtime = FakeRuntime()
-    original = AgentChatSessionService._finish_branch
+    original = branching.finish_branch
 
-    def fail(self, target, forked, operation_id):
+    def fail(target, forked, operation_id):
         raise RuntimeError("mongo is down")
 
-    monkeypatch.setattr(AgentChatSessionService, "_finish_branch", fail)
+    monkeypatch.setattr(branching, "finish_branch", fail)
     with pytest.raises(RuntimeError):
         _branch(service, runtime)
     # The runtime forked; the session waits, hidden, and keeps the store in use.
@@ -279,7 +277,7 @@ def test_a_branch_finishes_on_retry_after_the_runtime_forked_and_saving_failed(
     with pytest.raises(ChatUnavailableError) as unavailable:
         resolve_runtime_target("alice", "b1")
     assert unavailable.value.status_code == 409
-    monkeypatch.setattr(AgentChatSessionService, "_finish_branch", original)
+    monkeypatch.setattr(branching, "finish_branch", original)
     finished = _branch(service, runtime)
     assert finished.session_id == "b1"
     assert runtime.calls == [("s1", None, "5", "b1")] * 2
@@ -303,13 +301,13 @@ def test_a_source_deleted_while_branching_takes_the_pending_branch_and_the_store
     service = AgentChatSessionService()
     _source(service)
     runtime = FakeRuntime()
-    begin = AgentChatSessionService._begin_branch
+    begin = branching.begin_branch
 
-    def begin_then_delete(self, **kwargs):
-        target = begin(self, **kwargs)
+    def begin_then_delete(**kwargs):
+        target = begin(**kwargs)
         # The source is deleted by another request; the pending branch kept its store.
         assert asyncio.run(
-            self.delete_session(
+            service.delete_session(
                 username="alice",
                 session_id="s1",
                 stop_chat=runtime.stop,
@@ -319,7 +317,7 @@ def test_a_source_deleted_while_branching_takes_the_pending_branch_and_the_store
         assert runtime.released == []
         return target
 
-    monkeypatch.setattr(AgentChatSessionService, "_begin_branch", begin_then_delete)
+    monkeypatch.setattr(branching, "begin_branch", begin_then_delete)
     assert _status(lambda: _branch(service, runtime)) == 404
     assert runtime.calls == []
     assert AgentChatSessionDocument.find_one({"session_id": "b1"}).run() is None
@@ -583,28 +581,26 @@ def test_a_ready_branch_is_returned_again_whatever_the_source_is_now(init_db) ->
 
 
 def test_concurrent_last_deletions_keep_the_later_tombstone_for_retry(init_db, monkeypatch) -> None:
-    from qdash.api.services import agent_chat_session_service as module
-
     service = AgentChatSessionService()
     _source(service)
     runtime = FakeRuntime()
     _branch(service, runtime)
-    service._tombstone_session("alice", "s1")
-    store_live = module._store_live
+    removal.tombstone_session("alice", "s1")
+    store_live = store.store_live
 
     def delete_last_after_live_check(username, store):
         live = store_live(username, store)
         assert live
-        service._tombstone_session("alice", "b1")
+        removal.tombstone_session("alice", "b1")
         return live
 
     with monkeypatch.context() as patch:
-        patch.setattr(module, "_store_live", delete_last_after_live_check)
-        assert asyncio.run(service._settle_store("alice", "s1", runtime.release))
+        patch.setattr(store, "store_live", delete_last_after_live_check)
+        assert asyncio.run(removal.settle_store("alice", "s1", runtime.release))
 
     assert _stored("b1").deleted_at is not None
     runtime.release_ok = False
-    assert not asyncio.run(service._settle_store("alice", "s1", runtime.release))
+    assert not asyncio.run(removal.settle_store("alice", "s1", runtime.release))
     assert runtime.release_calls == [("s1", [("b1", RuntimeTarget("s1", "100"))])]
     assert _stored("b1").deleted_at is not None
     runtime.release_ok = True
@@ -767,27 +763,25 @@ def test_a_stale_teardown_never_removes_a_store_recreated_under_the_same_id(init
     assert _target_of("alice", "s1") == RuntimeTarget("s1")
     # A second teardown that read the store as unused before the first finished
     # finds nothing left to remove and never asks the runtime.
-    assert asyncio.run(service._settle_store("alice", "s1", runtime.release))
+    assert asyncio.run(removal.settle_store("alice", "s1", runtime.release))
     assert runtime.release_calls == [("s1", [("s1", RuntimeTarget("s1"))])]
 
 
 def test_a_held_teardown_excludes_another_and_blocks_reusing_the_store_name(init_db) -> None:
-    from qdash.api.services import agent_chat_session_service as module
-
     service = AgentChatSessionService()
     _source(service)
     runtime = FakeRuntime()
     runtime.release_ok = False
     assert _delete(service, runtime, "s1") is False
     calls = len(runtime.release_calls)
-    assert module._acquire_teardown("alice", "s1", "other-request")
+    assert store.acquire_teardown("alice", "s1", "other-request")
     try:
         # Another request is tearing the store down: this one leaves it to that one.
         runtime.release_ok = True
-        assert asyncio.run(service._settle_store("alice", "s1", runtime.release)) is False
+        assert asyncio.run(removal.settle_store("alice", "s1", runtime.release)) is False
         assert len(runtime.release_calls) == calls
     finally:
-        module._release_teardown("alice", "s1", "other-request")
+        store.release_teardown("alice", "s1", "other-request")
     # Once released, the next request settles it.
     _reclaim(service, runtime)
     assert runtime.released == ["s1"]
@@ -795,10 +789,8 @@ def test_a_held_teardown_excludes_another_and_blocks_reusing_the_store_name(init
 
 
 def test_a_store_being_torn_down_cannot_be_reused_by_a_new_chat(init_db) -> None:
-    from qdash.api.services import agent_chat_session_service as module
-
     service = AgentChatSessionService()
-    assert module._acquire_teardown("alice", "s9", "teardown")
+    assert store.acquire_teardown("alice", "s9", "teardown")
     try:
         with pytest.raises(ChatUnavailableError) as raised:
             resolve_runtime_target("alice", "s9")
@@ -814,23 +806,21 @@ def test_a_store_being_torn_down_cannot_be_reused_by_a_new_chat(init_db) -> None
         # Another owner's store of the same name is another store.
         assert _target_of("bob", "s9") == RuntimeTarget("s9")
     finally:
-        module._release_teardown("alice", "s9", "teardown")
+        store.release_teardown("alice", "s9", "teardown")
     assert _target_of("alice", "s9") == RuntimeTarget("s9")
 
 
 def test_an_expired_teardown_is_taken_over(init_db) -> None:
-    from qdash.api.services import agent_chat_session_service as module
-
-    assert module._acquire_teardown("alice", "s1", "crashed")
-    assert not module._acquire_teardown("alice", "s1", "next")
-    module._teardowns().update_one(
-        {"_id": module._teardown_key("alice", "s1")},
+    assert store.acquire_teardown("alice", "s1", "crashed")
+    assert not store.acquire_teardown("alice", "s1", "next")
+    store.teardowns().update_one(
+        {"_id": store.teardown_key("alice", "s1")},
         {"$set": {"lease_expires_at": now() - timedelta(seconds=1)}},
     )
-    assert not module._teardown_held("alice", "s1")
-    assert module._acquire_teardown("alice", "s1", "next")
-    assert module._holds_teardown("alice", "s1", "next")
-    assert not module._holds_teardown("alice", "s1", "crashed")
+    assert not store.teardown_held("alice", "s1")
+    assert store.acquire_teardown("alice", "s1", "next")
+    assert store.holds_teardown("alice", "s1", "next")
+    assert not store.holds_teardown("alice", "s1", "crashed")
 
 
 class GenerationRuntime:
@@ -860,8 +850,6 @@ class GenerationRuntime:
 def test_a_teardown_that_outlived_its_lease_never_removes_or_forgets_a_recreated_chat(
     init_db,
 ) -> None:
-    from qdash.api.services import agent_chat_session_service as module
-
     service = AgentChatSessionService()
     runtime = FakeRuntime()
     stores = GenerationRuntime()
@@ -894,11 +882,11 @@ def test_a_teardown_that_outlived_its_lease_never_removes_or_forgets_a_recreated
         await entered.wait()
         # Its lease runs out; a retry takes the teardown over and removes the store.
         await asyncio.to_thread(
-            module._teardowns().update_one,
-            {"_id": module._teardown_key("alice", "s1")},
+            store.teardowns().update_one,
+            {"_id": store.teardown_key("alice", "s1")},
             {"$set": {"lease_expires_at": now() - timedelta(seconds=1)}},
         )
-        assert await service._settle_store("alice", "s1", release)
+        assert await removal.settle_store("alice", "s1", release)
         assert "s1" not in stores.stores
         # The chat is created again under the same ID, with a new generation, and
         # deleted, its removal failing: its tombstone waits for a retry.
@@ -926,7 +914,7 @@ def test_a_teardown_that_outlived_its_lease_never_removes_or_forgets_a_recreated
         assert _stored("s1").deleted_at is not None
         assert store_generation("alice", "s1") == second
         # A retry of the new chat's removal removes the new store.
-        assert await service._settle_store("alice", "s1", release)
+        assert await removal.settle_store("alice", "s1", release)
         assert "s1" not in stores.stores
         assert stores.retired["s1"] == {first, second}
 

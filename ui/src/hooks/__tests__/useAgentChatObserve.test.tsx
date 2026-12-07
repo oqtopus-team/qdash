@@ -7,8 +7,8 @@ import {
   AgentChatSessionProvider,
   useAgentChatSessionContext,
 } from "@/contexts/AgentChatSessionContext";
-import { turnStartOf } from "@/lib/agentObservedTurn";
-import { readStoredTurns } from "@/lib/agentTurnStore";
+import { turnStartOf } from "@/lib/agentChat/agentObservedTurn";
+import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";
 import type { ChatMessage, ChatTurnEvent, AgentBlocksResult, TraceStep } from "@/types/agentChat";
 
 import { useAgentChat } from "../useAgentChat";

@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import FastAPI
@@ -13,9 +14,13 @@ from qdash.agent.contracts import TaskContext, TaskContextBundle
 from qdash.api.dependencies import get_agent_runtime
 from qdash.api.lib import auth
 from qdash.api.routers import agent
+from qdash.api.routers.agent import chat as agent_chat_routes
 from qdash.api.schemas.auth import UserInDB
-from qdash.api.services import pi_chat_service
-from qdash.api.services.agent_chat_session_service import RuntimeTarget, store_generation
+from qdash.api.services import pi_chat
+from qdash.api.services.agent_chat import RuntimeTarget, store_generation
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeChatPayload
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +30,7 @@ def _chats_never_branched(monkeypatch):
     async def target(_username, session_id):
         return RuntimeTarget(session_id)
 
-    monkeypatch.setattr(pi_chat_service, "runtime_target", target)
+    monkeypatch.setattr(pi_chat, "runtime_target", target)
 
 
 @pytest.mark.parametrize("with_task", [False, True])
@@ -42,13 +47,13 @@ def test_pi_receives_current_user_token_and_project(monkeypatch, with_task, sele
     monkeypatch.setattr(
         auth, "get_user_by_token", lambda token: user if token == user.access_token else None
     )
-    monkeypatch.setattr(agent, "load_agent_config", lambda: AgentConfig(enabled=True))
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", lambda: AgentConfig(enabled=True))
 
     async def stream(*args, **kwargs):
         captured.append(kwargs)
         yield 'event: result\ndata: {"blocks": []}\n\n'
 
-    monkeypatch.setattr(pi_chat_service, "stream", stream)
+    monkeypatch.setattr(pi_chat, "stream", stream)
     app = FastAPI()
     app.include_router(agent.router)
     app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace(
@@ -74,7 +79,7 @@ def test_pi_receives_current_user_token_and_project(monkeypatch, with_task, sele
         response = client.post("/chat/stream", json=body, headers=headers)
         assert response.status_code == 200
         assert captured[0]["username"] == "alice"
-        assert captured[0]["auth"] == pi_chat_service.QDashAuth(
+        assert captured[0]["auth"] == pi_chat.QDashAuth(
             "alice-token", selected_project or "default-project"
         )
         assert (captured[0]["task"] is not None) is with_task
@@ -108,13 +113,17 @@ async def test_bridge_sends_credentials_in_headers_only(monkeypatch):
         lambda **kwargs: original_client(transport=httpx.MockTransport(handle), **kwargs),
     )
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "internal-token")
-    credentials = pi_chat_service.QDashAuth("alice-token", "selected-project")
-    payload = {"owner_id": "alice", "conversation_id": "s1", "message": "hello"}
+    credentials = pi_chat.QDashAuth("alice-token", "selected-project")
+    payload: RuntimeChatPayload = {
+        "owner_id": "alice",
+        "conversation_id": "s1",
+        "request_id": "r1",
+        "message": "hello",
+        "model": {"provider": "openai", "name": "gpt-test"},
+        "thinking_level": None,
+    }
     events = [
-        event
-        async for event in pi_chat_service.stream_payload(
-            payload, step="run_chat", auth=credentials
-        )
+        event async for event in pi_chat.stream_payload(payload, step="run_chat", auth=credentials)
     ]
     request = captured[0]
     assert request.headers["Authorization"] == "Bearer internal-token"
@@ -142,10 +151,10 @@ def test_a_steer_is_sent_for_the_current_user_and_project(monkeypatch, selected_
     async def steer(username, session_id, **kwargs):
         captured.append({"username": username, "session_id": session_id, **kwargs})
         if kwargs["auth"].project_id == "other-project":
-            raise pi_chat_service.SteerRefusedError(403, "other project")
+            raise pi_chat.SteerRefusedError(403, "other project")
         return {"status": "queued", "reason": None, "entry_id": None}
 
-    monkeypatch.setattr(pi_chat_service, "steer_runtime_turn", steer)
+    monkeypatch.setattr(pi_chat, "steer_runtime_turn", steer)
     app = FastAPI()
     app.include_router(agent.router)
     body = {"session_id": "s1", "request_id": "r1", "turn_request_id": "t1", "message": "Use Q5"}
@@ -157,7 +166,7 @@ def test_a_steer_is_sent_for_the_current_user_and_project(monkeypatch, selected_
         assert response.status_code == 200
         assert response.json() == {"status": "queued", "reason": None, "entry_id": None}
         assert captured[0]["username"] == "alice"
-        assert captured[0]["auth"] == pi_chat_service.QDashAuth(
+        assert captured[0]["auth"] == pi_chat.QDashAuth(
             "alice-token", selected_project or "default-project"
         )
         assert captured[0]["request_id"] == "r1"
@@ -203,7 +212,7 @@ def test_a_stop_names_the_turn_it_stops(monkeypatch):
         stops.append((username, session_id, turn_request_id))
         return "stopped" if turn_request_id in (None, "t2") else "not_running"
 
-    monkeypatch.setattr(pi_chat_service, "abort_runtime_turn", abort)
+    monkeypatch.setattr(pi_chat, "abort_runtime_turn", abort)
     app = FastAPI()
     app.include_router(agent.router)
     headers = {"Authorization": "Bearer alice-token"}
@@ -239,14 +248,14 @@ def test_a_steer_status_is_read_for_the_current_user_and_project(monkeypatch):
     async def status(username, session_id, **kwargs):
         captured.append({"username": username, "session_id": session_id, **kwargs})
         if kwargs["auth"].project_id == "other-project":
-            raise pi_chat_service.SteerRefusedError(403, "another project")
+            raise pi_chat.SteerRefusedError(403, "another project")
         return {"status": "applied", "reason": None, "entry_id": "12"}
 
     async def never_send(*_args, **_kwargs):
         raise AssertionError("a status lookup must not send the message")
 
-    monkeypatch.setattr(pi_chat_service, "steer_runtime_status", status)
-    monkeypatch.setattr(pi_chat_service, "steer_runtime_turn", never_send)
+    monkeypatch.setattr(pi_chat, "steer_runtime_status", status)
+    monkeypatch.setattr(pi_chat, "steer_runtime_turn", never_send)
     app = FastAPI()
     app.include_router(agent.router)
     body = {"session_id": "s1", "request_id": "r1"}
@@ -256,7 +265,7 @@ def test_a_steer_status_is_read_for_the_current_user_and_project(monkeypatch):
         assert response.status_code == 200
         assert response.json() == {"status": "applied", "reason": None, "entry_id": "12"}
         assert captured[0]["username"] == "alice"
-        assert captured[0]["auth"] == pi_chat_service.QDashAuth("alice-token", "p1")
+        assert captured[0]["auth"] == pi_chat.QDashAuth("alice-token", "p1")
         refused = client.post(
             "/chat/steer/status",
             json=body,
@@ -300,10 +309,10 @@ def test_the_running_turn_is_looked_up_for_the_current_user_and_project(monkeypa
     async def never(*_args, **_kwargs):
         raise AssertionError("a lookup must not send, stop, or steer anything")
 
-    monkeypatch.setattr(pi_chat_service, "active_runtime_turn", active)
-    monkeypatch.setattr(pi_chat_service, "stream", never)
-    monkeypatch.setattr(pi_chat_service, "abort_runtime_turn", never)
-    monkeypatch.setattr(pi_chat_service, "steer_runtime_turn", never)
+    monkeypatch.setattr(pi_chat, "active_runtime_turn", active)
+    monkeypatch.setattr(pi_chat, "stream", never)
+    monkeypatch.setattr(pi_chat, "abort_runtime_turn", never)
+    monkeypatch.setattr(pi_chat, "steer_runtime_turn", never)
     app = FastAPI()
     app.include_router(agent.router)
     headers = {"Authorization": "Bearer alice-token", "X-Project-Id": "p1"}
@@ -322,7 +331,7 @@ def test_the_running_turn_is_looked_up_for_the_current_user_and_project(monkeypa
         # The user is the signed-in one, never one the request names.
         assert captured[0]["username"] == "alice"
         assert captured[0]["session_id"] == "s1"
-        assert captured[0]["auth"] == pi_chat_service.QDashAuth("alice-token", "p1")
+        assert captured[0]["auth"] == pi_chat.QDashAuth("alice-token", "p1")
         assert captured[0]["target"] == RuntimeTarget("s1")
         other = client.post(
             "/chat/active",
@@ -337,7 +346,7 @@ def test_the_running_turn_is_looked_up_for_the_current_user_and_project(monkeypa
 
 @pytest.mark.parametrize(("status_code", "may_run"), [(404, False), (409, True), (503, True)])
 def test_a_chat_that_cannot_run_reports_no_running_turn(monkeypatch, status_code, may_run):
-    from qdash.api.services.agent_chat_session_service import ChatUnavailableError
+    from qdash.api.services.agent_chat import ChatUnavailableError
 
     user = UserInDB(
         user_id="alice-id",
@@ -356,8 +365,8 @@ def test_a_chat_that_cannot_run_reports_no_running_turn(monkeypatch, status_code
     async def never(*_args, **_kwargs):
         raise AssertionError("an unavailable chat is not looked up in the runtime")
 
-    monkeypatch.setattr(pi_chat_service, "runtime_target", unavailable)
-    monkeypatch.setattr(pi_chat_service, "active_runtime_turn", never)
+    monkeypatch.setattr(pi_chat, "runtime_target", unavailable)
+    monkeypatch.setattr(pi_chat, "active_runtime_turn", never)
     app = FastAPI()
     app.include_router(agent.router)
     with TestClient(app) as client:
@@ -388,10 +397,10 @@ def test_an_unreachable_runtime_is_reported_unavailable_not_ended(monkeypatch):
         return RuntimeTarget(session_id)
 
     async def outage(*_args, **_kwargs):
-        return dict(pi_chat_service.RUNTIME_TURN_UNKNOWN)
+        return dict(pi_chat.RUNTIME_TURN_UNKNOWN)
 
-    monkeypatch.setattr(pi_chat_service, "runtime_target", target)
-    monkeypatch.setattr(pi_chat_service, "active_runtime_turn", outage)
+    monkeypatch.setattr(pi_chat, "runtime_target", target)
+    monkeypatch.setattr(pi_chat, "active_runtime_turn", outage)
     app = FastAPI()
     app.include_router(agent.router)
     with TestClient(app) as client:
@@ -417,7 +426,7 @@ def test_a_continue_does_not_rebuild_the_opening_context(monkeypatch):
     monkeypatch.setattr(
         auth, "get_user_by_token", lambda token: user if token == user.access_token else None
     )
-    monkeypatch.setattr(agent, "load_agent_config", lambda: AgentConfig(enabled=True))
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", lambda: AgentConfig(enabled=True))
 
     async def stream(*args, **kwargs):
         captured.append(kwargs)
@@ -426,7 +435,7 @@ def test_a_continue_does_not_rebuild_the_opening_context(monkeypatch):
     def no_context(**_kwargs):
         raise AssertionError("a continue must not rebuild the task context")
 
-    monkeypatch.setattr(pi_chat_service, "stream", stream)
+    monkeypatch.setattr(pi_chat, "stream", stream)
     app = FastAPI()
     app.include_router(agent.router)
     app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace(
@@ -456,7 +465,7 @@ def test_a_reattach_builds_no_context_and_records_under_the_turns_request(monkey
     """A reattach replays the turn: nothing is rebuilt or sent, and its evaluations are
     recorded under the turn's admission record, read by the turn's request ID."""
     from qdash.api.dependencies import get_agent_investigation_service, get_evaluation_service
-    from qdash.api.services.evaluation_service import ChatTurnRefusedError
+    from qdash.api.services.evaluation import ChatTurnRefusedError
 
     captured = []
     user = UserInDB(
@@ -469,7 +478,7 @@ def test_a_reattach_builds_no_context_and_records_under_the_turns_request(monkey
     monkeypatch.setattr(
         auth, "get_user_by_token", lambda token: user if token == user.access_token else None
     )
-    monkeypatch.setattr(agent, "load_agent_config", lambda: AgentConfig(enabled=True))
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", lambda: AgentConfig(enabled=True))
 
     async def stream(*args, **kwargs):
         captured.append(kwargs)
@@ -486,7 +495,7 @@ def test_a_reattach_builds_no_context_and_records_under_the_turns_request(monkey
             raise ChatTurnRefusedError
         return SimpleNamespace(**kwargs)
 
-    monkeypatch.setattr(pi_chat_service, "stream", stream)
+    monkeypatch.setattr(pi_chat, "stream", stream)
     app = FastAPI()
     app.include_router(agent.router)
     app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace(build_task_context=refuse)
@@ -547,7 +556,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
 
     from qdash.api.lib.project import get_project_context
     from qdash.api.schemas.agent_chat_session import CreateAgentChatSessionRequest
-    from qdash.api.services.agent_chat_session_service import (
+    from qdash.api.services.agent_chat import (
         AgentChatSessionService,
         ForkedBranch,
         ForkSettledError,
@@ -596,9 +605,12 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
         stopped_with.append(stored_with)
         return "not_running"
 
-    monkeypatch.setattr(pi_chat_service, "fork_runtime_branch", fork)
-    monkeypatch.setattr(pi_chat_service, "delete_runtime_session_state", delete)
-    monkeypatch.setattr(pi_chat_service, "abort_runtime_turn", abort)
+    monkeypatch.setattr(pi_chat, "fork_runtime_branch", fork)
+    # The router stops a deleted chat through the package; store removal retries inside
+    # ``pi_chat.runtime``, which looks both up there.
+    monkeypatch.setattr(pi_chat.runtime, "delete_runtime_session_state", delete)
+    monkeypatch.setattr(pi_chat, "abort_runtime_turn", abort)
+    monkeypatch.setattr(pi_chat.runtime, "abort_runtime_turn", abort)
 
     def project_context(x_project_id: str | None = Header(default=None)):
         # Membership, as get_project_context checks it: "other-project" is not the user's.
@@ -649,7 +661,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
         assert [m["content"] for m in response.json()["messages"]] == ["Q1", "A1"]
         username, store, source, entry_id, target, sent_auth = forks[-1]
         assert (username, store, source, entry_id, target) == ("alice", "s1", None, "5", "b1")
-        assert sent_auth == pi_chat_service.QDashAuth("alice-token", "p1")
+        assert sent_auth == pi_chat.QDashAuth("alice-token", "p1")
         # Deleting the source stops only its own turn and keeps the store its branch uses;
         # deleting the branch then removes it.
         delete_response = client.delete("/chat/sessions/s1", headers=headers)
@@ -657,7 +669,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
         assert deleted == []
         assert stopped == [("alice", "s1", RuntimeTarget("s1"))]
         # A deleted chat's stop also reaches work its store kept, with the user's credentials.
-        assert stopped_with == [pi_chat_service.QDashAuth("alice-token", "default-project")]
+        assert stopped_with == [pi_chat.QDashAuth("alice-token", "default-project")]
         delete_response = client.delete("/chat/sessions/b1", headers=headers)
         assert delete_response.status_code == 200
         assert deleted == [("alice", "s1")]

@@ -33,6 +33,23 @@ describe("MarkdownContent images", () => {
     expect(screen.getByAltText("remote")).toHaveAttribute("src", "https://example.com/a.png");
   });
 
+  it("loads a relative path that contains spaces unchanged", async () => {
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:spaced", revokeObjectURL: vi.fn() }),
+    );
+    const loader: MarkdownImageLoader = {
+      cacheKey: "knowledge",
+      resolve: (src) => src,
+      load: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+    };
+
+    renderWithClient(<MarkdownContent content="![plot](<./my plot.png>)" imageLoader={loader} />);
+
+    expect(await screen.findByAltText("plot")).toHaveAttribute("src", "blob:spaced");
+    expect(loader.load).toHaveBeenCalledWith("./my plot.png");
+  });
+
   it("says so when the image cannot be loaded", async () => {
     const loader: MarkdownImageLoader = {
       cacheKey: "knowledge",

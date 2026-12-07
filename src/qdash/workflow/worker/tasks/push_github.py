@@ -41,11 +41,11 @@ def _sync_local_repo(
         repo = Repo(str(local_repo_path))
         repo.remotes.origin.fetch()
         repo.git.reset("--hard", f"origin/{branch}")
-        logger.info(f"Synced local qubex-config repo to origin/{branch}")
+        logger.info("Synced local qubex-config repo to origin/%s", branch)
     except (GitCommandError, InvalidGitRepositoryError) as e:
-        logger.warning(f"Failed to sync local qubex-config repo: {e}")
-    except Exception as e:
-        logger.error(f"Unexpected error during local repo sync: {e}")
+        logger.warning("Failed to sync local qubex-config repo: %s", e)
+    except Exception:
+        logger.exception("Unexpected error during local repo sync")
 
 
 NO_CHANGES = "No changes to commit"
@@ -143,10 +143,11 @@ def push_github(
         return _commit_and_push(repo, commit_message, branch, sync_local, logger)
 
     except GitCommandError as e:
-        raise RuntimeError(f"Git push failed: {e.stderr}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git push failed: {e.stderr}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}")
+        raise RuntimeError(f"Push failed: {e!s}") from e
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():
@@ -188,7 +189,7 @@ def push_github_batch(
         added_files = []
         for source_path, repo_subpath in files:
             if not Path(source_path).exists():
-                logger.warning(f"Source file not found, skipping: {source_path}")
+                logger.warning("Source file not found, skipping: %s", source_path)
                 continue
 
             target_file_path = Path(temp_dir) / repo_subpath
@@ -204,15 +205,18 @@ def push_github_batch(
         repo.index.add(added_files)
 
         commit_sha = _commit_and_push(repo, commit_message, branch, sync_local, logger)
-        if commit_sha != NO_CHANGES:
-            logger.info(f"Pushed {len(added_files)} files in single commit")
-        return commit_sha
 
     except GitCommandError as e:
-        raise RuntimeError(f"Git push failed: {e.stderr}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git push failed: {e.stderr}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}")
+        raise RuntimeError(f"Push failed: {e!s}") from e
+
+    else:
+        if commit_sha != NO_CHANGES:
+            logger.info("Pushed %s files in single commit", len(added_files))
+        return commit_sha
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():

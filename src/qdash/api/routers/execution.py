@@ -44,12 +44,12 @@ from qdash.api.schemas.execution_group import (
     ListExecutionGroupsResponse,
 )
 from qdash.api.services.artifact_preview_service import preview_netcdf
-from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_service import (
+from qdash.api.services.execution import (
     MAX_SIX_HOUR_ACTIVITY_DAYS,
     ExecutionService,
 )
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.execution_group_service import ExecutionGroupService
+from qdash.api.services.flow import FlowService
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
@@ -148,9 +148,7 @@ def download_artifacts_as_archive(
     paths: Annotated[list[str], Query(min_length=1, max_length=100)],
 ) -> FileResponse:
     """Download multiple figure JSON and raw NetCDF artifacts as one ZIP file."""
-    resolved_paths: list[Path] = []
-    for path in paths:
-        resolved_paths.append(_served_file(path))
+    resolved_paths = [_served_file(path) for path in paths]
 
     with NamedTemporaryFile(delete=False, suffix=".zip") as temporary_file:
         archive_path = Path(temporary_file.name)
@@ -457,7 +455,7 @@ def get_execution(
         Detailed execution information
 
     """
-    logger.debug(f"Fetching execution {execution_id}, project: {ctx.project_id}")
+    logger.debug("Fetching execution %s, project: %s", execution_id, ctx.project_id)
     execution = execution_service.get_execution(ctx.project_id, execution_id)
     if execution is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")

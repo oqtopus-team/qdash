@@ -6,7 +6,7 @@ reach the flow service and its project scoping. Prefect dispatch is patched; not
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
@@ -35,8 +35,8 @@ def save(project_id: str, name: str, file_path: Path) -> None:
         default_parameters={"qids": ["0"], "shots": 1024},
         file_path=str(file_path),
         deployment_id=f"{name}-deployment",
-        created_at=datetime.now(),
-        updated_at=datetime.now(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
         tags=["coherence"],
     ).insert()
 
@@ -61,7 +61,7 @@ def qdash(test_client: Any, flows: None) -> Iterator[QDash]:
 def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with patch(
-        "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         run = qdash.workflows.get("coherence_check").run(**kwargs)
@@ -72,7 +72,7 @@ def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
 def test_list_and_get_read_the_project_workflows_without_dispatch(qdash: QDash) -> None:
     create_flow_run = AsyncMock()
     with patch(
-        "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         names = [(w.name, w.chip_id) for w in qdash.workflows.list()]

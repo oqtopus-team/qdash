@@ -9,15 +9,15 @@ import { join } from "node:path";
 import test from "node:test";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { selectEvaluationFigures } from "../.test-dist/lib/qcal-hydration.js";
+import { selectEvaluationFigures } from "../.test-dist/lib/qcal/qcal-hydration.js";
 import {
   DEFERRED_TOOL_NAMES,
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
   scriptDataOf,
-} from "../.test-dist/lib/tool-policy.js";
-import { toolIntents } from "../.test-dist/lib/tool-intents.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
+import { toolIntents } from "../.test-dist/lib/guidance/tool-intents.js";
 import { missingImageNote, REANALYZE_QUBIT_TOOL, REANALYZE_RESONATOR_TOOL } from "../.test-dist/tools/reanalysis.js";
 
 // A real 1x1 PNG, so the image passes the evaluation hosts' signature check.

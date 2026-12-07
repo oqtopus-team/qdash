@@ -9,6 +9,7 @@ from qdash.repository.calibration_note import MongoCalibrationNoteRepository
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.chip_history import MongoChipHistoryRepository
 from qdash.repository.cooldown import MongoCooldownRepository
+from qdash.repository.cooldown_wiring_event import MongoCooldownWiringEventRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
 from qdash.repository.cryostat import MongoCryostatRepository
 from qdash.repository.dashboard import MongoDashboardRepository
@@ -53,6 +54,7 @@ from qdash.repository.task import MongoTaskRepository
 from qdash.repository.task_definition import MongoTaskDefinitionRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.repository.user import MongoUserRepository
+from qdash.repository.user_avatar import MongoUserAvatarRepository
 
 __all__ = [
     # Protocols
@@ -74,6 +76,7 @@ __all__ = [
     "MongoChipHistoryRepository",
     "MongoChipRepository",
     "MongoCooldownRepository",
+    "MongoCooldownWiringEventRepository",
     "MongoCouplingCalibrationRepository",
     "MongoCryostatRepository",
     "MongoDashboardRepository",
@@ -93,6 +96,7 @@ __all__ = [
     "MongoTaskDefinitionRepository",
     "MongoTaskRepository",
     "MongoTaskResultHistoryRepository",
+    "MongoUserAvatarRepository",
     "MongoUserRepository",
     "QubitCalibrationRepository",
     "TaskRepository",

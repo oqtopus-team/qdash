@@ -12,6 +12,7 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.agent_chat_context import AgentChatContext
 from ..types.agent_chat_message_schema import AgentChatMessageSchema
 from ..types.agent_chat_session_response import AgentChatSessionResponse
 from ..types.agent_chat_share_response import AgentChatShareResponse
@@ -134,7 +135,7 @@ class RawAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[AgentChatSessionResponse]:
@@ -148,7 +149,7 @@ class RawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -166,7 +167,9 @@ class RawAgentClient:
             json={
                 "session_id": session_id,
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages, annotation=typing.Sequence[AgentChatMessageSchema], direction="write"
                 ),
@@ -331,7 +334,7 @@ class RawAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[AgentChatSessionResponse]:
@@ -344,7 +347,7 @@ class RawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -361,7 +364,9 @@ class RawAgentClient:
             method="PATCH",
             json={
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages,
                     annotation=typing.Optional[typing.Sequence[AgentChatMessageSchema]],
@@ -1175,7 +1180,7 @@ class AsyncRawAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[AgentChatSessionResponse]:
@@ -1189,7 +1194,7 @@ class AsyncRawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1207,7 +1212,9 @@ class AsyncRawAgentClient:
             json={
                 "session_id": session_id,
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages, annotation=typing.Sequence[AgentChatMessageSchema], direction="write"
                 ),
@@ -1372,7 +1379,7 @@ class AsyncRawAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[AgentChatSessionResponse]:
@@ -1385,7 +1392,7 @@ class AsyncRawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1402,7 +1409,9 @@ class AsyncRawAgentClient:
             method="PATCH",
             json={
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages,
                     annotation=typing.Optional[typing.Sequence[AgentChatMessageSchema]],

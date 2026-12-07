@@ -6,6 +6,7 @@ import { Info } from "lucide-react";
 import Link from "next/link";
 import { useQueryStates } from "nuqs";
 
+import { useGetAgentConfig } from "@/client/agent/agent";
 import {
   getGetCalibrationSessionQueryKey,
   useGetCalibrationSession,
@@ -26,6 +27,7 @@ import { ReportedOriginBadge } from "@/components/features/execution/ExecutionCa
 import { getStatusBadgeClass } from "@/components/features/execution/ExecutionListCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { useAuth } from "@/contexts/AuthContext";
@@ -34,7 +36,7 @@ import {
   runDisplayName,
   runKindLabel,
   runTriggerLabel,
-} from "@/lib/chatCalibrationSession";
+} from "@/lib/agentChat/chatCalibrationSession";
 import {
   type ExecutionCrumb,
   type SessionReturnContext,
@@ -43,8 +45,8 @@ import {
   runAnchorId,
   runIdFromHash,
   sessionReturnFromQuery,
-  sessionReturnParsers,
 } from "@/lib/executionArea";
+import { sessionReturnParsers } from "@/hooks/url-state";
 import { transformSummary } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";
@@ -57,6 +59,7 @@ import type {
 import { CalibrationSearchProgress } from "./CalibrationSearchProgress";
 import { CalibrationSessionAuditTimeline } from "./CalibrationSessionAuditTimeline";
 import { CloseCalibrationSessionButton } from "./CloseCalibrationSessionButton";
+import { RunTriagePanel, triageActive } from "./RunTriagePanel";
 
 /** How often an open session is read again while the page shows it. */
 const REFRESH_MS = 15_000;
@@ -149,16 +152,26 @@ function ExecutionLinks({
   );
 }
 
+/** What a run's Agent triage panel needs from the page. */
+interface TriageContext {
+  projectId: string | null;
+  username: string | null | undefined;
+  agentEnabled: boolean;
+  onChanged: () => void;
+}
+
 /** One run: its launch, then each planned step and the execution it ran in. */
 function PipelineRunItem({
   run,
   executionLink,
   targeted,
+  triage,
 }: {
   run: CalibrationPipelineRunResponse;
   executionLink: ExecutionLink;
   /** Whether the link that opened the page pointed at this run. */
   targeted: boolean;
+  triage: TriageContext;
 }) {
   const dispatch = dispatchStatusStyle(run.dispatch_status);
   const steps = run.pipeline?.steps ?? [];
@@ -231,6 +244,7 @@ function PipelineRunItem({
           executionLink={executionLink}
         />
       )}
+      <RunTriagePanel run={run} {...triage} />
     </li>
   );
 }
@@ -315,11 +329,18 @@ export function CalibrationSessionPageContent({
         ? sessionReturn.list
         : undefined,
     );
+  const { data: agentConfigResponse } = useGetAgentConfig();
+  const agentEnabled = agentConfigResponse?.data?.enabled === true;
   const session = useGetCalibrationSession(calibrationSessionId, {
     query: {
       queryKey: [...getGetCalibrationSessionQueryKey(calibrationSessionId), projectId],
       enabled: projectId !== null,
-      refetchInterval: (query) => (query.state.data?.data.status === "open" ? REFRESH_MS : false),
+      // A closed session is still read while a triage of one of its runs works.
+      refetchInterval: (query) => {
+        const detail = query.state.data?.data;
+        const triaging = (detail?.pipeline_runs ?? []).some((run) => triageActive(run.triage));
+        return detail?.status === "open" || triaging ? REFRESH_MS : false;
+      },
     },
     request: projectId ? projectRequest(projectId) : undefined,
   });
@@ -390,7 +411,12 @@ export function CalibrationSessionPageContent({
           {isAutomatic ? "Automatic calibration session" : "Calibration session"}
         </p>
         {/* The objective names the session; for an automatic one it is the run's recorded name. */}
-        <h1 className="line-clamp-3 text-xl font-medium wrap-anywhere">{data.objective}</h1>
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <h1 className="line-clamp-3 min-w-0 text-xl font-medium wrap-anywhere">
+            {data.objective}
+          </h1>
+          <CopyLinkButton className="btn btn-ghost btn-sm shrink-0" />
+        </div>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-base-content/60">
           <span>Chip {data.chip_id}</span>
           <ExecutionActor actor={{ username: data.created_by }} />
@@ -499,6 +525,12 @@ export function CalibrationSessionPageContent({
                     run={run}
                     executionLink={executionLink}
                     targeted={run.run_id === targetRunId}
+                    triage={{
+                      projectId,
+                      username,
+                      agentEnabled,
+                      onChanged: () => void session.refetch(),
+                    }}
                   />
                 ))}
               </ul>

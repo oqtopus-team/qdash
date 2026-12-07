@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -304,6 +305,152 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
     }
     assert environment(services["ui"])["PORT"] == "8080"
     assert "--bind :5730" in " ".join(services["api"]["command"])
+
+
+CALIBTASKS_TARGETS = {
+    "api": ("/app/qdash/workflow/calibtasks", "/app/source/qdash/workflow/calibtasks"),
+    "deployment-service": ("/app/qdash/workflow/calibtasks",),
+    "user-flow-worker": ("/app/qdash/workflow/calibtasks",),
+}
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"CALIB_TASKS_PATH": "/srv/tasks"}, "/srv/tasks"),
+        ({"CALIB_TASKS_PATH": "/srv/tasks", "CALIBTASKS_PATH": "/srv/legacy"}, "/srv/tasks"),
+        ({"CALIBTASKS_PATH": "/srv/legacy"}, "/srv/legacy"),
+        ({}, str(REPO_ROOT / "src/qdash/workflow/calibtasks")),
+    ],
+    ids=["new-name", "new-name-wins", "legacy-name", "default"],
+)
+def test_services_mount_calibtasks_from_calib_tasks_path(
+    tmp_path: Path, settings: dict[str, str], expected: str
+) -> None:
+    """CALIB_TASKS_PATH, the name the Python services read, sets every task mount.
+
+    The API, deployment service, and worker see the same tasks. The earlier
+    Compose-only name CALIBTASKS_PATH still works when the new one is unset.
+    """
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    services = render(tmp_path, env)["services"]
+
+    for name, targets in CALIBTASKS_TARGETS.items():
+        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert {target: sources.get(target) for target in targets} == dict.fromkeys(
+            targets, expected
+        ), name
+
+
+SDK_SERVICES = ("api", "deployment-service", "user-flow-worker")
+
+
+def test_sdk_calibration_mounts_outside_the_source_tree(tmp_path: Path) -> None:
+    """The SDK's qdash/calibration mounts under /app/sdk, not inside the ./src/qdash mount.
+
+    A nested bind mount at /app/qdash/calibration would make Docker create an empty
+    src/qdash/calibration directory in the host checkout.
+    """
+    services = render(tmp_path)["services"]
+
+    for name in SDK_SERVICES:
+        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert sources["/app/sdk/qdash/calibration"] == str(
+            REPO_ROOT / "sdks/python/src/qdash/calibration"
+        ), name
+        assert not any(target.startswith("/app/qdash/calibration") for target in sources), name
+    for dockerfile in ("src/qdash/api/Dockerfile", "src/qdash/workflow/Dockerfile"):
+        pythonpath = next(
+            line
+            for line in (REPO_ROOT / dockerfile).read_text().splitlines()
+            if line.startswith("ENV PYTHONPATH=")
+        )
+        assert "/app/sdk" in pythonpath.removeprefix("ENV PYTHONPATH=").split(":"), dockerfile
+
+
+def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> None:
+    """prefect.yaml opens the worker log file, so the deployment service must not load it."""
+    services = render(tmp_path)["services"]
+
+    assert (
+        environment(services["user-flow-worker"])["PREFECT_LOGGING_SETTINGS_PATH"]
+        == "/app/config/app/logging/prefect.yaml"
+    )
+    assert "PREFECT_LOGGING_SETTINGS_PATH" not in environment(services["deployment-service"])
+    dockerfile = (REPO_ROOT / "src/qdash/workflow/Dockerfile").read_text()
+    assert "PREFECT_LOGGING_SETTINGS_PATH" not in dockerfile
+
+
+MONGO_CLIENTS = ("calibration-migration", "deployment-service", "user-flow-worker", "api")
+
+
+@pytest.mark.parametrize(
+    ("extra_env", "username", "password"),
+    [
+        ("", "root", "example"),
+        (
+            "MONGO_INITDB_ROOT_USERNAME=admin\nMONGO_INITDB_ROOT_PASSWORD=secret\n",
+            "admin",
+            "secret",
+        ),
+    ],
+    ids=["defaults", "from-env"],
+)
+def test_mongo_and_its_clients_share_credentials(
+    tmp_path: Path, extra_env: str, username: str, password: str
+) -> None:
+    """MongoDB and every service that connects to it get the same root credentials.
+
+    A minimal .env without credentials still renders, and the clients use the
+    defaults MongoDB was initialized with instead of connecting unauthenticated.
+    """
+    services = render(tmp_path, "MONGO_VERSION=9.0.8\n" + extra_env)["services"]
+
+    mongo = environment(services["mongo"])
+    assert (mongo["MONGO_INITDB_ROOT_USERNAME"], mongo["MONGO_INITDB_ROOT_PASSWORD"]) == (
+        username,
+        password,
+    )
+    express = environment(services["mongo-express"])
+    assert (
+        express["ME_CONFIG_MONGODB_ADMINUSERNAME"],
+        express["ME_CONFIG_MONGODB_ADMINPASSWORD"],
+    ) == (username, password)
+    url = urlsplit(express["ME_CONFIG_MONGODB_URL"])
+    assert (url.scheme, url.username, url.password, url.hostname, url.port) == (
+        "mongodb",
+        username,
+        password,
+        "mongo",
+        27017,
+    )
+    for name in MONGO_CLIENTS:
+        client = environment(services[name])
+        assert (client["MONGO_INITDB_ROOT_USERNAME"], client["MONGO_INITDB_ROOT_PASSWORD"]) == (
+            username,
+            password,
+        ), name
+
+
+def env_example_names(example: str) -> set[str]:
+    """Return the variable names an .env example sets or shows commented out."""
+    names = set()
+    for line in (REPO_ROOT / example).read_text().splitlines():
+        assignment = line.removeprefix("#").strip()
+        name, separator, _ = assignment.partition("=")
+        if separator and name.isidentifier() and name.isupper():
+            names.add(name)
+    return names
+
+
+def test_env_examples_list_the_same_variables() -> None:
+    """The fake and Qubex examples differ only in values and the Qubex-only setting."""
+    fake = env_example_names(".env.example")
+    qubex = env_example_names(".env.example.qubex")
+
+    assert "QDASH_SLOW_REQUEST_MS" in fake
+    assert qubex - fake == {"QUBEX_CONFIGURATION_MODE"}
+    assert fake - qubex == set()
 
 
 def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> None:

@@ -18,9 +18,11 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -49,7 +51,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.failures = 0
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         self.calls.append(kwargs)
         if self.failures > 0:
@@ -677,7 +679,7 @@ def test_due_deliveries_are_retried_until_marked_failed(
     slack.failures = 100
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
-    collection = AgentInterventionDocument.get_motor_collection()
+    collection = AgentInterventionDocument.get_collection()
     for _ in range(10):
         collection.update_one(
             {"intervention_id": opened.intervention_id},
@@ -792,7 +794,7 @@ def test_a_half_applied_response_is_rolled_back_on_read(
 ) -> None:
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -1260,7 +1262,7 @@ def _second_session_on_chip(sessions: AgentSessionService, chip_id: str):
 
 def _move_to_chip(ref: str, chip_id: str) -> None:
     for model in (ExecutionHistoryDocument, TaskResultHistoryDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {"execution_id": f"exec-{ref}"}, {"$set": {"chip_id": chip_id}}
         )
 
@@ -1512,7 +1514,7 @@ def test_references_of_another_project_are_refused(
     session = _session(sessions)
     _completed_run(sessions, session.session_id)
     for model in (ExecutionHistoryDocument, TaskResultHistoryDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {"execution_id": "exec-a-1"}, {"$set": {"project_id": "project-2"}}
         )
 

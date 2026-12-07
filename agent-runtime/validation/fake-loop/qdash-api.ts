@@ -6,7 +6,7 @@
  * input or server internals, so it never reaches the report.
  */
 
-import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/server-time.ts";
+import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/connection/server-time.ts";
 
 import { FAKE_TASKS } from "./scenarios.ts";
 

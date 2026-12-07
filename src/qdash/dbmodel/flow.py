@@ -1,13 +1,13 @@
 """Database model for project-defined flows."""
 
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document, SortDirection
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document, SortDirection
 
 
 class FlowDocument(Document):
@@ -67,7 +67,7 @@ class FlowDocument(Document):
         """Settings for the document."""
 
         name = "flows"
-        indexes = [
+        indexes: ClassVar = [
             [
                 ("project_id", ASCENDING),
                 ("username", ASCENDING),
@@ -111,9 +111,7 @@ class FlowDocument(Document):
             FlowDocument if found, None otherwise
 
         """
-        return cast(
-            "FlowDocument | None", cls.find_one({"project_id": project_id, "name": name}).run()
-        )
+        return cls.find_one({"project_id": project_id, "name": name}).run()
 
     @classmethod
     def list_by_project(cls, project_id: str) -> list["FlowDocument"]:
@@ -172,10 +170,7 @@ class FlowDocument(Document):
             FlowDocument if found, None otherwise
 
         """
-        return cast(
-            "FlowDocument | None",
-            cls.find_one({"project_id": project_id, "username": username, "name": name}).run(),
-        )
+        return cls.find_one({"project_id": project_id, "username": username, "name": name}).run()
 
     @classmethod
     def list_by_user(cls, username: str, project_id: str) -> list["FlowDocument"]:

@@ -1,3 +1,4 @@
+import sys
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,27 @@ from qdash.workflow.deployment_service import (
     WORK_POOL_NAME,
     _capture_deployment_state,
     _ensure_work_pool,
+    _load_flow_function,
 )
+from qdash.workflow.register_system_flows import get_system_flows
+
+SRC_ROOT = Path(__file__).resolve().parents[3] / "src"
+
+DATACLASS_FLOW_SOURCE = """\
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    qubit: str
+    notes: list[str] = field(default_factory=list)
+
+
+def my_flow(qubit: str = "Q00") -> _Attempt:
+    return _Attempt(qubit=qubit)
+"""
 
 
 class ObjectNotFound(Exception):
@@ -26,7 +47,7 @@ class ObjectAlreadyExists(Exception):
 class FakeWorkPoolCreate:
     """Test stand-in for Prefect's WorkPoolCreate model."""
 
-    def __init__(self, name: str, type: str, description: str) -> None:
+    def __init__(self, name: str, type: str, description: str) -> None:  # noqa: A002
         self.name = name
         self.type = type
         self.description = description
@@ -509,3 +530,120 @@ async def test_register_deployment_without_a_schema_records_none(
 
     assert client.create_deployment_kwargs is not None
     assert client.create_deployment_kwargs["parameter_openapi_schema"] is None
+
+
+def _flow_modules() -> set[str]:
+    return {name for name in sys.modules if name.startswith("qdash_deployment_flow_")}
+
+
+def test_load_flow_function_supports_dataclasses_under_postponed_annotations(
+    tmp_path: Path,
+) -> None:
+    flow_file = tmp_path / "dataclass_flow.py"
+    flow_file.write_text(DATACLASS_FLOW_SOURCE)
+    before = _flow_modules()
+
+    with _load_flow_function(flow_file, "my_flow") as flow_fn:
+        assert len(_flow_modules() - before) == 1
+        assert flow_fn("Q01").qubit == "Q01"
+
+    assert _flow_modules() == before
+
+
+def test_load_flow_function_unregisters_module_when_import_fails(tmp_path: Path) -> None:
+    flow_file = tmp_path / "broken_flow.py"
+    flow_file.write_text("raise RuntimeError('import failed')\n")
+    before = _flow_modules()
+
+    with (
+        pytest.raises(RuntimeError, match="import failed"),
+        _load_flow_function(flow_file, "my_flow"),
+    ):
+        pass
+
+    assert _flow_modules() == before
+
+
+def test_load_flow_function_gives_each_load_its_own_module(tmp_path: Path) -> None:
+    flow_file = _make_flow_file(tmp_path)
+
+    with (
+        _load_flow_function(flow_file, "my_flow") as first,
+        _load_flow_function(flow_file, "my_flow") as second,
+    ):
+        assert first.__module__ != second.__module__
+        assert {first.__module__, second.__module__} <= set(sys.modules)
+
+
+@pytest.mark.parametrize(
+    "system_flow", get_system_flows(), ids=lambda flow: flow["deployment_name"]
+)
+def test_built_in_system_flows_load(system_flow: dict[str, str]) -> None:
+    """Every worker-registered flow file imports and exposes its flow function."""
+    container_path = Path(system_flow["file_path"])
+    flow_file = SRC_ROOT / container_path.relative_to("/app")
+
+    with _load_flow_function(flow_file, system_flow["flow_function_name"]) as flow_obj:
+        assert flow_obj is not None
+
+
+@pytest.mark.asyncio
+async def test_register_deployment_accepts_dataclass_flow_with_postponed_annotations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _FullFakeClient(deployment=None, new_deployment_id=uuid.uuid4())
+    flow_file = tmp_path / "dataclass_flow.py"
+    flow_file.write_text(DATACLASS_FLOW_SOURCE)
+    _patch_register_deps(monkeypatch, client, tmp_path)
+    before = _flow_modules()
+
+    response = await deployment_service.register_deployment(
+        deployment_service.RegisterDeploymentRequest(
+            file_path=str(flow_file), flow_function_name="my_flow"
+        )
+    )
+
+    assert response.deployment_name == "my_flow"
+    client.create_flow.assert_awaited_once()
+    assert _flow_modules() == before
+
+
+@pytest.mark.asyncio
+async def test_register_deployment_reports_missing_flow_function_as_400(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _FullFakeClient(deployment=None, new_deployment_id=uuid.uuid4())
+    flow_file = _make_flow_file(tmp_path)
+    _patch_register_deps(monkeypatch, client, tmp_path)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await deployment_service.register_deployment(
+            deployment_service.RegisterDeploymentRequest(
+                file_path=str(flow_file), flow_function_name="missing_flow"
+            )
+        )
+
+    assert exc_info.value.status_code == 400
+    client.create_flow.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_register_deployment_reports_attribute_error_in_flow_import_as_500(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An AttributeError raised while importing the flow is a server error, not a 400."""
+    client = _FullFakeClient(deployment=None, new_deployment_id=uuid.uuid4())
+    flow_file = tmp_path / "myflow.py"
+    flow_file.write_text("None.missing\n\ndef my_flow():\n    return None\n")
+    _patch_register_deps(monkeypatch, client, tmp_path)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await deployment_service.register_deployment(
+            deployment_service.RegisterDeploymentRequest(
+                file_path=str(flow_file), flow_function_name="my_flow"
+            )
+        )
+
+    assert exc_info.value.status_code == 500
+    assert "missing" in exc_info.value.detail
+    client.create_flow.assert_not_awaited()

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -28,6 +28,9 @@ from qdash.api.services.runtime_presentation import (
     relay,
 )
 from qdash.dbmodel.agent_chat_session import AgentChatMessage
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeChatPayload
 
 _SHARED = json.loads(
     (Path(__file__).parents[3] / "agent-runtime" / "testdata" / "presentation-v1.json").read_text()
@@ -289,9 +292,14 @@ async def test_a_line_over_the_bound_is_refused_before_it_ends() -> None:
             yield "x" * 64
 
     lines = []
-    with pytest.raises(EnvelopeTooLargeError):
+
+    async def collect() -> None:
+        # Append incrementally so lines read before the overflow stay observable.
         async for line in bounded_lines(chunks(), limit=256):
-            lines.append(line)
+            lines.append(line)  # noqa: PERF401
+
+    with pytest.raises(EnvelopeTooLargeError):
+        await collect()
     assert lines == ['{"v": 1, "event": "delta", "data": {"text": "ok"}}']
 
     async def huge():
@@ -340,14 +348,21 @@ def _mock_runtime(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "runtime-token")
 
 
+_PAYLOAD: RuntimeChatPayload = {
+    "owner_id": "alice",
+    "conversation_id": "s1",
+    "request_id": "r1",
+    "message": "hello",
+    "model": {"provider": "openai", "name": "gpt-test"},
+    "thinking_level": None,
+}
+
+
 async def _stream_payload() -> list[Any]:
-    from qdash.api.services.pi_chat_service import QDashAuth, stream_payload
+    from qdash.api.services.pi_chat import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
-    return [
-        _parse(sse)
-        async for sse in stream_payload({"request_id": "r1"}, step="run_chat", auth=auth)
-    ]
+    return [_parse(sse) async for sse in stream_payload(_PAYLOAD, step="run_chat", auth=auth)]
 
 
 @pytest.mark.asyncio

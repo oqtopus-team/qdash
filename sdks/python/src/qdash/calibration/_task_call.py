@@ -45,7 +45,7 @@ def _mapping(label: str, value: Any) -> dict[str, Any] | None:
     if value is None:
         return None
     if not isinstance(value, Mapping):
-        raise ValueError(f"{label} must be a mapping")
+        raise ValueError(f"{label} must be a mapping")  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
     return {str(name): data for name, data in value.items()}
 
 
@@ -59,7 +59,7 @@ def keep_input(value: Any) -> dict[str, Any] | None:
     entries = _mapping("input", value)
     for name, data in (entries or {}).items():
         if isinstance(data, Sweep):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
                 f"input[{name!r}] uses a sweep; put generated experiment ranges under 'run'"
             )
     return entries

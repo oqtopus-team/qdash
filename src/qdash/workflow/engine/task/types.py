@@ -8,6 +8,7 @@ Centralising these definitions avoids circular imports between modules
 that need to reference TaskProtocol or TaskExecutionResult.
 """
 
+from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
@@ -29,6 +30,11 @@ class TaskProtocol(Protocol):
     run_overrides: dict[str, Any]
     run_parameters: dict[str, Any]
 
+    @property
+    def persist_calibration_note(self) -> bool:
+        """Whether qubex calibration-note values are published after the task."""
+        ...
+
     def get_name(self) -> str:
         """Get task name."""
         ...
@@ -49,12 +55,22 @@ class TaskProtocol(Protocol):
         """Run preprocessing."""
         ...
 
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        """Reject re-execution snapshot run parameters the task cannot replay."""
+        ...
+
     def prepare_run(self, backend: Any, qid: str) -> None:
         """Apply resolved inputs immediately before task execution."""
         ...
 
     def resolve_run_parameters(self, backend: Any, qid: str) -> None:
-        """Resolve backend-dependent defaults before recording run parameters."""
+        """Resolve backend- or input-dependent run parameters before they are recorded.
+
+        In single-qid ``TaskExecutor.execute()`` this runs after preprocess,
+        explicit input overrides, and effective-input validation, and before
+        ``prepare_run()`` and ``run()``. ``execute_batch()`` does not run
+        preprocess, so inputs there come from a snapshot or the task defaults.
+        """
         ...
 
     def run(self, backend: Any, qid: str) -> RunResult | None:

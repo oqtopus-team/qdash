@@ -1,0 +1,87 @@
+"""Assembly of Forum post API responses."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from qdash.api.schemas.forum import ForumPostResponse, ForumTaskResultSummary
+from qdash.api.services.forum.normalization import normalize_forum_status
+from qdash.api.services.forum.taxonomy import defined_label_keys
+from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.user import UserDocument
+
+if TYPE_CHECKING:
+    from qdash.dbmodel.forum import ForumPostDocument
+
+
+def task_result_summaries(
+    project_id: str, task_ids: list[str | None]
+) -> dict[str, ForumTaskResultSummary]:
+    """Summaries of the task results the given threads are about, in one query."""
+    wanted = sorted({task_id for task_id in task_ids if task_id is not None and task_id != ""})
+    if not wanted:
+        return {}
+    docs = TaskResultHistoryDocument.find(
+        {"project_id": project_id, "task_id": {"$in": wanted}}
+    ).to_list()
+    return {
+        doc.task_id: ForumTaskResultSummary(
+            task_id=doc.task_id,
+            task_name=doc.name,
+            qid=doc.qid or "",
+            chip_id=doc.chip_id,
+            status=doc.status,
+            end_at=doc.end_at,
+            figure_path=list(doc.figure_path or []),
+            json_figure_path=list(doc.json_figure_path or []),
+        )
+        for doc in docs
+    }
+
+
+def post_to_response(
+    doc: ForumPostDocument,
+    reply_count: int = 0,
+    task_result: ForumTaskResultSummary | None = None,
+    label_keys: set[str] | None = None,
+) -> ForumPostResponse:
+    """Convert a document to an API response, omitting label keys that have no definition.
+
+    *label_keys* is the set of defined keys when the caller already looked them up for a
+    batch of posts; otherwise this post's keys are looked up.
+    """
+    user_id = doc.user_id or ""
+    user = UserDocument.find_one({"user_id": user_id}).run() if user_id != "" else None
+    labels = list(doc.labels)
+    if labels:
+        defined = (
+            label_keys if label_keys is not None else defined_label_keys(doc.project_id, [doc])
+        )
+        labels = [key for key in labels if key in defined]
+    return ForumPostResponse(
+        id=str(doc.id),
+        project_id=doc.project_id,
+        number=doc.number,
+        category=doc.category,
+        user_id=doc.user_id,
+        username=doc.username,
+        avatar_key=user.avatar_key if user else None,
+        title=doc.title,
+        content=doc.content,
+        content_blocks=list(doc.content_blocks),
+        parent_id=doc.parent_id,
+        labels=labels,
+        assignee_username=doc.assignee_username,
+        chip_id=doc.chip_id,
+        target_type=doc.target_type,
+        target_id=doc.target_id,
+        cooldown_id=doc.cooldown_id,
+        task_id=doc.task_id,
+        task_result=task_result,
+        reply_count=reply_count,
+        status=normalize_forum_status(doc.status),
+        is_deleted=doc.is_deleted,
+        is_ai_reply=doc.is_ai_reply,
+        created_at=doc.system_info.created_at,
+        updated_at=doc.system_info.updated_at,
+    )

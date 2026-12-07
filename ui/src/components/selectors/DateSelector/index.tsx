@@ -2,17 +2,9 @@
 
 import { useMemo } from "react";
 
-import Select from "react-select";
-
-import type { SingleValue } from "react-select";
-
 import { useGetChipDates } from "@/client/chip/chip";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
-
-interface DateOption {
-  value: string;
-  label: string;
-}
+import { Combobox } from "@/components/ui/Combobox";
+import type { SelectOption } from "@/components/ui/selectOptions";
 
 interface DateSelectorProps {
   chipId: string;
@@ -22,6 +14,7 @@ interface DateSelectorProps {
 }
 
 const PLACEHOLDER = "Select a date";
+const LATEST_ONLY: SelectOption[] = [{ value: "latest", label: "Latest" }];
 
 /**
  * Component for selecting a date from available dates
@@ -48,12 +41,12 @@ export function DateSelector({
     return `${dateStr.slice(0, 4)}/${dateStr.slice(4, 6)}/${dateStr.slice(6, 8)}`;
   };
 
-  const handleChange = (option: SingleValue<DateOption>) => {
-    onDateSelect(option ? option.value : "");
+  const handleChange = (date: string | null) => {
+    onDateSelect(date ?? "");
   };
 
   // Always include "latest" option, add other dates if available
-  const dateOptions = useMemo(() => {
+  const dateOptions = useMemo<SelectOption[]>(() => {
     const dates = ["latest"];
 
     // Add additional dates only if they are available and valid
@@ -67,8 +60,6 @@ export function DateSelector({
     }));
   }, [datesResponse]);
 
-  const styles = useSelectStyles<DateOption>();
-
   // Show loading state but keep the current selection visible
   if (isLoading) {
     return (
@@ -81,26 +72,24 @@ export function DateSelector({
   // Show error state but keep "latest" option available
   if (isError) {
     return (
-      <Select<DateOption>
-        options={[{ value: "latest", label: "Latest" }]}
-        value={{ value: "latest", label: "Latest" }}
-        onChange={handleChange}
-        isDisabled={disabled}
-        className="text-base-content"
-        styles={styles}
+      <Combobox
+        options={LATEST_ONLY}
+        value="latest"
+        onValueChange={handleChange}
+        disabled={disabled}
+        aria-label="Date"
       />
     );
   }
 
   return (
-    <Select<DateOption>
+    <Combobox
       options={dateOptions}
-      value={dateOptions.find((option) => option.value === selectedDate) ?? null}
-      onChange={handleChange}
+      value={selectedDate || null}
+      onValueChange={handleChange}
       placeholder={PLACEHOLDER}
-      className="text-base-content"
-      isDisabled={disabled}
-      styles={styles}
+      disabled={disabled}
+      aria-label="Date"
     />
   );
 }

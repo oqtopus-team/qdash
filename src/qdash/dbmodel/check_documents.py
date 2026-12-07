@@ -21,10 +21,10 @@ def check_documents() -> None:
     logger.info("ChipDocument")
     logger.info("=" * 60)
     chips = list(ChipDocument.find_all().run())
-    logger.info(f"Total chips: {len(chips)}")
+    logger.info("Total chips: %s", len(chips))
     for chip in chips[:5]:
         logger.info(
-            f"  chip_id={chip.chip_id}, project_id={chip.project_id}, username={chip.username}"
+            "  chip_id=%s, project_id=%s, username=%s", chip.chip_id, chip.project_id, chip.username
         )
 
     # Check QubitDocument
@@ -33,7 +33,7 @@ def check_documents() -> None:
     logger.info("QubitDocument")
     logger.info("=" * 60)
     qubits = list(QubitDocument.find_all().run())
-    logger.info(f"Total qubits: {len(qubits)}")
+    logger.info("Total qubits: %s", len(qubits))
 
     # Group by project_id and chip_id
     qubit_groups: dict[tuple[str | None, str], int] = {}
@@ -42,17 +42,17 @@ def check_documents() -> None:
         qubit_groups[key] = qubit_groups.get(key, 0) + 1
 
     for (project_id, chip_id), count in list(qubit_groups.items())[:10]:
-        logger.info(f"  project_id={project_id}, chip_id={chip_id}: {count} qubits")
+        logger.info("  project_id=%s, chip_id=%s: %s qubits", project_id, chip_id, count)
 
     # Show sample qubit data
     if qubits:
         sample = qubits[0]
         logger.info("\nSample qubit:")
-        logger.info(f"  qid={sample.qid}")
-        logger.info(f"  project_id={sample.project_id}")
-        logger.info(f"  chip_id={sample.chip_id}")
-        logger.info(f"  username={sample.username}")
-        logger.info(f"  data keys={list(sample.data.keys()) if sample.data else []}")
+        logger.info("  qid=%s", sample.qid)
+        logger.info("  project_id=%s", sample.project_id)
+        logger.info("  chip_id=%s", sample.chip_id)
+        logger.info("  username=%s", sample.username)
+        logger.info("  data keys=%s", list(sample.data.keys()) if sample.data else [])
 
     # Check CouplingDocument
     logger.info("")
@@ -60,7 +60,7 @@ def check_documents() -> None:
     logger.info("CouplingDocument")
     logger.info("=" * 60)
     couplings = list(CouplingDocument.find_all().run())
-    logger.info(f"Total couplings: {len(couplings)}")
+    logger.info("Total couplings: %s", len(couplings))
 
     # Group by project_id and chip_id
     coupling_groups: dict[tuple[str | None, str], int] = {}
@@ -69,7 +69,7 @@ def check_documents() -> None:
         coupling_groups[key] = coupling_groups.get(key, 0) + 1
 
     for (project_id, chip_id), count in list(coupling_groups.items())[:10]:
-        logger.info(f"  project_id={project_id}, chip_id={chip_id}: {count} couplings")
+        logger.info("  project_id=%s, chip_id=%s: %s couplings", project_id, chip_id, count)
 
     # Check for mismatches
     logger.info("")
@@ -84,23 +84,23 @@ def check_documents() -> None:
     # Chips without qubits
     chips_without_qubits = chip_keys - qubit_keys
     if chips_without_qubits:
-        logger.warning(f"Chips without QubitDocuments: {chips_without_qubits}")
+        logger.warning("Chips without QubitDocuments: %s", chips_without_qubits)
 
     # Chips without couplings
     chips_without_couplings = chip_keys - coupling_keys
     if chips_without_couplings:
-        logger.warning(f"Chips without CouplingDocuments: {chips_without_couplings}")
+        logger.warning("Chips without CouplingDocuments: %s", chips_without_couplings)
 
     # Qubits without chips
     qubits_without_chips = qubit_keys - chip_keys
     if qubits_without_chips:
-        logger.warning(f"QubitDocuments without matching ChipDocument: {qubits_without_chips}")
+        logger.warning("QubitDocuments without matching ChipDocument: %s", qubits_without_chips)
 
     # Couplings without chips
     couplings_without_chips = coupling_keys - chip_keys
     if couplings_without_chips:
         logger.warning(
-            f"CouplingDocuments without matching ChipDocument: {couplings_without_chips}"
+            "CouplingDocuments without matching ChipDocument: %s", couplings_without_chips
         )
 
     if not (

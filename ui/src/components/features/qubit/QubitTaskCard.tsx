@@ -9,6 +9,7 @@ import type { TaskInfo, TaskResultResponse } from "@/schemas";
 import { useGetTaskResult } from "@/client/task/task";
 import { useListTaskResults } from "@/client/task-result/task-result";
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { TaskWarningsBadge } from "@/components/ui/TaskWarnings";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 interface QubitTaskCardProps {
@@ -185,6 +186,7 @@ export function QubitTaskCard({
               {formatTaskName(task.name)}
             </h3>
             <span className={`badge badge-xs ${meta.badgeClass}`}>{meta.label}</span>
+            <TaskWarningsBadge warnings={taskData?.warnings} />
             {task.category && <span className="badge badge-xs badge-outline">{task.category}</span>}
           </div>
 

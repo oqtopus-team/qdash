@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from qdash.api.services.flow_service.target_defaults import (
+from qdash.api.services.flow.target_defaults import (
     flow_parameter_names,
     resolve_target_defaults,
 )

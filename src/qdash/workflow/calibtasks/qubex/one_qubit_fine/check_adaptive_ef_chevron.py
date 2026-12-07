@@ -1,7 +1,9 @@
 """Measure EF frequency and anharmonicity with Qubex adaptive chevron analysis."""
 
+from __future__ import annotations
+
 import math
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
@@ -15,14 +17,12 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
-from qdash.workflow.calibtasks.base import (
-    PostProcessResult,
-    RunResult,
-)
+from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex.base import (
-    QubexTask,
-    readout_duration_run_parameter,
+from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import (
+    order_chevron_figures,
+    resolve_ef_seed_frequency,
 )
 from qdash.workflow.calibtasks.qubex.output_units import from_ghz
 from qdash.workflow.calibtasks.qubex.validation import (
@@ -30,7 +30,9 @@ from qdash.workflow.calibtasks.qubex.validation import (
     first_validation_error,
     require_ef_configuration,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
+
+if TYPE_CHECKING:
+    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class CheckAdaptiveEFChevron(QubexTask):
@@ -130,13 +132,9 @@ class CheckAdaptiveEFChevron(QubexTask):
         self.output_parameters["ef_frequency"].value = frequency
         # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
         self.output_parameters["qubit_anharmonicity"].value = from_ghz(anharmonicity, Unit.MHz)
-        # Keep the final chevron and its transform together at the front.
-        final_keys = (f"{label}_measurement", f"{label}_transform")
-        figures = [result.figures[key] for key in final_keys if key in result.figures]
-        figures.extend(figure for key, figure in result.figures.items() if key not in final_keys)
         return PostProcessResult(
             output_parameters=self.attach_execution_id(execution_id),
-            figures=figures,
+            figures=order_chevron_figures(result, label),
             validation_error=first_validation_error(
                 finite_value_error(frequency, "ef_frequency", minimum=0),
                 finite_value_error(anharmonicity, "qubit_anharmonicity", maximum=0),
@@ -155,16 +153,10 @@ class CheckAdaptiveEFChevron(QubexTask):
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
         control_amplitude = self._get_calibration_value("control_amplitude")
+        ge_frequency = self._get_calibration_value("control_frequency")
+        ef_frequency = resolve_ef_seed_frequency(exp, label, ge_frequency)
         exp.params.control_amplitude[label] = control_amplitude
         exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        ge_frequency = self._get_calibration_value("control_frequency")
-        configured_ef_frequency = exp.quantum_system.get_qubit(label).control_frequency_ef_value
-        if configured_ef_frequency is not None and math.isfinite(configured_ef_frequency):
-            ef_frequency = float(configured_ef_frequency)
-        else:
-            # Match Qubex's missing-anharmonicity default (E_J / E_C = 50)
-            # without allowing a persisted spectroscopy estimate to affect the seed.
-            ef_frequency = ge_frequency * 18 / 19
         with exp.modified_frequencies(
             {
                 exp.ctx.resolve_ge_label(label): ge_frequency,

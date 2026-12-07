@@ -2,28 +2,29 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.execution_plan import resolve_execution_plan
-from qdash.api.services.flow_service.flow_metadata import (
+from qdash.api.services.flow.execution_plan import resolve_execution_plan
+from qdash.api.services.flow.flow_metadata import (
     declared_session_name,
     is_flow_decorator,
 )
-from qdash.api.services.flow_service.plan_preview import build_execution_plan
-from qdash.api.services.flow_service.target_defaults import (
+from qdash.api.services.flow.plan_preview import build_execution_plan
+from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
 )
-from qdash.api.services.flow_service.validation import validate_flow_code
+from qdash.api.services.flow.validation import validate_flow_code
 from qdash.api.services.manual_round_checks import ChipRoundModel
 
 HEADER = """
 from qdash.calibration import (
-    CouplingTargets, CustomOneQubit, MuxTargets, QubitTargets, TaskCall, TwoQubitCalibration,
+    CouplingTargets, MuxTargets, OneQubit, QubitTargets, TaskCall, TwoQubit,
 )
+from qdash.workflow.service.tasks import FULL_2Q_TASKS
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 """
 
@@ -44,7 +45,7 @@ context = resolve_calib_context(username, chip_id, project_id=project_id)
 session = CalibrationSession.from_context(context)
 return session.run(
     targets=MuxTargets([0, 1]),
-    steps=[CustomOneQubit(step_name="rabi", tasks=[TaskCall(name="CheckRabi")])],
+    steps=[OneQubit(step_id="rabi", tasks=[TaskCall(name="CheckRabi")])],
     name=flow_name,
 )
 """
@@ -97,7 +98,7 @@ def test_the_preview_reads_calibration_session_runs() -> None:
     plan = resolve_execution_plan(_flow('@calibration_flow(session_name="X")', RUN), "my_flow", {})
     [run] = plan.runs
     assert [(step.type, step.name, step.execution_mode) for step in run.steps] == [
-        ("CustomOneQubit", "rabi", "parallel_by_round")
+        ("OneQubit", "rabi", "parallel_by_round")
     ]
     assert run.target_type == "MuxTargets"
     inline = RUN.replace(
@@ -124,19 +125,19 @@ def test_target_defaults_and_pair_overrides_follow_the_new_syntax() -> None:
 context = resolve_calib_context(username, chip_id, project_id=project_id)
 session = CalibrationSession.from_context(context)
 targets = CouplingTargets([("0", "1")])
-return session.run(targets=targets, steps=[TwoQubitCalibration()], name=flow_name)
+return session.run(targets=targets, steps=[TwoQubit(tasks=FULL_2Q_TASKS)], name=flow_name)
 """,
     )
     assert supported_target_modes(pairs, "my_flow") == ["coupling_pairs"]
     manual = pairs.replace(
-        "TwoQubitCalibration()",
-        'TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])',
+        "TwoQubit(tasks=FULL_2Q_TASKS)",
+        'TwoQubit(tasks=FULL_2Q_TASKS, execution_mode="manual", rounds=[[("0", "1")]])',
     )
     assert supported_target_modes(manual, "my_flow") == []
     response = build_execution_plan(
         flow_name="my_flow",
         chip_id="chip-1",
-        updated_at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 11, 1, tzinfo=UTC),
         code=manual,
         function_name="my_flow",
         parameters={},

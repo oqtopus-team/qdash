@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import { buildModelsConfig, chatModelAvailability } from "../src/models-config.ts";
+import { buildModelsConfig, chatModelAvailability } from "../src/config/models-config.ts";
 
 // The committed DeepSeek chat model and the availability the chat menus read, resolved the
 // way the runtime resolves them. Offline: requests go to a local fake endpoint only, and

@@ -4,10 +4,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
@@ -152,6 +153,9 @@ def test_run_parameters_only_expose_measurement_settings() -> None:
         "simultaneous_drive",
         "shots",
         "interval",
+        "multiplex_qubits",
+        "max_readout_span_ghz",
+        "allow_adjacent_multiplex",
     }
 
 
@@ -227,3 +231,337 @@ def test_explicit_frequency_range_is_not_resolved_from_control_box() -> None:
         task.resolve_run_parameters(backend, "0")
 
     get_experiment.assert_not_called()
+
+
+def _execute_spectroscopy(
+    monkeypatch: pytest.MonkeyPatch,
+    task: CheckQubitSpectroscopy,
+    db_inputs: dict[str, float],
+) -> tuple[MagicMock, MagicMock]:
+    """Run the task through TaskExecutor.execute() with a stubbed DB and Qubex session.
+
+    Returns the Qubex experiment mock and the executor's state manager.
+    """
+    from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+    from qdash.workflow.engine.task.executor import TaskExecutor
+
+    exp = MagicMock()
+    exp.ctx.experiment_system.get_control_box_for_qubit.return_value = SimpleNamespace(
+        traits=SimpleNamespace(default_control_frequency_range=(3.0, 5.75, 0.005))
+    )
+
+    def load_from_db(_backend: object, _qid: str) -> None:
+        for name, value in db_inputs.items():
+            task.input_parameters[name].value = value
+
+    monkeypatch.setattr(task, "_load_parameters_from_db", load_from_db)
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(task, "_restore_calibration_context", lambda _backend, _qid: None)
+    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    monkeypatch.setattr(
+        task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
+    )
+    monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+    monkeypatch.setattr(
+        task,
+        "postprocess",
+        lambda *_args, **_kwargs: PostProcessResult(output_parameters={}),
+    )
+
+    state_manager = MagicMock()
+    state_manager.get_task.return_value = QubitTaskModel(
+        name=task.name, qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
+    )
+    executor = TaskExecutor(
+        state_manager=state_manager,
+        calib_dir="/tmp/calib",
+        execution_id="exec-1",
+        task_manager_id="tm-1",
+        result_processor=MagicMock(),
+        data_saver=MagicMock(),
+    )
+    executor.execute(task, cast("Any", object()), "0")
+    return exp, state_manager
+
+
+_CALIBRATED_READOUT = {"readout_frequency": 6.0, "readout_amplitude": 0.04}
+
+
+def _recorded_sweep(exp: MagicMock, state_manager: MagicMock) -> Any:
+    swept = list(exp.qubit_spectroscopy.call_args.kwargs["frequency_range"])
+    recorded = state_manager.put_run_parameters.call_args.args[1]["frequency_range"]["value"]
+    # The executed sweep must be exactly the recorded one, not a re-derived range.
+    assert swept == pytest.approx(list(np.arange(*recorded)))
+    return recorded
+
+
+def test_execute_narrows_sweep_to_database_frequency_window(monkeypatch) -> None:
+    """A window published by CheckQubitFrequencyWindow narrows the executed sweep."""
+    task = CheckQubitSpectroscopy()
+
+    exp, state_manager = _execute_spectroscopy(
+        monkeypatch,
+        task,
+        {
+            **_CALIBRATED_READOUT,
+            "qubit_frequency_window_min": 4.8,
+            "qubit_frequency_window_max": 4.9013,
+        },
+    )
+
+    assert _recorded_sweep(exp, state_manager) == (4.8, 4.905, 0.005)
+
+
+def test_execute_narrows_sweep_to_overridden_frequency_window(monkeypatch) -> None:
+    """Explicit window input overrides replace the database window before resolution."""
+    task = CheckQubitSpectroscopy(
+        {"input": {"qubit_frequency_window_min": 5.0, "qubit_frequency_window_max": 5.2}}
+    )
+
+    exp, state_manager = _execute_spectroscopy(
+        monkeypatch,
+        task,
+        {
+            **_CALIBRATED_READOUT,
+            "qubit_frequency_window_min": 4.0,
+            "qubit_frequency_window_max": 4.6,
+        },
+    )
+
+    assert _recorded_sweep(exp, state_manager) == (5.0, 5.2, 0.005)
+
+
+def test_execute_keeps_explicit_frequency_range_over_window(monkeypatch) -> None:
+    """An explicit frequency_range run parameter is never replaced by the window."""
+    task = CheckQubitSpectroscopy({"run": {"frequency_range": [3.0, 3.3, 0.1]}})
+
+    exp, state_manager = _execute_spectroscopy(
+        monkeypatch,
+        task,
+        {
+            **_CALIBRATED_READOUT,
+            "qubit_frequency_window_min": 4.8,
+            "qubit_frequency_window_max": 4.9,
+        },
+    )
+
+    assert _recorded_sweep(exp, state_manager) == (3.0, 3.3, 0.1)
+    exp.ctx.experiment_system.get_control_box_for_qubit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        {},
+        {"qubit_frequency_window_min": 4.9, "qubit_frequency_window_max": 4.8},
+    ],
+    ids=["absent", "inverted"],
+)
+def test_execute_uses_control_box_default_without_valid_window(monkeypatch, window) -> None:
+    """A missing or unusable window falls back to the control box default sweep."""
+    task = CheckQubitSpectroscopy()
+
+    exp, state_manager = _execute_spectroscopy(monkeypatch, task, {**_CALIBRATED_READOUT, **window})
+
+    assert _recorded_sweep(exp, state_manager) == (3.0, 5.75, 0.005)
+
+
+@pytest.mark.parametrize(
+    ("window_min", "window_max", "expected"),
+    [
+        (4.8, 4.9, (4.8, 4.9, 0.005)),
+        (4.8, 4.805000001, (4.8, 4.81, 0.005)),
+        (4.799999999, 4.9, (4.795, 4.9, 0.005)),
+    ],
+    ids=["exact-grid", "tiny-offset-above-stop", "tiny-offset-below-start"],
+)
+def test_window_snapping_keeps_exact_grid_points_and_real_offsets(
+    monkeypatch, window_min, window_max, expected
+) -> None:
+    """Grid snapping absorbs float error but never discards a genuine offset."""
+    task = CheckQubitSpectroscopy()
+
+    exp, state_manager = _execute_spectroscopy(
+        monkeypatch,
+        task,
+        {
+            **_CALIBRATED_READOUT,
+            "qubit_frequency_window_min": window_min,
+            "qubit_frequency_window_max": window_max,
+        },
+    )
+
+    assert _recorded_sweep(exp, state_manager) == expected
+
+
+def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeypatch) -> None:
+    """A re-execution sweeps the recorded range even when window inputs are present."""
+    from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+    from qdash.workflow.engine.task.executor import TaskExecutor
+
+    recorded_range = (4.5, 4.7, 0.005)
+    snapshot_loader = MagicMock()
+    snapshot_loader.requires_snapshot.return_value = True
+    snapshot_loader.get_snapshot.return_value = (
+        {
+            "readout_frequency": {"value": 6.0},
+            "readout_amplitude": {"value": 0.04},
+            "qubit_frequency_window_min": {"value": 4.8},
+            "qubit_frequency_window_max": {"value": 4.9},
+        },
+        {
+            # A snapshot replaces every run parameter, so it carries the full recorded set.
+            **{
+                name: param.model_dump()
+                for name, param in CheckQubitSpectroscopy().run_parameters.items()
+            },
+            "frequency_range": {"value": recorded_range, "value_type": "np.arange"},
+        },
+    )
+    task = CheckQubitSpectroscopy()
+    exp = MagicMock()
+    load_from_db = MagicMock(side_effect=AssertionError("a snapshot must not reload the database"))
+    monkeypatch.setattr(task, "_load_parameters_from_db", load_from_db)
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(task, "_restore_calibration_context", lambda _backend, _qid: None)
+    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    monkeypatch.setattr(
+        task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
+    )
+    monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+    monkeypatch.setattr(
+        task,
+        "postprocess",
+        lambda *_args, **_kwargs: PostProcessResult(output_parameters={}),
+    )
+    state_manager = MagicMock()
+    state_manager.get_task.return_value = QubitTaskModel(
+        name=task.name, qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
+    )
+    executor = TaskExecutor(
+        state_manager=state_manager,
+        calib_dir="/tmp/calib",
+        execution_id="exec-1",
+        task_manager_id="tm-1",
+        result_processor=MagicMock(),
+        data_saver=MagicMock(),
+        snapshot_loader=snapshot_loader,
+    )
+
+    executor.execute(task, cast("Any", object()), "0")
+
+    assert _recorded_sweep(exp, state_manager) == recorded_range
+    load_from_db.assert_not_called()
+    exp.ctx.experiment_system.get_control_box_for_qubit.assert_not_called()
+
+
+def _postprocess_f01(
+    task: CheckQubitSpectroscopy, monkeypatch, *, frequency: float, quality_level: int
+) -> PostProcessResult:
+    raw_fig = go.Figure(go.Heatmap(x=[6.5, 7.2], y=[-20.0, -10.0], z=[[0.0, 1.0], [1.0, 0.0]]))
+    freq_result = SimpleNamespace(
+        f01=SimpleNamespace(frequency=frequency, repr_db=-20.0, quality_level=quality_level),
+        f12=None,
+        anharmonicity=None,
+    )
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(
+        "qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy."
+        "estimate_and_mark_qubit_figure",
+        lambda *_args, **_kwargs: (go.Figure(raw_fig), freq_result),
+    )
+    return task.postprocess(
+        backend=cast("QubexBackend", object()),
+        execution_id="exec-1",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
+        qid="0",
+    )
+
+
+def _with_window(low: float, high: float) -> CheckQubitSpectroscopy:
+    from qdash.datamodel.task import InputParameterModel
+
+    task = CheckQubitSpectroscopy()
+    task.input_parameters = copy.deepcopy(task.input_parameters)
+    task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=low, unit="GHz")
+    task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(
+        value=high, unit="GHz"
+    )
+    return task
+
+
+class TestQualityWarnings:
+    def test_a_weak_peak_at_the_window_edge_is_accepted_with_two_warnings(self, monkeypatch):
+        result = _postprocess_f01(
+            _with_window(6.5, 7.2), monkeypatch, frequency=6.5, quality_level=1
+        )
+
+        assert result.validation_error is None
+        assert result.output_parameters["coarse_qubit_frequency"].value == 6.5
+        assert [(w.code, w.message) for w in result.warnings] == [
+            ("low_quality_level", "f01_quality_level=1 (<= 2)"),
+            (
+                "frequency_near_window_edge",
+                "coarse_qubit_frequency=6.5 GHz is 0.0 MHz from the window [6.5, 7.2] GHz",
+            ),
+        ]
+
+    @pytest.mark.parametrize(
+        ("frequency", "warned"), [(7.195, True), (7.2049, True), (7.19, False), (6.85, False)]
+    )
+    def test_the_window_edge_is_5_mhz_from_either_bound(self, monkeypatch, frequency, warned):
+        result = _postprocess_f01(
+            _with_window(6.5, 7.2), monkeypatch, frequency=frequency, quality_level=4
+        )
+
+        codes = [warning.code for warning in result.warnings]
+        assert codes == (["frequency_near_window_edge"] if warned else [])
+
+    def test_without_window_inputs_the_sweep_bounds_are_the_window(self, monkeypatch):
+        task = CheckQubitSpectroscopy()
+        task.run_parameters = copy.deepcopy(task.run_parameters)
+        task.run_parameters["frequency_range"].value = (6.0, 7.0, 0.005)
+
+        result = _postprocess_f01(task, monkeypatch, frequency=6.99, quality_level=3)
+
+        [warning] = result.warnings
+        assert warning.code == "frequency_near_window_edge"
+        assert "from the window [6, 6.995] GHz" in warning.message
+
+    def test_an_explicit_sweep_narrower_than_the_window_sets_the_edges(self, monkeypatch):
+        task = _with_window(6.5, 7.2)
+        task.run_parameters = copy.deepcopy(task.run_parameters)
+        task.run_parameters["frequency_range"].value = (6.6, 7.0, 0.005)
+
+        result = _postprocess_f01(task, monkeypatch, frequency=6.6, quality_level=4)
+
+        [warning] = result.warnings
+        assert warning.code == "frequency_near_window_edge"
+        assert "0.0 MHz from the window [6.6, 7] GHz" in warning.message
+
+    def test_a_sweep_resolved_from_the_window_keeps_the_window_bounds(self, monkeypatch):
+        task = _with_window(6.5, 7.2)
+        # resolve_run_parameters snapped the window to the control box grid.
+        task._resolved_frequency_ranges["0"] = (6.5, 7.2, 0.005)
+
+        result = _postprocess_f01(task, monkeypatch, frequency=7.2, quality_level=4)
+
+        [warning] = result.warnings
+        assert "from the window [6.5, 7.2] GHz" in warning.message
+
+    def test_a_clean_peak_has_no_warnings(self, monkeypatch):
+        result = _postprocess_f01(
+            _with_window(6.5, 7.2), monkeypatch, frequency=6.85, quality_level=3
+        )
+
+        assert result.warnings == []
+
+    def test_a_rejected_frequency_reports_no_warnings(self, monkeypatch):
+        result = _postprocess_f01(
+            _with_window(0.0, 7.2), monkeypatch, frequency=0.0, quality_level=1
+        )
+
+        assert result.validation_error is not None
+        assert result.warnings == []

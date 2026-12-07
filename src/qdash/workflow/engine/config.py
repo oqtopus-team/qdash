@@ -10,6 +10,8 @@ from qdash.workflow.engine.task_parameters import normalize_default_run_paramete
 from qdash.workflow.paths import get_path_resolver
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.common.mux_mapping import MuxMapping
 
 
@@ -67,7 +69,7 @@ class CalibConfig:
     default_run_parameters: dict[str, Any] = field(
         default_factory=dict
     )  # Shared fallback run parameters for all tasks.
-    task_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
+    task_parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     mux_mapping: MuxMapping | None = None
 
     # Derived paths (computed after initialization)

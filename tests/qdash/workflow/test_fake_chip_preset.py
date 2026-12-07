@@ -71,7 +71,7 @@ def fake_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     from qdash.api.services.chip import ChipConfigScaffolder
     from qdash.workflow import paths as workflow_paths
     from qdash.workflow.engine import task_runner
-    from qdash.workflow.engine.backend import qubex_paths
+    from qdash.workflow.engine.backend.qubex import paths as qubex_paths
 
     config_root = tmp_path / "qubex-config"
     config_root.mkdir()
@@ -183,7 +183,7 @@ def test_a_high_numbered_subset_simulates_the_same_device(
     project: None, fake_deployment: Path, test_client: TestClient
 ) -> None:
     """A session on the last MUX sees the parameters the full device gives those qubits."""
-    from qdash.workflow.engine.backend.fake_qubex import FakeExperiment
+    from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
 
     _create_fake_chip(test_client)
     full = FakeExperiment(qubits=list(range(FAKE_DEVICE_QUBITS)))
@@ -235,13 +235,13 @@ class _RecordingStageSession:
     def worker_spec(self) -> Any:
         from qdash.common.mux_mapping import MuxMappingSnapshot
         from qdash.workflow.service._internal.settings import (
-            SessionSettings,
+            RuntimeSettings,
             WorkerLease,
             WorkerSpec,
         )
 
         return WorkerSpec(
-            settings=SessionSettings(
+            settings=RuntimeSettings(
                 username=USERNAME, chip_id=CHIP_ID, project_id=PROJECT_ID, backend_name="fake"
             ).for_worker(),
             lease=WorkerLease(execution_id=self.execution_id),
@@ -310,7 +310,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
     from qdash.workflow.engine import OneQubitScheduler
-    from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+    from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
     from qdash.workflow.service import strategy
     from qdash.workflow.service.steps.pipeline import StepContext
 
@@ -352,6 +352,6 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
 
     assert calls == [expected_groups]
     assert list(session.stage_results) == ["1q_parallel_by_mux"]
-    assert sorted(ctx.metadata["calibration"].successful_qids(), key=int) == [
+    assert sorted(ctx.step_results["calibration"].successful_qids(), key=int) == [
         qid for group in expected_groups for qid in group
     ]

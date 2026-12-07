@@ -11,7 +11,7 @@ import {
   AgentChatSessionProvider,
   useAgentChatSessionContext,
 } from "@/contexts/AgentChatSessionContext";
-import { readStoredTurns } from "@/lib/agentTurnStore";
+import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";
 import type { AgentBlocksResult } from "@/types/agentChat";
 
 import { useAgentChat } from "../useAgentChat";

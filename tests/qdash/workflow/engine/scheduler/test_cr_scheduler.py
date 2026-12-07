@@ -249,7 +249,7 @@ def test_candidate_qubit_filter(scheduler):
 
 # Graph coloring tests
 @pytest.mark.parametrize(
-    "cr_pairs,qid_to_mux,expected_min_groups,reason",
+    ("cr_pairs", "qid_to_mux", "expected_min_groups", "reason"),
     [
         (["0-1", "2-3"], {"0": 0, "1": 0, "2": 0, "3": 0}, 2, "same MUX conflict"),
         (["0-1", "1-2"], {"0": 0, "1": 0, "2": 0}, 2, "shared qubit conflict"),

@@ -10,7 +10,7 @@
  * the configured chat model in a pi CLI process (RPC mode) with the production
  * pi-qdash tools and skills. It answers pi's approval dialogs as the user, answers the
  * intervention as the expert, and judges each scenario from QDash's records. See
- * docs/developer-guide/agent/agent-validation.md.
+ * docs/src/content/docs/developer-guide/agent/agent-validation.mdx.
  *
  * Exit status: 0 every scenario passed, 1 a scenario failed, 2 blocked or not run.
  */
@@ -175,7 +175,7 @@ const qubitValue = (qubit: Json, name: string): number | undefined => {
 
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
-/** The fault file the fake backend reads (src/qdash/workflow/engine/backend/fake_faults.py). */
+/** The fault file the fake backend reads (src/qdash/workflow/engine/backend/fake/faults.py). */
 export function faultPath(configPath: string, chipId: string): string {
   return join(configPath, chipId, "validation", "fake-fault.json");
 }

@@ -31,15 +31,16 @@ from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import ensure_timezone, now, to_datetime
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.repository.protocols import CalibrationNoteRepository, ChipRepository
+    from qdash.repository.types import CalibrationEntity
 
 logger = logging.getLogger(__name__)
 
 # Constants for position calculation
 POSITION_SCALE = 50
 POSITION_DIVISOR = 30
-
-assert POSITION_DIVISOR != 0, "POSITION_DIVISOR must not be zero"
 
 
 def _is_within_24h(calibrated_at: str | None) -> bool:
@@ -90,8 +91,8 @@ def _split_q_string(cr_label: str) -> tuple[str, str]:
     parts = cr_label.split("-")
     if len(parts) != 2:
         raise ValueError("Invalid format. Expected 'Q31-Q29'.")
-    left = parts[0][1:] if parts[0].startswith("Q") else parts[0]
-    right = parts[1][1:] if parts[1].startswith("Q") else parts[1]
+    left = parts[0].removeprefix("Q")
+    right = parts[1].removeprefix("Q")
     return str(int(left)), str(int(right))
 
 
@@ -185,7 +186,7 @@ class DeviceTopologyService:
     def _build_qubits(
         self,
         request: DeviceTopologyRequest,
-        qubit_models: dict[str, Any],
+        qubit_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
         drag_hpi_params: dict[str, Any],
@@ -257,7 +258,7 @@ class DeviceTopologyService:
         self,
         request: DeviceTopologyRequest,
         cr_params: dict[str, Any],
-        coupling_models: dict[str, Any],
+        coupling_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
     ) -> list[Coupling]:

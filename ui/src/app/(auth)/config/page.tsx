@@ -2,7 +2,7 @@
 
 import { Suspense } from "react";
 
-import { FilesPageContent } from "@/components/features/files/FilesPageContent";
+import { FilesPageContent } from "@/components/features/config/FilesPageContent";
 import { EditorPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { CONFIG_WORKSPACE } from "@/lib/fileWorkspace";
 

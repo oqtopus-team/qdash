@@ -38,11 +38,6 @@ def test_sync_qubit_params_from_db_splits_coupling_qids(monkeypatch) -> None:
         "qdash.repository.qubit.MongoQubitCalibrationRepository",
         lambda: repo,
     )
-    monkeypatch.setattr(
-        "qdash.workflow.engine.params_updater.get_params_updater",
-        lambda backend, chip_id: updater,
-    )
-
     backend = QubexBackend(
         {
             "project_id": "project-1",
@@ -50,6 +45,7 @@ def test_sync_qubit_params_from_db_splits_coupling_qids(monkeypatch) -> None:
             "qids": ["47-46", "44-45"],
         }
     )
+    monkeypatch.setattr(backend, "create_params_updater", lambda chip_id=None: updater)
 
     backend._sync_qubit_params_from_db(project_id="project-1", chip_id="64Qv2")
 

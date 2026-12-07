@@ -18,6 +18,8 @@ from ..types.calibration_session_response import CalibrationSessionResponse
 from ..types.calibration_session_status import CalibrationSessionStatus
 from ..types.list_calibration_decisions_response import ListCalibrationDecisionsResponse
 from ..types.list_calibration_sessions_response import ListCalibrationSessionsResponse
+from ..types.run_triage_config import RunTriageConfig
+from ..types.run_triage_state import RunTriageState
 from .raw_client import AsyncRawCalibrationSessionClient, RawCalibrationSessionClient
 
 # this is used as the default value for optional parameters
@@ -224,6 +226,58 @@ class CalibrationSessionClient:
         """
         _response = self._raw_client.get_calibration_session_run(
             calibration_session_id, run_id, request_options=request_options
+        )
+        return _response.data
+
+    def triage_calibration_session_run(
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        request: typing.Optional[RunTriageConfig] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> RunTriageState:
+        """
+        Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+
+        The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+        first, and the Agent chat only for flagged tasks; both run in the background, so the
+        response is the triage as started (``evaluating_gate``). Without a body the triage is
+        ``triage_only``. A run triaged before is triaged again.
+
+        Parameters
+        ----------
+        calibration_session_id : str
+
+        run_id : str
+
+        request : typing.Optional[RunTriageConfig]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        RunTriageState
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi, RunTriageConfig
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.calibration_session.triage_calibration_session_run(
+            calibration_session_id="calibration_session_id",
+            run_id="run_id",
+            request=RunTriageConfig(),
+        )
+        """
+        _response = self._raw_client.triage_calibration_session_run(
+            calibration_session_id, run_id, request=request, request_options=request_options
         )
         return _response.data
 
@@ -735,6 +789,66 @@ class AsyncCalibrationSessionClient:
         """
         _response = await self._raw_client.get_calibration_session_run(
             calibration_session_id, run_id, request_options=request_options
+        )
+        return _response.data
+
+    async def triage_calibration_session_run(
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        request: typing.Optional[RunTriageConfig] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> RunTriageState:
+        """
+        Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+
+        The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+        first, and the Agent chat only for flagged tasks; both run in the background, so the
+        response is the triage as started (``evaluating_gate``). Without a body the triage is
+        ``triage_only``. A run triaged before is triaged again.
+
+        Parameters
+        ----------
+        calibration_session_id : str
+
+        run_id : str
+
+        request : typing.Optional[RunTriageConfig]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        RunTriageState
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi, RunTriageConfig
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.calibration_session.triage_calibration_session_run(
+                calibration_session_id="calibration_session_id",
+                run_id="run_id",
+                request=RunTriageConfig(),
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.triage_calibration_session_run(
+            calibration_session_id, run_id, request=request, request_options=request_options
         )
         return _response.data
 

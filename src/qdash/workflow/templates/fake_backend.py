@@ -47,8 +47,8 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
     MuxTargets,
+    OneQubit,
     OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
@@ -129,8 +129,8 @@ def fake_calibration(
     else:
         targets = MuxTargets(mux_ids=MUX_IDS, exclude_qids=exclude_qids)
     steps = [
-        CustomOneQubit(
-            step_name="calibration",
+        OneQubit(
+            step_id="calibration",
             tasks=tasks,
             execution_mode=execution_mode,
         ),

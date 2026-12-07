@@ -174,7 +174,7 @@ class TaskResultProcessor:
             Empty dict (all parameters filtered out)
 
         """
-        logger.warning(f"Filtering out {len(output_parameters)} output parameters due to low R²")
+        logger.warning("Filtering out %s output parameters due to low R²", len(output_parameters))
         return {}
 
     def process_run_result(

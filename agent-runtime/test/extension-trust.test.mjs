@@ -11,7 +11,7 @@ import {
   isTrustedExtension,
   localToolNames,
   trustedBundleRoots,
-} from "../src/bundled-extensions.ts";
+} from "../src/config/bundled-extensions.ts";
 
 const QCALEVAL = "/app/packages/pi-qcaleval";
 const QDASH = "/app/packages/pi-qdash";

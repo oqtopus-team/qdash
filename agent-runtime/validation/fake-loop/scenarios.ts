@@ -179,10 +179,10 @@ export const PIPELINE_TOOL_ORIGIN = { source: "agent_tool", tool: "qdash_run_pip
 
 export function baselinePipelineSpec({ qid }: ScenarioTarget): Record<string, unknown> {
   return {
-    spec_version: 2,
+    spec_version: 3,
     name: "agentval-baseline-t1",
     targets: { qids: [qid] },
-    steps: [{ type: "CustomOneQubit", step_name: "baseline_t1", tasks: [{ name: "CheckT1" }] }],
+    steps: [{ type: "OneQubit", step_id: "baseline_t1", tasks: [{ name: "CheckT1" }] }],
   };
 }
 

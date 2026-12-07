@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 
-import type { ParameterKey, TagKey } from "@/types/qubit";
+import type { ParameterKey, TagKey } from "@/types/analysis";
 import type { Layout } from "plotly.js";
 
 import { PlotCard } from "@/components/charts/PlotCard";
@@ -14,7 +14,7 @@ import { ErrorCard } from "@/components/ui/ErrorCard";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useQubitTimeseries, useQubitParameters } from "@/hooks/useQubitTimeseries";
 import { useTimeRange } from "@/hooks/useTimeRange";
-import { useQubitTimeSeriesUrlState } from "@/hooks/useUrlState";
+import { useQubitTimeSeriesUrlState } from "@/hooks/url-state";
 
 interface QubitTimeSeriesViewProps {
   chipId: string;

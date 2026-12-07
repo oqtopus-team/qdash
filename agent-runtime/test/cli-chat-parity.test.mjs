@@ -40,13 +40,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
 
-import { NESTED_READ_TOOL_NAMES } from "@oqtopus-team/pi-qdash/extensions/lib/tool-policy.ts";
+import { NESTED_READ_TOOL_NAMES } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 
-import { ALLOWLISTED_PACKAGES } from "../src/allowed-tools.ts";
-import { buildChatRegistry, buildAgentExtension } from "../src/chat-registry.ts";
-import { buildSystemPrompt } from "../src/prompt.ts";
-import { buildSkillTool } from "../src/skill-tool.ts";
-import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/bundled-extensions.ts";
+import { ALLOWLISTED_PACKAGES } from "../src/tools/allowed-tools.ts";
+import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
+import { buildSystemPrompt } from "../src/context/prompt.ts";
+import { buildSkillTool } from "../src/tools/skill-tool.ts";
+import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/config/bundled-extensions.ts";
 
 const context = BACKGROUND_CONTEXT;
 const packagesDir = fileURLToPath(new URL("../../packages/", import.meta.url));
@@ -153,7 +153,7 @@ const FIXTURE_PLAN = {
   review_digest: `sha256:v1:${"c".repeat(64)}`,
   target_qids: ["0", "1", "2", "4", "5", "6", "7"],
   steps: [
-    { index: 1, type: "CustomOneQubit", name: "coherence", step_id: "coherence", kind: "calibration", tasks: ["CheckT1", "CheckT2Echo"], calls: [
+    { index: 1, type: "OneQubit", name: "coherence", step_id: "coherence", kind: "calibration", tasks: ["CheckT1", "CheckT2Echo"], calls: [
       { call_id: "t1", name: "CheckT1", on_failure: "stop", settings: { run: { time_range: { value: [2, 5, 31], value_type: "np.logspace" } } } },
       { call_id: "CheckT2Echo", name: "CheckT2Echo", on_failure: "stop", settings: { update_calibration_parameters: false } },
     ] },
@@ -563,12 +563,12 @@ text("RESULT " + JSON.stringify(out));
 `;
 
 const SPEC_SCRIPT = `// @options: {"timeout_ms": 60000}
-const { taskCall, customOneQubit, filterByMetric, filterByStatus, muxTargets, sweep, calibrationSpec } = qdash.calibration;
+const { taskCall, oneQubit, filterByMetric, filterByStatus, muxTargets, sweep, calibrationSpec } = qdash.calibration;
 const spec = calibrationSpec(
   muxTargets([0, 1], { exclude_qids: ["3"] }),
   [
-    customOneQubit({
-      step_name: "coherence",
+    oneQubit({
+      step_id: "coherence",
       tasks: [
         taskCall("CheckT1", { call_id: "t1", run: { time_range: sweep.logspace(2, 5, 31) } }),
         taskCall("CheckT2Echo", { update_calibration_parameters: false, rounds: undefined }),
@@ -595,13 +595,13 @@ text("RESULT " + JSON.stringify({
 
 // What both hosts must send for SPEC_SCRIPT: the builders' JSON, with only the fields given.
 const SPEC_SCRIPT_SPEC = {
-  spec_version: 2,
+  spec_version: 3,
   name: "coherence",
   targets: { mux_ids: [0, 1], exclude_qids: ["3"] },
   steps: [
     {
-      type: "CustomOneQubit",
-      step_name: "coherence",
+      type: "OneQubit",
+      step_id: "coherence",
       tasks: [
         { name: "CheckT1", call_id: "t1", run: { time_range: { value: [2, 5, 31], value_type: "np.logspace" } } },
         { name: "CheckT2Echo", update_calibration_parameters: false },
@@ -655,12 +655,12 @@ test("a script composes a spec with qdash.calibration and plans it through qdash
 });
 
 const PLAN_SCRIPT = `// @options: {"timeout_ms": 60000}
-const { taskCall, customOneQubit, filterByStatus, muxTargets, sweep, calibrationSpec } = qdash.calibration;
+const { taskCall, oneQubit, filterByStatus, muxTargets, sweep, calibrationSpec } = qdash.calibration;
 const spec = calibrationSpec(
   muxTargets([0, 1], { exclude_qids: ["3"] }),
   [
-    customOneQubit({
-      step_name: "coherence",
+    oneQubit({
+      step_id: "coherence",
       tasks: [
         taskCall("CheckT1", { call_id: "t1", run: { time_range: sweep.logspace(2, 5, 31) } }),
         taskCall("CheckT2Echo", { update_calibration_parameters: false }),
@@ -821,8 +821,8 @@ test("chat refuses a plan that expires after approval but before its first dispa
 test("a script error inside or after the builders keeps its own line number in both hosts", async () => {
   const code = [
     "const c = qdash.calibration;",
-    "const step = c.customOneQubit({ tasks: [c.taskCall('CheckT1')] });",
-    "c.customOneQubit({ tasks: [] });",
+    "const step = c.oneQubit({ tasks: [c.taskCall('CheckT1')] });",
+    "c.oneQubit({ tasks: [] });",
   ].join("\n");
   for (const host of ["cli", "chat"]) {
     const run = await (host === "cli" ? openCli : openChat)([
@@ -834,7 +834,7 @@ test("a script error inside or after the builders keeps its own line number in b
       const script = (await run.results()).find((result) => result.name === "codemode");
       assert.ok(script, `${host}: no codemode result`);
       assert.equal(script.isError, true, host);
-      assert.match(script.text, /RangeError: customOneQubit: tasks needs at least 1 task call/, host);
+      assert.match(script.text, /RangeError: oneQubit: tasks needs at least 1 task call/, host);
       // The deadline's options line is line 1, so the model's third line is line 4.
       assert.match(script.text, /codemode\.js:4\b/, `${host}: ${script.text}`);
     } finally {
@@ -967,7 +967,7 @@ const EXPERIMENT_SKILLS = [
 test("a plain-language request reaches the experiment skills and the shared request policy in the pi CLI and in chat", async () => {
   // This checks what each host sends the model and that the scripted skill read works. Whether
   // a real model picks the right skill from a plain request is not something a faux model shows.
-  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   const loader = createBundledResourceLoader({ cwd: workDir, agentDir: join(workDir, "skills-agent"), bundled: bundledExtensions(packagesDir) });
   await loader.reload();
   const skills = loader.getSkills().skills.filter((skill) => !skill.disableModelInvocation);
@@ -1337,7 +1337,7 @@ test("in the pi CLI, a persisted session hands the selection to the new session 
 
 
 test("an unrelated in-memory runtime keeps disabled defaults despite an abandoned handoff", async () => {
-  const { leaveHandoff, clearHandoffs } = await import("../../packages/pi-qdash/extensions/lib/tool-selection.ts");
+  const { leaveHandoff, clearHandoffs } = await import("../../packages/pi-qdash/extensions/lib/policy/tool-selection.ts");
   clearHandoffs();
   leaveHandoff({ selection: { codemode: true, tool_search: true }, reason: "new", targetSessionFile: undefined, sessionManager: {} });
   const cli = await openRuntime({ settings: { defaultTools: ["-codemode", "-tool_search"] } });

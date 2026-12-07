@@ -21,7 +21,6 @@ router = APIRouter()
 
 @router.post(
     "/device-topology",
-    response_model=Device,
     summary="Get the device topology",
     description="Get the device topology.",
     operation_id="getDeviceTopology",
@@ -88,6 +87,6 @@ def get_device_topology_plot(
         Response: PNG image of the device topology
 
     """
-    logger.info(f"project: {ctx.project_id}, user: {ctx.user.username}")
+    logger.info("project: %s, user: %s", ctx.project_id, ctx.user.username)
     plot_bytes = DeviceTopologyService.generate_plot(device.model_dump())
     return Response(content=plot_bytes, media_type="image/png")

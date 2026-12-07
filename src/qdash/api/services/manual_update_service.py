@@ -12,11 +12,10 @@ import uuid
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.schemas.calibration import (
@@ -36,6 +35,7 @@ from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import ParameterVersionDocument, ProvenanceRelationType
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 
 # Operational parameters an operator may correct from each spectroscopy result.
 # Measured values (``resonator_frequency``, ``coarse_qubit_frequency``) and
-# diagnostics stay as recorded; see docs/developer-guide/workflow/frequency-parameter-policy.md.
+# diagnostics stay as recorded; see docs/src/content/docs/developer-guide/workflow/frequency-parameter-policy.mdx.
 _MANUALLY_CORRECTABLE_PARAMETERS: dict[str, frozenset[str]] = {
     "CheckResonatorSpectroscopy": frozenset({"readout_frequency", "readout_amplitude"}),
     "CheckQubitSpectroscopy": frozenset({"control_frequency", "coarse_control_amplitude"}),
@@ -331,7 +331,7 @@ class ManualUpdateService:
         """Restore current values if a repository's subsequent history write fails."""
         is_coupling = "-" in request.qid
         document = CouplingDocument if is_coupling else QubitDocument
-        collection = document.get_motor_collection()
+        collection = document.get_collection()
         query = {"project_id": project_id, "chip_id": request.chip_id, "qid": request.qid}
         before = collection.find_one(query)
         if before is None:
@@ -349,15 +349,17 @@ class ManualUpdateService:
                 output_parameters=parameters,
                 project_id=project_id,
             )
-        except Exception:
+        except Exception as exc:
             current = collection.find_one({"_id": before["_id"]})
             if current is None:
-                raise RuntimeError("Calibration rollback failed: target was removed")
+                raise RuntimeError("Calibration rollback failed: target was removed") from exc
             data = current.get("data", {})
             if all(data.get(key) == previous.get(key) for key in parameters):
                 raise
             if any(data.get(key) != expected.get(key) for key in parameters):
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
+                raise RuntimeError(
+                    "Calibration rollback failed: values changed concurrently"
+                ) from exc
             restored = deepcopy(data)
             for key in parameters:
                 if key in previous:
@@ -368,7 +370,9 @@ class ManualUpdateService:
                 {"_id": before["_id"], "data": data}, {"$set": {"data": restored}}
             )
             if result.matched_count != 1:
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
+                raise RuntimeError(
+                    "Calibration rollback failed: values changed concurrently"
+                ) from exc
             raise
 
     def _validate_source_task(
@@ -381,12 +385,9 @@ class ManualUpdateService:
         Only the operational parameters mapped for the source task may be written.
         Measured frequencies are owned by experiments and are never corrected by hand.
         """
-        source_doc = cast(
-            "TaskResultHistoryDocument | None",
-            TaskResultHistoryDocument.find_one(
-                {"project_id": project_id, "task_id": request.source_task_id}
-            ).run(),
-        )
+        source_doc = TaskResultHistoryDocument.find_one(
+            {"project_id": project_id, "task_id": request.source_task_id}
+        ).run()
         if source_doc is None:
             raise HTTPException(status_code=404, detail="Source task result not found")
         allowed_names = _MANUALLY_CORRECTABLE_PARAMETERS.get(source_doc.name)

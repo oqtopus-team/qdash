@@ -20,7 +20,6 @@ export interface PipelineSpecLike {
   targets?: { qids?: string[]; mux_ids?: number[]; exclude_qids?: string[] };
   steps: Array<{
     type: string;
-    step_name?: string;
     step_id?: string;
     tasks?: Array<SpecTaskCall | string>;
     [key: string]: unknown;
@@ -62,13 +61,13 @@ function describeTargets(targets: PipelineSpecLike["targets"]): string {
 }
 
 function specCall(task: SpecTaskCall | string): CallChip {
-  // A version 1 spec lists names; QDash rejects it, but show what was written.
+  // An old spec may list bare names; QDash rejects it, but show what was written.
   if (typeof task === "string") return { name: task, callId: task };
   const name = typeof task.name === "string" ? task.name : "?";
   return { name, callId: typeof task.call_id === "string" ? task.call_id : name };
 }
 
-/** Steps as the spec describes them, before the server fills in default task lists. */
+/** Steps as the spec describes them, before QDash validates and resolves them. */
 function stepsFromSpec(
   spec: PipelineSpecLike,
 ): Array<ResolvedPipelineStep & { chips: CallChip[] }> {
@@ -77,7 +76,7 @@ function stepsFromSpec(
     return {
       index: i + 1,
       type: step.type,
-      name: step.step_name ?? step.step_id ?? step.type,
+      name: step.step_id ?? step.type,
       kind:
         step.type.startsWith("Filter") || step.type === "GenerateCRSchedule"
           ? "transform"
@@ -90,11 +89,9 @@ function stepsFromSpec(
 
 /** The step (and call) a filter reads, when the spec names one. */
 function referenceLabel(step: ResolvedPipelineStep): string | null {
-  const reference = step.reference as { step?: unknown; call_id?: unknown } | null | undefined;
-  if (!reference || typeof reference.step !== "string") return null;
-  return typeof reference.call_id === "string"
-    ? `${reference.step}.${reference.call_id}`
-    : reference.step;
+  const reference = step.reference;
+  if (!reference) return null;
+  return reference.call_id ? `${reference.step}.${reference.call_id}` : reference.step;
 }
 
 function resolvedChips(step: ResolvedPipelineStep): CallChip[] {
@@ -215,12 +212,6 @@ export function PipelinePreview({
             </li>
           ))}
         </ul>
-      )}
-      {result?.migrated_spec && (
-        <p className="mt-1 text-xs text-base-content/60">
-          This spec uses the version 1 format; QDash returned a converted version 2 spec to submit
-          instead.
-        </p>
       )}
       {warnings.length > 0 && (
         <ul className="mt-2 space-y-1 text-xs text-warning" aria-label="Warnings">

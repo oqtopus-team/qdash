@@ -11,6 +11,12 @@
 }
 
 :80 {
+	# Compresses API JSON and UI assets, but not the API's SSE streams: the encoder holds
+	# the response headers until the first body write, which would delay a stream until
+	# its first event. The streams also send `Cache-Control: no-transform`.
+	@compressible not path /api/agent/chat/stream /api/forum/posts/*/ai-reply/stream
+	encode @compressible zstd gzip
+
 	# The scheme browsers use, sent upstream as X-Forwarded-Proto: https for requests
 	# to the host of an https:// CLIENT_URL, http for any other host such as localhost.
 	map {env.CLIENT_URL} {https_host} {

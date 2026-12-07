@@ -6,9 +6,7 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
-
-from bunnet import SortDirection
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
@@ -17,25 +15,18 @@ from qdash.common.units.metrics import (
 )
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    from pymongo.results import UpdateResult
 
     from qdash.common.units import Unit
 
 logger = logging.getLogger(__name__)
 
-
-class MetricAggregateResult(TypedDict, total=False):
-    """Result type for metric aggregation."""
-
-    value: float
-    task_id: str | None
-    execution_id: str
-    stddev: float | None
+ProjectionT = TypeVar("ProjectionT")
 
 
 def _number(value: Any) -> float | None:
@@ -212,6 +203,7 @@ class MongoTaskResultHistoryRepository:
                 "$set": {
                     "upstream_id": {"$ifNull": ["$upstream_id", ""]},
                     "message": {"$ifNull": ["$message", ""]},
+                    "warnings": {"$ifNull": ["$warnings", []]},
                 }
             },
         ]
@@ -262,24 +254,24 @@ class MongoTaskResultHistoryRepository:
     def find_with_projection(
         self,
         query: dict[str, Any],
-        projection_model: type[Any],
+        projection_model: type[ProjectionT],
         sort: list[tuple[str, SortDirection]] | None = None,
-    ) -> list[Any]:
+    ) -> list[ProjectionT]:
         """Find task results with a projection.
 
         Parameters
         ----------
         query : dict[str, Any]
             MongoDB query dict
-        projection_model : type[Any]
+        projection_model : type[ProjectionT]
             The projection model class to use
         sort : list[tuple[str, SortDirection]] | None
             Optional sort specification
 
         Returns
         -------
-        list[Any]
-            List of projected documents
+        list[ProjectionT]
+            List of documents projected into ``projection_model``
 
         """
         finder = TaskResultHistoryDocument.find(query)
@@ -322,8 +314,7 @@ class MongoTaskResultHistoryRepository:
 
         # Use bulk update for better performance instead of individual saves
         # This updates all matching documents in a single database operation
-        result = cast(
-            "UpdateResult | None",
+        result = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -340,11 +331,11 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run(),
+            .run()
         )
 
         # Return the number of documents modified
-        return result.modified_count if result is not None else 0
+        return result.modified_count
 
     def finalize_tasks_on_cancel(
         self,
@@ -377,8 +368,7 @@ class MongoTaskResultHistoryRepository:
 
         end_time = now()
 
-        result = cast(
-            "UpdateResult | None",
+        result = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -395,10 +385,10 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run(),
+            .run()
         )
 
-        return result.modified_count if result is not None else 0
+        return result.modified_count
 
     def aggregate_latest_metrics(
         self,
@@ -410,7 +400,7 @@ class MongoTaskResultHistoryRepository:
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: "Mapping[str, Unit | None] | None" = None,
-    ) -> dict[str, dict[str, MetricAggregateResult]]:
+    ) -> MetricAggregates:
         """Aggregate latest metric values for each entity using MongoDB aggregation.
 
         Uses a single aggregation pipeline to efficiently get the most recent
@@ -437,7 +427,7 @@ class MongoTaskResultHistoryRepository:
 
         Returns
         -------
-        dict[str, dict[str, MetricAggregateResult]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> {value, task_id, execution_id}
 
         """
@@ -488,7 +478,7 @@ class MongoTaskResultHistoryRepository:
         results = list(TaskResultHistoryDocument.aggregate(pipeline).run())
 
         # Transform results to nested dict structure
-        metrics_data: dict[str, dict[str, MetricAggregateResult]] = {key: {} for key in metric_keys}
+        metrics_data: MetricAggregates = {key: {} for key in metric_keys}
 
         for doc in results:
             metric_name = doc["_id"]["metric"]
@@ -516,7 +506,7 @@ class MongoTaskResultHistoryRepository:
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: "Mapping[str, Unit | None] | None" = None,
-    ) -> dict[str, dict[str, MetricAggregateResult]]:
+    ) -> MetricAggregates:
         """Aggregate best metric values for each entity using MongoDB aggregation.
 
         Uses aggregation to get the optimal (max or min based on mode) value
@@ -543,7 +533,7 @@ class MongoTaskResultHistoryRepository:
 
         Returns
         -------
-        dict[str, dict[str, MetricAggregateResult]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> {value, task_id, execution_id}
 
         """
@@ -567,7 +557,7 @@ class MongoTaskResultHistoryRepository:
         maximize_metrics = {k for k, v in metric_modes.items() if v == "maximize"}
         minimize_metrics = {k for k, v in metric_modes.items() if v == "minimize"}
 
-        metrics_data: dict[str, dict[str, MetricAggregateResult]] = {key: {} for key in metric_keys}
+        metrics_data: MetricAggregates = {key: {} for key in metric_keys}
 
         # Run aggregation for maximize metrics
         if maximize_metrics:
@@ -593,7 +583,7 @@ class MongoTaskResultHistoryRepository:
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: "Mapping[str, Unit | None] | None" = None,
-    ) -> dict[str, dict[str, MetricAggregateResult]]:
+    ) -> MetricAggregates:
         """Aggregate average metric values for each entity using MongoDB aggregation.
 
         Uses a single aggregation pipeline to efficiently compute the mean
@@ -620,7 +610,7 @@ class MongoTaskResultHistoryRepository:
 
         Returns
         -------
-        dict[str, dict[str, MetricAggregateResult]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> {value, task_id, execution_id}
             task_id and execution_id are None since the average is not tied to a single task.
 
@@ -674,7 +664,7 @@ class MongoTaskResultHistoryRepository:
             stddev = _to_target(_number(doc.get("stddev")), unit, metric_name, target_units)
             buckets.setdefault((metric_name, qid), []).append((count, mean, stddev))
 
-        metrics_data: dict[str, dict[str, MetricAggregateResult]] = {key: {} for key in metric_keys}
+        metrics_data: MetricAggregates = {key: {} for key in metric_keys}
         for (metric_name, qid), unit_buckets in buckets.items():
             value, stddev = merge_unit_average_buckets(unit_buckets)
             metrics_data[metric_name][qid] = MetricAggregateResult(
@@ -688,7 +678,7 @@ class MongoTaskResultHistoryRepository:
         match_stage: dict[str, Any],
         metric_keys: set[str],
         mode: Literal["max", "min"],
-        metrics_data: dict[str, dict[str, MetricAggregateResult]],
+        metrics_data: MetricAggregates,
         target_units: "Mapping[str, Unit | None] | None" = None,
     ) -> None:
         """Run aggregation for metrics with same optimization mode.

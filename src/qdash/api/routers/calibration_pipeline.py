@@ -35,7 +35,7 @@ from qdash.api.services.calibration_pipeline_plan_service import (
 )
 from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
 from qdash.api.services.calibration_session_service import CalibrationSessionService
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.pipeline_launch import record_pipeline_launch
 from qdash.api.services.run_ledger import (
     RecordedPlan,
@@ -141,7 +141,8 @@ async def execute_pipeline(
     async def dispatch(
         result: ValidatePipelineResponse, identity: RunIdentity | None
     ) -> ExecuteFlowResponse:
-        assert result.spec is not None  # validate() refused a spec without one
+        if result.spec is None:
+            raise RuntimeError("validate() accepted a calibration pipeline without a spec")
         dispatched = await flows.execute_calibration_pipeline(
             spec=result.spec,
             chip_id=request.chip_id,

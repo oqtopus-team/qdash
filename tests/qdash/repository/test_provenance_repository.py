@@ -1,6 +1,6 @@
 """Tests for provenance repository."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
@@ -48,7 +48,9 @@ class TestMongoParameterVersionRepository:
     def test_create_version_calls_invalidate_current(self, repo):
         """Test create_version calls invalidate_current before creating new version."""
         # Mock the entire ParameterVersionDocument class
-        with patch("qdash.repository.provenance.ParameterVersionDocument") as MockDocument:
+        with patch(
+            "qdash.repository.provenance.parameter_version.ParameterVersionDocument"
+        ) as MockDocument:
             MockDocument.get_next_version.return_value = 2
             MockDocument.generate_entity_id.return_value = "qubit_frequency:Q0:exec-001:task-001"
 
@@ -116,6 +118,33 @@ class TestMongoProvenanceRelationRepository:
             )
             assert result == mock_result
 
+    def test_count_by_type_counts_known_types_in_one_aggregation(self, repo, init_db):
+        """Only present, known relation types are counted, in declaration order."""
+        rows = [
+            ("project-001", ProvenanceRelationType.DERIVED_FROM.value),
+            ("project-001", ProvenanceRelationType.USED.value),
+            ("project-001", ProvenanceRelationType.DERIVED_FROM.value),
+            ("project-001", "unknownRelation"),
+            ("project-002", ProvenanceRelationType.GENERATED_BY.value),
+        ]
+        ProvenanceRelationDocument.get_collection().insert_many(
+            [
+                {"relation_id": f"rel-{i}", "project_id": project_id, "relation_type": rel_type}
+                for i, (project_id, rel_type) in enumerate(rows)
+            ]
+        )
+
+        with patch.object(
+            ProvenanceRelationDocument, "find", side_effect=AssertionError("count per type")
+        ):
+            counts = repo.count_by_type("project-001")
+
+        assert list(counts.items()) == [
+            (ProvenanceRelationType.USED.value, 1),
+            (ProvenanceRelationType.DERIVED_FROM.value, 2),
+        ]
+        assert repo.count_by_type("project-missing") == {}
+
 
 class TestMongoActivityRepository:
     """Test MongoActivityRepository."""
@@ -127,7 +156,7 @@ class TestMongoActivityRepository:
 
     def test_create_activity_generates_activity_id(self, repo):
         """Test create_activity generates correct activity ID."""
-        with patch("qdash.repository.provenance.ActivityDocument") as MockDocument:
+        with patch("qdash.repository.provenance.activity.ActivityDocument") as MockDocument:
             MockDocument.find_one.return_value.run.return_value = None
             MockDocument.generate_activity_id.return_value = "exec-001:task-001"
 
@@ -143,8 +172,8 @@ class TestMongoActivityRepository:
                 task_type="qubit",
                 qid="Q0",
                 chip_id="chip-001",
-                started_at=datetime(2025, 1, 1, 10, 0, 0),
-                ended_at=datetime(2025, 1, 1, 10, 5, 0),
+                started_at=datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC),
+                ended_at=datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC),
                 status="completed",
             )
 
@@ -167,8 +196,8 @@ class TestMongoActivityRepository:
                 task_type="qubit",
                 qid="Q0",
                 chip_id="chip-001",
-                started_at=datetime(2025, 1, 1, 10, 0, 0),
-                ended_at=datetime(2025, 1, 1, 10, 5, 0),
+                started_at=datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC),
+                ended_at=datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC),
                 status="completed",
             )
 

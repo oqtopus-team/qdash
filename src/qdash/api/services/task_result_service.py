@@ -14,8 +14,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from bunnet import SortDirection
-
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
     TaskHistoryResponse,
@@ -39,6 +37,7 @@ from qdash.common.utils.datetime import (
     start_of_day,
 )
 from qdash.datamodel.task import ParameterModel
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.common.units import Unit
@@ -85,6 +84,7 @@ def _document_to_task_result(doc: TaskResultHistoryDocument) -> TaskResult:
         elapsed_time=parse_elapsed_time(doc.elapsed_time),
         task_type=doc.task_type,
         invocation=doc.invocation,
+        warnings=list(doc.warnings),
     )
 
 
@@ -194,6 +194,7 @@ class TaskResultService:
             has_stack_trace=bool(doc.stack_trace),
             source_task_id=doc.source_task_id,
             invocation=doc.invocation,
+            warnings=list(doc.warnings),
             start_at=doc.start_at,
             end_at=doc.end_at,
             elapsed_time=parse_elapsed_time(doc.elapsed_time),
@@ -350,7 +351,7 @@ class TaskResultService:
         TaskHistoryResponse
 
         """
-        chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
+        chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found in project {project_id}")
 
@@ -437,8 +438,10 @@ class TaskResultService:
                 timeseries_by_qid[qid] = []
             if parameter not in task_result.output_parameters:
                 logger.warning(
-                    f"Parameter '{parameter}' not found in output_parameters for task_result "
-                    f"(qid={qid}, start_at={task_result.start_at}), skipping"
+                    "Parameter '%s' not found in output_parameters for task_result (qid=%s, start_at=%s), skipping",
+                    parameter,
+                    qid,
+                    task_result.start_at,
                 )
                 continue
             param_data = task_result.output_parameters[parameter]
@@ -531,6 +534,7 @@ class TaskResultService:
             if len(missing) > 5:
                 detail += "..."
             raise HTTPException(status_code=400, detail=detail)
+        files = [resolved for _, resolved in resolved_paths if resolved is not None]
 
         safe_filename = (
             "".join(c for c in filename if c.isalnum() or c in "._-").strip() or "figures.zip"
@@ -542,8 +546,7 @@ class TaskResultService:
             archive_path = Path(temporary_file.name)
         try:
             with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for _, path in resolved_paths:
-                    assert path is not None  # missing paths were rejected above
+                for path in files:
                     zf.write(path, path.name)
         except Exception:
             archive_path.unlink(missing_ok=True)

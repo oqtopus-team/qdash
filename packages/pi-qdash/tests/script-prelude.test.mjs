@@ -5,16 +5,16 @@ import { runInNewContext } from "node:vm";
 // The SDK's dedicated export, resolved through its package.json and built dist.
 import * as calibration from "@oqtopus-team/qdash-sdk/calibration";
 
-import { installQDashToolPolicy } from "../.test-dist/lib/script-policy.js";
+import { installQDashToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
 import {
   directivePrologueEnd,
   prepareScriptSource,
   SCRIPT_HELPERS_GLOBAL,
   scriptPreludeLine,
   withScriptHelpers,
-} from "../.test-dist/lib/script-prelude.js";
-import { DEFAULT_SCRIPT_TIMEOUT_MS, QDASH_TOOL_NAMESPACE, withScriptDeadline } from "../.test-dist/lib/tool-policy.js";
-import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/qdash-guidance.js";
+} from "../.test-dist/lib/scripts/script-prelude.js";
+import { DEFAULT_SCRIPT_TIMEOUT_MS, QDASH_TOOL_NAMESPACE, withScriptDeadline } from "../.test-dist/lib/policy/tool-policy.js";
+import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/guidance/qdash-guidance.js";
 
 const OPTIONS = `// @options: {"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}`;
 
@@ -156,11 +156,11 @@ test("the prelude is one line that defines a frozen qdash.calibration from the S
   assert.throws(() => runInNewContext('"use strict"; qdash = 1', context), { name: "TypeError" });
   assert.throws(() => runInNewContext("Object.defineProperty(globalThis, 'qdash', { value: 1 })", context), { name: "TypeError" });
   const spec = runInNewContext(
-    'const c = qdash.calibration; c.calibrationSpec(c.couplingTargets([["0", "1"]]), [c.customTwoQubit({ tasks: [c.taskCall("CheckCrossResonance")] })])',
+    'const c = qdash.calibration; c.calibrationSpec(c.couplingTargets([["0", "1"]]), [c.twoQubit({ tasks: [c.taskCall("CheckCrossResonance")] })])',
     context,
   );
   const expected = calibration.calibrationSpec(calibration.couplingTargets([["0", "1"]]), [
-    calibration.customTwoQubit({ tasks: [calibration.taskCall("CheckCrossResonance")] }),
+    calibration.twoQubit({ tasks: [calibration.taskCall("CheckCrossResonance")] }),
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(spec)), expected);
 });
@@ -204,7 +204,7 @@ test("the guidance tells scripts about qdash.calibration and keeps runs and agen
   assert.match(QDASH_TOOL_NAMESPACE.instructions, /qdash\.calibration holds pure builders/);
   // Every builder the namespace instructions name exists.
   const named = QDASH_TOOL_NAMESPACE.instructions.split("\n").find((line) => line.startsWith("qdash.calibration"));
-  for (const name of ["taskCall", "qubitTargets", "muxTargets", "couplingTargets", "configureAll", "bringUp", "oneQubitCheck", "oneQubitFineTune", "customOneQubit", "filterByStatus", "filterByMetric", "generateCRSchedule", "twoQubitCalibration", "customTwoQubit", "calibrationStep", "calibrationSpec"]) {
+  for (const name of ["taskCall", "qubitTargets", "muxTargets", "couplingTargets", "configureAll", "bringUp", "oneQubit", "filterByStatus", "filterByMetric", "generateCRSchedule", "twoQubit", "calibrationStep", "calibrationSpec"]) {
     assert.match(named, new RegExp(`\\b${name}\\b`));
     assert.equal(typeof calibration[name], "function", name);
   }

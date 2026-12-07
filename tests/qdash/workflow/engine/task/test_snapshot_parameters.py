@@ -189,7 +189,7 @@ class TestEnsureSnapshotInputsCompatible:
         ensure_snapshot_inputs_compatible("T", "0", {"a": 1, "extra": 2}, {"a": object()})
 
     def test_missing_inputs_are_sorted_in_message(self) -> None:
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(ValueError, match="Missing inputs") as exc_info:
             ensure_snapshot_inputs_compatible("T", "0", {}, {"b": object(), "a": object()})
         assert str(exc_info.value) == (
             "Snapshot inputs for task 'T' and qid '0' are incompatible with the current "

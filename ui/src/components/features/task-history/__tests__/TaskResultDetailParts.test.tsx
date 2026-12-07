@@ -92,6 +92,18 @@ describe("ExecutionTasksColumn", () => {
     return onSelect;
   }
 
+  it("marks only the tasks that reported quality warnings", () => {
+    renderColumn({
+      tasks: [
+        { ...tasks[0], warnings: [{ code: "low_quality_level", message: "Weak peak" }] },
+        { ...tasks[1], warnings: [] },
+      ],
+    });
+
+    expect(screen.getAllByRole("img", { name: /quality warning/ })).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "1 quality warning" })).not.toBeNull();
+  });
+
   it("badges matching tasks and reports the chosen task", () => {
     const onSelect = renderColumn();
 

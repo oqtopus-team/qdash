@@ -20,7 +20,9 @@ from qdash.api.schemas.calibration_pipeline import (
     PipelineStepTypeInfo,
     ResolvedPipelineStep,
     ResolvedPipelineTargets,
+    ResolvedStepReference,
     ResolvedTaskCall,
+    ResolvedTaskCallSettings,
     ValidatePipelineResponse,
 )
 from qdash.api.services.calibration_pipeline_preflight import (
@@ -48,15 +50,15 @@ from qdash.common.mux_mapping import (
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_pipeline import (
+    SPEC_V3_CHANGES,
     SPEC_VERSION,
     STEP_CATALOG,
     CalibrationPipelineSpec,
     ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
-    LegacyExecutionModeError,
     PipelineStep,
-    migrate_pipeline_spec,
+    legacy_spec_problems,
     pipeline_spec_json_schema,
     pipeline_warnings,
     step_calls,
@@ -97,8 +99,7 @@ def _pydantic_problems(error: ValidationError) -> list[PipelineProblem]:
         # Discriminated unions add the chosen tag as a location segment; drop it.
         path = ".".join(part for part in parts if part not in STEP_CATALOG) or "spec"
         message = item["msg"]
-        if message.startswith("Value error, "):
-            message = message[len("Value error, ") :]
+        message = message.removeprefix("Value error, ")
         problems.append(_problem(path, message))
     return problems
 
@@ -256,9 +257,10 @@ class CalibrationPipelineService:
         backend, backend_problem = self.resolve_backend(backend_name)
         problems: list[PipelineProblem] = [backend_problem] if backend_problem else []
 
-        version = spec.get("spec_version", 1)
-        if version != SPEC_VERSION:
-            return self._reject_old_version(spec, version, backend, problems)
+        legacy = legacy_spec_problems(spec)
+        if legacy:
+            version = spec.get("spec_version", 1)
+            return self._reject_legacy_spec(version, legacy, backend, problems)
 
         try:
             parsed = CalibrationPipelineSpec.model_validate(spec)
@@ -416,53 +418,24 @@ class CalibrationPipelineService:
         return warnings
 
     @staticmethod
-    def _reject_old_version(
-        spec: Any,
+    def _reject_legacy_spec(
         version: Any,
+        legacy: list[tuple[str, str]],
         backend: str,
         problems: list[PipelineProblem],
     ) -> ValidatePipelineResponse:
-        """A version 1 spec is rejected with the same pipeline converted to version 2.
+        """An older spec, or one with removed step types, is rejected without conversion.
 
-        A version 1 spec whose one-qubit step uses the removed ``mode`` gets no
-        converted spec, only a problem at that step naming its ``execution_mode``
-        replacement, so callers are never told to submit a spec that is invalid.
+        Each problem names the change one part of the spec needs; a last problem at
+        ``spec_version`` describes every change version 3 made.
         """
-        try:
-            migration = migrate_pipeline_spec(spec)
-        except LegacyExecutionModeError as exc:
-            problems.extend(_problem(path, message) for path, message in exc.problems)
-            return ValidatePipelineResponse(
-                valid=False,
-                problems=problems,
-                backend_name=backend,
-                spec_version=version if isinstance(version, int) else None,
-            )
-        except (ValueError, TypeError, AttributeError) as exc:
-            problems.append(
-                _problem(
-                    "spec_version",
-                    f"spec_version must be {SPEC_VERSION}: {exc}",
-                )
-            )
-            return ValidatePipelineResponse(valid=False, problems=problems, backend_name=backend)
-        notes = "; ".join(migration.notes)
-        problems.append(
-            _problem(
-                "spec_version",
-                f"this is a version {version} spec; QDash accepts spec_version "
-                f"{SPEC_VERSION}, where tasks are TaskCall objects "
-                '({"name": ..., "call_id": ..., "run": ...}) and task_run_parameters '
-                "became task_parameters.<task>.run. Submit migrated_spec, which runs the "
-                "same tasks with the same settings" + (f" ({notes})" if notes else ""),
-            )
-        )
+        problems.extend(_problem(path, message) for path, message in legacy)
+        problems.append(_problem("spec_version", SPEC_V3_CHANGES))
         return ValidatePipelineResponse(
             valid=False,
             problems=problems,
             backend_name=backend,
             spec_version=version if isinstance(version, int) else None,
-            migrated_spec=migration.spec,
         )
 
     @staticmethod
@@ -473,7 +446,7 @@ class CalibrationPipelineService:
         continue_on_failure = step_continue_on_failure(step)
         reference = None
         if isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is not None:
-            reference = {"step": step.step, "call_id": step.call_id}
+            reference = ResolvedStepReference(step=step.step, call_id=step.call_id)
         return ResolvedPipelineStep(
             index=index,
             type=step.type,
@@ -486,7 +459,9 @@ class CalibrationPipelineService:
                     call_id=call.resolved_call_id,
                     name=call.name,
                     on_failure=call.on_failure or ("continue" if continue_on_failure else "stop"),
-                    settings=call.effective_settings(defaults),
+                    settings=ResolvedTaskCallSettings.model_validate(
+                        call.effective_settings(defaults)
+                    ),
                 )
                 for call in calls
             ],
@@ -806,11 +781,11 @@ class CalibrationPipelineService:
         spec: CalibrationPipelineSpec, problems: list[PipelineProblem]
     ) -> None:
         tasks_in_pipeline = set(spec.all_tasks())
-        for task in spec.task_parameters:
-            if task not in tasks_in_pipeline:
-                problems.append(
-                    _problem(
-                        f"task_parameters.{task}",
-                        f"task {task!r} does not run in this pipeline",
-                    )
-                )
+        problems.extend(
+            _problem(
+                f"task_parameters.{task}",
+                f"task {task!r} does not run in this pipeline",
+            )
+            for task in spec.task_parameters
+            if task not in tasks_in_pipeline
+        )

@@ -33,9 +33,9 @@ import {
 import { Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
 
 import { startFakeAgentQDash } from "../../packages/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
-import { ALLOWLISTED_PACKAGES } from "../src/allowed-tools.ts";
-import { buildChatRegistry, buildAgentExtension } from "../src/chat-registry.ts";
-import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/bundled-extensions.ts";
+import { ALLOWLISTED_PACKAGES } from "../src/tools/allowed-tools.ts";
+import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
+import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/config/bundled-extensions.ts";
 
 const context = BACKGROUND_CONTEXT;
 const packagesDir = fileURLToPath(new URL("../../packages/", import.meta.url));

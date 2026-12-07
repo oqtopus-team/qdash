@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import type { ParameterModel } from "@/schemas";
-import type { ParameterKey, TagKey, TimeSeriesDataPoint, TimeRangeState } from "@/types/qubit";
+import type { ParameterKey, TagKey, TimeSeriesDataPoint, TimeRangeState } from "@/types/analysis";
 
 import { useListTags } from "@/client/tag/tag";
 import { useGetTimeseriesTaskResults } from "@/client/task-result/task-result";

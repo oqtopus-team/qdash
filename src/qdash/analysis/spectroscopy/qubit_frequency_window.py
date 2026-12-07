@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 DEFAULT_WINDOW_MARGIN_GHZ = 0.25
 """Padding in GHz added on each side of the detected response cluster."""
 
-DEFAULT_MIN_WINDOW_GHZ = 0.60
+DEFAULT_MIN_WINDOW_GHZ = 1.20
 """Minimum width in GHz of the returned search window."""
 
 _FONT_FAMILY = "Times New Roman, Times, serif"

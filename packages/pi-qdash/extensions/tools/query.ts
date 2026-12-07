@@ -7,15 +7,15 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { configProfiles, connectionSource } from "../lib/connection.js";
-import { errorText } from "../lib/errors.js";
-import { safeConfig, qdashWebBaseUrl, withQDashLinks } from "../lib/links.js";
-import { applyQDashContext } from "../lib/qdash-context.js";
-import { makeClient, rawGet } from "../lib/qdash-client.js";
-import { executeQuery, fileContentSourceMiss, filesTreeWithPath, querySchema, type QDashQueryParams } from "../lib/qdash-query.js";
-import { isContractedAction, QUERY_CONTRACTS } from "../lib/query-contracts.js";
-import { toToolResult } from "../lib/results.js";
-import { connectionParams } from "../lib/tool-params.js";
+import { configProfiles, connectionSource } from "../lib/connection/connection.js";
+import { errorText } from "../lib/connection/errors.js";
+import { safeConfig, qdashWebBaseUrl, withQDashLinks } from "../lib/render/links.js";
+import { applyQDashContext } from "../lib/context/qdash-context.js";
+import { makeClient, rawGet } from "../lib/connection/qdash-client.js";
+import { executeQuery, fileContentSourceMiss, filesTreeWithPath, querySchema, type QDashQueryParams } from "../lib/query/qdash-query.js";
+import { isContractedAction, QUERY_CONTRACTS } from "../lib/query/query-contracts.js";
+import { toToolResult } from "../lib/query/results.js";
+import { connectionParams } from "../lib/query/tool-params.js";
 
 type RawGetParams = {
   profile?: string;

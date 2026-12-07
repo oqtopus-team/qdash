@@ -37,10 +37,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.schemas.calibration_session import (
@@ -64,7 +63,7 @@ from qdash.api.services.agent_session_gate import (
     load_agent_session,
     reject_calibration_child,
 )
-from qdash.api.services.execution_service import execution_summary
+from qdash.api.services.execution import execution_summary
 from qdash.api.services.run_ledger import (
     DISPATCH_STALE_AFTER,
     PipelineDispatch,
@@ -92,12 +91,11 @@ from qdash.dbmodel.calibration_session import (
 )
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 from qdash.repository.run_ledger import NOTE_RUN_KEY
 
 if TYPE_CHECKING:
-    from pymongo.results import UpdateResult
-
-    from qdash.api.services.execution_service import ExecutionService
+    from qdash.api.services.execution import ExecutionService
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
 __all__ = [
@@ -363,7 +361,7 @@ class CalibrationSessionService:
                 detail=" ".join(parts) + " Close with acknowledge_unknown_runs to proceed.",
             )
         timestamp = now()
-        result = CalibrationSessionDocument.get_motor_collection().update_one(
+        result = CalibrationSessionDocument.get_collection().update_one(
             {
                 "calibration_session_id": calibration_session_id,
                 "project_id": project_id,
@@ -440,7 +438,7 @@ class CalibrationSessionService:
             reserved_by=username,
             reserved_at=now(),
         )
-        result = CalibrationSessionDocument.get_motor_collection().update_one(
+        result = CalibrationSessionDocument.get_collection().update_one(
             {
                 "calibration_session_id": calibration_session_id,
                 "project_id": project_id,
@@ -478,16 +476,13 @@ class CalibrationSessionService:
         }
         if admit:
             update["$addToSet"] = {"admitted_reservation_ids": reservation_id}
-        result = cast(
-            "UpdateResult",
-            CalibrationSessionDocument.get_motor_collection().update_one(
-                {
-                    "calibration_session_id": calibration_session_id,
-                    "project_id": project_id,
-                    "pending_children.reservation_id": reservation_id,
-                },
-                update,
-            ),
+        result = CalibrationSessionDocument.get_collection().update_one(
+            {
+                "calibration_session_id": calibration_session_id,
+                "project_id": project_id,
+                "pending_children.reservation_id": reservation_id,
+            },
+            update,
         )
         return result.matched_count == 1
 
@@ -550,12 +545,9 @@ class CalibrationSessionService:
 
     @staticmethod
     def _load(project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
-        doc = cast(
-            "CalibrationSessionDocument | None",
-            CalibrationSessionDocument.find_one(
-                {"project_id": project_id, "calibration_session_id": calibration_session_id}
-            ).run(),
-        )
+        doc = CalibrationSessionDocument.find_one(
+            {"project_id": project_id, "calibration_session_id": calibration_session_id}
+        ).run()
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -689,8 +681,7 @@ class CalibrationSessionService:
 
     @staticmethod
     def _recent_runs(doc: CalibrationSessionDocument) -> list[CalibrationPipelineRunDocument]:
-        runs = cast(
-            "list[CalibrationPipelineRunDocument]",
+        runs = (
             CalibrationPipelineRunDocument.find(
                 {
                     "project_id": doc.project_id,
@@ -700,15 +691,14 @@ class CalibrationSessionService:
             )
             .sort([("requested_at", SortDirection.DESCENDING)])
             .limit(MAX_DETAIL_CHILDREN)
-            .run(),
+            .run()
         )
         return list(reversed(runs))
 
     def _run_response(self, run: CalibrationPipelineRunDocument) -> CalibrationPipelineRunResponse:
         # Every step of the run on its chip: those stamped with the run, or, for a run recorded
         # before the stamp existed, those of its flow run.
-        executions = cast(
-            "list[ExecutionHistoryDocument]",
+        executions = (
             ExecutionHistoryDocument.find(execution_scope_of_run(run))
             .sort(
                 [
@@ -716,7 +706,7 @@ class CalibrationSessionService:
                     ("execution_id", SortDirection.ASCENDING),
                 ]
             )
-            .run(),
+            .run()
         )
         pipeline = None
         if executions and self._executions is not None:
@@ -748,12 +738,12 @@ class CalibrationSessionService:
             updated_at=run.updated_at,
             pipeline=pipeline,
             executions=[execution_summary(execution) for execution in executions],
+            triage=run.triage,
         )
 
     @staticmethod
     def _agent_children(doc: CalibrationSessionDocument) -> list[CalibrationAgentSessionChild]:
-        sessions = cast(
-            "list[AgentSessionDocument]",
+        sessions = (
             AgentSessionDocument.find(
                 {
                     "project_id": doc.project_id,
@@ -762,7 +752,7 @@ class CalibrationSessionService:
             )
             .sort([("created_at", SortDirection.DESCENDING)])
             .limit(MAX_DETAIL_CHILDREN)
-            .run(),
+            .run()
         )
         sessions.reverse()
         if not sessions:
@@ -842,7 +832,7 @@ def _reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
     if reservation.kind != CalibrationChildKind.PIPELINE_RUN:
         return
     try:
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {
                 "run_id": reservation.child_id,
                 "reservation_id": reservation.reservation_id,

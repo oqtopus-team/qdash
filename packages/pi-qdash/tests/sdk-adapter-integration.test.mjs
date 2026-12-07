@@ -10,11 +10,11 @@ import test from "node:test";
 
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
 import qdashExtension from "../.test-dist/qdash.js";
 import { registerTaskResultEvidenceTool } from "../.test-dist/tools/task-result-evidence.js";
-import { sdkSessionFactory } from "../.test-dist/lib/sdk-session.js";
+import { sdkSessionFactory } from "../.test-dist/lib/connection/sdk-session.js";
 
 const json = (response, status, body) => {
   response.writeHead(status, { "content-type": "application/json" });
@@ -75,7 +75,7 @@ const approved = (toolCallId, toolName) => ({ hasUI: false, qdashWriteApproval: 
 const sdkRequests = (requests) => requests.filter((request) => !request.key.startsWith("GET /agent-sessions"));
 const posts = (requests, path) => requests.filter((request) => request.key === `POST ${path}`);
 
-const SPEC = { spec_version: 2, targets: { qids: ["0"] }, steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }] }] };
+const SPEC = { spec_version: 3, targets: { qids: ["0"] }, steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }] };
 const DISPATCHED = { execution_id: "exec-1", flow_run_id: "run-1", flow_run_url: "", qdash_ui_url: "", message: "started", steps: [] };
 const NO_PAUSE = { items: [], total: 0 };
 

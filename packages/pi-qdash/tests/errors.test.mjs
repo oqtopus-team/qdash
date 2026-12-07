@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { pausedSessionConflict } from "../.test-dist/lib/agent-loop.js";
-import { errorText, sdkStatusCode, statusCodeOrStatus } from "../.test-dist/lib/errors.js";
+import { pausedSessionConflict } from "../.test-dist/lib/session/agent-loop.js";
+import { errorText, sdkStatusCode, statusCodeOrStatus } from "../.test-dist/lib/connection/errors.js";
 
 test("a failure's text is an Error's message, else the value as text", () => {
   assert.equal(errorText(new Error("boom")), "boom");
