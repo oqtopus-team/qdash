@@ -10,11 +10,11 @@ import test from "node:test";
 
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
 import qdashExtension from "../.test-dist/qdash.js";
 import { registerTaskResultEvidenceTool } from "../.test-dist/tools/task-result-evidence.js";
-import { sdkSessionFactory } from "../.test-dist/lib/sdk-session.js";
+import { sdkSessionFactory } from "../.test-dist/lib/connection/sdk-session.js";
 
 const json = (response, status, body) => {
   response.writeHead(status, { "content-type": "application/json" });

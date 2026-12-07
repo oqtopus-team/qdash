@@ -33,7 +33,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useForumLabels } from "@/hooks/useForumLabels";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useMetricsUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
+import { useMetricsUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import {
   getStoredColorRanges,
   resolveMetricColorRange,

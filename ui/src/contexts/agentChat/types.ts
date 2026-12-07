@@ -1,6 +1,6 @@
-import type { ChatThinkingLevel } from "@/lib/chatThinking";
-import type { ModelOverride } from "@/lib/agentModels";
-import type { PendingSteer } from "@/lib/agentSteer";
+import type { ChatThinkingLevel } from "@/lib/agentChat/chatThinking";
+import type { ModelOverride } from "@/lib/agentChat/agentModels";
+import type { PendingSteer } from "@/lib/agentChat/agentSteer";
 import type {
   AnswerFeedback,
   ChatBranchOrigin,

@@ -2,18 +2,18 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { buildCalibrationPlan, buildDegradationReport, buildTargetOperationsReport, calibrationPlanLines, degradationReportLines, targetOperationsReportLines } from "../lib/calibration-reports.js";
-import { configProfiles, connectionSource, selectedProfile } from "../lib/connection.js";
-import { resolveCooldownWiring } from "../lib/cooldown-wiring.js";
-import { buildDashboard, dashboardComponent } from "../lib/dashboard.js";
-import { errorText } from "../lib/errors.js";
-import { investigationContextSummary, validateInvestigationContext, type TimeseriesInvestigationContext } from "../lib/investigation-context.js";
-import { safeConfig } from "../lib/links.js";
-import { applyQDashContext, contextSummary, qdashContext, setQDashContext } from "../lib/qdash-context.js";
-import type { QDashContextSync } from "../lib/qdash-context-sync.js";
-import { makeClient } from "../lib/qdash-client.js";
-import { textComponent } from "../lib/render.js";
-import { wiringInsightLines } from "../lib/wiring-analysis.js";
+import { buildCalibrationPlan, buildDegradationReport, buildTargetOperationsReport, calibrationPlanLines, degradationReportLines, targetOperationsReportLines } from "../lib/reports/calibration-reports.js";
+import { configProfiles, connectionSource, selectedProfile } from "../lib/connection/connection.js";
+import { resolveCooldownWiring } from "../lib/analysis/cooldown-wiring.js";
+import { buildDashboard, dashboardComponent } from "../lib/reports/dashboard.js";
+import { errorText } from "../lib/connection/errors.js";
+import { investigationContextSummary, validateInvestigationContext, type TimeseriesInvestigationContext } from "../lib/context/investigation-context.js";
+import { safeConfig } from "../lib/render/links.js";
+import { applyQDashContext, contextSummary, qdashContext, setQDashContext } from "../lib/context/qdash-context.js";
+import type { QDashContextSync } from "../lib/context/qdash-context-sync.js";
+import { makeClient } from "../lib/connection/qdash-client.js";
+import { textComponent } from "../lib/render/render.js";
+import { wiringInsightLines } from "../lib/analysis/wiring-analysis.js";
 
 export function registerQDashCommands(pi: ExtensionAPI, { persistContext, refreshContextUi }: QDashContextSync): void {
   pi.registerCommand("qdash-setup", {

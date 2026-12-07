@@ -8,7 +8,7 @@ import {
   qcalContextText,
   recordedParameters,
   sweepsOf,
-} from "../.test-dist/lib/qcal-evidence.js";
+} from "../.test-dist/lib/qcal/qcal-evidence.js";
 
 const RUN = {
   readout_duration: { unit: "ns", value_type: "float", value: 1024.0, description: "Readout pulse duration" },

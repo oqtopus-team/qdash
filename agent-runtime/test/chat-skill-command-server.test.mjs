@@ -20,8 +20,8 @@ const preamble = (dir) => `
   import { createModels } from "@earendil-works/pi-ai/models";
   import { AssistantEntry, createRegistry, Harness, ROOT_CONVERSATION_ID, UserEntry } from "@earendil-works/pi-durable";
   import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-  import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat-control.ts";
-  import { expandSkillCommand } from "../src/skill-tool.ts";
+  import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat/chat-control.ts";
+  import { expandSkillCommand } from "../src/tools/skill-tool.ts";
 
   const dir = ${JSON.stringify(dir)};
   const skills = [{ name: "qdash-characterization", description: "Remeasure properties.", filePath: join(dir, "SKILL.md") }];

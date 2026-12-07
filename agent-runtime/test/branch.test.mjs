@@ -20,16 +20,16 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Type } from "typebox";
 
-import { BranchError, branchFrom, branchReceipt, openBranch, parseDurableId, unfinishedWork } from "../src/branch.ts";
-import { CHAT_QUEUE_SETTINGS } from "../src/chat-control.ts";
+import { BranchError, branchFrom, branchReceipt, openBranch, parseDurableId, unfinishedWork } from "../src/chat/branch.ts";
+import { CHAT_QUEUE_SETTINGS } from "../src/chat/chat-control.ts";
 import {
   buildCodemodeExtensions,
   CODEMODE_TOOL_NAME,
   createCodemodeSandbox,
   runningScriptCount,
   TOOL_SEARCH_TOOL_NAME,
-} from "../src/codemode.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+} from "../src/tools/codemode.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 
 const context = BACKGROUND_CONTEXT;
 const connection = { toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false } };

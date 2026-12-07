@@ -38,7 +38,7 @@ import { AdminProjectsPanel } from "@/components/features/admin/AdminProjectsPan
 import { AdminUsersPanel } from "@/components/features/admin/AdminUsersPanel";
 import { CreateUserModal } from "@/components/features/admin/CreateUserModal";
 import { EditUserModal } from "@/components/features/admin/EditUserModal";
-import { SettingsCard } from "@/components/features/settings/SettingsCard";
+import { SettingsCard } from "@/components/features/admin/SettingsCard";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";

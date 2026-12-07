@@ -11,7 +11,7 @@ import {
   installQDashToolPolicy,
   nestedCallBlock,
   SCRIPT_DATA_SCHEMA,
-} from "../.test-dist/lib/script-policy.js";
+} from "../.test-dist/lib/scripts/script-policy.js";
 import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
   DEFERRED_TOOL_NAMES,
@@ -26,8 +26,8 @@ import {
   jsonByteLength,
   scriptDataOf,
   withScriptDeadline,
-} from "../.test-dist/lib/tool-policy.js";
-import { createOwnershipCheck, sourceFileKey } from "../.test-dist/lib/extension-identity.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
+import { createOwnershipCheck, sourceFileKey } from "../.test-dist/lib/policy/extension-identity.js";
 import {
   SELECTION_ENTRY,
   branchSelection,
@@ -35,7 +35,7 @@ import {
   leaveHandoff,
   settingsSelection,
   takeHandoff,
-} from "../.test-dist/lib/tool-selection.js";
+} from "../.test-dist/lib/policy/tool-selection.js";
 import qdashExtension from "../.test-dist/qdash.js";
 
 // A real entry file, so identity compares real paths as it does under pi.

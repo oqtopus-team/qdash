@@ -2,7 +2,7 @@
  * The agent-exec server: starts one pi-env daemon per runtime connection.
  *
  * Runs as PID 1 of the agent-exec container. Each connection from the Agent
- * Runtime's relay (src/exec-relay.ts) carries a hello line, then the daemon's
+ * Runtime's relay (src/workspace/exec-relay.ts) carries a hello line, then the daemon's
  * stdin; the daemon's stdout goes back the same way. With root the daemon runs
  * as the owner's own uid (`setpriv`) in a 0700 directory, so one user's shell
  * cannot read another user's files. The container holds no QDash credentials

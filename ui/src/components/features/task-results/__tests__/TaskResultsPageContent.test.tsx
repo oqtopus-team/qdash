@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskResultsPageContent } from "@/components/features/task-results/TaskResultsPageContent";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -103,6 +104,20 @@ describe("TaskResultsPageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
     expect(screen.getByLabelText("QID")).toBeInTheDocument();
     expect(screen.getByLabelText("Message contains")).toBeInTheDocument();
+  });
+
+  it("has no blocking accessibility violations in the filter form, closed and with a list open", async () => {
+    render(<TaskResultsPageContent />);
+    fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
+
+    fireEvent.keyDown(screen.getByLabelText("Task"), { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: "CheckT1" })).toBeInTheDocument();
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
   });
 
   it("keeps filter edits as a draft until Apply is pressed", () => {
