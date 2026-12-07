@@ -9,6 +9,7 @@ import type { ExecutionTriageEvidenceTask } from './executionTriageEvidenceTask'
 import type { ExecutionTriageResponseChatSessionId } from './executionTriageResponseChatSessionId';
 import type { ExecutionTriageResponseCompletedAt } from './executionTriageResponseCompletedAt';
 import type { ExecutionTriageResponseError } from './executionTriageResponseError';
+import type { ExecutionTriageResponseEvaluationModel } from './executionTriageResponseEvaluationModel';
 import type { ExecutionTriageResponseModel } from './executionTriageResponseModel';
 import type { ExecutionTriageResponseQid } from './executionTriageResponseQid';
 import type { ExecutionTriageResponseStartedAt } from './executionTriageResponseStartedAt';
@@ -51,6 +52,8 @@ export interface ExecutionTriageResponse {
   model?: ExecutionTriageResponseModel;
   /** Thinking level requested for this diagnosis, when one was set */
   thinking?: ExecutionTriageResponseThinking;
+  /** Evaluation model used for qcal_evaluate calls (provider/name) */
+  evaluation_model?: ExecutionTriageResponseEvaluationModel;
   error?: ExecutionTriageResponseError;
   requested_at: string;
   started_at?: ExecutionTriageResponseStartedAt;

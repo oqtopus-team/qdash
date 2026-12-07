@@ -96,7 +96,11 @@ afterEach(() => {
 describe("ExecutionDiagnosesList", () => {
   it("lists each diagnosis with its execution, status, flagged qubits, and summary", async () => {
     mocks.response = list([
-      triage({ model: "anthropic/claude-opus-5-5", thinking: "high" }),
+      triage({
+        model: "anthropic/claude-opus-5-5",
+        thinking: "high",
+        evaluation_model: "bedrock/anthropic.claude-sonnet-5-5",
+      }),
       triage({
         evaluation_id: "etr_2",
         model: "openai/gpt-6",
@@ -123,7 +127,7 @@ describe("ExecutionDiagnosesList", () => {
       "/evaluations/executions/etr_1",
     );
     expect(within(first).getByTestId("diagnosis-model").textContent).toBe(
-      "claude-opus-5-5 · thinking high",
+      "claude-opus-5-5 · thinking high · eval anthropic.claude-sonnet-5-5",
     );
     fireEvent.click(within(first).getByRole("button", { name: "Open chat" }));
     expect(mocks.openMiniChatForSession).toHaveBeenCalledWith("triage-exec-1-abc");

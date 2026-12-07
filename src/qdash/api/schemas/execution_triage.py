@@ -7,7 +7,11 @@ from qdash.datamodel.execution_triage import ExecutionTriageModel
 
 
 class ChatModelSelection(BaseModel):
-    """A configured chat model (one of ``chat_models``) selected to run a diagnosis."""
+    """A configured model selected for a diagnosis, by provider and name.
+
+    It names one of ``chat_models`` as ``chat_model`` and one of ``evaluation_models`` as
+    ``evaluation_model``.
+    """
 
     provider: str = Field(..., min_length=1)
     name: str = Field(..., min_length=1)
@@ -32,6 +36,15 @@ class TriageExecutionRequest(BaseModel):
     thinking: ChatThinkingLevel | None = Field(
         default=None,
         description="How much the Agent thinks; unset keeps the model's configured effort",
+    )
+    evaluation_model: ChatModelSelection | None = Field(
+        default=None,
+        description=(
+            "Configured evaluation model (one of evaluation_models) the Agent passes to its "
+            "qcal_evaluate calls; defaults to the first configured evaluation model whose "
+            "credential the agent runtime has (evaluation_models[0] when unknown). Unset with "
+            "none available, qcal_evaluate falls back to its own default model"
+        ),
     )
 
 

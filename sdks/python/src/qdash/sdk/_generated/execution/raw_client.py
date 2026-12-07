@@ -975,7 +975,9 @@ class RawExecutionClient:
         one read-only Agent turn runs in the background in a chat of the caller; it never runs a
         task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
         task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
-        for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+        for this diagnosis; unset, the default chat model runs at its configured effort.
+        ``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;
+        unset, the first available configured evaluation model is used, if any. Poll
         ``GET /executions/{execution_id}/triage`` for its progress.
 
         Parameters
@@ -2100,7 +2102,9 @@ class AsyncRawExecutionClient:
         one read-only Agent turn runs in the background in a chat of the caller; it never runs a
         task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
         task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
-        for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+        for this diagnosis; unset, the default chat model runs at its configured effort.
+        ``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;
+        unset, the first available configured evaluation model is used, if any. Poll
         ``GET /executions/{execution_id}/triage`` for its progress.
 
         Parameters

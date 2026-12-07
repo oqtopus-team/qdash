@@ -35,6 +35,8 @@ export interface ExecutionTriageResponse {
     model?: (string | null) | undefined;
     /** Thinking level requested for this diagnosis, when one was set */
     thinking?: (string | null) | undefined;
+    /** Evaluation model used for qcal_evaluate calls (provider/name) */
+    evaluation_model?: (string | null) | undefined;
     error?: (string | null) | undefined;
     requested_at: string;
     started_at?: (string | null) | undefined;

@@ -152,6 +152,18 @@ describe("ExecutionAiDiagnosisPanel", () => {
     );
   });
 
+  it("names the evaluation model the diagnosis judged figures with", () => {
+    const recorded = triage({ model: "openai/gpt-6", evaluation_model: "google/gemini-4-pro" });
+    mocks.triages = { execution_id: "exec-1", latest: recorded, evaluations: [recorded] };
+    wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
+
+    const meta = screen.getByTestId("diagnosis-model");
+    expect(meta.textContent).toBe("gpt-6 · eval gemini-4-pro");
+    expect(meta.getAttribute("title")).toBe(
+      "Agent model: openai/gpt-6\nEvaluation model: google/gemini-4-pro",
+    );
+  });
+
   it.each([
     ["the Agent is off", false, "failed"],
     ["the execution still runs", true, "running"],
@@ -259,6 +271,7 @@ describe("DiagnoseTaskWithAi", () => {
       status: "pending",
       summary: null,
       model: "openai/gpt-6",
+      evaluation_model: "google/gemini-4-pro",
     });
     const whole = triage({ evaluation_id: "etr_0" });
     mocks.triages = { execution_id: "exec-1", latest: whole, evaluations: [pending, whole] };
@@ -273,7 +286,7 @@ describe("DiagnoseTaskWithAi", () => {
     );
 
     expect(screen.getByText("Pending")).toBeTruthy();
-    expect(screen.getByTestId("diagnosis-model").textContent).toBe("gpt-6");
+    expect(screen.getByTestId("diagnosis-model").textContent).toBe("gpt-6 · eval gemini-4-pro");
     expect(
       (screen.getByRole("button", { name: "Diagnose again" }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -393,7 +406,12 @@ describe("DiagnosisBody", () => {
 describe("Diagnosis reports", () => {
   it("links the newest diagnosis to its report and lists every diagnosis", async () => {
     const newest = triage({ evaluation_id: "etr_3", model: "openai/gpt-6-sol" });
-    const scoped = triage({ evaluation_id: "etr_2", qid: "12", model: "openai/gpt-6-astra" });
+    const scoped = triage({
+      evaluation_id: "etr_2",
+      qid: "12",
+      model: "openai/gpt-6-astra",
+      evaluation_model: "google/gemini-4-pro",
+    });
     const older = triage({ evaluation_id: "etr_1", model: "anthropic/claude-opus-5-5" });
     mocks.triages = {
       execution_id: "exec-1",
@@ -411,7 +429,7 @@ describe("Diagnosis reports", () => {
     const rows = within(history).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("Qubit 12")).toBeTruthy();
-    expect(within(rows[1]).getByText("gpt-6-astra")).toBeTruthy();
+    expect(within(rows[1]).getByText("gpt-6-astra · eval gemini-4-pro")).toBeTruthy();
     expect(
       within(rows[2]).getByRole("link", { name: "Open report etr_1" }).getAttribute("href"),
     ).toBe("/evaluations/executions/etr_1");

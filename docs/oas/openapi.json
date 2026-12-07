@@ -2375,7 +2375,7 @@
           "execution"
         ],
         "summary": "Start a read-only AI diagnosis of an ended execution",
-        "description": "Diagnose the execution's failed and warned task results with the Agent, read-only.\n\nThe deterministic gate runs in this request. When it flags nothing, the diagnosis is\nreturned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and\none read-only Agent turn runs in the background in a chat of the caller; it never runs a\ntask or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one\ntask result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level\nfor this diagnosis; unset, the default chat model runs at its configured effort. Poll\n``GET /executions/{execution_id}/triage`` for its progress.",
+        "description": "Diagnose the execution's failed and warned task results with the Agent, read-only.\n\nThe deterministic gate runs in this request. When it flags nothing, the diagnosis is\nreturned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and\none read-only Agent turn runs in the background in a chat of the caller; it never runs a\ntask or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one\ntask result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level\nfor this diagnosis; unset, the default chat model runs at its configured effort.\n``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;\nunset, the first available configured evaluation model is used, if any. Poll\n``GET /executions/{execution_id}/triage`` for its progress.",
         "operationId": "triageExecution",
         "security": [
           {
@@ -2438,7 +2438,7 @@
             }
           },
           "400": {
-            "description": "The Agent is disabled on this server, or chat_model is not a configured chat model",
+            "description": "The Agent is disabled on this server, chat_model is not a configured chat model, or evaluation_model is not a configured evaluation model",
             "content": {
               "application/json": {
                 "schema": {
@@ -29889,7 +29889,7 @@
           "name"
         ],
         "title": "ChatModelSelection",
-        "description": "A configured chat model (one of ``chat_models``) selected to run a diagnosis."
+        "description": "A configured model selected for a diagnosis, by provider and name.\n\nIt names one of ``chat_models`` as ``chat_model`` and one of ``evaluation_models`` as\n``evaluation_model``."
       },
       "ChipConfigOptions": {
         "properties": {
@@ -35454,6 +35454,18 @@
             ],
             "title": "Thinking",
             "description": "Thinking level requested for this diagnosis, when one was set"
+          },
+          "evaluation_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Model",
+            "description": "Evaluation model used for qcal_evaluate calls (provider/name)"
           },
           "error": {
             "anyOf": [
@@ -48758,6 +48770,17 @@
             ],
             "title": "Thinking",
             "description": "How much the Agent thinks; unset keeps the model's configured effort"
+          },
+          "evaluation_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatModelSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model"
           }
         },
         "type": "object",

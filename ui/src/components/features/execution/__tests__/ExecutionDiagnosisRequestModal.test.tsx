@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { chatModelChoice } from "@/lib/agentChat/agentModels";
+import { chatModelChoice, evaluationModelChoice } from "@/lib/agentChat/agentModels";
 import { expectNoA11yViolations } from "@/test/a11y";
 
 import {
@@ -13,6 +13,8 @@ import {
 
 const QWEN = { provider: "openai-compatible-chat", name: "qwen", reasoning_effort: "medium" };
 const KIMI = { provider: "openai-compatible-chat", name: "kimi", reasoning_effort: "high" };
+const GEMINI = { provider: "google", name: "gemini-4-pro" };
+const ISING = { provider: "openai-compatible-evaluation", name: "nvidia/Ising" };
 
 const mocks = vi.hoisted(() => ({
   config: undefined as Record<string, unknown> | undefined,
@@ -78,14 +80,21 @@ afterEach(() => {
 });
 
 describe("buildExecutionTriageRequest", () => {
-  it("sends the scope, the model, and a thinking level other than auto", () => {
+  it("sends the scope, the models, and a thinking level other than auto", () => {
     expect(
-      buildExecutionTriageRequest({ qid: "12", taskId: "t-1", model: KIMI, thinking: "low" }),
+      buildExecutionTriageRequest({
+        qid: "12",
+        taskId: "t-1",
+        model: KIMI,
+        thinking: "low",
+        evaluationModel: GEMINI,
+      }),
     ).toEqual({
       qid: "12",
       task_id: "t-1",
       chat_model: { provider: "openai-compatible-chat", name: "kimi" },
       thinking: "low",
+      evaluation_model: { provider: "google", name: "gemini-4-pro" },
     });
     expect(buildExecutionTriageRequest({ model: null, thinking: "auto" })).toEqual({});
   });
@@ -207,6 +216,82 @@ describe("ExecutionDiagnosisRequestModal", () => {
     expect(startButton().disabled).toBe(true);
     expect(screen.getByRole("status").textContent).toContain("No chat model is available");
     await expectNoA11yViolations();
+  });
+
+  it("defaults to the Settings evaluation model and sends it explicitly", async () => {
+    mocks.config = { enabled: true, chat_models: [QWEN, KIMI], evaluation_models: [GEMINI, ISING] };
+    evaluationModelChoice.write("model:openai-compatible-evaluation:nvidia/Ising");
+    renderModal();
+
+    const evaluation = screen.getByRole("combobox", {
+      name: "Evaluation model",
+    }) as HTMLSelectElement;
+    expect(evaluation.selectedOptions[0].textContent).toBe("nvidia/Ising");
+    expect(screen.getByRole("option", { name: "gemini-4-pro (default)" })).toBeTruthy();
+    expect(screen.getByTestId("request-summary").textContent).toContain(
+      "evaluating figures with nvidia/Ising",
+    );
+
+    fireEvent.click(startButton());
+
+    expect(sentBody()).toEqual({
+      chat_model: { provider: "openai-compatible-chat", name: "qwen" },
+      evaluation_model: { provider: "openai-compatible-evaluation", name: "nvidia/Ising" },
+    });
+    await expectNoA11yViolations();
+  });
+
+  it("overrides the evaluation model for one request and resets it on close", () => {
+    mocks.config = { enabled: true, chat_models: [QWEN], evaluation_models: [GEMINI, ISING] };
+    const onClose = vi.fn();
+    const { rerender } = renderModal(onClose);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Evaluation model" }), {
+      target: { value: "model:openai-compatible-evaluation:nvidia/Ising" },
+    });
+    expect(screen.getByTestId("request-summary").textContent).toContain("nvidia/Ising");
+    expect(evaluationModelChoice.read()).toBe("default");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ExecutionDiagnosisRequestModal
+          isOpen
+          onClose={onClose}
+          executionId="exec-1"
+          scopeLabel="Whole execution"
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(
+      (screen.getByRole("combobox", { name: "Evaluation model" }) as HTMLSelectElement).value,
+    ).toBe("default");
+    fireEvent.click(startButton());
+    expect(sentBody()).toEqual({
+      chat_model: { provider: "openai-compatible-chat", name: "qwen" },
+      evaluation_model: { provider: "google", name: "gemini-4-pro" },
+    });
+    expect(evaluationModelChoice.read()).toBe("default");
+  });
+
+  it("still diagnoses when no evaluation model is available", () => {
+    mocks.config = { enabled: true, chat_models: [QWEN], evaluation_models: [] };
+    renderModal();
+
+    expect(screen.queryByRole("combobox", { name: "Evaluation model" })).toBeNull();
+    expect(screen.getByTestId("evaluation-model-fallback").textContent).toContain(
+      "qcal_evaluate uses its default fallback",
+    );
+    expect(screen.getByTestId("request-summary").textContent).toContain(
+      "evaluating figures with qcal_evaluate's default fallback",
+    );
+    expect(startButton().disabled).toBe(false);
+
+    fireEvent.click(startButton());
+    expect(sentBody()).toEqual({
+      chat_model: { provider: "openai-compatible-chat", name: "qwen" },
+    });
   });
 
   it("leaves the server's default in force when the model list fails to load", () => {
