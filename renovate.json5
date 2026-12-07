@@ -2,7 +2,22 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:best-practices", ":dependencyDashboard"],
   timezone: "Asia/Tokyo",
-  enabledManagers: ["pep621", "bun", "github-actions"],
+  enabledManagers: ["pep621", "bun", "github-actions", "custom.regex"],
+  customManagers: [
+    {
+      // Only the Prefect server image is tracked in compose.yaml. It must move together
+      // with the prefect and prefect-client pins (tests/infra/test_prefect_version_alignment.py).
+      customType: "regex",
+      managerFilePatterns: ["/^compose\\.yaml$/"],
+      matchStrings: [
+        "image:\\s*prefecthq/prefect:(?<currentValue>\\d+\\.\\d+\\.\\d+)-python3\\.11",
+      ],
+      datasourceTemplate: "docker",
+      depNameTemplate: "prefecthq/prefect",
+      extractVersionTemplate: "^(?<version>\\d+\\.\\d+\\.\\d+)-python3\\.11$",
+      versioningTemplate: "semver",
+    },
+  ],
   minimumReleaseAge: "3 days",
   prConcurrentLimit: 5,
   prHourlyLimit: 2,
@@ -73,6 +88,21 @@
         "project.optional-dependencies",
       ],
       rangeStrategy: "update-lockfile",
+    },
+    {
+      // The worker, API and server must run the same Prefect release, so the exact pins in
+      // both pyproject.toml files and the compose.yaml image are updated in one PR.
+      // Vulnerability alerts keep the security updates group.
+      matchPackageNames: ["prefect", "prefect-client", "prefecthq/prefect"],
+      matchJsonata: ["isVulnerabilityAlert = false"],
+      groupName: "prefect",
+      groupSlug: "prefect",
+    },
+    {
+      // Keep the plain prefecthq/prefect:<version>-python3.11 tag that the version
+      // alignment test reads; config:best-practices would otherwise append a digest.
+      matchPackageNames: ["prefecthq/prefect"],
+      pinDigests: false,
     },
   ],
 }
