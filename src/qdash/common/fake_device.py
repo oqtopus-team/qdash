@@ -1,7 +1,7 @@
 """The virtual device simulated by the fake backend.
 
 The fake backend's simulator (``FakeExperiment``) and the fake chip setup preset of the
-chip configuration scaffolder describe the same 64-qubit, 16-MUX device. Both read its values
+chip configuration scaffolder describe the same 16-qubit, 4-MUX device. Both read its values
 from this module so the configuration a preset writes always names the device the simulator
 runs.
 
@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-FAKE_DEVICE_QUBITS = 64
+FAKE_DEVICE_QUBITS = 16
 FAKE_DEVICE_QUBITS_PER_MUX = 4
 FAKE_DEVICE_MUXES = FAKE_DEVICE_QUBITS // FAKE_DEVICE_QUBITS_PER_MUX
-FAKE_DEVICE_TOPOLOGY_ID = "square-lattice-mux-64"
+FAKE_DEVICE_TOPOLOGY_ID = "square-lattice-mux-16"
 
 FAKE_QUBIT_FREQUENCIES: tuple[float, ...] = (7.157231, 8.032295, 7.812112, 6.944337)
 FAKE_QUBIT_ANHARMONICITIES: tuple[float, ...] = (-0.393715, -0.487412, -0.421337, -0.365884)

@@ -23,7 +23,7 @@ it with ``system_id == chip_id``::
 * ``calibration/calib_note.json`` holds ``{}``.
 
 When the deployment runs the fake backend, the ``fake`` preset writes a complete
-configuration for the 64-qubit, 16-MUX virtual device the simulator runs instead
+configuration for the 16-qubit, 4-MUX virtual device the simulator runs instead
 (see :data:`FAKE_PRESET`): one virtual QuEL-1 A box per MUX on documentation-only
 addresses, their wiring and skew, and operating parameters for every qubit taken from
 :mod:`qdash.common.fake_device`. Every generated file says it describes virtual
@@ -104,7 +104,7 @@ FAKE_PRESET = ConfigPreset(
     preset_id="fake",
     name="Virtual fake device",
     description=(
-        "64 simulated qubits on 16 MUXes, each MUX wired to its own virtual QuEL-1 box. "
+        "16 simulated qubits on 4 MUXes, each MUX wired to its own virtual QuEL-1 box. "
         "No hardware is contacted; the fake backend simulates the device."
     ),
     deployment_backend="fake",
