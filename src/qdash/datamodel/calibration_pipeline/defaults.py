@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from qdash.datamodel.task_call import TaskCall
 
-from qdash.datamodel.task_call import TaskCall, normalize_calls
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-SPEC_VERSION = 2
+SPEC_VERSION = 3
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
-
-# These are the standard call sequences the workflow templates build on.
+# These are the standard call sequences the workflow templates build on; a
+# OneQubit or TwoQubit step lists the calls it runs, often one of these lists.
 # ``qdash.workflow.service.tasks`` re-exports them; keep the single copy here so
 # both the worker and the API resolve a step's effective calls identically.
 
@@ -25,7 +20,7 @@ BRINGUP_TASKS: list[TaskCall] = [
 ]
 
 # Coarse one-qubit calibration: Rabi, then the HPI and PI pulses. DRAG pulses
-# and coherence checks are their own steps so a pipeline can filter first.
+# and coherence checks are a separate step so a pipeline can filter first.
 CHECK_1Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckRabi"),
     TaskCall(name="CreateHPIPulse"),
@@ -80,8 +75,6 @@ FULL_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
 ]
 
-CONFIGURE_CALL = TaskCall(name="Configure")
-
 CONFIGURE_ALL_CALL = TaskCall(name="ConfigureAll")
 
 
@@ -98,30 +91,3 @@ def configure_all_call(call: TaskCall | None) -> TaskCall:
             f"a ConfigureAll step's call must name {CONFIGURE_ALL_CALL.name}, got {chosen.name!r}"
         )
     return chosen.model_copy(update={"call_id": chosen.resolved_call_id})
-
-
-def calls_with_configure(
-    calls: Sequence[Any], *, configure: bool, where: str = "tasks"
-) -> tuple[TaskCall, ...]:
-    """A one-qubit step's calls, with the Configure call ``configure=True`` prepends.
-
-    The prepended call has call_id ``Configure``. A step that also lists a
-    Configure call, or another call with that call_id, is rejected rather than
-    renamed, so a call_id never depends on the ``configure`` flag. Paths in the
-    error refer to the step's own ``tasks`` list.
-    """
-    own = normalize_calls(calls, where=where)
-    if not configure:
-        return own
-    implicit = CONFIGURE_CALL.model_copy(update={"call_id": CONFIGURE_CALL.name})
-    conflicts = [
-        f"{where}[{index}]"
-        for index, call in enumerate(own)
-        if call.name == implicit.name or call.resolved_call_id == implicit.call_id
-    ]
-    if conflicts:
-        raise ValueError(
-            f"configure=True already runs Configure first with call_id {implicit.call_id!r}; "
-            f"remove configure or the conflicting call at {', '.join(conflicts)}"
-        )
-    return (implicit, *own)

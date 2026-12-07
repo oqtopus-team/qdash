@@ -203,10 +203,67 @@ def _select_local_resonance(resonances: Sequence[Resonance]) -> tuple[Resonance,
     return selected, [resonance for resonance in sorted_resonances if resonance is not selected]
 
 
+def _split_purcell_filters(
+    resonances: Sequence[Resonance], x_distance_max: int
+) -> tuple[list[Resonance], list[Resonance]]:
+    """Separate Purcell filters from resonance candidates; return (kept, filters).
+
+    A readout resonator is nonlinear: with readout power it either bare-shifts
+    or punches out, so its high-power group shifts or ends below the strongest
+    power row. A Purcell filter is linear: it stays put up to that row. A
+    power-invariant resonance within ``x_distance_max`` of a power-dependent
+    one is that resonator's filter. A power-invariant resonance with no such
+    neighbor is kept, so chips without filters, or a resonator whose qubit
+    barely shifts it, still rank.
+    """
+    top_ys = [res.high_power_top_y for res in resonances if res.high_power_top_y is not None]
+    if not top_ys:
+        return list(resonances), []
+    y_top = max(top_ys)
+
+    def is_shifting(resonance: Resonance) -> bool:
+        return resonance.high_power_x_span >= MIN_BARE_SHIFT_X_SPAN
+
+    power_dependent = [
+        res
+        for res in resonances
+        if res.high_power_top_y is not None and (is_shifting(res) or res.high_power_top_y < y_top)
+    ]
+    kept: list[Resonance] = []
+    filters: list[Resonance] = []
+    for resonance in resonances:
+        is_power_invariant = resonance.high_power_top_y == y_top and not is_shifting(resonance)
+        if is_power_invariant and any(
+            abs(resonance.x - neighbor.x) <= x_distance_max for neighbor in power_dependent
+        ):
+            filters.append(resonance)
+        else:
+            kept.append(resonance)
+    return kept, filters
+
+
+def _demote_purcell_filters(
+    resonances: Sequence[Resonance], num_resonators: int, x_distance_max: int
+) -> list[Resonance]:
+    """Drop likely Purcell filters only while ``num_resonators`` candidates remain.
+
+    A stationary resonance next to a shifting one may be a genuine resonator on
+    a chip without filters, so when too few candidates are left the strongest
+    demoted ones are restored to fill the shortfall.
+    """
+    kept, filters = _split_purcell_filters(resonances, x_distance_max)
+    shortfall = num_resonators - len(kept)
+    if shortfall <= 0:
+        return kept
+    restored = sorted(filters, key=attrgetter("score"), reverse=True)[:shortfall]
+    return [*kept, *restored]
+
+
 def _select_resonances(
     peak_groups: Sequence[PeakGroup],
     low_power_peaks: Sequence[Peak],
     config: EstimateResonatorFrequencyConfig,
+    reserve_low_power_peaks: Sequence[Peak] = (),
 ) -> tuple[list[Resonance], list[Resonance]]:
     """Compose, group and rank resonances; return (selected, rejected)."""
     composed = _compose_resonances(
@@ -214,12 +271,20 @@ def _select_resonances(
         low_power_peaks,
         config.compose_resonances_conf.x_distance_max,
         config.compose_resonances_conf.x_backward_max,
+        reserve_low_power_peaks,
+    )
+    resonator_candidates = _demote_purcell_filters(
+        composed,
+        config.num_resonators,
+        config.group_resonances_conf.purcell_filter_x_distance_max,
     )
 
     selected: list[Resonance] = []
     rejected: list[Resonance] = []
     candidates: list[Resonance] = []
-    for res_group in _group_resonances(composed, config.group_resonances_conf.x_distance_max):
+    for res_group in _group_resonances(
+        resonator_candidates, config.group_resonances_conf.x_distance_max
+    ):
         candidates.extend(res_group)
         resonance, rest = _select_local_resonance(res_group)
         selected.append(resonance)

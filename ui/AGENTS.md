@@ -2,10 +2,10 @@
 
 This directory holds the Next.js web UI. Follow the repository-root `AGENTS.md` for shared
 policies, generated-code rules, checks, and commits. Read the
-[UI guidelines](../docs/developer-guide/ui/guidelines.md),
-[UI architecture](../docs/developer-guide/ui/architecture.md),
-[UI testing](../docs/developer-guide/ui/testing.md), and
-[design policy](../docs/developer-guide/ui/design-policy.md) before larger changes.
+[UI guidelines](../docs/src/content/docs/developer-guide/ui/guidelines.mdx),
+[UI architecture](../docs/src/content/docs/developer-guide/ui/architecture.mdx),
+[UI testing](../docs/src/content/docs/developer-guide/ui/testing.mdx), and
+[design policy](../docs/src/content/docs/developer-guide/ui/design-policy.mdx) before larger changes.
 
 - Use Bun here. Never edit `src/client/` or `src/schemas/`; run `task generate` from the
   repository root after API contract changes.

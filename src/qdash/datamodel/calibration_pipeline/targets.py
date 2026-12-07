@@ -1,4 +1,4 @@
-"""Targets of a calibration pipeline spec."""
+"""Which qubits or couplings a pipeline starts from."""
 
 from __future__ import annotations
 

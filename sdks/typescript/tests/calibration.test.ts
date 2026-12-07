@@ -9,14 +9,16 @@ import {
   calibrationSpec,
   calibrationStep,
   couplingTargets,
-  customOneQubit,
   filterByMetric,
+  filterByStatus,
   generateCRSchedule,
   muxTargets,
+  oneQubit,
   qubitTargets,
   STEP_TYPES,
   sweep,
   taskCall,
+  twoQubit,
   type CalibrationDefinitions,
   type CalibrationStepType,
 } from "../src/calibration.js";
@@ -137,8 +139,8 @@ describe.each(implementations)("shared calibration definition cases (%s)", (_lab
 describe("calibration builders", () => {
   it("treat undefined as unset and write null and defaults as given", () => {
     expect(taskCall("CheckT1", { call_id: undefined, run: undefined, on_failure: null })).toEqual({ name: "CheckT1", on_failure: null });
-    expect(JSON.stringify(customOneQubit({ tasks: [taskCall("CheckT1")], rounds: undefined }))).toBe(
-      '{"type":"CustomOneQubit","tasks":[{"name":"CheckT1"}]}',
+    expect(JSON.stringify(oneQubit({ tasks: [taskCall("CheckT1")], rounds: undefined }))).toBe(
+      '{"type":"OneQubit","tasks":[{"name":"CheckT1"}]}',
     );
     expect(generateCRSchedule({ max_parallel_ops: 10 })).toEqual({ type: "GenerateCRSchedule", max_parallel_ops: 10 });
     expect(generateCRSchedule()).toEqual({ type: "GenerateCRSchedule" });
@@ -153,10 +155,10 @@ describe("calibration builders", () => {
   it("copy what they were given, so later edits to the input do not change a step", () => {
     const run = { shots: 1 };
     const tasks = [{ name: "CheckT1", run }];
-    const step = customOneQubit({ tasks });
+    const step = oneQubit({ tasks });
     run.shots = 2;
     tasks.push({ name: "CheckT2", run });
-    expect(step).toEqual({ type: "CustomOneQubit", tasks: [{ name: "CheckT1", run: { shots: 1 } }] });
+    expect(step).toEqual({ type: "OneQubit", tasks: [{ name: "CheckT1", run: { shots: 1 } }] });
   });
 
   it("refuse a sweep under input but keep a hand-written wire value", () => {
@@ -168,23 +170,58 @@ describe("calibration builders", () => {
 
   it("name the builder and field in their errors, and refuse a type in the fields", () => {
     expect(() => filterByMetric({ metric: "t1" } as never)).toThrow("filterByMetric: needs threshold");
-    expect(() => customOneQubit({ tasks: ["CheckT1"] } as never)).toThrow(/write it as taskCall\("CheckT1"\)/);
+    expect(() => oneQubit({ tasks: ["CheckT1"] } as never)).toThrow(/write it as taskCall\("CheckT1"\)/);
     expect(() => calibrationStep("FilterByStatus", { type: "FilterByStatus" } as never)).toThrow(/leave out type/);
     expect(() => calibrationStep("Nope" as never)).toThrow(/unknown step type "Nope"/);
     expect(() => filterByMetric({ metric: "t1", threshold: Number.NaN })).toThrow(TypeError);
   });
 
+  it("require tasks and check rounds and max_parallel_ops against the execution mode", () => {
+    const tasks = [taskCall("CheckT1")];
+    expect(() => oneQubit({} as never)).toThrow("oneQubit: needs tasks");
+    expect(() => oneQubit({ tasks: [] })).toThrow(/tasks needs at least 1 task call/);
+    expect(() => oneQubit({ step_id: "t1", tasks, execution_mode: "manual" })).toThrow(
+      'oneQubit: t1: execution_mode "manual" needs rounds',
+    );
+    expect(() => oneQubit({ tasks, rounds: [["0"]] })).toThrow('OneQubit: rounds need execution_mode "manual"');
+    expect(() => oneQubit({ tasks, configure: true } as never)).toThrow(/has no field "configure"/);
+    expect(() => twoQubit({ tasks: [] })).toThrow(RangeError);
+    expect(() => twoQubit({ tasks, execution_mode: "manual" })).toThrow(/needs rounds/);
+    expect(() => twoQubit({ tasks, rounds: [[["0", "1"]]] })).toThrow(/rounds need execution_mode "manual"/);
+    expect(() => twoQubit({ tasks, execution_mode: "manual", rounds: [[["0", "1"]]], max_parallel_ops: 2 })).toThrow(
+      /max_parallel_ops only caps automatic groups/,
+    );
+    expect(twoQubit({ tasks, execution_mode: "manual", rounds: [[["0", "1"]]], max_parallel_ops: null })).toEqual({
+      type: "TwoQubit",
+      tasks: [{ name: "CheckT1" }],
+      execution_mode: "manual",
+      rounds: [[["0", "1"]]],
+      max_parallel_ops: null,
+    });
+    expect(() => calibrationStep("OneQubitCheck" as never)).toThrow(/unknown step type "OneQubitCheck"/);
+  });
+
+  it("let a filter name a call without a step", () => {
+    expect(filterByStatus({ call_id: "t1" })).toEqual({ type: "FilterByStatus", call_id: "t1" });
+    expect(filterByMetric({ call_id: "X90InterleavedRandomizedBenchmarking", metric: "x90_gate_fidelity", threshold: 0.9 })).toEqual({
+      type: "FilterByMetric",
+      call_id: "X90InterleavedRandomizedBenchmarking",
+      metric: "x90_gate_fidelity",
+      threshold: 0.9,
+    });
+  });
+
   it("keep the earlier target and spec options", () => {
     expect(muxTargets([3], { excludeQids: ["5"] })).toEqual({ mux_ids: [3], exclude_qids: ["5"] });
     expect(() => muxTargets([3], { excludeQids: ["5"], exclude_qids: ["6"] })).toThrow(TypeError);
-    const spec = calibrationSpec(qubitTargets(["0"]), [customOneQubit({ tasks: [{ name: "CheckT1" }] })], {
+    const spec = calibrationSpec(qubitTargets(["0"]), [oneQubit({ tasks: [{ name: "CheckT1" }] })], {
       defaultRunParameters: { shots: 1 },
       backendName: "qubex",
     });
     expect(spec).toEqual({
-      spec_version: 2,
+      spec_version: 3,
       targets: { qids: ["0"] },
-      steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }] }],
+      steps: [{ type: "OneQubit", tasks: [{ name: "CheckT1" }] }],
       default_run_parameters: { shots: 1 },
     });
     expect(() => calibrationSpec(qubitTargets(["0"]), "x" as never)).toThrow(TypeError);
@@ -200,7 +237,7 @@ describe("calibration builders", () => {
 
   it("are the same functions from the package root and the earlier definitions module", async () => {
     const definitions = await import("../src/definitions.js");
-    for (const name of ["calibrationSpec", "customOneQubit", "muxTargets", "qubitTargets", "sweep"] as const) {
+    for (const name of ["calibrationSpec", "muxTargets", "oneQubit", "qubitTargets", "sweep"] as const) {
       expect(definitions[name]).toBe(calibration[name]);
       expect(sdk[name]).toBe(calibration[name]);
     }

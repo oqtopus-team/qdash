@@ -5,8 +5,8 @@ Delete this module, and its call sites, once the upstream fixes land.
 """
 
 import logging
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Generator, Sequence
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 from qdash.workflow.logging_config import run_logger
@@ -77,3 +77,19 @@ def quel3_sweep_port_workaround(exp: Any, target_label: str) -> Generator[None, 
                 target_spec.port_id,
                 target_label,
             )
+
+
+@contextmanager
+def quel3_sweep_ports_workaround(
+    exp: Any, target_labels: Sequence[str]
+) -> Generator[None, None, None]:
+    """Apply ``quel3_sweep_port_workaround`` to several targets swept together.
+
+    The targets must sit on distinct ports; the multiplexed CW scans that use
+    this scan qubits sharing a control port one at a time. Restores in reverse
+    order. Remove together with ``quel3_sweep_port_workaround``.
+    """
+    with ExitStack() as stack:
+        for label in target_labels:
+            stack.enter_context(quel3_sweep_port_workaround(exp, label))
+        yield

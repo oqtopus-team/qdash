@@ -32,12 +32,11 @@ Example:
 from typing import Any
 
 from qdash.calibration import (
-    CustomTwoQubit,
     ExecutionStep,
     GenerateCRSchedule,
     QubitTargets,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -175,16 +174,11 @@ def two_qubit(
     ]
 
     if tasks is not None:
-        # Custom task list - use CustomTwoQubit
-        steps.append(
-            CustomTwoQubit(
-                step_name="two_qubit",
-                tasks=tasks,
-            )
-        )
+        # A custom task list runs under the default "two_qubit" step_id.
+        steps.append(TwoQubit(tasks=tasks))
     else:
         # Full 2Q calibration
-        steps.append(TwoQubitCalibration(tasks=TWO_QUBIT_TASKS))
+        steps.append(TwoQubit(step_id="two_qubit_calibration", tasks=TWO_QUBIT_TASKS))
 
     # =========================================================================
     # Execute Pipeline

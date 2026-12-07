@@ -11,7 +11,7 @@ from qdash.api.services.provenance.types import node_metadata
 
 if TYPE_CHECKING:
     from qdash.api.services.provenance.types import LineageNodeMetadata
-    from qdash.repository.provenance import LineageGraph
+    from qdash.repository.provenance_types import LineageGraph
 
 
 @dataclass

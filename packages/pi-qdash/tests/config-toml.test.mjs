@@ -76,7 +76,7 @@ async function extension(...servers) {
 }
 
 const CHIPS = { chips: [{ chip_id: "64Qv3", activity_status: "active" }] };
-const SPEC = { spec_version: 2, targets: { qids: ["0"] }, steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }] }] };
+const SPEC = { spec_version: 3, targets: { qids: ["0"] }, steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }] };
 const VALID = { valid: true, problems: [], warnings: [], backend_name: "qubex", spec: SPEC, targets: { qids: ["0"] }, steps: [], task_run_count: 1 };
 
 const iniProfile = (name, values) => `[${name}]\n${Object.entries(values).map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join("\n")}\n`;

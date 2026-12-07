@@ -1,0 +1,13 @@
+---
+/* The OQTOPUS mark and the QDash wordmark. The mark keeps its own colours in
+   light and dark mode; the wordmark takes the text colour. */
+import { withBase } from "@cloudflare/nimbus-docs/runtime";
+
+interface Props { class?: string }
+const { class: cls = "h-6" } = Astro.props;
+const src = withBase("/oqtopus_logo.svg", import.meta.env.BASE_URL);
+---
+<span class:list={["inline-flex items-center gap-2", cls]}>
+  <img src={src} alt="" class="h-full w-auto" width="24" height="24" />
+  <span class="text-base font-semibold tracking-tight" aria-hidden="true">QDash</span>
+</span>

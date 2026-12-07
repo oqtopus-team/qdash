@@ -123,6 +123,13 @@ class Resonance:
         return float(max(xs) - min(xs))
 
     @functools.cached_property
+    def high_power_top_y(self) -> int | None:
+        """Highest power row in which the high-power group is still detected."""
+        if not self.high_power_peaks:
+            return None
+        return max(peak.y for peak in self.high_power_peaks.peaks)
+
+    @functools.cached_property
     def high_power_prominence(self) -> float:
         if not self.high_power_peaks:
             return float("-inf")
@@ -184,9 +191,15 @@ class ComposeResonancesConfig:
 
 @dataclass
 class GroupResonancesConfig:
-    """Configuration for nearby-resonance grouping."""
+    """Configuration for nearby-resonance grouping.
+
+    ``purcell_filter_x_distance_max`` is the widest resonator-to-filter spacing
+    (60 MHz at the default 2 MHz frequency step) within which a power-invariant
+    resonance is treated as the Purcell filter of a power-dependent neighbor.
+    """
 
     x_distance_max: int = 25
+    purcell_filter_x_distance_max: int = 30
 
 
 @dataclass

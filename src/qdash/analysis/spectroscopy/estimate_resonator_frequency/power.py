@@ -107,11 +107,13 @@ def estimate_optimal_powers(
     minimum_usable_power: float,
     *,
     boundary_offset_db: float = 5.0,
+    fallback_low_power: float | None = None,
 ) -> list[float]:
-    """Estimate optimal powers below each local bare-shift boundary."""
-
-    def compute_power(boundary_low_power: float) -> float:
-        target_power = max(boundary_low_power - boundary_offset_db, minimum_usable_power)
-        return float(ys[_arg_closest(ys, target_power)])
-
-    return [compute_power(boundary.low_power) for boundary in local_boundaries]
+    """Estimate optimal powers below local boundaries; unresolved ones are capped at the fallback."""
+    cap = float("inf") if fallback_low_power is None else fallback_low_power
+    powers: list[float] = []
+    for b in local_boundaries:
+        low_power = b.low_power if b.high_power_min is not None else min(b.low_power, cap)
+        target_power = max(low_power - boundary_offset_db, minimum_usable_power)
+        powers.append(float(ys[_arg_closest(ys, target_power)]))
+    return powers

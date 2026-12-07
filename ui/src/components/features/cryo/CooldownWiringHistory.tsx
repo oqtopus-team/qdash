@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@tanstack/markdown/react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -12,6 +11,7 @@ import {
 } from "@/client/cooldown-wiring/cooldown-wiring";
 import { formatDateTime, formatRelativeTime } from "@/lib/utils/datetime";
 import type { CooldownWiringEventResponse } from "@/schemas";
+import { markdownOptions } from "@/lib/markdown";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 
 interface CooldownWiringHistoryProps {
@@ -169,9 +169,7 @@ function CheckpointRow({
         <div className="mt-1.5 ml-6 border-l-2 border-base-300 pl-2">
           {hasSnapshot ? (
             <div className="prose prose-xs max-w-none">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {event.wiring_info_snapshot}
-              </ReactMarkdown>
+              <Markdown {...markdownOptions}>{event.wiring_info_snapshot}</Markdown>
             </div>
           ) : (
             <div className="text-base-content/50 italic">

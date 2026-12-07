@@ -12,8 +12,8 @@ import {
   QDashResultUnknownError,
   QDashTimeoutError,
   QDashValidationError,
-  customOneQubit,
   muxTargets,
+  oneQubit,
   qubitTargets,
   sweep,
   type CalibrationPipelineSpecStepsItem,
@@ -87,16 +87,16 @@ const tasks: TaskCall[] = [
   { name: "CheckT1", run: { time_range: timeRange } },
   { name: "CheckT2Echo", run: { time_range: timeRange } },
 ];
-const steps: CalibrationPipelineSpecStepsItem[] = [customOneQubit({ step_name: "coherence", tasks })];
+const steps: CalibrationPipelineSpecStepsItem[] = [oneQubit({ step_id: "coherence", tasks })];
 const runParameters = { readout_duration: 1024, interval: 262_144 };
 
 const expectedSpec = {
-  spec_version: 2,
+  spec_version: 3,
   targets: { qids: ["0", "1"] },
   steps: [
     {
-      type: "CustomOneQubit",
-      step_name: "coherence",
+      type: "OneQubit",
+      step_id: "coherence",
       tasks: [
         { name: "Configure" },
         { name: "CheckT1", run: { time_range: { value: [Math.log10(300), Math.log10(500_000), 51], value_type: "np.logspace" } } },
@@ -165,7 +165,7 @@ describe("QDash SDK session", () => {
 });
 
 describe("Chip calibration", () => {
-  it("validates with the spec version 2 wire payload and dispatches nothing", async () => {
+  it("validates with the spec version 3 wire payload and dispatches nothing", async () => {
     const { fetch, requests } = server({
       "POST /calibration-pipelines/validate": [{ body: { valid: true, backend_name: "qubex", problems: [] } }],
     });
@@ -192,7 +192,7 @@ describe("Chip calibration", () => {
       chip_id: "16Q",
       backend_name: "fake",
       spec: {
-        spec_version: 2,
+        spec_version: 3,
         name: "coherence-t1-t2echo",
         targets: { mux_ids: [0, 1], exclude_qids: ["5"] },
         steps: expectedSpec.steps,
@@ -392,7 +392,7 @@ describe("Pipelines", () => {
     check(qubitTargets(["0"]) as Record<string, unknown>, "PipelineTargets");
     check(muxTargets([0], { excludeQids: ["1"] }) as Record<string, unknown>, "PipelineTargets");
     const step = steps[0] as unknown as Record<string, unknown>;
-    check(step, "CustomOneQubitStep");
+    check(step, "OneQubitStep");
     for (const call of step.tasks as Record<string, unknown>[]) check(call, "TaskCall");
     // The sweep value types the TaskCall.run schema documents.
     const runDoc = String((schemas.TaskCall!.properties.run as { description?: string }).description);

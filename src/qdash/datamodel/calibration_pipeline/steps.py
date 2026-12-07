@@ -1,4 +1,4 @@
-"""Step models of a calibration pipeline spec and the ``PipelineStep`` union."""
+"""Step models of a pipeline spec and the discriminated ``PipelineStep`` union."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from qdash.common.manual_rounds import pair_rounds_for_mode, qubit_rounds_for_mo
 from qdash.datamodel.calibration_pipeline.defaults import STEP_ID_PATTERN, configure_all_call
 from qdash.datamodel.calibration_pipeline.targets import QubitIdPair  # noqa: TC001 - Pydantic field
 
-# Pydantic validates execution_mode against these Literals at runtime.
+# Runtime imports: Pydantic validates execution_mode against these Literals.
 from qdash.datamodel.one_qubit_execution_mode import (  # noqa: TC001 - Pydantic field
     OneQubitExecutionMode,
     OneQubitStepExecutionMode,
@@ -94,15 +94,6 @@ def _check_pair_rounds(step: Any) -> Any:
     return step
 
 
-def _check_configure_call(step: Any) -> Any:
-    from qdash.datamodel.calibration_pipeline.catalog import step_calls
-
-    # Resolve the complete call list here so a conflicting implicit Configure
-    # call is a validation problem of this step, not an error at plan time.
-    step_calls(step)
-    return step
-
-
 _STEP_ID_DESCRIPTION = (
     "Identifier of this step, unique within the pipeline; filters reference it. "
     "Defaults to the step's name. Set it when a pipeline runs the same step type twice."
@@ -172,65 +163,24 @@ class BringUpStep(_StepBase):
     _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
 
 
-class OneQubitCheckStep(_StepBase):
-    """Coarse one-qubit characterization (Rabi, HPI, PI pulses)."""
+class OneQubitStep(_StepBase):
+    """The listed qubit task calls, in order, on every candidate qubit.
 
-    type: Literal["OneQubitCheck"]
+    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    OneQubit or BringUp step it runs on the current candidate qubits.
+    """
+
+    type: Literal["OneQubit"]
     step_id: str | None = Field(
-        default=None, pattern=STEP_ID_PATTERN, description=_STEP_ID_DESCRIPTION
-    )
-    execution_mode: OneQubitStepExecutionMode = Field(
-        default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
-    )
-    # Omitted from dumps when unset so specs without it keep their plan digest.
-    rounds: list[list[str]] | None = Field(
-        default=None, exclude_if=lambda value: value is None, description=_QUBIT_ROUNDS_DESCRIPTION
-    )
-    tasks: list[TaskCall] | None = Field(
-        default=None, description=_TASKS_DESCRIPTION + " Defaults to CHECK_1Q_TASKS."
-    )
-    configure: bool = Field(default=False, description="Run Configure before the first task.")
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
-    _check_configure = model_validator(mode="after")(_check_configure_call)
-    _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
-
-
-class OneQubitFineTuneStep(_StepBase):
-    """Fine one-qubit calibration (DRAG, readout classification, benchmarking)."""
-
-    type: Literal["OneQubitFineTune"]
-    step_id: str | None = Field(
-        default=None, pattern=STEP_ID_PATTERN, description=_STEP_ID_DESCRIPTION
-    )
-    execution_mode: OneQubitStepExecutionMode = Field(
-        default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
-    )
-    # Omitted from dumps when unset so specs without it keep their plan digest.
-    rounds: list[list[str]] | None = Field(
-        default=None, exclude_if=lambda value: value is None, description=_QUBIT_ROUNDS_DESCRIPTION
-    )
-    tasks: list[TaskCall] | None = Field(
         default=None,
-        description=_TASKS_DESCRIPTION + " Defaults to FULL_1Q_TASKS_AFTER_CHECK.",
-    )
-    configure: bool = Field(default=False, description="Run Configure before the first task.")
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
-    _check_configure = model_validator(mode="after")(_check_configure_call)
-    _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
-
-
-class CustomOneQubitStep(_StepBase):
-    """Any sequence of qubit task calls on the current candidate qubits."""
-
-    type: Literal["CustomOneQubit"]
-    step_name: str = Field(
-        default="custom_one_qubit",
         pattern=STEP_ID_PATTERN,
-        description="Name and step_id of this step; unique within the pipeline.",
+        description=_STEP_ID_DESCRIPTION.replace("the step's name", '"one_qubit"'),
     )
-    tasks: list[TaskCall] = Field(min_length=1, description=_TASKS_DESCRIPTION)
+    tasks: list[TaskCall] = Field(
+        min_length=1,
+        description=_TASKS_DESCRIPTION
+        + ' Put a {"name": "Configure"} call first to configure each qubit before its tasks.',
+    )
     execution_mode: OneQubitStepExecutionMode = Field(
         default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
     )
@@ -249,14 +199,17 @@ class _FilterReference(_StepBase):
         default=None,
         pattern=STEP_ID_PATTERN,
         description=(
-            "step_id of an earlier one-qubit step to read. Omitted: the latest of "
-            "OneQubitFineTune and OneQubitCheck, as in version 1."
+            "step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest "
+            "OneQubit or BringUp step before this filter."
         ),
     )
     call_id: str | None = Field(
         default=None,
         pattern=CALL_ID_PATTERN,
-        description="call_id within `step` to read; requires `step`.",
+        description=(
+            "call_id to read within `step`, or within the latest earlier OneQubit or BringUp "
+            "step when `step` is omitted."
+        ),
     )
 
 
@@ -273,8 +226,9 @@ class FilterByMetricStep(_FilterReference):
     metric: str = Field(
         min_length=1,
         description=(
-            'Metric name, e.g. "x90_fidelity". With call_id it is an output '
-            'parameter of that call, e.g. "t2_star".'
+            'With call_id, an output parameter of that call, e.g. "x90_gate_fidelity" of '
+            'X90InterleavedRandomizedBenchmarking or "t2_star" of CheckRamsey. Without '
+            'call_id, a metric the step derives; only BringUp derives any, e.g. "qubit_frequency".'
         ),
     )
     threshold: float = Field(description="Qubits with metric >= threshold are kept.")
@@ -291,65 +245,22 @@ class GenerateCRScheduleStep(_StepBase):
     )
 
 
-class _TwoQubitModeStep(_StepBase):
-    """Two-qubit steps with an execution_mode; adds no fields.
+class TwoQubitStep(_StepBase):
+    """The listed coupling task calls, in order, on the candidate couplings.
 
-    ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit steps, so a
-    client that serializes every field can send ``null`` for a manual step. Dumps keep their
-    earlier form, and so their plan digest: a manual step leaves the cap out and an automatic
-    step writes the cap it runs with.
+    ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit step, so a
+    client that serializes every field can send ``null`` for a manual step. Dumps leave a
+    manual step's cap out and write the cap an automatic step runs with.
     """
 
-    @model_serializer(mode="wrap")
-    def _dump_cap(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """Drop a manual step's cap; write an automatic step's effective cap."""
-        data = handler(self)
-        if isinstance(data, dict) and "max_parallel_ops" in data:
-            if getattr(self, "execution_mode", None) == "manual":
-                del data["max_parallel_ops"]
-            elif data["max_parallel_ops"] is None:
-                data["max_parallel_ops"] = DEFAULT_MAX_PARALLEL_OPS
-        return data
-
-
-class TwoQubitCalibrationStep(_TwoQubitModeStep):
-    """Full coupling calibration on the scheduled pairs."""
-
-    type: Literal["TwoQubitCalibration"]
+    type: Literal["TwoQubit"]
     step_id: str | None = Field(
-        default=None, pattern=STEP_ID_PATTERN, description=_STEP_ID_DESCRIPTION
-    )
-    tasks: list[TaskCall] | None = Field(
-        default=None, description=_TASKS_DESCRIPTION + " Defaults to FULL_2Q_TASKS."
-    )
-    # Omitted from dumps at their defaults so existing specs keep their plan digest.
-    execution_mode: TwoQubitExecutionMode = Field(
-        default="automatic",
-        exclude_if=lambda value: value == "automatic",
-        description=_TWO_QUBIT_MODE_DESCRIPTION,
-    )
-    rounds: list[list[QubitIdPair]] | None = Field(
-        default=None, exclude_if=lambda value: value is None, description=_PAIR_ROUNDS_DESCRIPTION
-    )
-    max_parallel_ops: int | None = Field(
-        default=None, ge=1, le=100, description=_MAX_PARALLEL_OPS_DESCRIPTION
-    )
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
-    _check_rounds = model_validator(mode="after")(_check_pair_rounds)
-
-
-class CustomTwoQubitStep(_TwoQubitModeStep):
-    """Any sequence of coupling task calls on the candidate couplings."""
-
-    type: Literal["CustomTwoQubit"]
-    step_name: str = Field(
-        default="custom_two_qubit",
+        default=None,
         pattern=STEP_ID_PATTERN,
-        description="Name and step_id of this step; unique within the pipeline.",
+        description=_STEP_ID_DESCRIPTION.replace("the step's name", '"two_qubit"'),
     )
     tasks: list[TaskCall] = Field(min_length=1, description=_TASKS_DESCRIPTION)
-    # Omitted from dumps at their defaults so existing specs keep their plan digest.
+    # Omitted from dumps at their defaults so specs without them keep their plan digest.
     execution_mode: TwoQubitExecutionMode = Field(
         default="automatic",
         exclude_if=lambda value: value == "automatic",
@@ -366,17 +277,25 @@ class CustomTwoQubitStep(_TwoQubitModeStep):
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
     _check_rounds = model_validator(mode="after")(_check_pair_rounds)
 
+    @model_serializer(mode="wrap")
+    def _dump_cap(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """Drop a manual step's cap; write an automatic step's effective cap."""
+        data = handler(self)
+        if isinstance(data, dict) and "max_parallel_ops" in data:
+            if self.execution_mode == "manual":
+                del data["max_parallel_ops"]
+            elif data["max_parallel_ops"] is None:
+                data["max_parallel_ops"] = DEFAULT_MAX_PARALLEL_OPS
+        return data
+
 
 PipelineStep = Annotated[
     ConfigureAllStep
     | BringUpStep
-    | OneQubitCheckStep
-    | OneQubitFineTuneStep
-    | CustomOneQubitStep
+    | OneQubitStep
     | FilterByStatusStep
     | FilterByMetricStep
     | GenerateCRScheduleStep
-    | TwoQubitCalibrationStep
-    | CustomTwoQubitStep,
+    | TwoQubitStep,
     Field(discriminator="type"),
 ]

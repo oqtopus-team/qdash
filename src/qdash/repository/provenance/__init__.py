@@ -13,7 +13,7 @@ Key features:
 from qdash.repository.provenance.activity import MongoActivityRepository
 from qdash.repository.provenance.parameter_version import MongoParameterVersionRepository
 from qdash.repository.provenance.relation import MongoProvenanceRelationRepository
-from qdash.repository.provenance.types import (
+from qdash.repository.provenance_types import (
     LineageEdge,
     LineageGraph,
     LineageNode,

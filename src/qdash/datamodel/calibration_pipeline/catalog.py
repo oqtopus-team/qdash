@@ -12,22 +12,14 @@ from qdash.common.manual_rounds import (
     manual_pair_rounds,
     manual_qubit_rounds,
 )
-from qdash.datamodel.calibration_pipeline.defaults import (
-    BRINGUP_TASKS,
-    CHECK_1Q_TASKS,
-    FULL_1Q_TASKS_AFTER_CHECK,
-    FULL_2Q_TASKS,
-    calls_with_configure,
-    configure_all_call,
-)
+from qdash.datamodel.calibration_pipeline.defaults import BRINGUP_TASKS, configure_all_call
 from qdash.datamodel.calibration_pipeline.steps import (
     ConfigureAllStep,
-    CustomTwoQubitStep,
     FilterByMetricStep,
     PipelineStep,
-    TwoQubitCalibrationStep,
+    TwoQubitStep,
 )
-from qdash.datamodel.task_call import TaskCall  # noqa: TC001 - Pydantic field
+from qdash.datamodel.task_call import TaskCall, normalize_calls
 
 TaskScope = Literal["qubit", "coupling"]
 PipelineStepKind = Literal["calibration", "transform"]
@@ -57,17 +49,9 @@ class StepCatalogEntry(BaseModel):
     )
 
 
-# Keys every pipeline starts with, as in ``Pipeline._validate``.
+# Keys every pipeline starts with, as in ``StepSequence._validate``.
 INITIAL_CONTEXT_KEYS: frozenset[str] = frozenset({"candidate_qids", "candidate_couplings"})
 
-ONE_QUBIT_CHECK_METRICS: tuple[str, ...] = ("t1_average", "t2_echo_average")
-ONE_QUBIT_FINE_TUNE_METRICS: tuple[str, ...] = (
-    "x90_fidelity",
-    "rb_fidelity",
-    "t1_average",
-    "t2_echo_average",
-    "one_qubit_gate_coherence_limit",
-)
 BRINGUP_METRICS: tuple[str, ...] = (
     "readout_frequency",
     "readout_amplitude",
@@ -97,33 +81,11 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             step_metrics=BRINGUP_METRICS,
         ),
         StepCatalogEntry(
-            type="OneQubitCheck",
+            type="OneQubit",
             kind="calibration",
-            name="one_qubit_check",
-            description="Coarse one-qubit characterization.",
-            provides=frozenset({"one_qubit_check", "candidate_qids"}),
-            task_scope="qubit",
-            default_tasks=tuple(CHECK_1Q_TASKS),
-            one_qubit_result=True,
-            step_metrics=ONE_QUBIT_CHECK_METRICS,
-        ),
-        StepCatalogEntry(
-            type="OneQubitFineTune",
-            kind="calibration",
-            name="one_qubit_fine_tune",
-            description="Fine one-qubit calibration and benchmarking.",
-            provides=frozenset({"one_qubit_fine_tune", "candidate_qids"}),
-            task_scope="qubit",
-            default_tasks=tuple(FULL_1Q_TASKS_AFTER_CHECK),
-            one_qubit_result=True,
-            step_metrics=ONE_QUBIT_FINE_TUNE_METRICS,
-        ),
-        StepCatalogEntry(
-            type="CustomOneQubit",
-            kind="calibration",
-            name="custom_one_qubit",
-            description="Any sequence of qubit task calls on the current candidates.",
-            provides=frozenset({"candidate_qids"}),  # plus its own step_name
+            name="one_qubit",
+            description="The listed qubit task calls on the current candidate qubits.",
+            provides=frozenset({"candidate_qids"}),  # plus its own step_id
             task_scope="qubit",
             one_qubit_result=True,
         ),
@@ -132,7 +94,6 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             kind="transform",
             name="filter_by_status",
             description="Keep the qubits whose referenced step or call succeeded.",
-            requires=frozenset({"one_qubit_check", "one_qubit_fine_tune"}),
             provides=frozenset({"candidate_qids"}),
         ),
         StepCatalogEntry(
@@ -141,7 +102,6 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             name="filter_by_metric",
             description="Keep the qubits whose metric from the referenced step or call meets a "
             "threshold.",
-            requires=frozenset({"one_qubit_check", "one_qubit_fine_tune"}),
             provides=frozenset({"candidate_qids"}),
         ),
         StepCatalogEntry(
@@ -153,22 +113,12 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             provides=frozenset({"candidate_couplings"}),
         ),
         StepCatalogEntry(
-            type="TwoQubitCalibration",
+            type="TwoQubit",
             kind="calibration",
-            name="two_qubit_calibration",
-            description="Full coupling calibration on the scheduled pairs.",
+            name="two_qubit",
+            description="The listed coupling task calls on the candidate couplings.",
             requires=frozenset({"candidate_qids"}),
-            provides=frozenset({"two_qubit", "candidate_couplings"}),
-            task_scope="coupling",
-            default_tasks=tuple(FULL_2Q_TASKS),
-        ),
-        StepCatalogEntry(
-            type="CustomTwoQubit",
-            kind="calibration",
-            name="custom_two_qubit",
-            description="Any sequence of coupling task calls on the candidate couplings.",
-            requires=frozenset({"candidate_qids"}),
-            provides=frozenset({"candidate_couplings"}),  # plus its own step_name
+            provides=frozenset({"candidate_couplings"}),  # plus its own step_id
             task_scope="coupling",
         ),
     )
@@ -176,10 +126,10 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
 
 
 def step_name(step: PipelineStep) -> str:
-    """The step's name in execution history: its step_id, step_name, or catalog name."""
+    """The step's name in execution history: its step_id, or its catalog name."""
     if isinstance(step, FilterByMetricStep):
         return f"filter_by_{step.metric}"
-    own = getattr(step, "step_name", None) or getattr(step, "step_id", None)
+    own = getattr(step, "step_id", None)
     return str(own) if own else STEP_CATALOG[step.type].name
 
 
@@ -199,7 +149,7 @@ def step_calls(step: PipelineStep) -> list[TaskCall]:
         return []
     own = getattr(step, "tasks", None)
     calls = list(own) if own is not None else list(entry.default_tasks)
-    return list(calls_with_configure(calls, configure=bool(getattr(step, "configure", False))))
+    return list(normalize_calls(calls))
 
 
 def step_tasks(step: PipelineStep) -> list[str]:
@@ -223,7 +173,7 @@ def step_manual_rounds(
     if getattr(step, "execution_mode", None) != "manual":
         return None
     name = step_name(step)
-    if isinstance(step, CustomTwoQubitStep | TwoQubitCalibrationStep):
+    if isinstance(step, TwoQubitStep):
         return "coupling", manual_pair_rounds(step.rounds, step=name)
     return "qubit", manual_qubit_rounds(getattr(step, "rounds", None), step=name)
 

@@ -88,11 +88,32 @@ def _group_peaks(
     return groups
 
 
+def _rescue_low_power_peak(
+    peak_group: PeakGroup,
+    reserve_low_power_peaks: Sequence[Peak],
+    used: set[Peak],
+    x_distance_max: int,
+    x_backward_max: int,
+) -> Peak | None:
+    """Return the closest unused weak low-power peak within pairing range of a group."""
+    candidates = [
+        peak
+        for peak in reserve_low_power_peaks
+        if peak not in used
+        and peak.y < peak_group.y
+        and -x_backward_max <= peak.x - peak_group.x < x_distance_max
+    ]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda peak: (abs(peak.x - peak_group.x), -peak.prominence))
+
+
 def _compose_resonances(
     peak_groups: Sequence[PeakGroup],
     low_power_peaks: Sequence[Peak],
     x_distance_max: int,
     x_backward_max: int,
+    reserve_low_power_peaks: Sequence[Peak] = (),
 ) -> list[Resonance]:
     """Pair adjacent high-power groups and low-power peaks into resonances.
 
@@ -101,7 +122,23 @@ def _compose_resonances(
     geometric tolerances, the two are paired into a single Resonance and the
     second item is consumed (``skip``). Otherwise the leading item becomes a
     standalone resonance.
+
+    A bare shift spans at most ``x_distance_max`` bins however many power rows
+    separate the two peaks, so a group never pairs with an unrelated peak far
+    away. A group left without a partner takes the closest weak low-power peak
+    from ``reserve_low_power_peaks`` (peaks dropped by the top-N prominence
+    cut) within the same range.
     """
+    used: set[Peak] = set(low_power_peaks)
+
+    def standalone_group(group: PeakGroup) -> Resonance:
+        rescued = _rescue_low_power_peak(
+            group, reserve_low_power_peaks, used, x_distance_max, x_backward_max
+        )
+        if rescued is not None:
+            used.add(rescued)
+        return Resonance(group, rescued)
+
     arr_high: list[tuple[PeakGroup | Peak, int]] = [(peak_group, 0) for peak_group in peak_groups]
     arr_low: list[tuple[PeakGroup | Peak, int]] = [(peak, 1) for peak in low_power_peaks]
 
@@ -125,15 +162,15 @@ def _compose_resonances(
                 else:
                     resonances.append(Resonance(None, p0))
             case PeakGroup(), Peak():
-                if p1.x - p0.x < (p0.y - p1.y) * x_distance_max:
+                if p0.y > p1.y and p1.x - p0.x < x_distance_max:
                     resonances.append(Resonance(p0, p1))
                     skip = True
                 else:
-                    resonances.append(Resonance(p0, None))
+                    resonances.append(standalone_group(p0))
             case Peak(), (Peak() | None):
                 resonances.append(Resonance(None, p0))
             case PeakGroup(), (PeakGroup() | None):
-                resonances.append(Resonance(p0, None))
+                resonances.append(standalone_group(p0))
 
     return resonances
 
@@ -209,11 +246,11 @@ def _detect_low_power_peaks(
     zs: Sequence[Sequence[float]],
     config: EstimateResonatorFrequencyConfig,
 ) -> list[Peak]:
-    """Detect peaks in the low-power row of zs."""
+    """Detect every peak in the low-power row of zs, sorted by x."""
     y_idx_low = _arg_closest(ys, config.low_power)
     peak_xs, prominences = _detect_peaks(
         trace=zs[y_idx_low],
-        num_resonators=config.num_resonators * 2,
+        num_resonators=len(zs[y_idx_low]),
         smooth_sigma=config.find_peaks_conf_low.smooth_sigma,
         distance=config.find_peaks_conf_low.distance,
         prominence=config.find_peaks_conf_low.prominence,
@@ -222,6 +259,12 @@ def _detect_low_power_peaks(
         Peak(peak_idx, y_idx_low, prominence)
         for peak_idx, prominence in zip(peak_xs, prominences, strict=False)
     ]
+
+
+def _most_prominent_peaks(peaks: Sequence[Peak], count: int) -> list[Peak]:
+    """Keep the ``count`` most prominent peaks, sorted by x (same order as ``_detect_peaks``)."""
+    ranked = sorted(peaks, key=lambda peak: (peak.prominence, peak.x), reverse=True)
+    return sorted(ranked[:count], key=attrgetter("x"))
 
 
 def _detect_complementary_peaks(

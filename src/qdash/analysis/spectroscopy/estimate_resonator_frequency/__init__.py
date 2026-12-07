@@ -9,9 +9,10 @@ and low-power regions and scoring them to identify genuine resonances.
 - :mod:`.selection`: resonance scoring and selection
 - :mod:`.power`: readout power estimation
 - :mod:`.estimator`: public estimation entry points
-- :mod:`.plotting`: figure marking and assignment annotations
+- :mod:`.plotting`: figure-based estimation with markers
 """
 
+from qdash.analysis.spectroscopy.estimate_resonator_frequency.detection import _compose_resonances
 from qdash.analysis.spectroscopy.estimate_resonator_frequency.estimator import (
     estimate_resonator_frequency,
     estimate_resonator_frequency_from_figure,
@@ -46,6 +47,7 @@ from qdash.analysis.spectroscopy.estimate_resonator_frequency.selection import (
     _select_diverse_resonances,
     _select_local_resonance,
     _select_resonances,
+    _split_purcell_filters,
 )
 
 __all__ = [
@@ -60,12 +62,14 @@ __all__ = [
     "Peak",
     "PeakGroup",
     "Resonance",
+    "_compose_resonances",
     "_diverse_resonance_score",
     "_needs_diverse_reselection",
     "_refine_high_power_only_resonance_x",
     "_select_diverse_resonances",
     "_select_local_resonance",
     "_select_resonances",
+    "_split_purcell_filters",
     "annotate_resonator_assignments",
     "create_marked_figure",
     "estimate_and_mark_figure",

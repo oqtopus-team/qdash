@@ -19,7 +19,7 @@ from typing import Any
 from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
-    OneQubitFineTune,
+    OneQubit,
     QubitTargets,
     TaskCall,
 )
@@ -51,7 +51,7 @@ def fine_one(
         project_id: Project ID (auto-injected)
 
     Returns:
-        Pipeline results with one_qubit_fine_tune output
+        Pipeline results with the one_qubit_fine_tune step output
     """
     targets: CalibrationTargets
     if mux_ids is not None:
@@ -121,7 +121,13 @@ def fine_one(
         # ),
     ]
 
-    steps = [OneQubitFineTune(execution_mode="parallel_by_round", tasks=fine_tasks)]
+    steps = [
+        OneQubit(
+            step_id="one_qubit_fine_tune",
+            execution_mode="parallel_by_round",
+            tasks=fine_tasks,
+        )
+    ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)
     session = CalibrationSession.from_context(context)

@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.runner import (
         BatchTaskRunResults,
-        DistributedFailure,
+        DistributedRun,
         TaskRunResult,
     )
     from qdash.workflow.engine.task.context import TaskContext
@@ -519,6 +519,9 @@ class ExecutionRuntime(ExecutionDataAccess):
             session.execute_task("CheckRabi", "0", parameters={"input": {"control_amplitude": 0.05}})
             ```
         """
+        # Before any validation: a rerun rejected here must not leave its siblings
+        # the previous run's distributed outcome.
+        self._forget_distributed_runs(task_name, invocation, [qid])
         settings, effective_settings = self._call_settings(task_name, parameters)
         resource_parameters: dict[str, Any] = {"qid": qid}
         if task_name == "ConfigureAll":
@@ -538,18 +541,24 @@ class ExecutionRuntime(ExecutionDataAccess):
             invocation=_with_settings(invocation, effective_settings),
         )
 
-    def distributed_task_failure(
+    def distributed_task_run(
         self, task_name: str, qid: str, invocation: TaskInvocation | None = None
-    ) -> DistributedFailure | None:
-        """The failed run a MUX representative's call of ``task_name`` distributed to ``qid``.
+    ) -> DistributedRun | None:
+        """The run a MUX representative's call of ``task_name`` last distributed to ``qid``.
 
         ``invocation`` names the planned call, so two calls of one task in a step
-        keep separate outcomes. ``None`` when the last distributed run of that call
-        succeeded, or when this session has not run it on the representative.
+        keep separate outcomes. ``None`` when this session has not run that call on
+        the representative, or when its last run distributed nothing to ``qid``.
         """
         if self._runner is None:
             return None
-        return self._runner.distributed_failure(task_name, qid, invocation)
+        return self._runner.distributed_run(task_name, qid, invocation)
+
+    def _forget_distributed_runs(
+        self, task_name: str, invocation: TaskInvocation | None, qids: list[str]
+    ) -> None:
+        if self._runner is not None:
+            self._runner.forget_distributed_runs(task_name, invocation, qids)
 
     def execute_task_batch(
         self,
@@ -564,6 +573,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
         ``parameters`` and ``invocation`` behave as in ``execute_task``.
         """
+        self._forget_distributed_runs(task_name, invocation, qids)
         settings, effective_settings = self._call_settings(task_name, parameters)
         self._topology.reject_unknown_targets(task_name, qids, self.backend_name)
         self._validate_resource_scope({"qids": qids})

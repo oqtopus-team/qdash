@@ -1,7 +1,8 @@
-"""The calibration pipeline spec model and its step-chain validation."""
+"""The pipeline spec model, step-chain validation, and spec warnings."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -16,14 +17,15 @@ from qdash.datamodel.calibration_pipeline.catalog import (
     step_provides,
 )
 from qdash.datamodel.calibration_pipeline.defaults import CONFIGURE_ALL_CALL, SPEC_VERSION
+from qdash.datamodel.calibration_pipeline.legacy import (
+    UnsupportedPipelineSpecError,
+    _metric_hint,
+    legacy_spec_problems,
+)
 from qdash.datamodel.calibration_pipeline.steps import (
-    BringUpStep,
     ConfigureAllStep,
-    CustomOneQubitStep,
     FilterByMetricStep,
     FilterByStatusStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
     PipelineStep,
 )
 from qdash.datamodel.calibration_pipeline.targets import (
@@ -32,8 +34,6 @@ from qdash.datamodel.calibration_pipeline.targets import (
 from qdash.datamodel.task_call import TaskCall, TaskSettings, calls_json, plan_digest
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
     from pydantic.config import JsonDict
 
     from qdash.datamodel.task_settings import TaskParametersDict
@@ -51,8 +51,11 @@ class CalibrationPipelineSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_version: Literal[2] = Field(
-        description="Spec format version. Convert a version 1 spec with migrate_pipeline_spec.",
+    spec_version: Literal[3] = Field(
+        description=(
+            "Spec format version. Older versions are rejected with a description of the "
+            "changes; QDash does not convert them."
+        ),
     )
     # Optional and omitted from dumps when unset: an unnamed run names each step's
     # execution after the step alone, while a given name prefixes them. The schema
@@ -90,6 +93,16 @@ class CalibrationPipelineSpec(BaseModel):
         description="Run parameters applied to every task, e.g. shots or interval.",
     )
     tags: list[str] = Field(default=[], max_length=16)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _current_version(cls, data: Any) -> Any:
+        """Reject an older spec with the changes it needs, before field validation."""
+        if isinstance(data, Mapping):
+            problems = legacy_spec_problems(data)
+            if problems:
+                raise ValueError(str(UnsupportedPipelineSpecError(problems)))
+        return data
 
     @model_validator(mode="after")
     def _structure(self) -> CalibrationPipelineSpec:
@@ -137,54 +150,63 @@ def _reference_errors(
     index: int,
     step: FilterByStatusStep | FilterByMetricStep,
     earlier: Mapping[str, PipelineStep],
+    latest_one_qubit: str | None,
 ) -> list[str]:
+    """Problems with the step or call a filter reads; empty when it resolves."""
     label = f"step {index} ({step.type})"
-    if step.call_id is not None and step.step is None:
-        return [f"{label} sets call_id {step.call_id!r} without the step it belongs to"]
     if step.step is None:
-        return []
-    target = earlier.get(step.step)
+        if latest_one_qubit is None:
+            return [
+                f"{label} reads the latest earlier OneQubit or BringUp step, but none runs "
+                "before it; add one before the filter or set step"
+            ]
+        source_id = latest_one_qubit
+        source = f"the latest earlier one-qubit step {source_id!r}"
+    else:
+        source_id = step.step
+        source = f"step {source_id!r}"
+    target = earlier.get(source_id)
     if target is None:
         known = ", ".join(sorted(earlier)) or "none"
-        return [f"{label} references step {step.step!r}, which is not an earlier step ({known})"]
+        return [f"{label} references step {source_id!r}, which is not an earlier step ({known})"]
     entry = STEP_CATALOG[target.type]
     if not entry.one_qubit_result:
-        return [f"{label} references step {step.step!r}, a {target.type} without qubit results"]
+        return [f"{label} references step {source_id!r}, a {target.type} without qubit results"]
     if step.call_id is not None:
         call_ids = [call.resolved_call_id for call in step_calls(target)]
         if step.call_id not in call_ids:
             return [
-                f"{label} references call {step.call_id!r}, which step {step.step!r} does not "
+                f"{label} references call {step.call_id!r}, which {source} does not "
                 f"run ({', '.join(call_ids)})"
             ]
         return []
     if isinstance(step, FilterByMetricStep) and step.metric not in entry.step_metrics:
         derived = ", ".join(entry.step_metrics) or "none"
         return [
-            f"{label} reads metric {step.metric!r} from step {step.step!r}, whose step-level "
-            f"metrics are {derived}; set call_id to read an output parameter of one call"
+            f"{label} reads metric {step.metric!r} from {source}, a {target.type} whose "
+            f"step-level metrics are {derived}; set call_id to read an output parameter of "
+            f"one of its calls, {_metric_hint(step.metric)}"
         ]
     return []
 
 
 def validate_step_chain(steps: Sequence[PipelineStep]) -> list[str]:
-    """Check step order the way ``Pipeline._validate`` does, plus identity rules.
+    """Check step order the way ``StepSequence._validate`` does, plus identity rules.
 
-    A step whose ``requires`` lists several keys needs at least one of them
-    (FilterByStatus accepts either one-qubit step), matching the worker's rule.
-    A filter that references a step needs that step earlier instead. Calibration
-    step ids must be unique. Returns human-readable problems; empty means sound.
+    A filter reads the step it names, or the latest OneQubit or BringUp step before it,
+    so that step must run earlier, and a referenced call must be one of its calls.
+    Calibration step ids must be unique. Returns human-readable problems; empty means
+    sound.
     """
     errors: list[str] = []
     available: set[str] = set(INITIAL_CONTEXT_KEYS)
     seen_ids: dict[str, int] = {}
     earlier: dict[str, PipelineStep] = {}
+    latest_one_qubit: str | None = None
     for index, step in enumerate(steps, start=1):
         entry = STEP_CATALOG[step.type]
-        if isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
-            step.step is not None or step.call_id is not None
-        ):
-            errors.extend(_reference_errors(index, step, earlier))
+        if isinstance(step, FilterByStatusStep | FilterByMetricStep):
+            errors.extend(_reference_errors(index, step, earlier, latest_one_qubit))
         elif entry.requires and not (entry.requires & available):
             wanted = " or ".join(sorted(entry.requires))
             errors.append(
@@ -196,11 +218,13 @@ def validate_step_chain(steps: Sequence[PipelineStep]) -> list[str]:
             if own_id in seen_ids:
                 errors.append(
                     f"step {index} ({step.type}) reuses step_id {own_id!r} of step "
-                    f"{seen_ids[own_id]}; set a unique step_id (or step_name) on repeated steps"
+                    f"{seen_ids[own_id]}; set a unique step_id on repeated steps"
                 )
             else:
                 seen_ids[own_id] = index
                 earlier[own_id] = step
+                if entry.one_qubit_result:
+                    latest_one_qubit = own_id
         available |= step_provides(step)
     return errors
 
@@ -212,10 +236,6 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
 
     A ``run.mux_ids`` for ConfigureAll, on a step's call or in ``task_parameters``,
     is replaced by the step's MUXes at run time, so it has no effect.
-
-    A filter without a step reference reads the latest built-in one-qubit step
-    (OneQubitFineTune, else OneQubitCheck), as in version 1; custom one-qubit
-    steps between that step and the filter are not read.
     """
     found: list[tuple[str, str]] = []
     if spec.task_parameters:
@@ -229,23 +249,6 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
             )
         )
     found.extend(_ignored_mux_ids_warnings(spec))
-    custom_since_builtin: list[str] = []
-    for index, step in enumerate(spec.steps):
-        if isinstance(step, OneQubitCheckStep | OneQubitFineTuneStep):
-            custom_since_builtin = []
-        elif isinstance(step, CustomOneQubitStep | BringUpStep):
-            custom_since_builtin.append(step_name(step))
-        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
-            step.step is None and custom_since_builtin
-        ):
-            found.append(
-                (
-                    f"steps[{index}]",
-                    f"{step.type} has no step reference, so it reads the latest "
-                    "OneQubitFineTune/OneQubitCheck result and ignores "
-                    f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
-                )
-            )
     return found
 
 

@@ -16,6 +16,7 @@ from qdash.analysis.spectroscopy.estimate_resonator_frequency.detection import (
     _detect_complementary_peaks,
     _detect_high_power_peak_groups,
     _detect_low_power_peaks,
+    _most_prominent_peaks,
 )
 from qdash.analysis.spectroscopy.estimate_resonator_frequency.models import (
     EstimateResonatorFrequencyConfig,
@@ -58,8 +59,11 @@ def estimate_resonator_frequency(
             y_idx_high_max = _arg_closest(ys, config.high_power_max)
             y_idx_high_min = min(y_idx_high_min, y_idx_high_max)
 
-    low_power_peaks = _detect_low_power_peaks(ys, zs, config)
-    selected, rejected = _select_resonances(peak_groups, low_power_peaks, config)
+    all_low_power_peaks = _detect_low_power_peaks(ys, zs, config)
+    low_power_peaks = _most_prominent_peaks(all_low_power_peaks, config.num_resonators * 2)
+    selected, rejected = _select_resonances(
+        peak_groups, low_power_peaks, config, reserve_low_power_peaks=all_low_power_peaks
+    )
     selected = [
         _refine_high_power_only_resonance_x(
             resonance,

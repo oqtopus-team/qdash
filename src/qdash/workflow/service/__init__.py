@@ -10,12 +10,13 @@ Main API:
 
 Targets and steps:
     Write them with :mod:`qdash.calibration`. The runtime classes re-exported here
-    (``MuxTargets``, ``OneQubitCheck``, ``Step``, ...) are the worker's implementation;
+    (``MuxTargets``, ``OneQubit``, ``Step``, ...) are the worker's implementation;
     they remain for custom steps and saved flows that build them directly.
 
 Example:
-    from qdash.calibration import FilterByMetric, MuxTargets, OneQubitCheck, OneQubitFineTune
+    from qdash.calibration import FilterByMetric, MuxTargets, OneQubit
     from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
+    from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS_AFTER_CHECK
 
     @calibration_flow(session_name="Full calibration")
     def full_calibration(username, chip_id, flow_name=None, project_id=None):
@@ -23,9 +24,13 @@ Example:
         return CalibrationSession.from_context(context).run(
             targets=MuxTargets([0, 1, 2, 3]),
             steps=[
-                OneQubitCheck(),
-                OneQubitFineTune(),
-                FilterByMetric(metric="x90_fidelity", threshold=0.9),
+                OneQubit(step_id="one_qubit_check", tasks=CHECK_1Q_TASKS),
+                OneQubit(step_id="one_qubit_fine_tune", tasks=FULL_1Q_TASKS_AFTER_CHECK),
+                FilterByMetric(
+                    call_id="X90InterleavedRandomizedBenchmarking",
+                    metric="x90_gate_fidelity",
+                    threshold=0.9,
+                ),
             ],
         )
 """
@@ -48,17 +53,14 @@ from qdash.workflow.service.github import (
 from qdash.workflow.service.steps import (
     CalibrationStep,
     ConfigureAll,
-    CustomOneQubit,
-    CustomTwoQubit,
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     Step,
     StepContext,
     TransformStep,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import (
     AllMuxTargets,
@@ -92,8 +94,6 @@ __all__ = [
     "ConfigFileType",
     "ConfigureAll",
     "CouplingTargets",
-    "CustomOneQubit",
-    "CustomTwoQubit",
     "FilterByMetric",
     "FilterByStatus",
     "GenerateCRSchedule",
@@ -101,8 +101,7 @@ __all__ = [
     "GitHubIntegration",
     "GitHubPushConfig",
     "MuxTargets",
-    "OneQubitCheck",
-    "OneQubitFineTune",
+    "OneQubit",
     "QubitTargets",
     # === Steps ===
     "Step",
@@ -111,7 +110,7 @@ __all__ = [
     "Target",
     "TaskCall",
     "TransformStep",
-    "TwoQubitCalibration",
+    "TwoQubit",
     "calibration_flow",
     "generate_execution_id",
     "resolve_calib_context",

@@ -35,11 +35,6 @@ class ValidatePipelineResponse(UniversalBaseModel):
     The normalized spec, when it parsed; defaults filled in.
     """
 
-    migrated_spec: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
-    """
-    For a convertible version 1 spec: the same pipeline converted to version 2. Absent when a one-qubit step uses a removed mode setting or name. Review it, rename generated call_ids if you like, and submit it instead.
-    """
-
     plan_digest: typing.Optional[str] = pydantic.Field(default=None)
     """
     Digest of the validated spec, stored as note.pipeline.spec_digest on each step execution. Task results carry the worker's resolved-plan digest (note.calibration_plan.digest) in invocation.plan_digest.

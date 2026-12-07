@@ -19,15 +19,15 @@ import pytest
 import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.engine.runner import DistributedFailure
+from qdash.workflow.engine.runner import DistributedRun
 from qdash.workflow.service._internal import scheduling_tasks
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
 from qdash.workflow.service.steps import (
     BringUp,
-    CustomOneQubit,
-    CustomTwoQubit,
     FilterByStatus,
+    OneQubit,
     StepContext,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
@@ -74,10 +74,12 @@ class RecordingSession:
         log: list[tuple[str, str, str, str]],
         fail: set[tuple[str, str]],
         distributed_failures: set[tuple[str, str]] | None = None,
+        distributed_completions: set[tuple[str, str]] | None = None,
     ) -> None:
         self.log = log
         self.fail = fail
         self.distributed_failures = distributed_failures or set()
+        self.distributed_completions = distributed_completions or set()
         self.parameters: dict[str, Any] = {}
         self.ids = itertools.count()
 
@@ -108,15 +110,17 @@ class RecordingSession:
             }
         return results
 
-    def distributed_task_failure(
+    def distributed_task_run(
         self, task_name: str, qid: str, invocation: Any = None
-    ) -> DistributedFailure | None:
+    ) -> DistributedRun | None:
         assert invocation is not None
         assert invocation.call_id == task_name
+        if (task_name, qid) in self.distributed_completions:
+            return DistributedRun(representative_qid="0", task_id=f"dist-{qid}", failed=False)
         if (task_name, qid) not in self.distributed_failures:
             return None
-        return DistributedFailure(
-            representative_qid="0", task_id=f"dist-{qid}", error="no_response"
+        return DistributedRun(
+            representative_qid="0", task_id=f"dist-{qid}", failed=True, error="no_response"
         )
 
     def finish_calibration(self, **_: Any) -> None:
@@ -165,6 +169,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     log: list[tuple[str, str, str, str]] = []
     fail: set[tuple[str, str]] = set()
     distributed_failures: set[tuple[str, str]] = set()
+    distributed_completions: set[tuple[str, str]] = set()
     sessions: list[RecordingSession] = []
     groups: list[list[str]] = []
 
@@ -173,7 +178,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     @contextlib.contextmanager
     def borrowed(worker: Any, qids: list[str]) -> Generator[RecordingSession]:
         specs.append(worker)
-        session = RecordingSession(log, fail, distributed_failures)
+        session = RecordingSession(log, fail, distributed_failures, distributed_completions)
         sessions.append(session)
         yield session
 
@@ -207,6 +212,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         log=log,
         fail=fail,
         distributed_failures=distributed_failures,
+        distributed_completions=distributed_completions,
         sessions=sessions,
         groups=groups,
         specs=specs,
@@ -249,7 +255,7 @@ def test_parallel_modes_run_every_call_per_target_in_order(
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("ramsey_coarse", "4"))
-    step = CustomOneQubit(step_name="ramsey", execution_mode=mode, tasks=list(REPEATED))
+    step = OneQubit(step_id="ramsey", execution_mode=mode, tasks=list(REPEATED))
 
     ctx = step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
 
@@ -295,7 +301,7 @@ def test_serial_mode_runs_calls_in_the_parent_session(
     parent = RecordingSession(recorder.log, recorder.fail)
     set_current_session(cast("ExecutionRuntime", parent))
     try:
-        step = CustomOneQubit(step_name="ramsey", execution_mode="sequential", tasks=list(REPEATED))
+        step = OneQubit(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
         ctx = step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
     finally:
         clear_current_session()
@@ -373,8 +379,8 @@ def test_failed_mux_distribution_continues_when_the_step_continues_on_failure(
 ) -> None:
     _schedule(monkeypatch)
     recorder.distributed_failures.add(("CheckResonatorSpectroscopy", "1"))
-    step = CustomOneQubit(
-        step_name="custom",
+    step = OneQubit(
+        step_id="custom",
         execution_mode="parallel_by_mux",
         tasks=[TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")],
         continue_on_failure=True,
@@ -389,6 +395,92 @@ def test_failed_mux_distribution_continues_when_the_step_continues_on_failure(
     assert _qubit(result, "1").status == "success"
 
 
+def test_representative_failure_before_distribution_stops_its_members(
+    recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _schedule(monkeypatch)
+    recorder.fail.add(("CheckResonatorSpectroscopy", "0"))
+    step = BringUp(
+        execution_mode="parallel_by_mux",
+        tasks=[
+            TaskCall(name="CheckResonatorSpectroscopy"),
+            TaskCall(name="CheckResonatorQubitMapping"),
+            TaskCall(name="CheckQubitSpectroscopy"),
+        ],
+    )
+
+    result = _one_qubit(
+        step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext()), "bringup"
+    )
+
+    assert _per_target(recorder.log, "1") == []
+    assert _per_target(recorder.log, "5") == ["CheckQubitSpectroscopy"]
+    member = _qubit(result, "1")
+    assert member.status == "failed"
+    failed = member.call("CheckResonatorSpectroscopy")
+    assert failed is not None
+    assert failed.status == "failed"
+    assert failed.error == "MUX representative 0 failed: rejected"
+    representative = _qubit(result, "0").call("CheckResonatorSpectroscopy")
+    assert representative is not None
+    assert failed.task_id == representative.task_id
+    for name in ["CheckResonatorQubitMapping", "CheckQubitSpectroscopy"]:
+        stopped = member.call(name)
+        assert stopped is not None
+        assert (stopped.status, stopped.reason) == ("skipped", "stopped_after_failure")
+
+
+def test_member_with_a_completed_distribution_goes_on_when_the_representative_fails(
+    recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _schedule(monkeypatch)
+    recorder.fail.add(("CheckResonatorQubitMapping", "0"))
+    recorder.distributed_completions.add(("CheckResonatorQubitMapping", "1"))
+    step = BringUp(
+        execution_mode="parallel_by_mux",
+        tasks=[
+            TaskCall(name="CheckResonatorQubitMapping"),
+            TaskCall(name="CheckQubitSpectroscopy"),
+        ],
+    )
+
+    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "bringup")
+
+    assert _per_target(recorder.log, "0") == ["CheckResonatorQubitMapping"]
+    assert _per_target(recorder.log, "1") == ["CheckQubitSpectroscopy"]
+    skipped = _qubit(result, "1").call("CheckResonatorQubitMapping")
+    assert skipped is not None
+    assert (skipped.status, skipped.reason) == ("skipped", "not_mux_representative")
+    assert _qubit(result, "1").status == "success"
+
+
+def test_member_stops_at_a_mux_call_its_representative_skipped_after_failure(
+    recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _schedule(monkeypatch)
+    recorder.fail.add(("CheckT1", "0"))
+    step = OneQubit(
+        step_id="custom",
+        execution_mode="parallel_by_mux",
+        tasks=[
+            TaskCall(name="CheckT1"),
+            TaskCall(name="CheckResonatorSpectroscopy"),
+            TaskCall(name="CheckQubitSpectroscopy"),
+        ],
+    )
+
+    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "custom")
+
+    assert _per_target(recorder.log, "1") == ["CheckT1"]
+    failed = _qubit(result, "1").call("CheckResonatorSpectroscopy")
+    assert failed is not None
+    assert failed.status == "failed"
+    assert failed.error == "MUX representative 0 skipped after failure of CheckT1: rejected"
+    stopped = _qubit(result, "1").call("CheckQubitSpectroscopy")
+    assert stopped is not None
+    assert (stopped.status, stopped.reason) == ("skipped", "stopped_after_failure")
+
+
 def test_batch_mode_runs_each_call_once_per_batch(
     recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -396,8 +488,8 @@ def test_batch_mode_runs_each_call_once_per_batch(
     parent = RecordingSession(recorder.log, recorder.fail)
     recorder.fail.add(("spec_coarse", "4"))
     monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_coarse"),
@@ -439,8 +531,8 @@ def test_batch_missing_target_is_failed_and_obeys_call_policy(
 
     monkeypatch.setattr(parent, "execute_task_batch", incomplete_batch)
     monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[
             TaskCall(
@@ -473,8 +565,8 @@ def test_batch_mode_rejects_input_overrides_before_any_batch(
     recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _schedule(monkeypatch)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[TaskCall(name="CheckQubitSpectroscopy", input={"qubit_frequency": 5.0})],
     )
@@ -497,7 +589,7 @@ def test_isolated_workers_receive_each_calls_input_and_writeback(
         update_calibration_parameters=False,
     )
     calibrate = TaskCall(name="CheckRabi", call_id="rabi_calibrate")
-    step = CustomOneQubit(step_name="rabi", execution_mode=mode, tasks=[measure, calibrate])
+    step = OneQubit(step_id="rabi", execution_mode=mode, tasks=[measure, calibrate])
 
     step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
 
@@ -520,8 +612,8 @@ def test_stage_runner_batch_carries_measurement_only_calls(
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
     monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[
             TaskCall(
@@ -543,7 +635,7 @@ def test_two_qubit_calls_carry_identity_per_coupling(recorder: SimpleNamespace) 
         TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
         TaskCall(name="CheckZX90", call_id="zx90_check_fine", on_failure="continue"),
     ]
-    step = CustomTwoQubit(step_name="zx90", tasks=calls)
+    step = TwoQubit(step_id="zx90", tasks=calls)
     ctx = StepContext(candidate_qids=["0", "1", "4", "5"])
     ctx.metadata["cr_schedule"] = [[("0", "1"), ("4", "5")]]
 
@@ -567,8 +659,8 @@ def test_pipeline_filter_reads_the_custom_step_call(
     recorder.fail.add(("ramsey_fine", "1"))
     session = _session()
     ctx = StepContext(candidate_qids=["0", "1"])
-    step = CustomOneQubit(
-        step_name="ramsey",
+    step = OneQubit(
+        step_id="ramsey",
         execution_mode="parallel_by_mux",
         tasks=list(REPEATED),
         continue_on_failure=True,
