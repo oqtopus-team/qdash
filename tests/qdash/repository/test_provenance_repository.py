@@ -116,6 +116,33 @@ class TestMongoProvenanceRelationRepository:
             )
             assert result == mock_result
 
+    def test_count_by_type_counts_known_types_in_one_aggregation(self, repo, init_db):
+        """Only present, known relation types are counted, in declaration order."""
+        rows = [
+            ("project-001", ProvenanceRelationType.DERIVED_FROM.value),
+            ("project-001", ProvenanceRelationType.USED.value),
+            ("project-001", ProvenanceRelationType.DERIVED_FROM.value),
+            ("project-001", "unknownRelation"),
+            ("project-002", ProvenanceRelationType.GENERATED_BY.value),
+        ]
+        ProvenanceRelationDocument.get_collection().insert_many(
+            [
+                {"relation_id": f"rel-{i}", "project_id": project_id, "relation_type": rel_type}
+                for i, (project_id, rel_type) in enumerate(rows)
+            ]
+        )
+
+        with patch.object(
+            ProvenanceRelationDocument, "find", side_effect=AssertionError("count per type")
+        ):
+            counts = repo.count_by_type("project-001")
+
+        assert list(counts.items()) == [
+            (ProvenanceRelationType.USED.value, 1),
+            (ProvenanceRelationType.DERIVED_FROM.value, 2),
+        ]
+        assert repo.count_by_type("project-missing") == {}
+
 
 class TestMongoActivityRepository:
     """Test MongoActivityRepository."""

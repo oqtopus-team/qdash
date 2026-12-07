@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from qdash.repository.provenance import LineageNode
+    from qdash.repository.provenance_types import LineageNode
 
 
 class LineageNodeMetadata(TypedDict, total=False):

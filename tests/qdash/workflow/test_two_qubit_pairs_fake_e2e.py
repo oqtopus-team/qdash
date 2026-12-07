@@ -4,7 +4,7 @@ The flow is saved and executed through the API exactly as the workflow editor do
 source comes from the template catalog, and the saved default parameters hold only the username
 and chip ID. The test records the parameters and run context the API hands to Prefect, then runs
 the saved entrypoint file with exactly those values. CalibService, the target override, the CR
-scheduler on the wiring of a fake chip created through the API and TwoQubitCalibration all run
+scheduler on the wiring of a fake chip created through the API and the TwoQubit step all run
 for real, with the in-memory MongoDB of ``tests/conftest.py``.
 
 What is stubbed:
@@ -247,7 +247,7 @@ def test_selected_pairs_run_in_their_direction_on_the_fake_backend(
 
     # Exactly the selected directed pairs run, 1-0 as well as 0-1, and no other pair.
     assert _executed(executed_pairs) == ["0-1", "1-0", "4-5"]
-    assert sorted(result["two_qubit"].couplings) == ["0-1", "1-0", "4-5"]
+    assert sorted(result["steps"]["two_qubit_calibration"].couplings) == ["0-1", "1-0", "4-5"]
     # The run grouped the pairs by the fake chip's wiring instead of one pair per
     # group: 0-1 and 4-5 (MUX 0 and 1) run together, 1-0 shares qubits with 0-1.
     assert len(executed_pairs) == 2
@@ -295,7 +295,7 @@ def test_without_an_override_the_saved_pairs_are_grouped_automatically(
     assert len(executed_pairs) == 2
     assert any({"0-1", "4-5"} <= set(group) for group in executed_pairs)
     _assert_hardware_safe(executed_pairs)
-    assert sorted(result["two_qubit"].couplings) == ["0-1", "4-5", "5-4"]
+    assert sorted(result["steps"]["two_qubit_calibration"].couplings) == ["0-1", "4-5", "5-4"]
 
 
 def test_the_preview_describes_automatic_groups_of_the_listed_pairs(
@@ -312,7 +312,7 @@ def test_the_preview_describes_automatic_groups_of_the_listed_pairs(
     assert plan["target_override_allowed"] is True
     [run] = plan["runs"]
     [step] = run["steps"]
-    assert step["type"] == "TwoQubitCalibration"
+    assert step["type"] == "TwoQubit"
     assert step["schedule"] == "automatic"
     assert step["rounds"] == []
     assert "exactly the listed directed pairs" in step["summary"]

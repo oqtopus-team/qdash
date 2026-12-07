@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException, status
 
 from qdash.api.lib.auth import get_password_hash, get_user, verify_password
+from qdash.api.lib.auth_cache import invalidate_user_auth_cache
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole, generate_user_id
 from qdash.dbmodel.user import UserDocument
@@ -215,6 +216,7 @@ class AuthService:
             user_doc.hashed_password = new_hashed_password
             user_doc.must_change_password = False
             self._user_repo.save(user_doc)
+            invalidate_user_auth_cache(user_doc.user_id)
             logger.info("Password changed successfully for user: %s", username)
             return {"message": "Password changed successfully"}
 
@@ -241,6 +243,7 @@ class AuthService:
         if "avatar_key" in profile_data.model_fields_set:
             user_doc.avatar_key = (profile_data.avatar_key or "").strip() or None
         self._user_repo.save(user_doc)
+        invalidate_user_auth_cache(user_doc.user_id)
         return user_doc
 
     def reset_password(
@@ -285,6 +288,7 @@ class AuthService:
         user_doc.hashed_password = new_hashed_password
         user_doc.must_change_password = True
         self._user_repo.save(user_doc)
+        invalidate_user_auth_cache(user_doc.user_id)
         logger.info("Admin %s reset password for user: %s", admin_username, password_data.username)
         return PasswordResetResponse(
             message=f"Password reset successfully for user '{password_data.username}'",

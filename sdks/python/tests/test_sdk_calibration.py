@@ -20,7 +20,7 @@ from qdash.sdk import (
     calibration,
     pipeline,
 )
-from qdash.sdk.calibration import CustomOneQubit, MuxTargets, QubitTargets, TaskCall, sweep
+from qdash.sdk.calibration import MuxTargets, OneQubit, QubitTargets, TaskCall, sweep
 from qdash.sdk.pipeline import Pipeline
 from qdash.sdk.types import ExecutionResponseDetail
 
@@ -28,10 +28,10 @@ TIME_RANGE = sweep.logspace(math.log10(300), math.log10(500_000), 51)
 RUN_PARAMETERS = {"readout_duration": 1024, "interval": 262_144}
 
 
-def coherence_steps() -> list[CustomOneQubit]:
+def coherence_steps() -> list[OneQubit]:
     return [
-        CustomOneQubit(
-            step_name="coherence",
+        OneQubit(
+            step_id="coherence",
             tasks=[
                 TaskCall(name="Configure"),
                 TaskCall(name="CheckT1", run={"time_range": TIME_RANGE}),
@@ -64,7 +64,7 @@ def calibrate(chip: Chip) -> Any:
 def test_calibration_reexports_the_shared_definitions() -> None:
     import qdash.calibration as shared
 
-    for name in ("CustomOneQubit", "MuxTargets", "QubitTargets", "TaskCall", "sweep"):
+    for name in ("OneQubit", "MuxTargets", "QubitTargets", "TaskCall", "sweep"):
         assert getattr(calibration, name) is getattr(shared, name)
     # qdash.sdk.sweep is the shared module's helpers, so both write the same JSON.
     assert pipeline.sweep.linspace is shared.sweep.linspace
@@ -285,8 +285,8 @@ def whole_pipeline() -> Pipeline:
         name="coherence-t1-t2echo",
         targets=QubitTargets(["0", "1"]),
         steps=[
-            CustomOneQubit(
-                step_name="coherence",
+            OneQubit(
+                step_id="coherence",
                 execution_mode="parallel_by_mux",
                 tasks=[
                     TaskCall(

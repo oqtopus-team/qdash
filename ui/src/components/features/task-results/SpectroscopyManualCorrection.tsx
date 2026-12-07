@@ -31,7 +31,7 @@ const PARAMETER_UNITS: Record<string, string> = {
  * Operational parameters an operator may correct from each spectroscopy result, mapped to
  * the source output they are read from. Measured values (`resonator_frequency`,
  * `coarse_qubit_frequency`) and diagnostics are never corrected by hand; see
- * docs/developer-guide/workflow/frequency-parameter-policy.md.
+ * docs/src/content/docs/developer-guide/workflow/frequency-parameter-policy.mdx.
  */
 const CORRECTION_PARAMETERS: Record<string, Readonly<Record<string, string>>> = {
   CheckResonatorSpectroscopy: {

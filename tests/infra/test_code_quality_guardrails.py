@@ -65,23 +65,25 @@ _DEFAULT_LINE_LIMIT = 1000
 # Current line counts of files over the default limit. Lower an entry when a file shrinks
 # and delete it once the file is at or under the default; never raise one.
 _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
+    "agent-runtime/src/runtime.ts": 1057,
+    "agent-runtime/src/server.ts": 1093,
     "packages/pi-qdash/extensions/lib/qdash-connection.ts": 1336,
     "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
-    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1247,
-    "src/qdash/datamodel/calibration_pipeline.py": 1277,
-    "src/qdash/dbmodel/migration.py": 2489,
-    "src/qdash/repository/protocols.py": 1227,
-    "src/qdash/repository/provenance.py": 1190,
-    "src/qdash/workflow/engine/backend/fake/fake_qubex/measurement.py": 1024,
-    "src/qdash/workflow/engine/backend/fake/fake_qubex/simulation.py": 1116,
-    "src/qdash/workflow/engine/backend/fake/fake_qubex/two_qubit.py": 1112,
+    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1182,
+    "src/qdash/datamodel/calibration_pipeline.py": 1048,
+    "src/qdash/dbmodel/migration.py": 2487,
+    "src/qdash/repository/protocols.py": 1210,
+    "src/qdash/repository/provenance.py": 1158,
+    "src/qdash/workflow/engine/backend/fake/fake_qubex/measurement.py": 1022,
+    "src/qdash/workflow/engine/backend/fake/fake_qubex/simulation.py": 1115,
+    "src/qdash/workflow/engine/backend/fake/fake_qubex/two_qubit.py": 1109,
     "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
-    "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1061,
+    "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1045,
     "ui/src/components/features/dashboards/DashboardPageContent.tsx": 1131,
-    "ui/src/components/features/forum/ForumDetailPage.tsx": 1160,
-    "ui/src/components/features/forum/ForumPageContent.tsx": 1315,
+    "ui/src/components/features/forum/ForumDetailPage.tsx": 1034,
+    "ui/src/components/features/forum/ForumPageContent.tsx": 1219,
     "ui/src/components/features/import/SeedParametersPanel.tsx": 1281,
-    "ui/src/components/features/overview/OverviewPageContent.tsx": 1218,
+    "ui/src/components/features/overview/OverviewPageContent.tsx": 1197,
 }
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
@@ -153,7 +155,7 @@ def test_as_unknown_as_casts_do_not_grow() -> None:
 
 def test_production_source_file_line_limits() -> None:
     """Production modules stay under the line limit or their recorded baseline."""
-    roots = ["src", "ui/src", "packages", "sdks/typescript/src"]
+    roots = ["src", "ui/src", "packages", "sdks/typescript/src", "agent-runtime/src"]
     violations = []
     for path in _iter_sources(roots, frozenset({".py", ".ts", ".tsx"})):
         rel = _relative(path)

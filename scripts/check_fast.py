@@ -121,7 +121,7 @@ def changed_files(base: str, git: Git) -> tuple[list[str], list[str]]:
 
 
 def _is_test_file(path: str) -> bool:
-    # The python_files pattern of pytest.ini.
+    # The python_files pattern of [tool.pytest.ini_options] in pyproject.toml.
     name = PurePosixPath(path).name
     return name.startswith("test_") and name.endswith(".py")
 

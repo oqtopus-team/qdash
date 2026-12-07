@@ -19,6 +19,7 @@ import {
 } from "./agentSessionDisplay";
 import { AgentActorLabel, recordedUserLabel } from "./ExecutionAttribution";
 import { ExecutionListCard } from "./ExecutionListCard";
+import { pickActiveExecution, useLiveElapsedTime } from "./useLiveElapsedTime";
 
 interface AgentSessionGroupRowProps {
   item: ExecutionGroupItem;
@@ -54,10 +55,17 @@ export function AgentSessionGroupRow({
   hideCalibrationLink = false,
   sessionReturn,
 }: AgentSessionGroupRowProps) {
+  const children = item.children ?? [];
+  // The collapsed header still shows how long the running execution has been going.
+  const active = pickActiveExecution(children.map((child) => child.execution));
+  const activeElapsed = useLiveElapsedTime({
+    status: active?.status,
+    startAt: active?.start_at,
+    elapsedTime: active?.elapsed_time,
+  });
   const summary = item.agent_session;
   if (!summary) return null;
   const { counts } = summary;
-  const children = item.children ?? [];
   const omitted = item.children_omitted ?? 0;
   const inFilter = item.children_in_filter ?? 0;
   const childrenId = `agent-session-children-${summary.session_id}`;
@@ -109,6 +117,11 @@ export function AgentSessionGroupRow({
                 ? ` · ${pluralize(counts.open_interventions, "open question")}`
                 : ""}
               {` · ${counts.actions} of ${counts.max_actions} actions used`}
+              {active && activeElapsed.isLive ? (
+                <span className="tabular-nums">
+                  {` · ${active.status === "cancelling" ? "Cancelling" : "Running"} ${activeElapsed.display}`}
+                </span>
+              ) : null}
             </span>
           </span>
         </button>

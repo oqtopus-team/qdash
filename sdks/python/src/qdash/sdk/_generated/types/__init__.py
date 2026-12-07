@@ -136,14 +136,11 @@ from .calibration_pipeline_spec_steps_item import (
     CalibrationPipelineSpecStepsItem,
     CalibrationPipelineSpecStepsItem_BringUp,
     CalibrationPipelineSpecStepsItem_ConfigureAll,
-    CalibrationPipelineSpecStepsItem_CustomOneQubit,
-    CalibrationPipelineSpecStepsItem_CustomTwoQubit,
     CalibrationPipelineSpecStepsItem_FilterByMetric,
     CalibrationPipelineSpecStepsItem_FilterByStatus,
     CalibrationPipelineSpecStepsItem_GenerateCrSchedule,
-    CalibrationPipelineSpecStepsItem_OneQubitCheck,
-    CalibrationPipelineSpecStepsItem_OneQubitFineTune,
-    CalibrationPipelineSpecStepsItem_TwoQubitCalibration,
+    CalibrationPipelineSpecStepsItem_OneQubit,
+    CalibrationPipelineSpecStepsItem_TwoQubit,
 )
 from .calibration_recommendation_ref import CalibrationRecommendationRef
 from .calibration_run_kind import CalibrationRunKind
@@ -190,10 +187,6 @@ from .create_chip_response import CreateChipResponse
 from .create_chip_response_activity_status import CreateChipResponseActivityStatus
 from .create_evaluation_run_response import CreateEvaluationRunResponse
 from .cryostat_response import CryostatResponse
-from .custom_one_qubit_step import CustomOneQubitStep
-from .custom_one_qubit_step_execution_mode import CustomOneQubitStepExecutionMode
-from .custom_two_qubit_step import CustomTwoQubitStep
-from .custom_two_qubit_step_execution_mode import CustomTwoQubitStepExecutionMode
 from .dashboard_panel_model import DashboardPanelModel
 from .dashboard_panel_model_type import DashboardPanelModelType
 from .dashboard_panel_response import DashboardPanelResponse
@@ -410,10 +403,8 @@ from .note_model import NoteModel
 from .note_upsert_request import NoteUpsertRequest
 from .notification_response import NotificationResponse
 from .numeric_bounds import NumericBounds
-from .one_qubit_check_step import OneQubitCheckStep
-from .one_qubit_check_step_execution_mode import OneQubitCheckStepExecutionMode
-from .one_qubit_fine_tune_step import OneQubitFineTuneStep
-from .one_qubit_fine_tune_step_execution_mode import OneQubitFineTuneStepExecutionMode
+from .one_qubit_step import OneQubitStep
+from .one_qubit_step_execution_mode import OneQubitStepExecutionMode
 from .operation_error_detail import OperationErrorDetail
 from .panel_layout_model import PanelLayoutModel
 from .parameter_change_response import ParameterChangeResponse
@@ -568,8 +559,8 @@ from .time_series_data import TimeSeriesData
 from .token_response import TokenResponse
 from .transform_step_record import TransformStepRecord
 from .transform_step_record_kind import TransformStepRecordKind
-from .two_qubit_calibration_step import TwoQubitCalibrationStep
-from .two_qubit_calibration_step_execution_mode import TwoQubitCalibrationStepExecutionMode
+from .two_qubit_step import TwoQubitStep
+from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 from .ui_settings import UiSettings
 from .ui_task_files_settings import UiTaskFilesSettings
 from .unread_notification_count_response import UnreadNotificationCountResponse
@@ -721,14 +712,11 @@ __all__ = [
     "CalibrationPipelineSpecStepsItem",
     "CalibrationPipelineSpecStepsItem_BringUp",
     "CalibrationPipelineSpecStepsItem_ConfigureAll",
-    "CalibrationPipelineSpecStepsItem_CustomOneQubit",
-    "CalibrationPipelineSpecStepsItem_CustomTwoQubit",
     "CalibrationPipelineSpecStepsItem_FilterByMetric",
     "CalibrationPipelineSpecStepsItem_FilterByStatus",
     "CalibrationPipelineSpecStepsItem_GenerateCrSchedule",
-    "CalibrationPipelineSpecStepsItem_OneQubitCheck",
-    "CalibrationPipelineSpecStepsItem_OneQubitFineTune",
-    "CalibrationPipelineSpecStepsItem_TwoQubitCalibration",
+    "CalibrationPipelineSpecStepsItem_OneQubit",
+    "CalibrationPipelineSpecStepsItem_TwoQubit",
     "CalibrationRecommendationRef",
     "CalibrationRunKind",
     "CalibrationRunStateResponse",
@@ -774,10 +762,6 @@ __all__ = [
     "CreateChipResponseActivityStatus",
     "CreateEvaluationRunResponse",
     "CryostatResponse",
-    "CustomOneQubitStep",
-    "CustomOneQubitStepExecutionMode",
-    "CustomTwoQubitStep",
-    "CustomTwoQubitStepExecutionMode",
     "DashboardPanelModel",
     "DashboardPanelModelType",
     "DashboardPanelResponse",
@@ -982,10 +966,8 @@ __all__ = [
     "NoteUpsertRequest",
     "NotificationResponse",
     "NumericBounds",
-    "OneQubitCheckStep",
-    "OneQubitCheckStepExecutionMode",
-    "OneQubitFineTuneStep",
-    "OneQubitFineTuneStepExecutionMode",
+    "OneQubitStep",
+    "OneQubitStepExecutionMode",
     "OperationErrorDetail",
     "PanelLayoutModel",
     "ParameterChangeResponse",
@@ -1124,8 +1106,8 @@ __all__ = [
     "TokenResponse",
     "TransformStepRecord",
     "TransformStepRecordKind",
-    "TwoQubitCalibrationStep",
-    "TwoQubitCalibrationStepExecutionMode",
+    "TwoQubitStep",
+    "TwoQubitStepExecutionMode",
     "UiSettings",
     "UiTaskFilesSettings",
     "UnreadNotificationCountResponse",

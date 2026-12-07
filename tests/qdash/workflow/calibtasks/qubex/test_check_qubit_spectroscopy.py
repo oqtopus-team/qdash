@@ -153,6 +153,9 @@ def test_run_parameters_only_expose_measurement_settings() -> None:
         "simultaneous_drive",
         "shots",
         "interval",
+        "multiplex_qubits",
+        "max_readout_span_ghz",
+        "allow_adjacent_multiplex",
     }
 
 

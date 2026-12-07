@@ -20,7 +20,7 @@ override for this template. To let QDash group selected pairs instead, use the
 
 from typing import Any
 
-from qdash.calibration import CouplingTargets, CustomTwoQubit, TaskCall, TwoQubitCalibration
+from qdash.calibration import CouplingTargets, TaskCall, TwoQubit
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 # Directed (control, target) pairs, one list per round, in run order.
@@ -100,17 +100,19 @@ def two_qubit_manual_rounds(
 
     targets = CouplingTargets(pairs=TARGET_PAIRS)
 
+    # A custom task list gets its own step_id so its results stay apart from the
+    # full calibration's. Keep explicit branches: the execution preview cannot read
+    # conditional expressions.
     if tasks is None:
-        # Full 2Q calibration
-        step: TwoQubitCalibration | CustomTwoQubit = TwoQubitCalibration(
+        step = TwoQubit(
+            step_id="two_qubit_calibration",
             tasks=TWO_QUBIT_MANUAL_ROUNDS_TASKS,
             execution_mode="manual",
             rounds=ROUNDS,
         )
     else:
-        # Custom task list - use CustomTwoQubit
-        step = CustomTwoQubit(
-            step_name="two_qubit_manual_rounds",
+        step = TwoQubit(
+            step_id="two_qubit_manual_rounds",
             tasks=tasks,
             execution_mode="manual",
             rounds=ROUNDS,

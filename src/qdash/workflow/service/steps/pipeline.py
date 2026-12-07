@@ -13,17 +13,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.calibration_pipeline import STEP_ID_PATTERN
+from qdash.workflow.service.results import FilterResult, OneQubitResult, TwoQubitResult
 
 _STEP_ID = re.compile(STEP_ID_PATTERN)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from qdash.workflow.service.results import (
-        FilterResult,
-        OneQubitResult,
-        TwoQubitResult,
-    )
     from qdash.workflow.service.steps.base import Step
 
 
@@ -35,19 +31,13 @@ class StepContext:
     Filter steps modify `candidate_qids` to affect subsequent steps.
 
     Attributes:
-        one_qubit_check: Result from OneQubitCheck step
-        one_qubit_fine_tune: Result from OneQubitFineTune step
-        two_qubit: Result from TwoQubitCalibration step
         filters: List of filter results applied
         candidate_qids: Current list of candidate qubit IDs (can be filtered)
         candidate_couplings: Current list of candidate coupling IDs
         metadata: Additional metadata for the pipeline run
+        step_results: Every calibration step's result by step_id, in execution order
     """
 
-    # Typed step results
-    one_qubit_check: OneQubitResult | None = None
-    one_qubit_fine_tune: OneQubitResult | None = None
-    two_qubit: TwoQubitResult | None = None
     filters: list[FilterResult] = field(default_factory=list)
 
     # Candidate tracking
@@ -61,12 +51,26 @@ class StepContext:
     step_results: dict[str, OneQubitResult | TwoQubitResult] = field(default_factory=dict)
 
     def get_latest_one_qubit_result(self) -> OneQubitResult | None:
-        """The default filter source: OneQubitFineTune if it ran, else OneQubitCheck.
+        """The result of the latest OneQubit or BringUp step; a filter without step reads it."""
+        return next(
+            (
+                result
+                for result in reversed(self.step_results.values())
+                if isinstance(result, OneQubitResult)
+            ),
+            None,
+        )
 
-        This is the reference-free selection of earlier versions. It ignores
-        custom and bring-up steps; reference a step_id to read those.
-        """
-        return self.one_qubit_fine_tune or self.one_qubit_check
+    def get_latest_two_qubit_result(self) -> TwoQubitResult | None:
+        """The result of the latest TwoQubit step, or None if none has run."""
+        return next(
+            (
+                result
+                for result in reversed(self.step_results.values())
+                if isinstance(result, TwoQubitResult)
+            ),
+            None,
+        )
 
     def record_step_result(self, step_id: str, result: OneQubitResult | TwoQubitResult) -> None:
         """Keep a calibration step's result for explicit references by step_id."""
@@ -87,9 +91,9 @@ class StepSequence:
 
     Example:
         sequence = StepSequence([
-            OneQubitCheck(),
-            FilterByMetric(metric="t1", threshold=30.0),
-            TwoQubitCalibration(),
+            OneQubit(tasks=CHECK_1Q_TASKS),
+            FilterByStatus(),
+            TwoQubit(tasks=FULL_2Q_TASKS),
         ])
         # Raises ValueError if dependencies are not satisfied
     """
@@ -106,23 +110,25 @@ class StepSequence:
         Raises:
             ValueError: If a step requires context keys that no previous step
                 provides, two calibration steps share a step_id, or a filter
-                references a step or call that does not run before it.
+                reads a step or call that does not run before it.
         """
         from qdash.workflow.service.steps.base import CalibrationStep
-        from qdash.workflow.service.steps.filters import StepReferenceFilter
+        from qdash.workflow.service.steps.filters import (
+            StepReferenceFilter,
+            has_one_qubit_result,
+        )
 
         # Initial context always has these available
         available: set[str] = {"candidate_qids", "candidate_couplings"}
         earlier: dict[str, CalibrationStep] = {}
+        latest_one_qubit: CalibrationStep | None = None
 
         for step in self.steps:
-            if isinstance(step, StepReferenceFilter) and step.references_step:
-                step.validate_reference(earlier)
+            if isinstance(step, StepReferenceFilter):
+                step.validate_reference(earlier, latest_one_qubit)
             else:
-                # An "or" requirement (FilterByMetric/FilterByStatus need
-                # one_qubit_check or one_qubit_fine_tune) needs any one of them.
                 missing = step.requires - available
-                if missing and not (step.requires & available):
+                if missing:
                     raise ValueError(
                         f"Step '{step.name}' requires {step.requires}, "
                         f"but only {available} are available. "
@@ -139,10 +145,12 @@ class StepSequence:
                 if step_id in earlier:
                     raise ValueError(
                         f"Two steps use step_id {step_id!r}; set a unique step_id "
-                        "(or step_name) on repeated steps so results stay addressable"
+                        "on repeated steps so results stay addressable"
                     )
                 earlier[step_id] = step
                 available.add(step_id)
+                if has_one_qubit_result(step):
+                    latest_one_qubit = step
 
             # Add what this step provides
             available.update(step.provides)
