@@ -121,7 +121,7 @@ services:
       - custom_net
   prefect-server:
     # Keep aligned with the Prefect version in uv.lock for worker API compatibility.
-    image: prefecthq/prefect:3.9.5-python3.11
+    image: prefecthq/prefect:3.9.6-python3.11
     restart: always
     env_file:
       - .env
