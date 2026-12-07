@@ -1,7 +1,6 @@
 "use client";
 
-import { type MutableRefObject, type ReactNode } from "react";
-import dynamic from "next/dynamic";
+import type { MutableRefObject, ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
@@ -9,19 +8,15 @@ import { QdashBotAvatar, UserAvatar } from "@/components/ui/UserAvatar";
 import { formatRelativeTime } from "@/lib/utils/datetime";
 import type { ForumPostResponse } from "@/schemas";
 
-import { type ForumBlockSnapshotGetter, type ForumMentionCandidate } from "./ForumBlockEditor";
-import { ForumPostContent } from "./ForumPostContent";
-
-const ForumBlockEditor = dynamic(
-  () => import("./ForumBlockEditor").then((m) => ({ default: m.ForumBlockEditor })),
-  { ssr: false },
-);
+import { type ForumBlockSnapshotGetter, type ForumMentionCandidate } from "../ForumBlockEditor";
+import { ForumPostContent } from "../ForumPostContent";
+import { ForumBlockEditor } from "./LazyForumBlockEditor";
 
 function isEdited(createdAt: string, updatedAt: string): boolean {
   return Math.abs(new Date(updatedAt).getTime() - new Date(createdAt).getTime()) > 1000;
 }
 
-/** One post in a thread, with inline editing for its author. */
+/** A single thread post or reply, switching to an inline block editor while editing. */
 export function ForumPostBody({
   post,
   currentUsername,
