@@ -165,6 +165,36 @@ describe("Combobox", () => {
     expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("Chip");
   });
 
+  it("keeps a value missing from the options selected, then shows its label once it loads", () => {
+    const props = {
+      "aria-label": "Fruit",
+      value: "durian",
+      onValueChange: vi.fn(),
+      clearable: true,
+    };
+    const { rerender } = render(<Combobox {...props} options={FRUITS} />);
+
+    expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("durian");
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
+    expect(props.onValueChange).not.toHaveBeenCalled();
+
+    rerender(<Combobox {...props} options={[...FRUITS, { value: "durian", label: "Durian" }]} />);
+    expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("Durian");
+  });
+
+  it("shows the placeholder for an empty value", () => {
+    render(
+      <Combobox
+        aria-label="Fruit"
+        options={FRUITS}
+        value=""
+        onValueChange={vi.fn()}
+        placeholder="Select fruit"
+      />,
+    );
+    expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("");
+  });
+
   it("renders grouped options under their headings", () => {
     render(<Combobox aria-label="Metric" options={GROUPS} value={null} onValueChange={vi.fn()} />);
     openPopup();
@@ -296,6 +326,51 @@ describe("MultiCombobox", () => {
 
     expect(screen.getByTestId("value").textContent).toBe("none");
     expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("Z");
+  });
+
+  it("keeps values missing from the options when another chip is removed", () => {
+    const onValueChange = vi.fn();
+    render(
+      <MultiCombobox
+        aria-label="Parameters"
+        options={GROUPS}
+        value={["t1", "loading-metric"]}
+        onValueChange={onValueChange}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Remove loading-metric", hidden: true }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove T1", hidden: true }));
+
+    expect(onValueChange).toHaveBeenCalledWith(["loading-metric"]);
+  });
+
+  it("treats an empty string as no selection unless an option uses it", () => {
+    const props = { "aria-label": "Parameters", onValueChange: vi.fn(), placeholder: "Pick" };
+    const { rerender } = render(<MultiCombobox {...props} options={[]} value={[""]} />);
+
+    expect(screen.queryAllByRole("button", { name: /^Remove/, hidden: true })).toHaveLength(0);
+    expect(screen.getByPlaceholderText("Pick")).toBeTruthy();
+
+    rerender(
+      <MultiCombobox {...props} options={[{ value: "", label: "Unassigned" }]} value={[""]} />,
+    );
+    expect(screen.getByRole("button", { name: "Remove Unassigned", hidden: true })).toBeTruthy();
+  });
+
+  it("drops the search text when the parent later sets a value it once rejected", () => {
+    const props = { "aria-label": "Parameters", options: GROUPS, onValueChange: vi.fn() };
+    const { rerender } = render(<MultiCombobox {...props} value={["t1"]} />);
+    // The parent ignores this change, so the value stays ["t1"].
+    fireEvent.click(screen.getByRole("button", { name: "Remove T1", hidden: true }));
+    expect(props.onValueChange).toHaveBeenCalledWith([]);
+    typeQuery("ZX");
+
+    rerender(<MultiCombobox {...props} value={[]} />);
+
+    expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("");
   });
 
   it("has no blocking accessibility violations", async () => {

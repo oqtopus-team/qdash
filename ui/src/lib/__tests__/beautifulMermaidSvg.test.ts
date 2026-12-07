@@ -17,7 +17,7 @@ function selectors(css: string): string[] {
 
 describe("scopeBeautifulSvg", () => {
   it.each([
-    ["flowchart", "graph TD\n  A-->B"],
+    ["flowchart", "graph TD\n  A --> B"],
     ["class", "classDiagram\n  A <|-- B"],
     ["xychart", "xychart-beta\n  x-axis [a, b]\n  bar [1, 2]\n  line [2, 1]"],
   ])("confines %s styles and marker ids to the diagram", (_kind, source) => {
@@ -33,8 +33,30 @@ describe("scopeBeautifulSvg", () => {
     for (const [, ref] of svg.matchAll(/url\(#([^)]+)\)/g)) expect(ref).toMatch(/^d1-/);
   });
 
+  it("scopes marker references but leaves label text that looks like one", () => {
+    const raw = renderMermaidSVG(
+      'graph TD\n  A["see url(#foo) and url(#arrowhead)"] --> B',
+      OPTIONS,
+    );
+    expect(raw).toContain('marker-end="url(#arrowhead)"');
+    const svg = scopeBeautifulSvg(raw, "d1");
+
+    expect(svg).toContain('marker-end="url(#d1-arrowhead)"');
+    expect(svg).toMatch(/<text[^>]*>see url\(#foo\) and url\(#arrowhead\)<\/text>/);
+    expect(svg).toContain('data-label="see url(#foo) and url(#arrowhead)"');
+  });
+
+  it("leaves references to ids the diagram does not define", () => {
+    const svg = scopeBeautifulSvg(
+      '<svg><defs><marker id="m"></marker></defs><path marker-end="url(#m)" fill="url(#page-gradient)" /></svg>',
+      "d1",
+    );
+    expect(svg).toContain('marker-end="url(#d1-m)"');
+    expect(svg).toContain('fill="url(#page-gradient)"');
+  });
+
   it("sizes the diagram like Mermaid output: full width up to its natural size", () => {
-    const raw = renderMermaidSVG("graph TD\n  A-->B", OPTIONS);
+    const raw = renderMermaidSVG("graph TD\n  A --> B", OPTIONS);
     const naturalWidth = /<svg\b[^>]*\swidth="([\d.]+)"/.exec(raw)?.[1];
     const root = /^<svg\b[^>]*>/.exec(scopeBeautifulSvg(raw, "d1"))?.[0] ?? "";
 
@@ -47,7 +69,7 @@ describe("scopeBeautifulSvg", () => {
   });
 
   it("keeps separate diagrams from sharing marker ids", () => {
-    const raw = renderMermaidSVG("graph TD\n  A-->B", OPTIONS);
+    const raw = renderMermaidSVG("graph TD\n  A --> B", OPTIONS);
     const ids = (svg: string) => Array.from(svg.matchAll(/<marker id="([^"]+)"/g), (m) => m[1]);
     const first = ids(scopeBeautifulSvg(raw, "d1"));
     const second = ids(scopeBeautifulSvg(raw, "d2"));

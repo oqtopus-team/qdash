@@ -144,8 +144,8 @@ describe("renderMermaid", () => {
 describe("renderMermaid fast path", () => {
   it("draws supported diagrams with beautiful-mermaid without loading Mermaid", async () => {
     const sources = [
-      "graph TD\n A-->B",
-      "flowchart LR\n A-->B",
+      "graph TD\n A --> B",
+      "flowchart LR\n A --> B",
       "stateDiagram-v2\n [*] --> A",
       "sequenceDiagram\n A->>B: hi",
       "classDiagram\n A <|-- B",
@@ -161,7 +161,7 @@ describe("renderMermaid fast path", () => {
   });
 
   it("returns a scoped SVG themed by DaisyUI variables", async () => {
-    const result = await renderMermaid("graph TD\n A-->B", "neutral");
+    const result = await renderMermaid("graph TD\n A --> B", "neutral");
     if (result.status !== "ok") throw new Error("render failed");
 
     const svg = new DOMParser()
@@ -178,7 +178,7 @@ describe("renderMermaid fast path", () => {
     beautiful.renderMermaidSVG.mockReturnValueOnce(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10"><script>alert(1)</script><a href="javascript:alert(1)" onclick="alert(1)"><text onmouseover="alert(1)">A</text></a></svg>',
     );
-    const result = await renderMermaid("graph TD\n A-->B", "neutral");
+    const result = await renderMermaid("graph TD\n A --> B", "neutral");
     if (result.status !== "ok") throw new Error("render failed");
     expect(result.svg).not.toContain("<script");
     expect(result.svg).not.toContain("onclick");
@@ -190,7 +190,7 @@ describe("renderMermaid fast path", () => {
     beautiful.renderMermaidSVG.mockImplementationOnce(() => {
       throw new Error("unsupported");
     });
-    const result = await renderMermaid("graph TD\n A-->B", "dark");
+    const result = await renderMermaid("graph TD\n A --> B", "dark");
 
     expect(result.status).toBe("ok");
     expect(mermaid.initialize).toHaveBeenCalledWith(
@@ -219,6 +219,70 @@ describe("renderMermaid fast path", () => {
     expect(mermaid.render).toHaveBeenCalledTimes(sources.length);
   });
 
+  it.each([
+    ["compact link", "graph TD\n  A-->B"],
+    ["compact link in a one-line flowchart", "graph TD; A-->B"],
+    ["compact labeled link", "flowchart LR\n  A-->|go|B"],
+    ["compact dotted link", "graph TD\n  A-.->B"],
+    ["compact link with text", "graph TD\n  A-- go -->B"],
+    ["circle end", "graph TD\n  A --o B"],
+    ["cross end", "graph TD\n  A --x B"],
+    ["circle on both ends", "graph TD\n  A o--o B"],
+    ["cross on both ends", "graph TD\n  A x--x B"],
+    ["thick circle end", "graph TD\n  A ==o B"],
+    ["long circle end", "graph TD\n  A ---o B"],
+    ["dotted cross end", "graph TD\n  A -.-x B"],
+    ["invisible link", "graph TD\n  A ~~~ B"],
+    ["compact link between Unicode ids", "graph TD\n  あ-->い"],
+    ["compact link between accented ids", "graph TD\n  é-->ü"],
+    ["spaced link between Unicode ids", "graph TD\n  あ --> い"],
+    ["link to a Unicode id", "graph TD\n  A --> い"],
+    ["Unicode id joined with &", "graph TD\n  A --> B & い"],
+    ["Unicode id after a subgraph on one line", "graph TD\n  subgraph X; あ --> い; end"],
+    ["link after a Unicode subgraph on one line", "graph TD\n  subgraph 校正; A --> B; end"],
+    ["second statement on one line", "graph TD\n  A --> B; B --> C"],
+  ])("sends a flowchart %s, which the fast renderer drops, to Mermaid", async (_kind, source) => {
+    const result = await renderMermaid(source, "neutral");
+
+    expect(result.status).toBe("ok");
+    expect(beautiful.renderMermaidSVG).not.toHaveBeenCalled();
+    expect(mermaid.render).toHaveBeenCalledWith(expect.any(String), source);
+  });
+
+  it.each([
+    ["spaced link", "graph TD\n  A --> B"],
+    ["link between shaped nodes", "graph LR\n  A[Start]-->B(End)"],
+    ["labeled link", "graph TD\n  A -->|go| B"],
+    ["link with text", "graph TD\n  A -- go --> B"],
+    ["link between Unicode labels", "graph TD\n  A[開始] --> B(終了)"],
+    ["link with Unicode text", "graph TD\n  A -- 次へ --> B"],
+    ["link with a Unicode label", "graph TD\n  A -->|次へ| B"],
+    ["link inside a Unicode subgraph", "graph TD\n  subgraph 校正\n  A --> B\n  end"],
+    ["link with a trailing semicolon", "graph TD\n  A --> B;"],
+    ["link between labels containing ;", 'graph TD\n  A["開始; 準備"] --> B'],
+  ])(
+    "draws a flowchart %s with the fast renderer, keeping both nodes and the edge",
+    async (_kind, source) => {
+      const result = await renderMermaid(source, "neutral");
+      expect(result.status).toBe("ok");
+
+      // happy-dom drops SVG content after a <style> when neutralizing, so check the renderer output.
+      const svg = String(beautiful.renderMermaidSVG.mock.results[0]?.value);
+      expect(svg).toMatch(/class="node" data-id="A"/);
+      expect(svg).toMatch(/class="node" data-id="B"/);
+      expect(svg).toMatch(/class="edge" data-from="A" data-to="B"/);
+      expect(mermaid.render).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps compact links in other diagram types on the fast renderer", async () => {
+    const result = await renderMermaid("stateDiagram-v2\n  s1-->s2", "neutral");
+
+    expect(result.status).toBe("ok");
+    expect(beautiful.renderMermaidSVG).toHaveBeenCalledTimes(1);
+    expect(mermaid.render).not.toHaveBeenCalled();
+  });
+
   it("still strips click link targets from chat diagrams", async () => {
     const result = await renderMermaid(
       'graph TD\n  A-->B\n  click A href "https://example.com"',
@@ -230,10 +294,10 @@ describe("renderMermaid fast path", () => {
 
   it("renders identical fast-path diagrams once, whether cached or in flight", async () => {
     const [first, second] = await Promise.all([
-      renderMermaid("graph TD\n A-->B", "neutral"),
-      renderMermaid("graph TD\n A-->B", "neutral"),
+      renderMermaid("graph TD\n A --> B", "neutral"),
+      renderMermaid("graph TD\n A --> B", "neutral"),
     ]);
-    const third = await renderMermaid("graph TD\n A-->B", "neutral");
+    const third = await renderMermaid("graph TD\n A --> B", "neutral");
 
     expect(beautiful.renderMermaidSVG).toHaveBeenCalledTimes(1);
     expect(second).toBe(first);

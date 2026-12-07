@@ -63,6 +63,15 @@ function useOptionLookup(options: SelectOptions) {
   );
 }
 
+/**
+ * The option for a selected value. A value missing from `options`, for example while they load
+ * or after they are filtered, stays selected under its raw value so it is neither hidden nor
+ * dropped from the next change. An empty string is no selection unless an option uses it.
+ */
+function optionFor(lookup: ReadonlyMap<string, SelectOption>, value: string): SelectOption | null {
+  return lookup.get(value) ?? (value === "" ? null : { value, label: value });
+}
+
 function OptionItem({ option }: { option: SelectOption }) {
   return (
     <ComboboxPrimitive.Item value={option} className={ITEM_CLASS}>
@@ -142,7 +151,7 @@ export function Combobox({
 }: ComboboxProps) {
   const lookup = useOptionLookup(options);
   const items = useMemo(() => toBaseUiItems(options), [options]);
-  const selected = value === null ? null : (lookup.get(value) ?? null);
+  const selected = value === null ? null : optionFor(lookup, value);
   const selectedLabel = selected?.label ?? "";
 
   // The input text is controlled so it can fall back to the selected label: after the parent
@@ -231,7 +240,7 @@ export function MultiCombobox({
   const selected = useMemo(
     () =>
       value.flatMap((entry) => {
-        const option = lookup.get(entry);
+        const option = optionFor(lookup, entry);
         return option ? [option] : [];
       }),
     [lookup, value],
@@ -249,6 +258,9 @@ export function MultiCombobox({
   if (valueKey !== seenValueKey) {
     setSeenValueKey(valueKey);
     if (valueKey !== pendingEmittedKey) setInputValue("");
+    setPendingEmittedKey(null);
+  } else if (pendingEmittedKey !== null) {
+    // The parent takes a change in the same update that emitted it; this one was rejected.
     setPendingEmittedKey(null);
   }
 

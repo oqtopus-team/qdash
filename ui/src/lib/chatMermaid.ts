@@ -84,13 +84,47 @@ const BEAUTIFUL_HEADER =
  */
 const MERMAID_ONLY_SYNTAX = /%%\{|(?:^|;)\s*click\s|@\{/m;
 
+const FLOWCHART_HEADER = /^(?:graph|flowchart)\b/;
+
+/**
+ * Flowchart links the fast renderer drops without an error, losing the edge
+ * and its target node: a bare node id written against its link (`A-->B`,
+ * `A-.->B`), whose id swallows the dashes; circle and cross ends (`--o`,
+ * `x--x`, `-.-x`); and invisible links (`~~~`). This also catches some
+ * labels, such as `A[a--b]`, which Mermaid then draws.
+ */
+const MERMAID_ONLY_FLOWCHART_LINK =
+  /[\p{L}\p{N}_](?:--|-\.)|(?:--|==|\.-)[ox]|[ox](?:--|==|-\.)|~~~/u;
+
+/** Text the fast renderer draws as written: shape and edge labels, and subgraph titles. */
+const FLOWCHART_LABEL =
+  /"[^"]*"|\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\||--[^->]*-->|==[^=>]*==>|-\.[^.]*\.->/g;
+
+/**
+ * Flowchart statements the fast renderer drops without an error, judged outside labels such as
+ * `A[あ; い]`, which it draws as written: anything after a `;` that separates statements on one
+ * line (a trailing `;` is fine), and non-ASCII node ids (`あ --> い` draws nothing). A
+ * `subgraph` title may be non-ASCII.
+ */
+function hasUnsupportedStatement(line: string): boolean {
+  const outsideLabels = line.replace(FLOWCHART_LABEL, " ");
+  if (/;\s*\S/.test(outsideLabels)) return true;
+  return !/^subgraph\b/.test(outsideLabels) && /[^\t\n\r -~]/.test(outsideLabels);
+}
+
 function prefersBeautiful(source: string): boolean {
   if (MERMAID_ONLY_SYNTAX.test(source)) return false;
-  const header = source
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => line && !line.startsWith("%%"));
-  return header !== undefined && BEAUTIFUL_HEADER.test(header);
+  const lines = source.split("\n").map((line) => line.trim());
+  const headerIndex = lines.findIndex((line) => line && !line.startsWith("%%"));
+  if (headerIndex === -1) return false;
+  const header = lines[headerIndex];
+  if (!BEAUTIFUL_HEADER.test(header)) return false;
+  if (!FLOWCHART_HEADER.test(header)) return true;
+  // The header line counts too: `graph TD; A-->B` is one line.
+  const body = lines.slice(headerIndex).filter((line) => !line.startsWith("%%"));
+  return !body.some(
+    (line) => MERMAID_ONLY_FLOWCHART_LINK.test(line) || hasUnsupportedStatement(line),
+  );
 }
 
 let beautifulModule: Promise<typeof import("beautiful-mermaid")> | undefined;
