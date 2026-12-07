@@ -65,10 +65,7 @@ _DEFAULT_LINE_LIMIT = 1000
 # Current line counts of files over the default limit. Lower an entry when a file shrinks
 # and delete it once the file is at or under the default; never raise one.
 _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
-    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1182,
-    "src/qdash/datamodel/calibration_pipeline.py": 1048,
     "src/qdash/repository/protocols.py": 1210,
-    "src/qdash/repository/provenance.py": 1158,
     "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
     "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1043,
     "ui/src/components/features/overview/OverviewPageContent.tsx": 1197,

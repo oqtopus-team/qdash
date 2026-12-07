@@ -235,7 +235,7 @@ task list. Existing history is not backfilled.
 
 ## Where the pieces live
 
-- `src/qdash/datamodel/calibration_pipeline.py`: schema, catalog, task lists, validation
+- `src/qdash/datamodel/calibration_pipeline/`: task lists (`defaults.py`), targets and step models (`targets.py`, `steps.py`), catalog (`catalog.py`), spec validation (`spec.py`), and rejection of older specs (`legacy.py`)
 - `src/qdash/datamodel/task_call.py`: shared calls
 - `src/qdash/workflow/service/pipeline_flow.py`: worker flow
 - `src/qdash/workflow/service/steps/`: runtime steps and filters
