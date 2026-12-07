@@ -7,10 +7,10 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     """Settings for the QDash application."""
 
-    env: str
+    env: str = "dev-fake"
     client_url: str = ""
     api_cors_origins: tuple[str, ...] = ()
-    prefect_api_url: str
+    prefect_api_url: str = "http://prefect-server:4200/api"
     slack_bot_token: str = ""
     slack_channel_id: str = ""
     slack_forum_notification: bool = False
@@ -20,9 +20,10 @@ class Settings(BaseSettings):
     # intervention, so it is for a deployment-wide audience of experts.
     slack_agent_notification: bool = False
     slack_agent_channel_id: str = ""
-    postgres_data_path: str
-    mongo_data_path: str
-    calib_data_path: str
+    # Host paths of the data directories; compose.yaml uses the same defaults.
+    postgres_data_path: str = "./postgres_data"
+    mongo_data_path: str = "./mongo_data/data/db"
+    calib_data_path: str = "./calib_data"
     # MongoDB
     mongo_db_name: str = "qdash"  # MongoDB database name
     # Ports

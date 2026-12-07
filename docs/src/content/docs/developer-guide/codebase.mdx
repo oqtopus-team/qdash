@@ -87,9 +87,15 @@ inside individual services.
 
 Important mounted paths:
 
+- `src/qdash` ↔ `/app/qdash` in the Python services. Their Dockerfiles set `PYTHONPATH` and the
+  working directory
+- `sdks/python/src/qdash/calibration` ↔ `/app/sdk/qdash/calibration` in the API, deployment
+  service, and worker. `/app/sdk` is on `PYTHONPATH`, so `qdash.calibration` resolves through the
+  `qdash` namespace package without a mount point inside `src/qdash`
 - `CALIB_DATA_PATH` ↔ `/app/calib_data`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
-- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks`
+- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the API, deployment service, and
+  worker; Compose still accepts the earlier `CALIBTASKS_PATH`
 
 QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,
 `config/domain`, and `config/agent`.
