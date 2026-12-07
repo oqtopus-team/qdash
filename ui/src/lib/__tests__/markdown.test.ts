@@ -32,6 +32,14 @@ describe("safeUrlTransform", () => {
     ["#anchor", "link", "#anchor"],
     ["data:image/png;base64,iVBO", "image", "data:image/png;base64,iVBO"],
     ["./a\tb.png", "image", "./ab.png"],
+    ["\u200c/task-results/123", "link", "/task-results/123"],
+    ["%E2%80%8C/task-results/1", "link", "/task-results/1"],
+    ["%ef%bb%bf/a%E2%80%8Bb%20c", "link", "/ab%20c"],
+    ["/%E3%83%86%E3%82%B9%E3%83%88", "link", "/%E3%83%86%E3%82%B9%E3%83%88"],
+    ["/bad%E2%80%FF", "link", "/bad%E2%80%FF"],
+    ["\ufeff\u200b/executions/e1\u2060", "link", "/executions/e1"],
+    ["https://exa\u00admple.com/\u202ea", "link", "https://example.com/a"],
+    ["/forum/\u30c6\u30b9\u30c8", "link", "/forum/\u30c6\u30b9\u30c8"],
   ] as const)("accepts %j as %s", (url, kind, expected) => {
     expect(safeUrlTransform(url, kind)).toBe(expected);
   });
@@ -41,6 +49,13 @@ describe("safeUrlTransform", () => {
     ["java script:alert(1)", "link"],
     ["java\tscript:alert(1)", "image"],
     ["JAVASCRIPT:alert(1)", "link"],
+    ["java\u200cscript:alert(1)", "link"],
+    ["java%E2%80%8Cscript:alert(1)", "link"],
+    ["%E2%80%8Bjavascript:alert(1)", "link"],
+    ["vb%E2%80%8Dscript:msgbox(1)", "image"],
+    ["da%C2%ADta:text/html,hi", "link"],
+    ["\u200bjavascript:alert(1)", "link"],
+    ["java\u00adscript:alert(1)", "image"],
     ["vbscript:msgbox(1)", "image"],
     ["data:text/html,hi", "link"],
     ["data:image/png;base64,iVBO", "link"],

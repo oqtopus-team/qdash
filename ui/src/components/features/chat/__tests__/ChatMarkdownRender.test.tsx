@@ -262,6 +262,43 @@ describe("ChatMarkdown content", () => {
     expect(container.innerHTML).not.toMatch(/javascript:/i);
   });
 
+  it("drops invisible format characters from link URLs but not from code", () => {
+    const { container } = render(
+      <ChatMarkdown>
+        {[
+          "[result](\u200c/task-results/123) [run](\ufeff/executions/e1\u200b)",
+          "[web](https://example.com/\u200bq) [page](/forum/\u30c6\u30b9\u30c8)",
+          "[bad](java\u200cscript:alert(1)) `[code](\u200c/x)`",
+          "[encoded](%E2%80%8C/task-results/1) [bad2](java%E2%80%8Cscript:alert(1))",
+          "```text\n[fence](\u200c/y)\n```",
+        ].join("\n\n")}
+      </ChatMarkdown>,
+    );
+    expect(screen.getByRole("link", { name: "result" })).toHaveAttribute(
+      "href",
+      "/task-results/123",
+    );
+    expect(screen.getByRole("link", { name: "run" })).toHaveAttribute("href", "/executions/e1");
+    expect(screen.getByRole("link", { name: "web" })).toHaveAttribute(
+      "href",
+      "https://example.com/q",
+    );
+    // Other non-ASCII characters keep their percent-encoding.
+    expect(screen.getByRole("link", { name: "page" })).toHaveAttribute(
+      "href",
+      "/forum/%E3%83%86%E3%82%B9%E3%83%88",
+    );
+    expect(screen.getByRole("link", { name: "encoded" })).toHaveAttribute(
+      "href",
+      "/task-results/1",
+    );
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "bad2" })).toBeNull();
+    expect(container.innerHTML).not.toMatch(/javascript:/i);
+    expect(container.querySelector("code.chat-inline-code")).toHaveTextContent("[code](\u200c/x)");
+    expect(container.querySelector("pre code")).toHaveTextContent("[fence](\u200c/y)");
+  });
+
   it("shows block HTML as text and leaves code, math and autolinks alone", () => {
     const { container } = render(
       <ChatMarkdown>

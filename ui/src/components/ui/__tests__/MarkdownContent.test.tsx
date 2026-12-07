@@ -66,6 +66,41 @@ describe("MarkdownContent URL policy", () => {
     );
     expect(screen.getByRole("link", { name: "rel" })).toHaveAttribute("href", "./doc.md");
   });
+
+  it("drops invisible format characters from link URLs but not from code", () => {
+    const { container } = render(
+      <MarkdownContent
+        content={
+          "[result](\u200c/task-results/123) [web](https://example.com/\u200ba) [bad](java\u200cscript:alert(1)) `[code](\u200c/x)`"
+        }
+      />,
+    );
+    expect(screen.getByRole("link", { name: "result" })).toHaveAttribute(
+      "href",
+      "/task-results/123",
+    );
+    expect(screen.getByRole("link", { name: "web" })).toHaveAttribute(
+      "href",
+      "https://example.com/a",
+    );
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(container.querySelector("code")).toHaveTextContent("[code](\u200c/x)");
+  });
+
+  it("drops percent-encoded format characters before checking the scheme", () => {
+    const { container } = render(
+      <MarkdownContent
+        content={
+          "[link](%E2%80%8C/task-results/1) [bad](java%E2%80%8Cscript:alert(1)) [vb](vb%E2%80%8Bscript:x) [data](da%C2%ADta:text/html,hi)"
+        }
+      />,
+    );
+    expect(screen.getByRole("link", { name: "link" })).toHaveAttribute("href", "/task-results/1");
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "vb" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "data" })).toBeNull();
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+  });
 });
 
 describe("MarkdownContent parsing", () => {

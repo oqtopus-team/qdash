@@ -19,6 +19,7 @@ import {
   chatMarkdownComponents,
   createChatPlugins,
   prepareChatMarkdown,
+  chatUrlTransform,
   type MermaidAction,
   type ChatDiagramCache,
 } from "@/lib/chatMarkdown";
@@ -208,6 +209,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         cjk
         math
         components={chatMarkdownComponents}
+        urlTransform={chatUrlTransform}
         plugins={plugins}
         controls={controls}
         lineNumbers={false}
