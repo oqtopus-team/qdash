@@ -108,3 +108,34 @@ def test_a_flag_without_a_recorded_execution_is_listed_without_one():
 
     assert "- Executions with flags: not recorded" in opening
     assert "(task ID `map-46`):" in opening
+
+
+def test_an_execution_diagnosis_asks_for_detailed_findings_after_the_summary():
+    from qdash.api.services.run_triage_prompt import (
+        ExecutionTriageSubject,
+        build_execution_triage_opening,
+    )
+
+    opening = build_execution_triage_opening(
+        execution=ExecutionTriageSubject(
+            execution_id="ex-7", execution_name="bringupv3", chip_id="144Qv2", status="failed"
+        ),
+        gate=evaluate_triage_gate([_q46_mapping()]),
+        language_instruction="",
+    )
+
+    report = opening[opening.index("## Finish with a diagnosis report") :]
+    assert report.index("`## Triage Summary`") < report.index("`## Detailed Findings`")
+    for part in (
+        "### Qubit <qid>",
+        "What failed and why",
+        "What the figures show",
+        "MUX siblings",
+        "provenance history on this chip",
+        "Why this classification",
+        "Next steps",
+        "full task ID",
+    ):
+        assert part in report
+    # The run triage keeps its short summary-only ending.
+    assert "## Detailed Findings" not in _opening(_q46_mapping())

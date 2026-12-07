@@ -23,12 +23,18 @@ export interface ExecutionTriageResponse {
     flagged_count?: number | undefined;
     flagged_qids?: string[] | undefined;
     flagged_task_ids?: string[] | undefined;
-    /** The Agent's final triage summary */
+    /** The Agent's report: the Triage Summary table and its Detailed Findings */
     summary?: (string | null) | undefined;
+    /** Task results the report cites, then the flagged ones, with their figures */
+    evidence_tasks?: QDashApi.ExecutionTriageEvidenceTask[] | undefined;
     /** The Agent chat session of triggered_by the diagnosis ran in */
     chat_session_id?: (string | null) | undefined;
     /** The user the diagnosis runs as */
     triggered_by: string;
+    /** Agent model used for this diagnosis (provider/name); unset when none ran */
+    model?: (string | null) | undefined;
+    /** Thinking level requested for this diagnosis, when one was set */
+    thinking?: (string | null) | undefined;
     error?: (string | null) | undefined;
     requested_at: string;
     started_at?: (string | null) | undefined;

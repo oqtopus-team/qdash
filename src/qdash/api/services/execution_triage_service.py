@@ -4,15 +4,19 @@ It reuses the post-run triage's parts and differs from it in what it needs: any 
 that ended can be diagnosed, whether or not a calibration run launched it, for the whole
 execution or for one qubit or task result. Lifecycle of one ``ExecutionTriageDocument``:
 
-- The request evaluates the deterministic gate (``run_triage_gate``) over the scope's task
+- The request first resolves the chat model the Agent turn would run: an explicit choice must
+  be one of the configured ``chat_models`` (400 otherwise); without one, the first chat model
+  whose credential the agent runtime has is taken (503 when it has none).
+- The request then evaluates the deterministic gate (``run_triage_gate``) over the scope's task
   results at once. Nothing flagged: the diagnosis is recorded ``skipped_clean`` and no model
   is called.
 - Something flagged: the diagnosis is recorded ``pending`` holding its scope, so a second
   request for the same execution, qubit, and task result is refused (409) while it is active.
 - In a background task of the same process, a chat of the requesting user is created, the
   diagnosis moves to ``running``, and one read-only Agent turn runs in it: the runtime offers
-  it no QDash write tool, so it can never measure. Its final summary is recorded
-  (``completed``), or the reason it failed (``failed``). Either way the scope is released.
+  it no QDash write tool, so it can never measure. Its report (the Triage Summary and the
+  Detailed Findings) is recorded with the task results it cites (``completed``), or the reason
+  it failed (``failed``). Either way the scope is released.
 
 A diagnosis whose process stopped mid-way stays active until ``TRIAGE_STALE_AFTER`` passed;
 the next request or read of the execution then records it ``failed``.
@@ -28,11 +32,22 @@ from uuid import uuid4
 
 from fastapi import HTTPException, status
 
-from qdash.agent.config import load_agent_config
+from qdash.agent.config import (
+    AgentConfig,
+    ModelConfig,
+    NoChatModelAvailableError,
+    load_agent_config,
+    select_chat_model,
+)
 from qdash.api.schemas.execution_triage import (
+    ChatModelSelection,
     ExecutionTriageResponse,
     ExecutionTriagesResponse,
     ListExecutionTriagesResponse,
+)
+from qdash.api.services.execution_triage_report import (
+    evidence_tasks,
+    execution_triage_summary,
 )
 from qdash.api.services.run_triage_chat import (
     TriageChat,
@@ -51,11 +66,13 @@ from qdash.api.services.run_triage_service import (
     TriageRefusedError,
     authorized_token,
     spawn,
-    triage_summary,
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
-from qdash.datamodel.execution_triage import execution_triage_scope_key
+from qdash.datamodel.execution_triage import (
+    ACTIVE_EXECUTION_TRIAGE_STATUSES,
+    execution_triage_scope_key,
+)
 from qdash.datamodel.run_triage import RunTriageStatus
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_triage import ExecutionTriageDocument
@@ -64,6 +81,7 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_triage import MongoExecutionTriageRepository
 
 if TYPE_CHECKING:
+    from qdash.agent.contracts import ChatThinkingLevel
     from qdash.api.services.run_triage_chat import TriageChatRunner
 
 logger = logging.getLogger("uvicorn.app")
@@ -90,6 +108,9 @@ class _Started:
     message: str
     # The requesting user's token, held in memory for the turn only; never stored.
     access_token: str
+    # The planner resolved at request time; the turn runs it as given.
+    model: ModelConfig
+    thinking: ChatThinkingLevel | None = None
 
 
 class ExecutionTriageService:
@@ -114,20 +135,26 @@ class ExecutionTriageService:
         username: str,
         qid: str | None = None,
         task_id: str | None = None,
+        chat_model: ChatModelSelection | None = None,
+        thinking: ChatThinkingLevel | None = None,
     ) -> ExecutionTriageResponse:
         """Diagnose an ended execution as ``username``; the chat turn runs in the background.
 
-        Refused with 400 while the Agent is disabled, 404 for an execution (or a qubit or task
-        result of it) that does not exist, 403 when the user may not run the Agent's turn, and
-        409 while the execution has not ended or a diagnosis of the same scope is active.
+        Refused with 400 while the Agent is disabled or ``chat_model`` is not a configured chat
+        model, 503 when no chat model has its credential set in the agent runtime, 404 for an
+        execution (or a qubit or task result of it) that does not exist, 403 when the user may
+        not run the Agent's turn, and 409 while the execution has not ended or a diagnosis of
+        the same scope is active.
         """
-        if not load_agent_config().enabled:
+        config = load_agent_config()
+        if not config.enabled:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="AI diagnosis needs the Agent, which is disabled on this server",
             )
+        model = await resolve_chat_model(config, chat_model)
         started = await asyncio.to_thread(
-            self._start, project_id, execution_id, username, qid, task_id
+            self._start, project_id, execution_id, username, qid, task_id, model, thinking
         )
         if isinstance(started, _Started):
             spawn(self.execute(started))
@@ -141,6 +168,8 @@ class ExecutionTriageService:
         username: str,
         qid: str | None,
         task_id: str | None,
+        model: ModelConfig,
+        thinking: ChatThinkingLevel | None,
     ) -> ExecutionTriageDocument | _Started:
         execution = _ended_execution(project_id, execution_id)
         results = gate_results(execution, qid=qid, task_id=task_id)
@@ -193,6 +222,9 @@ class ExecutionTriageService:
             language_instruction=build_language_instruction(load_agent_config()),
         )
         doc.status = RunTriageStatus.PENDING
+        # Only a queued diagnosis runs a model, so a skipped one records neither.
+        doc.model = f"{model.provider}/{model.name}"
+        doc.thinking = thinking
         doc.active_key = execution_triage_scope_key(execution_id, qid, task_id)
         if not self._repository.start(doc):
             active = self._repository.find_active(project_id, doc.active_key)
@@ -209,6 +241,8 @@ class ExecutionTriageService:
             opening=opening,
             message=execution_triage_chat_message(execution.name, execution_id),
             access_token=access_token,
+            model=model,
+            thinking=thinking,
         )
 
     # -- Background turn -----------------------------------------------------------------
@@ -265,18 +299,39 @@ class ExecutionTriageService:
                 opening=started.opening,
                 access_token=started.access_token,
                 read_only=True,
+                model=started.model,
+                thinking=started.thinking,
             )
         )
+        summary = execution_triage_summary(answer)
+        evidence = await asyncio.to_thread(evidence_tasks, doc, summary)
         await asyncio.to_thread(
             self._repository.transition,
             doc.evaluation_id,
             RunTriageStatus.RUNNING,
             status=RunTriageStatus.COMPLETED,
-            summary=triage_summary(answer),
+            summary=summary,
+            evidence_tasks=[task.model_dump() for task in evidence],
             completed_at=now(),
         )
 
     # -- Reads ---------------------------------------------------------------------------
+
+    def get(self, project_id: str, evaluation_id: str) -> ExecutionTriageResponse:
+        """One diagnosis of the project, recorded ``failed`` first when it went stale."""
+        doc = self._repository.find(project_id, evaluation_id)
+        if (
+            doc is not None
+            and doc.status in ACTIVE_EXECUTION_TRIAGE_STATUSES
+            and self._repository.fail_stale(project_id, doc.execution_id, TRIAGE_STALE_AFTER)
+        ):
+            doc = self._repository.find(project_id, evaluation_id)
+        if doc is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Execution diagnosis {evaluation_id} not found",
+            )
+        return _response(doc)
 
     def for_execution(self, project_id: str, execution_id: str) -> ExecutionTriagesResponse:
         """The execution's recent diagnoses, and the newest of the whole execution."""
@@ -320,6 +375,42 @@ class ExecutionTriageService:
             has_more=skip + len(page.items) < page.total,
             total=page.total,
         )
+
+
+async def resolve_chat_model(
+    config: AgentConfig, selection: ChatModelSelection | None
+) -> ModelConfig:
+    """The chat model a diagnosis runs: the configured one selected, else the default.
+
+    An explicit selection must name one of ``chat_models`` (400 otherwise) and is never
+    switched. Without one, the first chat model whose credential the agent runtime has is the
+    default (503 when it has none); when the runtime cannot be asked, ``chat_models[0]``.
+    """
+    from qdash.api.services import pi_chat
+
+    if selection is not None:
+        configured = config.chat_models or [config.model]
+        for model in configured:
+            if (model.provider, model.name) == (selection.provider, selection.name):
+                return model
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Chat model {selection.provider}/{selection.name} is not configured on this server"
+            ),
+        )
+    available: set[tuple[str, str]] | None = None
+    if config.chat_models:
+        try:
+            available = await pi_chat.available_chat_models()
+        except Exception as exc:
+            logger.warning("chat model availability unavailable: %s", exc)
+    try:
+        return select_chat_model(config, None, available)
+    except NoChatModelAvailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
 
 
 def gate_results(
@@ -396,4 +487,5 @@ __all__ = [
     "ENDED_EXECUTION_STATUSES",
     "ExecutionTriageService",
     "gate_results",
+    "resolve_chat_model",
 ]

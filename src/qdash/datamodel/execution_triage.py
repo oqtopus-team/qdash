@@ -26,6 +26,16 @@ def execution_triage_scope_key(execution_id: str, qid: str | None, task_id: str 
     return f"{execution_id}|qid={qid or '*'}|task={task_id or '*'}"
 
 
+class ExecutionTriageEvidenceTask(BaseModel):
+    """One task result of the execution a diagnosis cites or flagged, with its figures."""
+
+    task_id: str
+    task_name: str
+    qid: str
+    status: str
+    figure_path: list[str] = Field(default_factory=list)
+
+
 class ExecutionTriageModel(BaseModel):
     """One diagnosis of an execution, as stored and as the API returns it."""
 
@@ -44,11 +54,25 @@ class ExecutionTriageModel(BaseModel):
     flagged_count: int = Field(default=0, description="Task results the gate flagged")
     flagged_qids: list[str] = Field(default_factory=list)
     flagged_task_ids: list[str] = Field(default_factory=list)
-    summary: str | None = Field(default=None, description="The Agent's final triage summary")
+    summary: str | None = Field(
+        default=None,
+        description="The Agent's report: the Triage Summary table and its Detailed Findings",
+    )
+    evidence_tasks: list[ExecutionTriageEvidenceTask] = Field(
+        default_factory=list,
+        description="Task results the report cites, then the flagged ones, with their figures",
+    )
     chat_session_id: str | None = Field(
         default=None, description="The Agent chat session of triggered_by the diagnosis ran in"
     )
     triggered_by: str = Field(description="The user the diagnosis runs as")
+    model: str | None = Field(
+        default=None,
+        description="Agent model used for this diagnosis (provider/name); unset when none ran",
+    )
+    thinking: str | None = Field(
+        default=None, description="Thinking level requested for this diagnosis, when one was set"
+    )
     error: str | None = None
     requested_at: datetime
     started_at: datetime | None = None
@@ -57,6 +81,7 @@ class ExecutionTriageModel(BaseModel):
 
 __all__ = [
     "ACTIVE_EXECUTION_TRIAGE_STATUSES",
+    "ExecutionTriageEvidenceTask",
     "ExecutionTriageModel",
     "execution_triage_scope_key",
 ]

@@ -5,13 +5,16 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { ExecutionTriageEvidenceTask } from './executionTriageEvidenceTask';
 import type { ExecutionTriageResponseChatSessionId } from './executionTriageResponseChatSessionId';
 import type { ExecutionTriageResponseCompletedAt } from './executionTriageResponseCompletedAt';
 import type { ExecutionTriageResponseError } from './executionTriageResponseError';
+import type { ExecutionTriageResponseModel } from './executionTriageResponseModel';
 import type { ExecutionTriageResponseQid } from './executionTriageResponseQid';
 import type { ExecutionTriageResponseStartedAt } from './executionTriageResponseStartedAt';
 import type { ExecutionTriageResponseSummary } from './executionTriageResponseSummary';
 import type { ExecutionTriageResponseTaskId } from './executionTriageResponseTaskId';
+import type { ExecutionTriageResponseThinking } from './executionTriageResponseThinking';
 import type { RunTriageMode } from './runTriageMode';
 import type { RunTriageStatus } from './runTriageStatus';
 
@@ -36,12 +39,18 @@ export interface ExecutionTriageResponse {
   flagged_count?: number;
   flagged_qids?: string[];
   flagged_task_ids?: string[];
-  /** The Agent's final triage summary */
+  /** The Agent's report: the Triage Summary table and its Detailed Findings */
   summary?: ExecutionTriageResponseSummary;
+  /** Task results the report cites, then the flagged ones, with their figures */
+  evidence_tasks?: ExecutionTriageEvidenceTask[];
   /** The Agent chat session of triggered_by the diagnosis ran in */
   chat_session_id?: ExecutionTriageResponseChatSessionId;
   /** The user the diagnosis runs as */
   triggered_by: string;
+  /** Agent model used for this diagnosis (provider/name); unset when none ran */
+  model?: ExecutionTriageResponseModel;
+  /** Thinking level requested for this diagnosis, when one was set */
+  thinking?: ExecutionTriageResponseThinking;
   error?: ExecutionTriageResponseError;
   requested_at: string;
   started_at?: ExecutionTriageResponseStartedAt;

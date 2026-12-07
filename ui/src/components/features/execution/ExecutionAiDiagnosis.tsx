@@ -1,30 +1,30 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
-import { Bot, MessageSquare } from "lucide-react";
+import { Bot, FileText, MessageSquare } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
-import {
-  getGetExecutionTriageQueryKey,
-  useGetExecutionTriage,
-  useTriageExecution,
-} from "@/client/execution/execution";
+import { useGetExecutionTriage } from "@/client/execution/execution";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { QubitTile } from "@/components/ui/QubitTile";
-import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { isExecutionTerminal } from "@/lib/executionStatus";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
-import type { ExecutionTriageResponse, TriageExecutionBody } from "@/schemas";
+import { formatDateTime } from "@/lib/utils/datetime";
+import type { ExecutionTriageResponse } from "@/schemas";
 
 import {
   EXECUTION_TRIAGE_POLL_MS,
   EXECUTION_TRIAGE_STATUS,
   anyExecutionTriageActive,
+  executionDiagnosisHref,
   executionTriageActive,
+  executionTriageScopeLabel,
   executionTriageStatus,
 } from "./executionTriageDisplay";
+import { DiagnosisEvidence } from "./ExecutionDiagnosisEvidence";
+import { ExecutionDiagnosisRequestModal } from "./ExecutionDiagnosisRequestModal";
 
 /** Whether the server runs the Agent, which every AI diagnosis needs. */
 export function useAgentEnabled(): boolean {
@@ -44,35 +44,6 @@ export function useExecutionTriages(executionId: string, enabled: boolean) {
         anyExecutionTriageActive(query.state.data?.data) ? EXECUTION_TRIAGE_POLL_MS : false,
     },
   });
-}
-
-/** Starts a read-only diagnosis of the execution, or of one qubit or task result of it. */
-export function useStartExecutionTriage(executionId: string) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const mutation = useTriageExecution();
-  const start = (scope?: TriageExecutionBody) =>
-    mutation.mutate(
-      { executionId, data: scope },
-      {
-        onSuccess: (response) => {
-          toast.success(
-            response.data.status === "skipped_clean"
-              ? "Nothing to diagnose: no failed or warned task results"
-              : "AI diagnosis started",
-          );
-        },
-        onError: (error) => {
-          toast.error(getApiErrorMessage(error, "The AI diagnosis could not be started"));
-        },
-        onSettled: () => {
-          void queryClient.invalidateQueries({
-            queryKey: getGetExecutionTriageQueryKey(executionId),
-          });
-        },
-      },
-    );
-  return { start, isPending: mutation.isPending };
 }
 
 export function ExecutionTriageStatusBadge({ triage }: { triage: ExecutionTriageResponse }) {
@@ -111,6 +82,29 @@ export function DiagnosisChatLink({ triage }: { triage: ExecutionTriageResponse 
   return <span className="text-xs text-base-content/60">Chat of {triage.triggered_by}</span>;
 }
 
+/** The model name of a recorded `provider/name`; names may hold slashes themselves. */
+function modelName(model: string): string {
+  const slash = model.indexOf("/");
+  return slash === -1 ? model : model.slice(slash + 1);
+}
+
+/** The Agent model a diagnosis ran with, and its thinking level, when they were recorded. */
+export function DiagnosisModelMeta({ triage }: { triage: ExecutionTriageResponse }) {
+  const model = triage.model ?? null;
+  const thinking = triage.thinking ?? null;
+  if (!model && !thinking) return null;
+  const parts = [model ? modelName(model) : null, thinking ? `thinking ${thinking}` : null];
+  return (
+    <span
+      className="font-mono text-xs text-base-content/60"
+      title={model ? `Agent model: ${model}` : undefined}
+      data-testid="diagnosis-model"
+    >
+      {parts.filter(Boolean).join(" · ")}
+    </span>
+  );
+}
+
 function FlaggedQubits({ triage }: { triage: ExecutionTriageResponse }) {
   const flagged = triage.flagged_qids ?? [];
   if (flagged.length === 0) return null;
@@ -124,17 +118,74 @@ function FlaggedQubits({ triage }: { triage: ExecutionTriageResponse }) {
   );
 }
 
-/** The diagnosis's error and the Agent's summary table, when it has them. */
-export function DiagnosisBody({ triage }: { triage: ExecutionTriageResponse }) {
+/** The link to a diagnosis's own report page. */
+export function DiagnosisReportLink({ triage }: { triage: ExecutionTriageResponse }) {
+  return (
+    <Link href={executionDiagnosisHref(triage.evaluation_id)} className="btn btn-ghost btn-xs">
+      <FileText data-icon="inline-start" aria-hidden="true" />
+      Open report
+    </Link>
+  );
+}
+
+/**
+ * The diagnosis's error, the task results it cites with their figures, and the Agent's report
+ * (the Triage Summary and its Detailed Findings). `onSelectTask` opens a cited task result.
+ */
+export function DiagnosisBody({
+  triage,
+  onSelectTask,
+}: {
+  triage: ExecutionTriageResponse;
+  onSelectTask?: (taskId: string) => void;
+}) {
+  const evidence = triage.evidence_tasks ?? [];
   return (
     <>
       {triage.error ? <p className="text-xs text-error">{triage.error}</p> : null}
+      {evidence.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-xs font-medium text-base-content/70">Cited tasks &amp; figures</h3>
+          <DiagnosisEvidence tasks={evidence} onSelectTask={onSelectTask} />
+        </div>
+      ) : null}
       {triage.summary ? (
-        <div className="max-h-72 overflow-auto rounded-box bg-base-200 px-3 py-2 text-xs">
+        <div className="max-h-[32rem] overflow-auto rounded-box bg-base-200 px-3 py-2 text-sm">
           <MarkdownContent content={triage.summary} />
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Every diagnosis of the execution, newest first, each linked to its report. */
+function DiagnosisHistory({ evaluations }: { evaluations: ExecutionTriageResponse[] }) {
+  return (
+    <details className="group text-xs">
+      <summary className="cursor-pointer text-base-content/70">
+        All diagnoses ({evaluations.length})
+      </summary>
+      <ul className="mt-2 flex flex-col gap-1" aria-label="All diagnoses of this execution">
+        {evaluations.map((item) => (
+          <li
+            key={item.evaluation_id}
+            className="flex flex-wrap items-center gap-2 rounded-md border border-base-300 px-2 py-1"
+          >
+            <ExecutionTriageStatusBadge triage={item} />
+            <span className="badge badge-outline badge-sm">{executionTriageScopeLabel(item)}</span>
+            <DiagnosisModelMeta triage={item} />
+            <span className="text-base-content/60">{formatDateTime(item.requested_at)}</span>
+            <Link
+              href={executionDiagnosisHref(item.evaluation_id)}
+              className="link link-hover ml-auto"
+              aria-label={`Open report ${item.evaluation_id}`}
+            >
+              Open report
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -147,14 +198,18 @@ export function DiagnosisBody({ triage }: { triage: ExecutionTriageResponse }) {
 export function ExecutionAiDiagnosisPanel({
   executionId,
   executionStatus,
+  onSelectTask,
 }: {
   executionId: string;
   executionStatus?: string | null;
+  /** Opens a task result the diagnosis cites, on the execution page. */
+  onSelectTask?: (taskId: string) => void;
 }) {
   const agentEnabled = useAgentEnabled();
   const { data } = useExecutionTriages(executionId, true);
-  const { start, isPending } = useStartExecutionTriage(executionId);
+  const [requesting, setRequesting] = useState(false);
   const latest = data?.data?.latest ?? null;
+  const evaluations = data?.data?.evaluations ?? [];
   const ended = isExecutionTerminal(executionStatus);
   const canStart = agentEnabled && ended && !executionTriageActive(latest);
   if (!latest && !canStart) return null;
@@ -172,14 +227,15 @@ export function ExecutionAiDiagnosisPanel({
         <span className="badge badge-ghost badge-sm">Read-only</span>
         {latest ? <ExecutionTriageStatusBadge triage={latest} /> : null}
         {latest ? <FlaggedQubits triage={latest} /> : null}
+        {latest ? <DiagnosisModelMeta triage={latest} /> : null}
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          {latest ? <DiagnosisReportLink triage={latest} /> : null}
           {latest ? <DiagnosisChatLink triage={latest} /> : null}
           {canStart ? (
             <button
               type="button"
               className="btn btn-sm"
-              disabled={isPending}
-              onClick={() => start()}
+              onClick={() => setRequesting(true)}
               title="The Agent reads the failed and warned results; it never runs a task"
             >
               <Bot data-icon="inline-start" aria-hidden="true" />
@@ -189,13 +245,20 @@ export function ExecutionAiDiagnosisPanel({
         </span>
       </div>
       {latest ? (
-        <DiagnosisBody triage={latest} />
+        <DiagnosisBody triage={latest} onSelectTask={onSelectTask} />
       ) : (
         <p className="text-xs text-base-content/60">
           The Agent reviews this execution&apos;s failed and warned task results, reading results
           and figures without running any task.
         </p>
       )}
+      {evaluations.length > 1 ? <DiagnosisHistory evaluations={evaluations} /> : null}
+      <ExecutionDiagnosisRequestModal
+        isOpen={requesting}
+        onClose={() => setRequesting(false)}
+        executionId={executionId}
+        scopeLabel="Whole execution"
+      />
     </section>
   );
 }

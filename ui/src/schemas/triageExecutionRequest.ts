@@ -5,8 +5,10 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { TriageExecutionRequestChatModel } from './triageExecutionRequestChatModel';
 import type { TriageExecutionRequestQid } from './triageExecutionRequestQid';
 import type { TriageExecutionRequestTaskId } from './triageExecutionRequestTaskId';
+import type { TriageExecutionRequestThinking } from './triageExecutionRequestThinking';
 
 /**
  * What part of an execution to diagnose; both unset diagnoses the whole execution.
@@ -16,4 +18,8 @@ export interface TriageExecutionRequest {
   qid?: TriageExecutionRequestQid;
   /** Only this task result of the execution */
   task_id?: TriageExecutionRequestTaskId;
+  /** Configured chat model to diagnose with; defaults to the first chat model whose credential the agent runtime has (chat_models[0] when unknown) */
+  chat_model?: TriageExecutionRequestChatModel;
+  /** How much the Agent thinks; unset keeps the model's configured effort */
+  thinking?: TriageExecutionRequestThinking;
 }

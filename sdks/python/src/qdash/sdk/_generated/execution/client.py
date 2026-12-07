@@ -606,7 +606,9 @@ class ExecutionClient:
         returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
         one read-only Agent turn runs in the background in a chat of the caller; it never runs a
         task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
-        task result. Poll ``GET /executions/{execution_id}/triage`` for its progress.
+        task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+        for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+        ``GET /executions/{execution_id}/triage`` for its progress.
 
         Parameters
         ----------
@@ -1375,7 +1377,9 @@ class AsyncExecutionClient:
         returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
         one read-only Agent turn runs in the background in a chat of the caller; it never runs a
         task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
-        task result. Poll ``GET /executions/{execution_id}/triage`` for its progress.
+        task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+        for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+        ``GET /executions/{execution_id}/triage`` for its progress.
 
         Parameters
         ----------

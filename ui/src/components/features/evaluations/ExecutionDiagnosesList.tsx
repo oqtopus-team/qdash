@@ -7,6 +7,8 @@ import { useEffect } from "react";
 import { useListExecutionTriages } from "@/client/evaluation/evaluation";
 import {
   DiagnosisChatLink,
+  DiagnosisModelMeta,
+  DiagnosisReportLink,
   ExecutionTriageStatusBadge,
 } from "@/components/features/execution/ExecutionAiDiagnosis";
 import {
@@ -41,7 +43,9 @@ function DiagnosisCard({
         <ExecutionTriageStatusBadge triage={triage} />
         <span className="badge badge-outline badge-sm">{executionTriageScopeLabel(triage)}</span>
         <span className="badge badge-ghost badge-sm">Read-only</span>
-        <span className="ml-auto">
+        <DiagnosisModelMeta triage={triage} />
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <DiagnosisReportLink triage={triage} />
           <DiagnosisChatLink triage={triage} />
         </span>
       </div>

@@ -2375,7 +2375,7 @@
           "execution"
         ],
         "summary": "Start a read-only AI diagnosis of an ended execution",
-        "description": "Diagnose the execution's failed and warned task results with the Agent, read-only.\n\nThe deterministic gate runs in this request. When it flags nothing, the diagnosis is\nreturned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and\none read-only Agent turn runs in the background in a chat of the caller; it never runs a\ntask or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one\ntask result. Poll ``GET /executions/{execution_id}/triage`` for its progress.",
+        "description": "Diagnose the execution's failed and warned task results with the Agent, read-only.\n\nThe deterministic gate runs in this request. When it flags nothing, the diagnosis is\nreturned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and\none read-only Agent turn runs in the background in a chat of the caller; it never runs a\ntask or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one\ntask result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level\nfor this diagnosis; unset, the default chat model runs at its configured effort. Poll\n``GET /executions/{execution_id}/triage`` for its progress.",
         "operationId": "triageExecution",
         "security": [
           {
@@ -2438,7 +2438,7 @@
             }
           },
           "400": {
-            "description": "The Agent is disabled on this server",
+            "description": "The Agent is disabled on this server, or chat_model is not a configured chat model",
             "content": {
               "application/json": {
                 "schema": {
@@ -2469,6 +2469,16 @@
           },
           "409": {
             "description": "The execution has not ended, or a diagnosis of the same execution, qubit, and task result is already pending or running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No chat model has its API key set in the agent runtime",
             "content": {
               "application/json": {
                 "schema": {
@@ -11784,6 +11794,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListExecutionTriagesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/evaluations/executions/{evaluation_id}": {
+      "get": {
+        "tags": [
+          "evaluation"
+        ],
+        "summary": "Get one AI diagnosis of an execution",
+        "description": "One read-only AI diagnosis of an execution, with its report and the tasks it cites.\n\nA diagnosis whose API process stopped is recorded ``failed`` before it is returned.",
+        "operationId": "getExecutionDiagnosis",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "evaluation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evaluation Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionTriageResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such diagnosis in this project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -29786,6 +29870,27 @@
         "title": "CellReference",
         "description": "An input value a cell was computed from."
       },
+      "ChatModelSelection": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Provider"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "name"
+        ],
+        "title": "ChatModelSelection",
+        "description": "A configured chat model (one of ``chat_models``) selected to run a diagnosis."
+      },
       "ChipConfigOptions": {
         "properties": {
           "create": {
@@ -35176,6 +35281,42 @@
         "title": "ExecutionResponseSummary",
         "description": "ExecutionResponseSummary is a Pydantic model that represents the summary of an execution response.\n\nAttributes\n----------\n    name (str): The name of the execution.\n    execution_id (str): The ID of the execution.\n    status (str): The current status of the execution.\n    start_at (datetime | None): The start time of the execution.\n    end_at (datetime | None): The end time of the execution.\n    elapsed_time (timedelta | None): The total elapsed time of the execution.\n    user_id (str | None): Internal ID of the user who started the execution.\n    username (str): Username snapshot of the user who started the execution.\n    tags (list[str]): Tags associated with the execution.\n    note (dict): Notes for the execution."
       },
+      "ExecutionTriageEvidenceTask": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "figure_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Figure Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "task_name",
+          "qid",
+          "status"
+        ],
+        "title": "ExecutionTriageEvidenceTask",
+        "description": "One task result of the execution a diagnosis cites or flagged, with its figures."
+      },
       "ExecutionTriageResponse": {
         "properties": {
           "evaluation_id": {
@@ -35263,7 +35404,15 @@
               }
             ],
             "title": "Summary",
-            "description": "The Agent's final triage summary"
+            "description": "The Agent's report: the Triage Summary table and its Detailed Findings"
+          },
+          "evidence_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionTriageEvidenceTask"
+            },
+            "type": "array",
+            "title": "Evidence Tasks",
+            "description": "Task results the report cites, then the flagged ones, with their figures"
           },
           "chat_session_id": {
             "anyOf": [
@@ -35281,6 +35430,30 @@
             "type": "string",
             "title": "Triggered By",
             "description": "The user the diagnosis runs as"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Agent model used for this diagnosis (provider/name); unset when none ran"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking",
+            "description": "Thinking level requested for this diagnosis, when one was set"
           },
           "error": {
             "anyOf": [
@@ -48555,6 +48728,36 @@
             ],
             "title": "Task Id",
             "description": "Only this task result of the execution"
+          },
+          "chat_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatModelSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Configured chat model to diagnose with; defaults to the first chat model whose credential the agent runtime has (chat_models[0] when unknown)"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking",
+            "description": "How much the Agent thinks; unset keeps the model's configured effort"
           }
         },
         "type": "object",

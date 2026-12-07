@@ -43,6 +43,11 @@ export function latestScopedTriage(
   return data?.evaluations?.find((item) => item.qid === qid && item.task_id === taskId) ?? null;
 }
 
+/** The report page of one diagnosis. */
+export function executionDiagnosisHref(evaluationId: string): string {
+  return `/evaluations/executions/${encodeURIComponent(evaluationId)}`;
+}
+
 /** What part of the execution a diagnosis covered, for a list row. */
 export function executionTriageScopeLabel(triage: ExecutionTriageResponse): string {
   if (triage.task_id) return `Task ${triage.task_id}`;

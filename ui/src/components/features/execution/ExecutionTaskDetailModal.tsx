@@ -327,6 +327,7 @@ export function ExecutionTaskDetailModal({
           executionId={executionId}
           qid={selectedTask.qid ?? qid}
           taskId={selectedTask.task_id}
+          taskName={selectedTask.name ?? undefined}
           executionStatus={executionStatus}
           flagged={selectedTask.status === "failed" || (selectedTask.warnings?.length ?? 0) > 0}
         />

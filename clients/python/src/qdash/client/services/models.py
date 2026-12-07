@@ -1667,6 +1667,15 @@ class CellReference(BaseModel):
     unit: Annotated[str | None, Field(title="Unit")] = None
 
 
+class ChatModelSelection(BaseModel):
+    """
+    A configured chat model (one of ``chat_models``) selected to run a diagnosis.
+    """
+
+    provider: Annotated[str, Field(min_length=1, title="Provider")]
+    name: Annotated[str, Field(min_length=1, title="Name")]
+
+
 class Backend(StrEnum):
     """
     Backend of the new system; taken from the source system when one is given
@@ -2911,6 +2920,18 @@ class ExecutionPlanStep(BaseModel):
     """
     Checks that could not run here; the worker runs them before the step
     """
+
+
+class ExecutionTriageEvidenceTask(BaseModel):
+    """
+    One task result of the execution a diagnosis cites or flagged, with its figures.
+    """
+
+    task_id: Annotated[str, Field(title="Task Id")]
+    task_name: Annotated[str, Field(title="Task Name")]
+    qid: Annotated[str, Field(title="Qid")]
+    status: Annotated[str, Field(title="Status")]
+    figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
 
 
 class FidelityCondition(BaseModel):
@@ -6874,6 +6895,18 @@ class TaskId2(RootModel[str]):
     """
 
 
+class Thinking(StrEnum):
+    """
+    How much the Agent thinks; unset keeps the model's configured effort
+    """
+
+    off = "off"
+    minimal = "minimal"
+    low = "low"
+    medium = "medium"
+    high = "high"
+
+
 class TriageExecutionRequest(BaseModel):
     """
     What part of an execution to diagnose; both unset diagnoses the whole execution.
@@ -6886,6 +6919,14 @@ class TriageExecutionRequest(BaseModel):
     task_id: Annotated[TaskId2 | None, Field(title="Task Id")] = None
     """
     Only this task result of the execution
+    """
+    chat_model: ChatModelSelection | None = None
+    """
+    Configured chat model to diagnose with; defaults to the first chat model whose credential the agent runtime has (chat_models[0] when unknown)
+    """
+    thinking: Annotated[Thinking | None, Field(title="Thinking")] = None
+    """
+    How much the Agent thinks; unset keeps the model's configured effort
     """
 
 
@@ -9365,7 +9406,13 @@ class ExecutionTriageResponse(BaseModel):
     flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
     summary: Annotated[str | None, Field(title="Summary")] = None
     """
-    The Agent's final triage summary
+    The Agent's report: the Triage Summary table and its Detailed Findings
+    """
+    evidence_tasks: Annotated[
+        list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
+    ] = None
+    """
+    Task results the report cites, then the flagged ones, with their figures
     """
     chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
     """
@@ -9374,6 +9421,14 @@ class ExecutionTriageResponse(BaseModel):
     triggered_by: Annotated[str, Field(title="Triggered By")]
     """
     The user the diagnosis runs as
+    """
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    Agent model used for this diagnosis (provider/name); unset when none ran
+    """
+    thinking: Annotated[str | None, Field(title="Thinking")] = None
+    """
+    Thinking level requested for this diagnosis, when one was set
     """
     error: Annotated[str | None, Field(title="Error")] = None
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
