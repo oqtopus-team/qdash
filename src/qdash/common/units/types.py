@@ -17,7 +17,7 @@ class Unit(StrEnum):
     """A canonical QDash unit label."""
 
     Hz = "Hz"
-    kHz = "kHz"
+    kHz = "kHz"  # noqa: N815 - canonical SI unit spelling
     MHz = "MHz"
     GHz = "GHz"
     s = "s"
@@ -28,7 +28,7 @@ class Unit(StrEnum):
     ns = "ns"
     au = "a.u."
     percent = "%"
-    dB = "dB"
+    dB = "dB"  # noqa: N815 - canonical unit spelling
     rad = "rad"
     MHz_per_au = "MHz/a.u."
     # QuEL-1 capture delay counts: ``ndelay`` steps of 128 ns and ``word`` steps of 8 ns.

@@ -2,7 +2,9 @@ import { useCallback, useState, useEffect } from "react";
 
 import { parseAsString, useQueryStates } from "nuqs";
 
-import { cleanPage, executionViewParsers } from "@/lib/executionArea";
+import { cleanPage } from "@/lib/executionArea";
+
+import { executionViewParsers } from "./executionAreaParsers";
 
 interface UseExecutionUrlStateResult {
   selectedChip: string | null;

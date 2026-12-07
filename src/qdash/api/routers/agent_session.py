@@ -1,4 +1,10 @@
-"""HTTP endpoints for policy-governed local agent sessions."""
+"""HTTP endpoints for policy-governed local agent sessions (``/agent-sessions``).
+
+A local agent session governs a local coding agent that runs calibration work:
+it records the agent's actions, candidates, gates, interventions, and audit
+trail under a project policy. Saved Agent chat conversations are a separate
+concept served by ``qdash.api.routers.agent.sessions``.
+"""
 
 from __future__ import annotations
 
@@ -48,16 +54,14 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionResponse,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_forum import AgentInterventionForumService
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_session_audit import (
-    DEFAULT_PAGE_SIZE,
-    MAX_PAGE_SIZE,
-    AgentSessionAuditService,
+from qdash.api.services.agent_intervention import (
+    AgentInterventionForumService,
+    AgentInterventionService,
 )
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
-from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+from qdash.api.services.flow import FlowService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.datamodel.agent_session import (
     AgentActionDecision,

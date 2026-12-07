@@ -1,0 +1,167 @@
+import { parseMarkdown } from "@tanstack/markdown/parser";
+import type { BlockNode, InlineNode } from "@tanstack/markdown";
+import { describe, expect, it } from "vitest";
+
+import { markdownOptions, safeUrlTransform } from "../markdown";
+
+function parse(source: string): BlockNode[] {
+  return parseMarkdown(source, markdownOptions).children;
+}
+
+function inlines(source: string): InlineNode[] {
+  const [block] = parse(source);
+  if (block?.type !== "paragraph") throw new Error(`expected a paragraph, got ${block?.type}`);
+  return block.children;
+}
+
+function links(source: string): Array<[string, string]> {
+  return inlines(source).flatMap((node) =>
+    node.type === "link"
+      ? [[node.href, node.children.map((c) => (c.type === "text" ? c.value : "")).join("")]]
+      : [],
+  );
+}
+
+describe("safeUrlTransform", () => {
+  it.each([
+    ["./my plot.png", "image", "./my plot.png"],
+    ["  docs/a b.md  ", "link", "docs/a b.md"],
+    ["https://example.com/a b", "link", "https://example.com/a b"],
+    ["mailto:a@example.com", "link", "mailto:a@example.com"],
+    ["tel:+81", "link", "tel:+81"],
+    ["#anchor", "link", "#anchor"],
+    ["data:image/png;base64,iVBO", "image", "data:image/png;base64,iVBO"],
+    ["./a\tb.png", "image", "./ab.png"],
+  ] as const)("accepts %j as %s", (url, kind, expected) => {
+    expect(safeUrlTransform(url, kind)).toBe(expected);
+  });
+
+  it.each([
+    ["javascript:alert(1)", "link"],
+    ["java script:alert(1)", "link"],
+    ["java\tscript:alert(1)", "image"],
+    ["JAVASCRIPT:alert(1)", "link"],
+    ["vbscript:msgbox(1)", "image"],
+    ["data:text/html,hi", "link"],
+    ["data:image/png;base64,iVBO", "link"],
+    ["data:image/svg+xml;base64,PHN2Zz4=", "image"],
+    ["", "image"],
+  ] as const)("rejects %j as %s", (url, kind) => {
+    expect(safeUrlTransform(url, kind)).toBeNull();
+  });
+});
+
+describe("markdownOptions", () => {
+  it("keeps spaces in angle-bracket destinations", () => {
+    expect(inlines("![plot](<./my plot.png>)")).toEqual([
+      { type: "image", src: "./my plot.png", alt: "plot" },
+    ]);
+    expect(links("[doc](<./my doc.md>)")).toEqual([["./my doc.md", "doc"]]);
+  });
+
+  it("keeps a leading block between rules as content", () => {
+    const blocks = parse("---\nImportant calibration note\n---\nRemaining text");
+    expect(blocks).toMatchObject([
+      { type: "thematicBreak" },
+      { type: "paragraph", children: [{ value: "Important calibration note" }] },
+      { type: "thematicBreak" },
+      { type: "paragraph", children: [{ value: "Remaining text" }] },
+    ]);
+  });
+
+  it("links www, bare email, and angle-bracket email addresses", () => {
+    expect(links("see www.example.com/run?q=1. or a.b+c@example.co.jp, <x@example.com>")).toEqual([
+      ["http://www.example.com/run?q=1", "www.example.com/run?q=1"],
+      ["mailto:a.b+c@example.co.jp", "a.b+c@example.co.jp"],
+      ["mailto:x@example.com", "x@example.com"],
+    ]);
+  });
+
+  it("trims unbalanced parentheses from www links", () => {
+    expect(links("(www.example.com/a_(b))")).toEqual([
+      ["http://www.example.com/a_(b)", "www.example.com/a_(b)"],
+    ]);
+  });
+
+  it("trims a long run of unbalanced parentheses in linear time", () => {
+    const started = performance.now();
+    expect(links(`www.example.com${")".repeat(10_000)}`)).toEqual([
+      ["http://www.example.com", "www.example.com"],
+    ]);
+    expect(links(`(www.example.com/(a)${").".repeat(10_000)}`)).toEqual([
+      ["http://www.example.com/(a)", "www.example.com/(a)"],
+    ]);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it("links inside emphasis and table cells but not code spans or links", () => {
+    expect(links("**www.example.com**")).toEqual([]);
+    const [strong] = inlines("**www.example.com**");
+    expect(strong).toMatchObject({ type: "strong", children: [{ type: "link" }] });
+    expect(inlines("`www.example.com a@example.com`")).toEqual([
+      { type: "inlineCode", value: "www.example.com a@example.com" },
+    ]);
+    expect(links("[www.example.com](https://other.example)")).toEqual([
+      ["https://other.example", "www.example.com"],
+    ]);
+    expect(links("https://example.com/a@b.com")).toEqual([
+      ["https://example.com/a@b.com", "https://example.com/a@b.com"],
+    ]);
+    const [table] = parse("| a |\n| - |\n| www.example.com |");
+    expect(table).toMatchObject({
+      type: "table",
+      rows: [[{ children: [{ type: "link", href: "http://www.example.com" }] }]],
+    });
+  });
+
+  it("leaves mentions, path-like text, and invalid candidates as text", () => {
+    for (const source of ["ping @alice.b", "a/www.example.com", "x@y", "a_@example.com-", "www."]) {
+      expect(links(source)).toEqual([]);
+    }
+  });
+
+  it("parses indented code blocks after a blank line", () => {
+    expect(parse("Run:\n\n    task check\n\n    task test\n\nDone")).toEqual([
+      { type: "paragraph", children: [{ type: "text", value: "Run:" }] },
+      { type: "code", value: "task check\n\ntask test" },
+      { type: "paragraph", children: [{ type: "text", value: "Done" }] },
+    ]);
+    expect(parse("\tcode")).toEqual([{ type: "code", value: "code" }]);
+  });
+
+  it.each([
+    ["a heading", "# Title\n    code", "heading"],
+    ["a thematic break", "---\n    code", "thematicBreak"],
+    ["a closed fence", "```\nfenced\n```\n    code", "code"],
+  ])("opens indented code right after %s", (_name, source, first) => {
+    expect(parse(source)).toMatchObject([{ type: first }, { type: "code", value: "code" }]);
+  });
+
+  it.each([
+    ["text", "para\n    continued", "para\ncontinued"],
+    ["a list marker", "para\n    - item", undefined],
+  ])("does not let an indented %s line interrupt a paragraph", (_name, source, text) => {
+    const blocks = parse(source);
+    expect(blocks.map((block) => block.type)).not.toContain("code");
+    if (text !== undefined) {
+      expect(blocks).toEqual([{ type: "paragraph", children: [{ type: "text", value: text }] }]);
+    }
+  });
+
+  it("keeps nested lists and list continuation paragraphs", () => {
+    const [list] = parse("- a\n    - nested\n\n  continued\n\n- b\n\n      code in item");
+    expect(list).toMatchObject({
+      type: "list",
+      items: [
+        {
+          children: [
+            { type: "paragraph" },
+            { type: "list", items: [{ children: [{ type: "paragraph" }] }] },
+            { type: "paragraph", children: [{ type: "text", value: "continued" }] },
+          ],
+        },
+        { children: [{ type: "paragraph" }, { type: "code", value: "code in item" }] },
+      ],
+    });
+  });
+});

@@ -18,19 +18,12 @@ from qdash.workflow.service._internal import scheduling_tasks
 from qdash.workflow.service.flow_targets import override_pipeline
 from qdash.workflow.service.pipeline_flow import build_steps
 from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-from qdash.workflow.service.steps import (
-    CustomOneQubit,
-    CustomTwoQubit,
-    FilterByStatus,
-    OneQubitCheck,
-    OneQubitFineTune,
-    TwoQubitCalibration,
-)
+from qdash.workflow.service.steps import FilterByStatus, OneQubit, TwoQubit
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 RABI = [TaskCall(name="CheckRabi")]
 CR = [TaskCall(name="CheckCrossResonance")]
@@ -102,13 +95,12 @@ def _session() -> ExecutionRuntime:
 # ---------------------------------------------------------------------------
 
 ONE_QUBIT_BUILDERS = {
-    "CustomOneQubit": lambda **kw: CustomOneQubit(tasks=RABI, **kw),
-    "OneQubitCheck": lambda **kw: OneQubitCheck(tasks=RABI, **kw),
-    "OneQubitFineTune": lambda **kw: OneQubitFineTune(tasks=RABI, **kw),
+    "default_step_id": lambda **kw: OneQubit(tasks=RABI, **kw),
+    "named_step_id": lambda **kw: OneQubit(step_id="rabi_rounds", tasks=RABI, **kw),
 }
 TWO_QUBIT_BUILDERS = {
-    "CustomTwoQubit": lambda **kw: CustomTwoQubit(tasks=CR, **kw),
-    "TwoQubitCalibration": lambda **kw: TwoQubitCalibration(tasks=CR, **kw),
+    "default_step_id": lambda **kw: TwoQubit(tasks=CR, **kw),
+    "named_step_id": lambda **kw: TwoQubit(step_id="cr_rounds", tasks=CR, **kw),
 }
 
 
@@ -142,7 +134,7 @@ def test_two_qubit_steps_take_manual_rounds(build: Any) -> None:
 
 
 def test_manual_one_qubit_steps_connect_in_isolated_workers() -> None:
-    step = CustomOneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
+    step = OneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
     assert step.connect_parent_backend is False
 
 
@@ -176,7 +168,7 @@ def test_mux_targets_must_match_the_rounds_exactly(
         return ["0", "1", "2", "3", "8", "9"]
 
     monkeypatch.setattr(MuxTargets, "to_qids", to_qids)
-    step = CustomOneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
+    step = OneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
 
     with pytest.raises(ManualRoundsError, match="current qubits 2, 3 are in no round"):
         step.execute(session, MuxTargets([0, 2]), StepContext())
@@ -186,7 +178,7 @@ def test_mux_targets_must_match_the_rounds_exactly(
 
 
 def test_filtered_out_qubits_fail_instead_of_being_dropped(recorder: Recorder) -> None:
-    step = CustomOneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
+    step = OneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
     ctx = StepContext(candidate_qids=["0", "1", "8"])
     ctx.filters.append(cast("Any", object()))
 
@@ -196,7 +188,7 @@ def test_filtered_out_qubits_fail_instead_of_being_dropped(recorder: Recorder) -
 
 
 def test_hardware_conflicts_fail_before_any_worker(recorder: Recorder) -> None:
-    step = CustomOneQubit(tasks=RABI, execution_mode="manual", rounds=[["0", "1"]])
+    step = OneQubit(tasks=RABI, execution_mode="manual", rounds=[["0", "1"]])
 
     with pytest.raises(ManualRoundsError, match="qubits 0 and 1 share MUX 0"):
         step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
@@ -226,7 +218,7 @@ def test_pair_rounds_run_as_written_and_ignore_an_earlier_schedule(
 
 def test_large_manual_rounds_are_not_chunked(recorder: Recorder) -> None:
     pairs = [(str(4 * mux), str(4 * mux + 1)) for mux in range(8)]
-    step = CustomTwoQubit(tasks=CR, execution_mode="manual", rounds=[pairs])
+    step = TwoQubit(tasks=CR, execution_mode="manual", rounds=[pairs])
     candidates = [qid for pair in pairs for qid in pair]
 
     step.execute(_session(), QubitTargets(candidates), StepContext(candidate_qids=candidates))
@@ -235,14 +227,14 @@ def test_large_manual_rounds_are_not_chunked(recorder: Recorder) -> None:
 
 
 def test_reversed_or_unknown_pairs_fail_before_any_worker(recorder: Recorder) -> None:
-    step = CustomTwoQubit(tasks=CR, execution_mode="manual", rounds=[[("5", "4")]])
+    step = TwoQubit(tasks=CR, execution_mode="manual", rounds=[[("5", "4")]])
     with pytest.raises(ManualRoundsError, match=r"5-4 is not a coupling.*4-5 is"):
         step.execute(_session(), QubitTargets(["4", "5"]), StepContext(candidate_qids=["4", "5"]))
     assert recorder.pair_rounds == []
 
 
 def test_pair_qubits_outside_the_candidates_fail(recorder: Recorder) -> None:
-    step = TwoQubitCalibration(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS)
+    step = TwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS)
     # Fewer than two candidates no longer skips the step silently.
     with pytest.raises(ManualRoundsError, match="qubit 1 of 0-1"):
         step.execute(_session(), QubitTargets(["0"]), StepContext(candidate_qids=["0"]))
@@ -279,10 +271,8 @@ def test_automatic_steps_keep_the_default_group_cap(monkeypatch: pytest.MonkeyPa
     )
     ctx = StepContext(candidate_qids=["0", "1"])
 
-    CustomTwoQubit(tasks=CR).execute(session, QubitTargets(["0", "1"]), ctx)
-    TwoQubitCalibration(tasks=CR, max_parallel_ops=3).execute(
-        session, QubitTargets(["0", "1"]), ctx
-    )
+    TwoQubit(tasks=CR).execute(session, QubitTargets(["0", "1"]), ctx)
+    TwoQubit(tasks=CR, max_parallel_ops=3).execute(session, QubitTargets(["0", "1"]), ctx)
 
     assert requested == [10, 3]
     # Both steps schedule on the session's pinned mapping.
@@ -295,14 +285,12 @@ def test_automatic_steps_keep_the_default_group_cap(monkeypatch: pytest.MonkeyPa
 
 
 def test_target_overrides_never_replace_manual_rounds() -> None:
-    steps = [CustomTwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS)]
+    steps = [TwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS)]
     for override in (
         FlowTargetOverride(qids=["0", "1"]),
         FlowTargetOverride(coupling_pairs=[["0", "1"]]),
     ):
-        with pytest.raises(
-            ValueError, match=r"Target overrides are not accepted.*custom_two_qubit"
-        ):
+        with pytest.raises(ValueError, match=r"Target overrides are not accepted.*two_qubit"):
             override_pipeline(QubitTargets(["0"]), steps, override)
     # Without an override the steps pass through untouched.
     assert override_pipeline(QubitTargets(["0"]), steps, None)[1] == steps
@@ -311,32 +299,44 @@ def test_target_overrides_never_replace_manual_rounds() -> None:
 def test_pipeline_specs_build_manual_steps() -> None:
     spec = CalibrationPipelineSpec.model_validate(
         {
-            "spec_version": 2,
+            "spec_version": 3,
             "targets": {"qids": ["0", "1", "8", "9"]},
             "steps": [
                 {
-                    "type": "CustomOneQubit",
+                    "type": "OneQubit",
                     "tasks": [{"name": "CheckRabi"}],
                     "execution_mode": "manual",
                     "rounds": ONE_QUBIT_ROUNDS,
                 },
-                {"type": "OneQubitCheck", "execution_mode": "manual", "rounds": [["8"]]},
                 {
-                    "type": "CustomTwoQubit",
+                    "type": "OneQubit",
+                    "step_id": "one_qubit_check",
+                    "tasks": [{"name": "CheckRabi"}],
+                    "execution_mode": "manual",
+                    "rounds": [["8"]],
+                },
+                {
+                    "type": "TwoQubit",
                     "tasks": [{"name": "CheckCrossResonance"}],
                     "execution_mode": "manual",
                     "rounds": [[["0", "1"]], [["8", "9"]]],
                 },
-                {"type": "TwoQubitCalibration", "max_parallel_ops": 4},
+                {
+                    "type": "TwoQubit",
+                    "step_id": "two_qubit_full",
+                    "tasks": [{"name": "CheckCrossResonance"}],
+                    "max_parallel_ops": 4,
+                },
             ],
         }
     )
-    custom, check, pairs, full = build_steps(spec)
-    assert isinstance(custom, CustomOneQubit) and custom.rounds == ONE_QUBIT_ROUNDS
-    assert isinstance(check, OneQubitCheck) and check.rounds == [["8"]]
-    assert isinstance(pairs, CustomTwoQubit)
+    first, second, pairs, full = build_steps(spec)
+    assert isinstance(first, OneQubit) and first.rounds == ONE_QUBIT_ROUNDS
+    assert isinstance(second, OneQubit) and second.rounds == [["8"]]
+    assert second.resolved_step_id == "one_qubit_check"
+    assert isinstance(pairs, TwoQubit)
     assert pairs.rounds == [[("0", "1")], [("8", "9")]] and pairs.max_parallel_ops is None
-    assert isinstance(full, TwoQubitCalibration)
+    assert isinstance(full, TwoQubit) and full.resolved_step_id == "two_qubit_full"
     assert full.execution_mode == "automatic" and full.max_parallel_ops == 4
 
 
@@ -358,7 +358,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
     )
     steps = [
         FilterByStatus(),
-        CustomTwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS),
+        TwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS),
     ]
     mapping = MuxMapping.legacy()
     result = plan_pipeline_resources("chip", QubitTargets(["0"]), steps, mux_mapping=mapping)

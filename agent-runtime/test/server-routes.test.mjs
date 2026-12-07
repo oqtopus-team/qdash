@@ -14,7 +14,7 @@ test("server routes: exact matching, runtime auth, health, fallback, and route e
     import { Server } from "node:http";
     import { mock } from "bun:test";
     import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-    import { RequestError } from "../src/http.ts";
+    import { RequestError } from "../src/server/http.ts";
 
     let server;
     const listen = Server.prototype.listen;
@@ -51,6 +51,7 @@ test("server routes: exact matching, runtime auth, health, fallback, and route e
           if (behavior.chatModels === "request-error") throw new RequestError(503, "models unavailable");
           return [{ provider: "p", name: "m" }];
         },
+        evaluationModels: async () => [{ provider: "e", name: "v", available: true }],
         chatSystemPrompt: (instructions) => {
           calls.push(["chatSystemPrompt", instructions]);
           if (behavior.systemPrompt === "throw") throw new Error("prompt exploded");
@@ -138,7 +139,7 @@ test("server routes: exact matching, runtime auth, health, fallback, and route e
 
       // Skills and chat models.
       assert.deepEqual(json(await send("GET", "/skills", { headers: AUTH })), { status: 200, body: { skills: [{ name: "s1", description: "d1" }] } });
-      assert.deepEqual(json(await send("GET", "/chat-models", { headers: AUTH })), { status: 200, body: { chat_models: [{ provider: "p", name: "m" }] } });
+      assert.deepEqual(json(await send("GET", "/chat-models", { headers: AUTH })), { status: 200, body: { chat_models: [{ provider: "p", name: "m" }], evaluation_models: [{ provider: "e", name: "v", available: true }] } });
       behavior.chatModels = "reject";
       assert.deepEqual(json(await send("GET", "/chat-models", { headers: AUTH })), { status: 500, body: { error: "internal server error" } });
       behavior.chatModels = "request-error";

@@ -10,10 +10,12 @@ from qdash.datamodel.task import (
     ParameterModel,
     TaskResultInputParameter,
     TaskResultOutputParameter,
+    TaskWarning,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 
 _INVOCATION = "Planned step and call this result executed; null for older results."
+_WARNINGS = "Borderline quality warnings the task reported; empty for clean or older results."
 
 
 class TaskResult(BaseModel):
@@ -39,6 +41,7 @@ class TaskResult(BaseModel):
     elapsed_time: ElapsedTime = None
     task_type: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
+    warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
     default_view: bool = True
 
 
@@ -71,6 +74,7 @@ class TaskResultListItem(BaseModel):
     has_stack_trace: bool = False
     source_task_id: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
+    warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None

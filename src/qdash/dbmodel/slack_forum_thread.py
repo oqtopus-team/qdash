@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel, ReturnDocument
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class SlackForumThreadDocument(Document):
@@ -49,10 +49,10 @@ class SlackForumThreadDocument(Document):
         message_ts: str,
     ) -> SlackForumThreadDocument:
         """Upsert a Slack thread record for a forum post."""
-        # Raw pymongo bypasses Bunnet encoding, so system_info must be written
+        # Raw pymongo bypasses the ODM encoding, so system_info must be written
         # explicitly; datetimes are stored as BSON dates, matching a normal insert.
         timestamp = now()
-        raw = cls.get_motor_collection().find_one_and_update(
+        raw = cls.get_collection().find_one_and_update(
             {"post_id": post_id},
             {
                 "$set": {
@@ -74,4 +74,4 @@ class SlackForumThreadDocument(Document):
     @classmethod
     def find_by_post_id(cls, post_id: str) -> SlackForumThreadDocument | None:
         """Find a Slack thread record by forum post ID."""
-        return cast("SlackForumThreadDocument | None", cls.find_one({"post_id": post_id}).run())
+        return cls.find_one({"post_id": post_id}).run()

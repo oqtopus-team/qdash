@@ -7,13 +7,14 @@ execution, and postprocessing phases.
 from typing import Any
 
 import plotly.graph_objs as go
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from qdash.datamodel.task import (
     InputParameterModel,
     OutputParameterModel,
     ParameterModel,
     RunParameterModel,
+    TaskWarning,
 )
 
 
@@ -53,6 +54,11 @@ class PostProcessResult(BaseModel):
         parameters have been saved.  This allows callers to reject a result
         (e.g. qubit frequency out of range) while still persisting the
         measurement artifacts for inspection.
+    warnings : list[TaskWarning]
+        Borderline quality signals on a result the task still accepts (e.g. a
+        weak peak, or a fit at the edge of its search range). Unlike
+        ``validation_error`` they leave the task completed; they are recorded
+        on the task result for review.
     """
 
     model_config = {"arbitrary_types_allowed": True}
@@ -61,6 +67,7 @@ class PostProcessResult(BaseModel):
     figures: list[go.Figure | go.FigureWidget] = []
     raw_data: list[Any] = []
     validation_error: str | None = None
+    warnings: list[TaskWarning] = Field(default_factory=list)
 
     @field_validator("output_parameters", mode="before")
     @classmethod

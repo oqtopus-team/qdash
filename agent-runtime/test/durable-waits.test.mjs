@@ -21,11 +21,11 @@ import { createRegistry, Harness, MemoryStorage, ToolResultEntry } from "@earend
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
 
-import { createQDashConnection } from "../src/auth.ts";
-import { toNdjsonEvents } from "../src/events.ts";
-import { ViewEventStream } from "../src/view-events.ts";
-import { toolPolicyExtension } from "../src/codemode.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+import { createQDashConnection } from "../src/server/auth.ts";
+import { toNdjsonEvents } from "../src/presentation/events.ts";
+import { ViewEventStream } from "../src/presentation/view-events.ts";
+import { toolPolicyExtension } from "../src/tools/codemode.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 
 const context = BACKGROUND_CONTEXT;
 

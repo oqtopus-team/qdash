@@ -26,6 +26,8 @@ import type {
   AgentSystemPrompt,
   AllConfigResponse,
   ApplyAgentCandidateRequest,
+  ArchiveFlowRequest,
+  ArchiveFlowResponse,
   ArtifactPreviewResponse,
   BackendConfigResponse,
   BodyBulkImportUsers,
@@ -121,6 +123,8 @@ import type {
   ExecutionComparisonResponse,
   ExecutionLockStatusResponse,
   ExecutionResponseDetail,
+  ExecutionTriageResponse,
+  ExecutionTriagesResponse,
   FileTreeNode,
   FlowExecutionPlanResponse,
   FlowTemplate,
@@ -214,11 +218,14 @@ import type {
   ListEvaluationsResponse,
   ListExecutionGroupsParams,
   ListExecutionGroupsResponse,
+  ListExecutionTriagesParams,
+  ListExecutionTriagesResponse,
   ListExecutionsParams,
   ListExecutionsResponse,
   ListFlowSchedulesParams,
   ListFlowSchedulesResponse,
   ListFlowTemplatesParams,
+  ListFlowsParams,
   ListFlowsResponse,
   ListForumCategoriesParams,
   ListForumCategoriesResponse,
@@ -304,6 +311,7 @@ import type {
   RemoveProjectMemberAdmin200,
   RespondAgentInterventionRequest,
   RetryEvaluationRunResponse,
+  RunTriageState,
   SaveFileContent200,
   SaveFileRequest,
   SaveFlowRequest,
@@ -331,6 +339,8 @@ import type {
   TaskResultResponse,
   TimeSeriesData,
   TokenResponse,
+  TriageCalibrationSessionRunBody,
+  TriageExecutionBody,
   UnreadNotificationCountResponse,
   UpdateAgentChatSessionRequest,
   UpdateChipRequest,
@@ -1098,6 +1108,46 @@ const getExecution = (
  options?: SecondParameter<typeof qdashRequest<ExecutionResponseDetail>>,) => {
       return qdashRequest<ExecutionResponseDetail>(
       {url: `/executions/${executionId}`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Diagnose the execution's failed and warned task results with the Agent, read-only.
+ *
+ * The deterministic gate runs in this request. When it flags nothing, the diagnosis is
+ * returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
+ * one read-only Agent turn runs in the background in a chat of the caller; it never runs a
+ * task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
+ * task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+ * for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+ * ``GET /executions/{execution_id}/triage`` for its progress.
+ * @summary Start a read-only AI diagnosis of an ended execution
+ */
+const triageExecution = (
+    executionId: string,
+    triageExecutionBody?: TriageExecutionBody,
+ options?: SecondParameter<typeof qdashRequest<ExecutionTriageResponse>>,) => {
+      return qdashRequest<ExecutionTriageResponse>(
+      {url: `/executions/${executionId}/triage`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: triageExecutionBody
+    },
+      options);
+    }
+
+/**
+ * Return the execution's recent diagnoses, newest first, of every scope.
+ *
+ * ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a
+ * qubit or task result is only in ``evaluations``.
+ * @summary Get the AI diagnoses of an execution
+ */
+const getExecutionTriage = (
+    executionId: string,
+ options?: SecondParameter<typeof qdashRequest<ExecutionTriagesResponse>>,) => {
+      return qdashRequest<ExecutionTriagesResponse>(
+      {url: `/executions/${executionId}/triage`, method: 'GET'
     },
       options);
     }
@@ -2112,6 +2162,28 @@ const getCalibrationSessionRun = (
     }
 
 /**
+ * Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+ *
+ * The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+ * first, and the Agent chat only for flagged tasks; both run in the background, so the
+ * response is the triage as started (``evaluating_gate``). Without a body the triage is
+ * ``triage_only``. A run triaged before is triaged again.
+ * @summary Start a post-run Agent triage of an ended run
+ */
+const triageCalibrationSessionRun = (
+    calibrationSessionId: string,
+    runId: string,
+    triageCalibrationSessionRunBody?: TriageCalibrationSessionRunBody,
+ options?: SecondParameter<typeof qdashRequest<RunTriageState>>,) => {
+      return qdashRequest<RunTriageState>(
+      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}/triage`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: triageCalibrationSessionRunBody
+    },
+      options);
+    }
+
+/**
  * End work on the objective; no new run can start in it.
  *
  * Refused (409) while a pipeline run or agent session in it still runs or waits. Closing
@@ -2201,7 +2273,7 @@ const exportCalibrationSessionAudit = (
  * Retrieves the Agent configuration from YAML, including:
  * - enabled: Whether Agent is enabled
  * - chat_models: The planner models the UI offers
- * - evaluation_models: The calibration evaluation model
+ * - evaluation_models: The calibration evaluation models the UI offers
  *
  * Returns
  * -------
@@ -3674,6 +3746,9 @@ const downloadFiguresAsZip = (
  * for progress. Entities without an evaluable result are reported as skipped.
  * With `knowledge_draft_id` the run reads that uploaded draft instead of the
  * task's shared knowledge.
+ *
+ * The handler stays async because ``launch`` schedules the run on the event loop;
+ * the database and draft reads before it run in a worker thread.
  * @summary Start a bulk calibration evaluation run
  */
 const createEvaluationRun = (
@@ -3741,6 +3816,38 @@ const cancelEvaluationRun = (
  options?: SecondParameter<typeof qdashRequest<EvaluationRunSummary>>,) => {
       return qdashRequest<EvaluationRunSummary>(
       {url: `/evaluations/runs/${runId}/cancel`, method: 'POST'
+    },
+      options);
+    }
+
+/**
+ * List the project's read-only AI diagnoses of executions, newest first.
+ *
+ * Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+ * `limit` neither repeats nor drops one.
+ * @summary List AI diagnoses of executions
+ */
+const listExecutionTriages = (
+    params?: ListExecutionTriagesParams,
+ options?: SecondParameter<typeof qdashRequest<ListExecutionTriagesResponse>>,) => {
+      return qdashRequest<ListExecutionTriagesResponse>(
+      {url: `/evaluations/executions`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+ *
+ * A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+ * @summary Get one AI diagnosis of an execution
+ */
+const getExecutionDiagnosis = (
+    evaluationId: string,
+ options?: SecondParameter<typeof qdashRequest<ExecutionTriageResponse>>,) => {
+      return qdashRequest<ExecutionTriageResponse>(
+      {url: `/evaluations/executions/${evaluationId}`, method: 'GET'
     },
       options);
     }
@@ -4186,14 +4293,15 @@ const saveFlow = (
     }
 
 /**
- * List all Flows for the current project.
+ * List the Flows of the current project; archived Flows only with ``include_archived``.
  * @summary List all flows
  */
 const listFlows = (
-
+    params?: ListFlowsParams,
  options?: SecondParameter<typeof qdashRequest<ListFlowsResponse>>,) => {
       return qdashRequest<ListFlowsResponse>(
-      {url: `/flows`, method: 'GET'
+      {url: `/flows`, method: 'GET',
+        params
     },
       options);
     }
@@ -4364,7 +4472,8 @@ const getFlowExecutionPlan = (
  * (refused before launch if that session cannot take it); otherwise an automatic session
  * created for it. Every step execution of the run
  * carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
- * return the recorded run instead of starting another.
+ * return the recorded run instead of starting another. ``triage`` opts the run into a
+ * post-run Agent triage of its failed and borderline tasks.
  * @summary Execute a flow
  */
 const executeFlow = (
@@ -4391,6 +4500,30 @@ const moveFlow = (
       {url: `/flows/${name}/folder`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: moveFlowRequest
+    },
+      options);
+    }
+
+/**
+ * Archive or restore a Flow.
+ *
+ * An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+ * moved, executed or scheduled until it is restored. Archiving records the archive, then
+ * pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+ * if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+ * archive state is preserved. Archiving an archived Flow stops its schedules again
+ * and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+ * schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+ * @summary Archive or restore a flow
+ */
+const archiveFlow = (
+    name: string,
+    archiveFlowRequest: ArchiveFlowRequest,
+ options?: SecondParameter<typeof qdashRequest<ArchiveFlowResponse>>,) => {
+      return qdashRequest<ArchiveFlowResponse>(
+      {url: `/flows/${name}/archive`, method: 'PATCH',
+      headers: {'Content-Type': 'application/json', },
+      data: archiveFlowRequest
     },
       options);
     }
@@ -5653,6 +5786,8 @@ const compareExecutions = (
  *     Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
  * limit : int
  *     Maximum number of versions to return
+ * chip_id : str | None
+ *     Chip to scope the history to, or None for every chip
  *
  * Returns
  * -------
@@ -5891,7 +6026,7 @@ const listUserAvatars = (
       options);
     }
 
-return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,cancelExecution,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,retryAgentInterventionNotification,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars}};
+return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,triageExecution,getExecutionTriage,cancelExecution,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,retryAgentInterventionNotification,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,triageCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listExecutionTriages,getExecutionDiagnosis,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,archiveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars}};
 export type LoginResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['login']>>>
 export type RegisterUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['registerUser']>>>
 export type GetCurrentUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCurrentUser']>>>
@@ -5932,6 +6067,8 @@ export type ListExecutionGroupsResult = NonNullable<Awaited<ReturnType<ReturnTyp
 export type GetAgentSessionGraphResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentSessionGraph']>>>
 export type GetExecutionActivityResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionActivity']>>>
 export type GetExecutionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecution']>>>
+export type TriageExecutionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['triageExecution']>>>
+export type GetExecutionTriageResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionTriage']>>>
 export type CancelExecutionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['cancelExecution']>>>
 export type DownloadFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadFile']>>>
 export type DownloadZipFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadZipFile']>>>
@@ -5987,6 +6124,7 @@ export type CreateCalibrationSessionResult = NonNullable<Awaited<ReturnType<Retu
 export type ListCalibrationSessionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listCalibrationSessions']>>>
 export type GetCalibrationSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationSession']>>>
 export type GetCalibrationSessionRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationSessionRun']>>>
+export type TriageCalibrationSessionRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['triageCalibrationSessionRun']>>>
 export type CloseCalibrationSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['closeCalibrationSession']>>>
 export type RecordCalibrationDecisionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['recordCalibrationDecision']>>>
 export type ListCalibrationDecisionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listCalibrationDecisions']>>>
@@ -6060,6 +6198,8 @@ export type ListEvaluationRunsResult = NonNullable<Awaited<ReturnType<ReturnType
 export type GetEvaluationRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getEvaluationRun']>>>
 export type RetryEvaluationRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['retryEvaluationRun']>>>
 export type CancelEvaluationRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['cancelEvaluationRun']>>>
+export type ListExecutionTriagesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listExecutionTriages']>>>
+export type GetExecutionDiagnosisResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionDiagnosis']>>>
 export type ListEvaluationsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listEvaluations']>>>
 export type SetEvaluationVerdictResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['setEvaluationVerdict']>>>
 export type GetEvaluationFigureResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getEvaluationFigure']>>>
@@ -6103,6 +6243,7 @@ export type DeleteFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof 
 export type GetFlowExecutionPlanResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFlowExecutionPlan']>>>
 export type ExecuteFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['executeFlow']>>>
 export type MoveFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['moveFlow']>>>
+export type ArchiveFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['archiveFlow']>>>
 export type ScheduleFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['scheduleFlow']>>>
 export type ListFlowSchedulesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listFlowSchedules']>>>
 export type GetMetricsConfigResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getMetricsConfig']>>>

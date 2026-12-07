@@ -482,9 +482,9 @@ class TestChipRouter:
         assert body["deployment_backend"] == "fake"
         [preset] = body["presets"]
         assert preset["preset_id"] == "fake"
-        assert preset["topology_id"] == "square-lattice-mux-64"
-        assert preset["n_qubits"] == 64
-        assert preset["mux_count"] == 16
+        assert preset["topology_id"] == "square-lattice-mux-16"
+        assert preset["n_qubits"] == 16
+        assert preset["mux_count"] == 4
         assert preset["workflow_template_id"] == "fake_calibration"
 
     def test_create_chip_with_fake_preset(
@@ -495,23 +495,23 @@ class TestChipRouter:
             "/chips",
             headers=auth_headers,
             json={
-                "chip_id": "fake-64q",
-                "size": 64,
-                "topology_id": "square-lattice-mux-64",
+                "chip_id": "fake-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
                 "config": {"preset": "fake"},
             },
         )
 
         assert response.status_code == 200, response.text
         data = response.json()
-        assert data["topology_id"] == "square-lattice-mux-64"
-        assert data["size"] == 64
+        assert data["topology_id"] == "square-lattice-mux-16"
+        assert data["size"] == 16
         assert data["config"]["status"] == "created"
         assert data["config"]["preset"] == "fake"
-        wiring = yaml.safe_load((config_tree / "fake-64q/config/wiring.yaml").read_text())
-        assert [row["mux"] for row in wiring["fake-64q"]] == list(range(16))
+        wiring = yaml.safe_load((config_tree / "fake-16q/config/wiring.yaml").read_text())
+        assert [row["mux"] for row in wiring["fake-16q"]] == list(range(4))
         assert (
-            QubitDocument.find({"project_id": "test_project", "chip_id": "fake-64q"}).count() == 64
+            QubitDocument.find({"project_id": "test_project", "chip_id": "fake-16q"}).count() == 16
         )
 
     def test_create_chip_with_fake_preset_on_hardware_backend_is_rejected(
@@ -522,21 +522,21 @@ class TestChipRouter:
             "/chips",
             headers=auth_headers,
             json={
-                "chip_id": "fake-64q",
-                "size": 64,
-                "topology_id": "square-lattice-mux-64",
+                "chip_id": "fake-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
                 "config": {"preset": "fake"},
             },
         )
 
         assert response.status_code == 400
         assert "deployment backend" in response.json()["detail"]
-        assert not (config_tree / "fake-64q").exists()
-        assert ChipDocument.find_one({"chip_id": "fake-64q"}).run() is None
+        assert not (config_tree / "fake-16q").exists()
+        assert ChipDocument.find_one({"chip_id": "fake-16q"}).run() is None
 
     @pytest.mark.parametrize(
         ("size", "topology_id"),
-        [(64, "square-lattice-mux-64-x"), (16, "square-lattice-mux-16"), (144, None)],
+        [(16, "square-lattice-mux-16-x"), (64, "square-lattice-mux-64"), (144, None)],
     )
     def test_create_chip_with_fake_preset_needs_preset_topology(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch, size, topology_id
@@ -572,9 +572,9 @@ class TestChipRouter:
                 "/chips",
                 headers=auth_headers,
                 json={
-                    "chip_id": "fake-64q",
-                    "size": 64,
-                    "topology_id": "square-lattice-mux-64",
+                    "chip_id": "fake-16q",
+                    "size": 16,
+                    "topology_id": "square-lattice-mux-16",
                     "config": {"preset": "fake"},
                 },
             )
@@ -583,7 +583,7 @@ class TestChipRouter:
 
         assert response.status_code == 400
         assert "No Qubex configuration tree is mounted" in response.json()["detail"]
-        assert ChipDocument.find_one({"chip_id": "fake-64q"}).run() is None
+        assert ChipDocument.find_one({"chip_id": "fake-16q"}).run() is None
 
     @pytest.mark.parametrize(
         "config",
@@ -600,11 +600,11 @@ class TestChipRouter:
         response = test_client.post(
             "/chips",
             headers=auth_headers,
-            json={"chip_id": "fake-64q", "size": 64, "config": config},
+            json={"chip_id": "fake-16q", "size": 16, "config": config},
         )
 
         assert response.status_code == 422
-        assert not (config_tree / "fake-64q").exists()
+        assert not (config_tree / "fake-16q").exists()
 
     def test_create_chip_invalid_size(self, test_client, test_project, auth_headers):
         """Test creating a chip with invalid size returns 400."""

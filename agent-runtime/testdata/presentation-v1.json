@@ -1,5 +1,5 @@
 {
-  "description": "Agent presentation contract v1 cases shared by the runtime (agent-runtime/src/presentation.ts), the API relay (qdash.api.services.runtime_presentation) and the chat (ui). runtime_events: the turn events a runtime stream reads. presentation: the envelopes the runtime sends for them. sse: the SSE events the API relays to the chat for them (step run_chat, no evaluation recorder, no extra result); the legacy NDJSON adapter yields the same SSE from runtime_events. ':' is an SSE comment (keepalive).",
+  "description": "Agent presentation contract v1 cases shared by the runtime (agent-runtime/src/presentation/presentation.ts), the API relay (qdash.api.services.runtime_presentation) and the chat (ui). runtime_events: the turn events a runtime stream reads. presentation: the envelopes the runtime sends for them. sse: the SSE events the API relays to the chat for them (step run_chat, no evaluation recorder, no extra result); the legacy NDJSON adapter yields the same SSE from runtime_events. ':' is an SSE comment (keepalive).",
   "version": 1,
   "cases": [
     {

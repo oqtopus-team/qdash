@@ -10,7 +10,6 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.schemas.metrics import (
@@ -29,12 +28,12 @@ from qdash.common.units.metrics import (
     resolve_metric_storage_unit,
 )
 from qdash.common.utils.datetime import local_now, now, to_datetime
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from io import BytesIO
 
     from qdash.common.units import Unit
-    from qdash.dbmodel.chip import ChipDocument
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
 
@@ -249,8 +248,8 @@ class MetricsService:
         """
         qubit_count = self._chip_repo.get_qubit_count(project_id, chip_id)
         if qubit_count == 0:
-            chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
-            if not chip:
+            chip = self._chip_repo.find_by_id(project_id, chip_id)
+            if chip is None:
                 raise HTTPException(
                     status_code=404,
                     detail=f"Chip {chip_id} not found in project {project_id}",
@@ -425,10 +424,7 @@ class MetricsService:
         """
         from qdash.api.lib.metrics_pdf import MetricsPDFGenerator
 
-        chip = cast(
-            "ChipDocument | None",
-            self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id}),
-        )
+        chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")
 
@@ -463,7 +459,7 @@ class MetricsService:
             )
             pdf_buffer = generator.generate_pdf()
         except Exception as e:
-            logger.error(f"Failed to generate PDF report: {e}")
+            logger.exception("Failed to generate PDF report")
             raise HTTPException(status_code=500, detail=f"PDF generation failed: {e!s}") from e
 
         timestamp = local_now().strftime("%Y%m%d_%H%M%S")
@@ -527,7 +523,7 @@ class MetricsService:
                     target_units=target_units,
                 )
         except Exception as e:
-            logger.error(f"Failed to aggregate {selection_mode} metrics: {e}")
+            logger.exception("Failed to aggregate %s metrics", selection_mode)
             raise HTTPException(status_code=500, detail=f"Database query failed: {e}") from e
 
         metrics_data: dict[str, dict[str, MetricValue]] = {key: {} for key in valid_metric_keys}

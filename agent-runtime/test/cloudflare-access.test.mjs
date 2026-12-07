@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { buildModelsConfig } from "../src/models-config.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
 
 for (const apiStyle of ["completion", "responses"]) {
   test(`Pi sends Access and origin authentication over ${apiStyle} for chat and evaluation`, async (t) => {

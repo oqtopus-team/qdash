@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from bunnet import SortDirection
-
 from qdash.dbmodel.cooldown_wiring_event import CooldownWiringEventDocument
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import SortDirection
 
 
 class MongoCooldownWiringEventRepository:
@@ -48,10 +47,7 @@ class MongoCooldownWiringEventRepository:
         skip: int = 0,
     ) -> list[CooldownWiringEventDocument]:
         return list(
-            CooldownWiringEventDocument.find(
-                CooldownWiringEventDocument.project_id == project_id,
-                CooldownWiringEventDocument.cooldown_id == cooldown_id,
-            )
+            CooldownWiringEventDocument.find({"project_id": project_id, "cooldown_id": cooldown_id})
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)
             .limit(limit)

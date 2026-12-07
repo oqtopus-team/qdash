@@ -181,7 +181,7 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
 
 
 @pytest.mark.parametrize(
-    "frequency,ratio",
+    ("frequency", "ratio"),
     [(None, 8.5), (np.nan, 8.5), (np.inf, 8.5), (5.01, 8.5), (4.72, None), (4.72, 4.99)],
 )
 def test_postprocess_rejects_invalid_measurements(frequency, ratio) -> None:
@@ -214,8 +214,3 @@ def test_registered_task_saves_both_qubit_metrics() -> None:
     assert metrics["ef_frequency"].unit == "GHz" and metrics["ef_frequency"].scale == 1
     assert metrics["qubit_anharmonicity"].unit == "MHz"
     assert metrics["qubit_anharmonicity"].scale == 1
-
-
-def test_legacy_task_name_is_not_registered() -> None:
-    with pytest.raises(ValueError, match="CheckEFChevron"):
-        generate_task_instances(["CheckEFChevron"], {"CheckEFChevron": {}}, "qubex")

@@ -8,7 +8,7 @@ import {
   checkQueryResponse,
   TASK_RESULT_PAGE_SCHEMA,
   TIMESERIES_SCHEMA,
-} from "../.test-dist/lib/query-contracts.js";
+} from "../.test-dist/lib/query/query-contracts.js";
 
 const page = (items, total = items.length) => ({ items, total, skip: 0, limit: 50, status_counts: {} });
 const row = (taskId, qid) => ({ task_id: taskId, task_name: "CheckT1", qid, chip_id: "C", status: "completed", execution_id: "e" });

@@ -14,20 +14,18 @@ import {
   SlidersHorizontal,
   XCircle,
 } from "lucide-react";
-import Select from "react-select";
-import type { SingleValue } from "react-select";
 
 import { useListExecutions } from "@/client/execution/execution";
 import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
 import { useListTaskResults } from "@/client/task-result/task-result";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { TaskSelector } from "@/components/selectors/TaskSelector";
+import { Combobox } from "@/components/ui/Combobox";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RefreshErrorAlert } from "@/components/ui/RefreshErrorAlert";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type {
   ExecutionResponseSummary,
@@ -36,6 +34,7 @@ import type {
   TaskResultListItem,
 } from "@/schemas";
 import { QubitTile } from "@/components/ui/QubitTile";
+import { TaskWarningsBadge } from "@/components/ui/TaskWarnings";
 import {
   TaskResultPreviewSidebar,
   compactId,
@@ -145,7 +144,10 @@ function TaskResultRow({
       }}
     >
       <td className="whitespace-nowrap">
-        <span className={`badge badge-sm ${statusBadgeClass(item.status)}`}>{item.status}</span>
+        <div className="flex items-center gap-1">
+          <span className={`badge badge-sm ${statusBadgeClass(item.status)}`}>{item.status}</span>
+          <TaskWarningsBadge warnings={item.warnings} />
+        </div>
       </td>
       <td className="min-w-40 max-w-64">
         <Link
@@ -249,27 +251,20 @@ function ExecutionFilter({
     return items;
   }, [executionData?.data?.executions, selectedExecutionId]);
 
-  const styles = useSelectStyles<ExecutionOption>();
-
   if (isLoading) {
     return <div className="h-10 animate-pulse rounded-lg bg-base-300" />;
   }
 
-  const handleChange = (option: SingleValue<ExecutionOption>) => {
-    onExecutionSelect(option?.value ?? "");
-  };
-
   return (
-    <Select<ExecutionOption>
+    <Combobox
       options={options}
-      value={options.find((option) => option.value === selectedExecutionId) ?? null}
-      onChange={handleChange}
+      value={selectedExecutionId || null}
+      onValueChange={(executionId) => onExecutionSelect(executionId ?? "")}
       placeholder={chipId ? "Select an execution" : "Select a chip first"}
-      className="text-base-content"
-      styles={styles}
-      inputId={inputId}
-      isDisabled={!chipId}
-      isClearable
+      id={inputId}
+      aria-label={inputId ? undefined : "Execution"}
+      disabled={!chipId}
+      clearable
     />
   );
 }

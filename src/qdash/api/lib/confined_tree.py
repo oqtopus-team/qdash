@@ -176,7 +176,7 @@ class ConfinedTree:
                 if relative:
                     yield TreeEntry(relative, os.fstat(dir_fd))
                 subdirs: list[tuple[str, ...]] = []
-                for name in sorted(os.listdir(dir_fd)):
+                for name in sorted(os.listdir(dir_fd)):  # noqa: PTH208 - listed by descriptor
                     entry_parts = (*dir_parts, name)
                     try:
                         entry_stat = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -227,7 +227,7 @@ class ConfinedTree:
         """
         target = os.readlink(name, dir_fd=dir_fd)
         # realpath() does not raise on a link loop; the no-follow open refuses it.
-        canonical = os.path.realpath(os.path.join(self.root, *dir_parts, target))
+        canonical = os.path.realpath(os.path.join(self.root, *dir_parts, target))  # noqa: PTH118
         relative = os.path.relpath(canonical, self.root)
         if (
             relative == os.curdir
@@ -260,11 +260,13 @@ class ConfinedTree:
     def _open_regular(cls, dir_fd: int, name: str) -> int:
         fd = os.open(cls._check_part(name), _FILE_FLAGS, dir_fd=dir_fd)
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise NotRegularFileError(errno.EINVAL, "Not a regular file", name)
+            is_regular = stat.S_ISREG(os.fstat(fd).st_mode)
         except BaseException:
             os.close(fd)
             raise
+        if not is_regular:
+            os.close(fd)
+            raise NotRegularFileError(errno.EINVAL, "Not a regular file", name)
         return fd
 
     @staticmethod

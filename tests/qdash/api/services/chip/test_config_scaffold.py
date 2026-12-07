@@ -347,7 +347,7 @@ def test_skew_template_is_only_created_for_quel1(scaffolder, tree, backend):
     # Follow the template instructions to verify the commented example is usable YAML.
     example = skew.read_text().replace("box_setting: {}", "box_setting:")
     example = "\n".join(
-        line[2:] if line.startswith("# ") else line
+        line.removeprefix("# ")
         for line in example.splitlines()
         if not line.startswith("# ")
         or line.startswith(
@@ -390,33 +390,33 @@ def test_fake_preset_is_offered_only_on_a_fake_deployment(tree, tmp_path):
     assert unmounted.deployment_backend == "fake"
 
 
-def test_fake_preset_describes_the_64_qubit_16_mux_device():
+def test_fake_preset_describes_the_16_qubit_4_mux_device():
     from qdash.api.services.chip.config_scaffold import FAKE_PRESET
     from qdash.common import fake_device
 
-    assert FAKE_PRESET.topology_id == "square-lattice-mux-64"
-    assert FAKE_PRESET.n_qubits == fake_device.FAKE_DEVICE_QUBITS == 64
-    assert FAKE_PRESET.mux_count == fake_device.FAKE_DEVICE_MUXES == 16
+    assert FAKE_PRESET.topology_id == "square-lattice-mux-16"
+    assert FAKE_PRESET.n_qubits == fake_device.FAKE_DEVICE_QUBITS == 16
+    assert FAKE_PRESET.mux_count == fake_device.FAKE_DEVICE_MUXES == 4
 
 
 def test_fake_preset_writes_a_complete_virtual_configuration(tree):
     from qdash.common import fake_device
 
-    result = _fake_scaffolder(tree).scaffold(chip_id="fake-64q", n_qubits=64, preset="fake")
+    result = _fake_scaffolder(tree).scaffold(chip_id="fake-16q", n_qubits=16, preset="fake")
 
     assert result.status == "created"
     assert result.preset == "fake"
     assert result.backend == "quel1"
-    config = tree / "fake-64q" / "config"
-    assert _load(config / "chip.yaml") == {"fake-64q": {"name": "fake-64q", "n_qubits": 64}}
-    system = _load(config / "system.yaml")["fake-64q"]
+    config = tree / "fake-16q" / "config"
+    assert _load(config / "chip.yaml") == {"fake-16q": {"name": "fake-16q", "n_qubits": 16}}
+    system = _load(config / "system.yaml")["fake-16q"]
     assert system["backend"] == "quel1"
     assert system["quel1"]["clock_master"].startswith("192.0.2.")
 
-    rows = _load(config / "wiring.yaml")["fake-64q"]
-    assert [row["mux"] for row in rows] == list(range(16))
+    rows = _load(config / "wiring.yaml")["fake-16q"]
+    assert [row["mux"] for row in rows] == list(range(4))
     boxes = _load(config / "box.yaml")
-    assert len(boxes) == 16
+    assert len(boxes) == 4
     specifiers: set[str] = set()
     for row in rows:
         ports = [*row["ctrl"], row["read_out"], row["read_in"]]
@@ -426,19 +426,19 @@ def test_fake_preset_writes_a_complete_virtual_configuration(tree):
         assert box_id in boxes
         assert box_id.endswith("A")
         specifiers.update(ports)
-    assert len(specifiers) == 16 * 6
+    assert len(specifiers) == 4 * 6
     addresses = [box["address"] for box in boxes.values()]
-    assert len(set(addresses)) == 16
+    assert len(set(addresses)) == 4
     assert all(address.startswith("192.0.2.") for address in addresses)
     assert all("fake backend" in box["name"] and box["type"] == "quel1-a" for box in boxes.values())
     skew = _load(config / "skew.yaml")["box_setting"]
     assert set(skew) == set(boxes)
-    assert sorted(setting["slot"] for setting in skew.values()) == list(range(16))
+    assert sorted(setting["slot"] for setting in skew.values()) == list(range(4))
     for name in ("chip.yaml", "system.yaml", "wiring.yaml", "box.yaml", "skew.yaml"):
         assert "VIRTUAL HARDWARE" in (config / name).read_text()
 
-    params = tree / "fake-64q" / "params"
-    labels = [f"Q{index:02d}" for index in range(64)]
+    params = tree / "fake-16q" / "params"
+    labels = [f"Q{index:02d}" for index in range(16)]
     readout = _load(params / "readout_frequency.yaml")["data"]
     control = _load(params / "control_frequency.yaml")["data"]
     assert list(readout) == labels
@@ -450,25 +450,25 @@ def test_fake_preset_writes_a_complete_virtual_configuration(tree):
     assert set(_load(params / "control_amplitude.yaml")["data"].values()) == {
         fake_device.FAKE_CONTROL_AMPLITUDE
     }
-    assert len(_load(params / "readout_amplitude.yaml")["data"]) == 64
+    assert len(_load(params / "readout_amplitude.yaml")["data"]) == 16
     # Measured values are left for FakeBringUp and the calibration chain.
     assert _load(params / "qubit_frequency.yaml")["data"] == {}
     assert _load(params / "t1.yaml")["data"] == {}
-    assert (tree / "fake-64q/calibration/calib_note.json").read_text().strip() == "{}"
-    assert not list(tree.glob(".fake-64q.*"))
+    assert (tree / "fake-16q/calibration/calib_note.json").read_text().strip() == "{}"
+    assert not list(tree.glob(".fake-16q.*"))
 
 
 def test_fake_preset_is_rejected_outside_a_fake_deployment(tree):
     with pytest.raises(ChipConfigError, match="deployment backend is 'fake'"):
         _fake_scaffolder(tree, backend="qubex").scaffold(
-            chip_id="fake-64q", n_qubits=64, preset="fake"
+            chip_id="fake-16q", n_qubits=16, preset="fake"
         )
-    assert not (tree / "fake-64q").exists()
+    assert not (tree / "fake-16q").exists()
 
 
-@pytest.mark.parametrize("n_qubits", [4, 16, 144])
+@pytest.mark.parametrize("n_qubits", [4, 64, 144])
 def test_fake_preset_needs_its_qubit_count(tree, n_qubits):
-    with pytest.raises(ChipConfigError, match="64-qubit"):
+    with pytest.raises(ChipConfigError, match="16-qubit"):
         _fake_scaffolder(tree).scaffold(chip_id="fake-chip", n_qubits=n_qubits, preset="fake")
     assert not (tree / "fake-chip").exists()
 
@@ -476,14 +476,14 @@ def test_fake_preset_needs_its_qubit_count(tree, n_qubits):
 def test_fake_preset_without_a_mounted_tree_is_an_error(tmp_path):
     with pytest.raises(ChipConfigError, match="No Qubex configuration tree is mounted"):
         _fake_scaffolder(tmp_path / "missing").scaffold(
-            chip_id="fake-64q", n_qubits=64, preset="fake"
+            chip_id="fake-16q", n_qubits=16, preset="fake"
         )
 
 
 def test_fake_preset_keeps_an_existing_directory(tree):
     before = {path: path.read_bytes() for path in (tree / "64Qv3").rglob("*") if path.is_file()}
 
-    result = _fake_scaffolder(tree).scaffold(chip_id="64Qv3", n_qubits=64, preset="fake")
+    result = _fake_scaffolder(tree).scaffold(chip_id="64Qv3", n_qubits=16, preset="fake")
 
     assert result.status == "existing"
     assert "preset was not applied" in result.message

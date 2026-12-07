@@ -112,7 +112,11 @@ def _run_terminal_hook(
             from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 
             executions = ExecutionHistoryDocument.find({"note.flow_run_id": flow_run_id}).run()
-            projects = {execution.project_id for execution in executions if execution.project_id}
+            projects = {
+                execution.project_id
+                for execution in executions
+                if execution.project_id is not None and execution.project_id != ""
+            }
             if len(projects) != 1:
                 _logger.warning(
                     "%s: cannot identify one project for flow run %s", hook_name, flow_run_id
@@ -132,7 +136,7 @@ def _run_terminal_hook(
             release_lock=release_lock,
         )
     except Exception:
-        _logger.error("%s failed", hook_name, exc_info=True)
+        _logger.exception("%s failed", hook_name)
 
 
 def on_flow_cancellation(flow: Any, flow_run: Any, state: Any) -> None:

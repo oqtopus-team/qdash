@@ -1,6 +1,6 @@
 """Built-in calibration steps, in the form both the SDK and the worker accept.
 
-Every class mirrors one step type of the pipeline spec (version 2) field for field, with the
+Every class mirrors one step type of the pipeline spec (version 3) field for field, with the
 same defaults, and serializes with :meth:`ExecutionStep.to_spec` to that step's JSON
 with only the fields that were set. The SDK sends that JSON to the server; the worker validates
 the same JSON with the server's model and builds its runtime step from it, so a step written
@@ -26,17 +26,14 @@ __all__ = [
     "BringUp",
     "CalibrationStepDefinition",
     "ConfigureAll",
-    "CustomOneQubit",
-    "CustomTwoQubit",
     "ExecutionStep",
     "FilterByMetric",
     "FilterByStatus",
     "GenerateCRSchedule",
-    "OneQubitCheck",
+    "OneQubit",
     "OneQubitExecutionMode",
-    "OneQubitFineTune",
     "OneQubitStepExecutionMode",
-    "TwoQubitCalibration",
+    "TwoQubit",
     "TwoQubitExecutionMode",
 ]
 
@@ -50,7 +47,7 @@ OneQubitExecutionMode = Literal[
 OneQubitStepExecutionMode = Literal[
     "parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential", "manual"
 ]
-"""Modes of ``OneQubitCheck``, ``OneQubitFineTune`` and ``CustomOneQubit``."""
+"""Modes of ``OneQubit``."""
 
 TwoQubitExecutionMode = Literal["automatic", "manual"]
 
@@ -62,11 +59,11 @@ def _calls(value: Any) -> Any:
     if value is None:
         return None
     if isinstance(value, str) or not isinstance(value, Iterable):
-        raise ValueError("tasks must be a list of TaskCall entries")
+        raise ValueError("tasks must be a list of TaskCall entries")  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
     calls = []
     for index, entry in enumerate(value):
         if isinstance(entry, str):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
                 f"tasks[{index}] is the task name {entry!r}; wrap it as TaskCall(name={entry!r})"
             )
         if isinstance(entry, TaskCall) and type(entry) is not TaskCall:
@@ -147,39 +144,18 @@ class BringUp(ExecutionStep):
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 
 
-class _OneQubitStep(ExecutionStep):
+class OneQubit(ExecutionStep):
+    """The given task calls, in order, on every candidate qubit.
+
+    ``tasks`` is required; put ``TaskCall(name="Configure")`` first to configure each qubit
+    before its tasks. ``step_id`` defaults to ``"one_qubit"``; set it when a pipeline runs
+    several one-qubit steps. The step derives no step-level metrics: filter a call's output
+    with ``FilterByMetric(call_id=..., metric=...)``.
+    """
+
+    type: ClassVar[str] = "OneQubit"
+
     step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
-    execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
-    rounds: list[list[str]] | None = None
-    tasks: list[TaskCall] | None = None
-    configure: bool = False
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls)
-
-    @model_validator(mode="after")
-    def _rounds(self) -> _OneQubitStep:
-        _check_qubit_rounds(self.execution_mode, self.rounds, self.type)
-        return self
-
-
-class OneQubitCheck(_OneQubitStep):
-    """Coarse one-qubit characterization; ``tasks`` defaults to Rabi, HPI and PI pulses."""
-
-    type: ClassVar[str] = "OneQubitCheck"
-
-
-class OneQubitFineTune(_OneQubitStep):
-    """Fine one-qubit calibration and benchmarking; ``tasks`` defaults to the full list."""
-
-    type: ClassVar[str] = "OneQubitFineTune"
-
-
-class CustomOneQubit(ExecutionStep):
-    """The given task calls, in order, on every candidate qubit."""
-
-    type: ClassVar[str] = "CustomOneQubit"
-
-    step_name: str = Field(default="custom_one_qubit", pattern=STEP_ID_PATTERN)
     tasks: list[TaskCall] = Field(min_length=1)
     execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
     rounds: list[list[str]] | None = None
@@ -188,20 +164,19 @@ class CustomOneQubit(ExecutionStep):
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 
     @model_validator(mode="after")
-    def _rounds(self) -> CustomOneQubit:
-        _check_qubit_rounds(self.execution_mode, self.rounds, self.step_name)
+    def _rounds(self) -> OneQubit:
+        _check_qubit_rounds(self.execution_mode, self.rounds, self.step_id or self.type)
         return self
 
 
 class _FilterReference(ExecutionStep):
+    """``step`` names the step to read; omitted, the latest earlier OneQubit or BringUp step.
+
+    ``call_id`` reads that one call of the step.
+    """
+
     step: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     call_id: str | None = Field(default=None, pattern=CALL_ID_PATTERN)
-
-    @model_validator(mode="after")
-    def _call_needs_step(self) -> _FilterReference:
-        if self.call_id is not None and self.step is None:
-            raise ValueError(f"{self.type}: call_id requires step")
-        return self
 
 
 class FilterByStatus(_FilterReference):
@@ -211,7 +186,13 @@ class FilterByStatus(_FilterReference):
 
 
 class FilterByMetric(_FilterReference):
-    """Keep only the qubits whose metric meets ``threshold`` (``metric >= threshold``)."""
+    """Keep only the qubits whose metric meets ``threshold`` (``metric >= threshold``).
+
+    With ``call_id``, ``metric`` is an output parameter of that call, e.g.
+    ``FilterByMetric(call_id="X90InterleavedRandomizedBenchmarking",
+    metric="x90_gate_fidelity", threshold=0.9)``. Without it, a metric the step derives;
+    only ``BringUp`` derives any.
+    """
 
     type: ClassVar[str] = "FilterByMetric"
 
@@ -234,53 +215,32 @@ def _pair_rounds(value: Any) -> Any:
     return [[tuple(pair) for pair in round_] for round_ in value]
 
 
-class _TwoQubitStep(ExecutionStep):
+class TwoQubit(ExecutionStep):
+    """The given task calls, in order, on every candidate coupling.
+
+    ``tasks`` is required. ``execution_mode="automatic"`` (the default) runs an earlier
+    ``GenerateCRSchedule`` or groups the candidates itself, capped by ``max_parallel_ops``;
+    ``"manual"`` runs the directed ``(control, target)`` pairs of ``rounds`` exactly as
+    written. ``step_id`` defaults to ``"two_qubit"``.
+    """
+
+    type: ClassVar[str] = "TwoQubit"
+
+    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
+    tasks: list[TaskCall] = Field(min_length=1)
     execution_mode: TwoQubitExecutionMode = "automatic"
     rounds: list[list[tuple[str, str]]] | None = None
     max_parallel_ops: int | None = Field(default=None, ge=1, le=100)
-
-    _normalize_rounds = field_validator("rounds", mode="before")(_pair_rounds)
-
-    def _check(self, step: str) -> None:
-        _check_pair_rounds(self.execution_mode, self.rounds, self.max_parallel_ops, step)
-
-
-class TwoQubitCalibration(_TwoQubitStep):
-    """Full coupling calibration; ``tasks`` defaults to the full two-qubit list.
-
-    ``execution_mode="automatic"`` (the default) runs an earlier ``GenerateCRSchedule`` or
-    groups the candidates itself, capped by ``max_parallel_ops``; ``"manual"`` runs the
-    directed ``(control, target)`` pairs of ``rounds`` exactly as written.
-    """
-
-    type: ClassVar[str] = "TwoQubitCalibration"
-
-    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
-    tasks: list[TaskCall] | None = None
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls)
-
-    @model_validator(mode="after")
-    def _rounds(self) -> TwoQubitCalibration:
-        self._check(self.type)
-        return self
-
-
-class CustomTwoQubit(_TwoQubitStep):
-    """The given task calls, in order, on every candidate coupling; modes as
-    :class:`TwoQubitCalibration`."""
-
-    type: ClassVar[str] = "CustomTwoQubit"
-
-    step_name: str = Field(default="custom_two_qubit", pattern=STEP_ID_PATTERN)
-    tasks: list[TaskCall] = Field(min_length=1)
     continue_on_failure: bool = False
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
+    _normalize_rounds = field_validator("rounds", mode="before")(_pair_rounds)
 
     @model_validator(mode="after")
-    def _rounds(self) -> CustomTwoQubit:
-        self._check(self.step_name)
+    def _rounds(self) -> TwoQubit:
+        _check_pair_rounds(
+            self.execution_mode, self.rounds, self.max_parallel_ops, self.step_id or self.type
+        )
         return self
 
 
@@ -292,14 +252,11 @@ STEP_TYPES: dict[str, type[ExecutionStep]] = {
     for cls in (
         ConfigureAll,
         BringUp,
-        OneQubitCheck,
-        OneQubitFineTune,
-        CustomOneQubit,
+        OneQubit,
         FilterByStatus,
         FilterByMetric,
         GenerateCRSchedule,
-        TwoQubitCalibration,
-        CustomTwoQubit,
+        TwoQubit,
     )
 }
 """Every built-in step definition by its spec ``type``."""

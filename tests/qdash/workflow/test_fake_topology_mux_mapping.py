@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_TOPOLOGIES = REPO_ROOT / "config" / "domain" / "topologies"
@@ -37,27 +37,27 @@ PUBLIC_TOPOLOGIES = REPO_ROOT / "config" / "domain" / "topologies"
 CHIP = "topology-chip"
 SPARSE_TOPOLOGY_ID = "synthetic-sparse-permuted"
 # Invented for these tests. MUX IDs are sparse and declared out of order; members are permuted
-# (slot 0 is not the lowest qubit), partial (MUX 9 skips 37, MUX 15 has two qubits) and need not
-# follow ``qid // 4``. Qubits 37, 20 and 21 are standalone; any other qubit is unknown.
+# (slot 0 is not the lowest qubit), partial (MUX 1 skips 5, MUX 3 has two qubits) and need not
+# follow ``qid // 4``. Qubits 5, 0 and 1 are standalone; any other qubit is unknown.
 SPARSE_MUXES: dict[int, list[int]] = {
-    15: [61, 60],
-    3: [14, 12, 15, 13],
-    9: [38, 36, 39],
+    3: [13, 12],
+    2: [10, 8, 11, 9],
+    1: [6, 4, 7],
 }
-SPARSE_QUBITS = sorted({q for members in SPARSE_MUXES.values() for q in members} | {20, 21, 37})
-SPARSE_COUPLINGS = [[38, 36], [36, 37], [37, 39], [14, 12], [20, 21], [61, 60], [39, 61]]
+SPARSE_QUBITS = sorted({q for members in SPARSE_MUXES.values() for q in members} | {0, 1, 5})
+SPARSE_COUPLINGS = [[6, 4], [4, 5], [5, 7], [10, 8], [0, 1], [13, 12], [7, 13]]
 
 QUBIT_TASKS = [TaskCall(name="FakeBringUp"), TaskCall(name="CheckRabi")]
 
 
 def _write_sparse_topology(directory: Path) -> None:
-    qubits = {qid: {"row": index // 8, "col": index % 8} for index, qid in enumerate(SPARSE_QUBITS)}
+    qubits = {qid: {"row": index // 4, "col": index % 4} for index, qid in enumerate(SPARSE_QUBITS)}
     data = {
         "id": SPARSE_TOPOLOGY_ID,
         "name": "Synthetic sparse permuted MUXes",
-        "grid_size": 8,
-        # The fake preset scaffolds a 64-qubit chip; this template defines only some of them.
-        "num_qubits": 64,
+        "grid_size": 4,
+        # The fake preset scaffolds a 16-qubit chip; this template defines only some of them.
+        "num_qubits": 16,
         "muxes": SPARSE_MUXES,
         "qubits": qubits,
         "couplings": SPARSE_COUPLINGS,
@@ -107,16 +107,16 @@ def lock_claims(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     return claims
 
 
-def _fake_chip(client: TestClient, topology_id: str, *, size: int = 64) -> None:
+def _fake_chip(client: TestClient, topology_id: str, *, size: int = 16) -> None:
     """Create ``CHIP`` through the API with ``topology_id``, as the Create Chip dialog does.
 
-    The fake preset only scaffolds the public 64-qubit topology, so a 64-qubit chip first gets
-    the preset chip and then copies its virtual wiring (16 MUXes with four control ports
+    The fake preset only scaffolds the public 16-qubit topology, so a 16-qubit chip first gets
+    the preset chip and then copies its virtual wiring (4 MUXes with four control ports
     each), the way a user starts a chip from an existing system. Other sizes get an empty
     configuration directory, which a chip without MUXes never reads.
     """
     config: dict[str, Any] = {"create": True}
-    if size == 64:
+    if size == 16:
         _create_fake_chip(client)
         config = {"source_system_id": PRESET_CHIP_ID}
     response = client.post(
@@ -129,11 +129,11 @@ def _fake_chip(client: TestClient, topology_id: str, *, size: int = 64) -> None:
 
 
 def _session() -> ExecutionRuntime:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     return ExecutionRuntime(
-        SessionSettings(
+        RuntimeSettings(
             username=USERNAME,
             chip_id=CHIP,
             project_id=PROJECT_ID,
@@ -145,11 +145,9 @@ def _session() -> ExecutionRuntime:
 
 
 def _step(tasks: list[TaskCall], mode: OneQubitStepExecutionMode = "parallel_by_mux") -> Any:
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
-    return CustomOneQubit(
-        step_name="check", tasks=tasks, execution_mode=mode, continue_on_failure=True
-    )
+    return OneQubit(step_id="check", tasks=tasks, execution_mode=mode, continue_on_failure=True)
 
 
 def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:
@@ -159,7 +157,7 @@ def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:
 
 def _record_fake_connects(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """The qubit labels of every ``FakeExperiment`` connected from now on."""
-    from qdash.workflow.engine.backend.fake_qubex import FakeExperiment
+    from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
 
     connected: list[Any] = []
     connect = FakeExperiment.connect
@@ -175,9 +173,9 @@ def _record_fake_connects(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 @pytest.mark.parametrize(
     ("task_name", "target", "batch"),
     [
-        ("FakeBringUp", "40", False),
-        ("FakeBringUp", "62", True),
-        ("CheckRabi", "36-40", False),
+        ("FakeBringUp", "14", False),
+        ("FakeBringUp", "15", True),
+        ("CheckRabi", "4-14", False),
     ],
     ids=["unknown-single", "unknown-batch", "unknown-coupling"],
 )
@@ -191,32 +189,36 @@ def test_unknown_targets_are_rejected_before_the_fake_backend_runs(
     target: str,
     batch: bool,
 ) -> None:
-    """Qubits the topology does not define never reach the orchestrator or the simulator.
+    """Qubits the topology does not define never reach the runner or the simulator.
 
-    The fake chip's wiring and the legacy layout both cover qubits 40 and 62, so only the
+    The fake chip's wiring and the legacy layout both cover qubits 14 and 15, so only the
     topology check can stop them.
     """
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     session = _session()
 
-    with session.owned_execution(["36"]):
+    with session.owned_execution(["4"]):
         connected = _record_fake_connects(monkeypatch)
         executed: list[Any] = []
-        orchestrator = session._orchestrator
-        assert orchestrator is not None
+        runner = session._runner
+        assert runner is not None
         for method in ("run_task", "run_task_batch"):
-            original = getattr(orchestrator, method)
+            original = getattr(runner, method)
 
             def recording(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
                 executed.append(args)
                 return _original(*args, **kwargs)
 
-            monkeypatch.setattr(orchestrator, method, recording)
-        with pytest.raises(MuxMappingError, match="not defined in the chip topology"):
+            monkeypatch.setattr(runner, method, recording)
+
+        def execute() -> None:
             if batch:
-                session.execute_task_batch(task_name, ["36", target])
+                session.execute_task_batch(task_name, ["4", target])
             else:
                 session.execute_task(task_name, target)
+
+        with pytest.raises(MuxMappingError, match="not defined in the chip topology"):
+            execute()
         assert executed == []
         assert connected == []
     assert (task_name, target) not in _results()
@@ -237,7 +239,7 @@ def test_unknown_mux_targets_are_rejected_before_any_execution(
     connected = _record_fake_connects(monkeypatch)
 
     with pytest.raises(MuxMappingError, match="MUX 0"):
-        _session().run_pipeline(MuxTargets(mux_ids=[0, 9]), [_step(QUBIT_TASKS)])
+        _session().run_pipeline(MuxTargets(mux_ids=[0, 1]), [_step(QUBIT_TASKS)])
 
     assert connected == []
     assert lock_claims == []
@@ -247,10 +249,10 @@ def test_unknown_mux_targets_are_rejected_before_any_execution(
 @pytest.mark.parametrize(
     ("targets", "written", "reason"),
     [
-        # 38 is in MUX 9 and 20 is standalone; qid // 4 would put 20 in MUX 5.
-        (["38", "20", "36"], [["38", "20"], ["36"]], "20 is standalone"),
-        # 38 and 36 are both members of MUX 9.
-        (["38", "36"], [["38", "36"]], "share MUX 9"),
+        # 6 is in MUX 1 and 0 is standalone; qid // 4 would put 0 in MUX 0.
+        (["6", "0", "4"], [["6", "0"], ["4"]], "0 is standalone"),
+        # 6 and 4 are both members of MUX 1.
+        (["6", "4"], [["6", "4"]], "share MUX 1"),
     ],
 )
 def test_manual_rounds_against_the_topology_fail_before_any_hardware(
@@ -265,14 +267,12 @@ def test_manual_rounds_against_the_topology_fail_before_any_hardware(
     reason: str,
 ) -> None:
     from qdash.common.manual_rounds import ManualRoundsError
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
     from qdash.workflow.service.targets import QubitTargets
 
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
-    step = CustomOneQubit(
-        step_name="check", tasks=QUBIT_TASKS, execution_mode="manual", rounds=written
-    )
+    step = OneQubit(step_id="check", tasks=QUBIT_TASKS, execution_mode="manual", rounds=written)
 
     with pytest.raises(ManualRoundsError, match=reason):
         _session().run_pipeline(QubitTargets(qids=targets), [step])
@@ -290,22 +290,22 @@ def test_manual_pair_rounds_keep_standalone_pairs_alone(
     lock_claims: list[dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """20-21 joins two standalone qubits: the CR scheduler never groups it, nor may a round."""
+    """0-1 joins two standalone qubits: the CR scheduler never groups it, nor may a round."""
     from qdash.common.manual_rounds import ManualRoundsError
-    from qdash.workflow.service.steps import CustomTwoQubit
+    from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import QubitTargets
 
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
-    step = CustomTwoQubit(
-        step_name="cr",
+    step = TwoQubit(
+        step_id="cr",
         tasks=[TaskCall(name="CheckCrossResonance")],
         execution_mode="manual",
-        rounds=[[("14", "12"), ("20", "21")]],
+        rounds=[[("10", "8"), ("0", "1")]],
     )
 
-    with pytest.raises(ManualRoundsError, match="20-21 uses standalone qubit 20, 21"):
-        _session().run_pipeline(QubitTargets(qids=["14", "12", "20", "21"]), [step])
+    with pytest.raises(ManualRoundsError, match="0-1 uses standalone qubit 0, 1"):
+        _session().run_pipeline(QubitTargets(qids=["10", "8", "0", "1"]), [step])
 
     assert connected == []
     assert lock_claims == []

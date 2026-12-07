@@ -1,11 +1,10 @@
 """2-Qubit calibration steps.
 
 This module defines steps for 2-qubit calibration:
-- CustomTwoQubit: Flexible custom 2Q task execution
 - GenerateCRSchedule: CR schedule generation
-- TwoQubitCalibration: Full 2Q calibration
+- TwoQubit: the listed coupling task calls on the scheduled pairs
 
-``CustomTwoQubit`` and ``TwoQubitCalibration`` take an ``execution_mode``:
+``TwoQubit`` takes an ``execution_mode``:
 ``automatic`` (default) groups pairs with the CR scheduler, and ``manual``
 runs the step's ``rounds`` of directed pairs exactly as written (see
 :mod:`qdash.datamodel.two_qubit_execution_mode`).
@@ -19,7 +18,7 @@ targets it generates pairs from the candidate qubits.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from prefect import get_run_logger
 from typing_extensions import override
@@ -31,21 +30,16 @@ from qdash.datamodel.two_qubit_execution_mode import (
     TwoQubitExecutionMode,
     validate_two_qubit_execution_mode,
 )
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
-from qdash.workflow.service._internal.call_runner import latest_call_output
-from qdash.workflow.service.results import (
-    TwoQubitResult,
-    build_two_qubit_result,
-    normalize_metric_value,
-)
+from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.service.results import TwoQubitResult, build_two_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
 from qdash.workflow.service.targets import CouplingTargets
-from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
 if TYPE_CHECKING:
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.engine import CRScheduler
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import TargetResultsMap
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -56,7 +50,7 @@ def _run_coupling_groups(
     session: ExecutionRuntime,
     coupling_groups: list[list[str]],
     plan: StepCalls,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Run the plan on scheduled coupling groups.
 
     Groups run one after another because the CR schedule separates conflicting
@@ -68,7 +62,7 @@ def _run_coupling_groups(
     )
 
     worker = session.worker_spec()
-    all_raw_results: dict[str, Any] = {}
+    all_raw_results: TargetResultsMap = {}
     for group in coupling_groups:
         all_raw_results.update(
             run_coupling_calibrations_parallel(
@@ -133,7 +127,7 @@ def _generate_groups(
             )
         pairs = _candidate_pairs(name, list(targets.pairs), candidates)
         if not pairs:
-            logger.warning(f"[{name}] No target pair has both qubits among the candidates")
+            logger.warning("[%s] No target pair has both qubits among the candidates", name)
             return []
         return (
             _cr_scheduler(session)
@@ -141,7 +135,7 @@ def _generate_groups(
             .parallel_groups
         )
     if len(candidates) < 2:
-        logger.warning(f"[{name}] Not enough candidates ({len(candidates)}) for 2Q")
+        logger.warning("[%s] Not enough candidates (%s) for 2Q", name, len(candidates))
         return []
     schedule = _cr_scheduler(session).generate(
         candidate_qubits=candidates, max_parallel_ops=max_parallel_ops, inverse=inverse
@@ -150,7 +144,7 @@ def _generate_groups(
 
 
 def _automatic_groups(
-    step: Any, session: ExecutionRuntime, targets: Target, ctx: StepContext
+    step: TwoQubit, session: ExecutionRuntime, targets: Target, ctx: StepContext
 ) -> PairGroups:
     """Groups of an automatic two-qubit step for the current candidates.
 
@@ -170,28 +164,31 @@ def _automatic_groups(
 
 
 def _run_automatic(
-    step: Any,
+    step: TwoQubit,
     session: ExecutionRuntime,
     targets: Target,
     ctx: StepContext,
     plan: StepCalls,
-) -> dict[str, Any] | None:
+) -> TargetResultsMap | None:
     """Run the automatic groups; None when there is no pair to run."""
     logger = get_run_logger()
     parallel_groups = _automatic_groups(step, session, targets, ctx)
     if not parallel_groups:
-        logger.warning(f"[{step.name}] No valid CR pairs found")
+        logger.warning("[%s] No valid CR pairs found", step.name)
         return None
     coupling_groups = [[f"{c}-{t}" for c, t in group] for group in parallel_groups]
     total_pairs = sum(len(g) for g in coupling_groups)
     logger.info(
-        f"[{step.name}] Executing {total_pairs} coupling pairs in {len(coupling_groups)} groups"
+        "[%s] Executing %s coupling pairs in %s groups",
+        step.name,
+        total_pairs,
+        len(coupling_groups),
     )
     return _run_coupling_groups(session, coupling_groups, plan)
 
 
 def _run_two_qubit_step(
-    step: Any,
+    step: TwoQubit,
     session: ExecutionRuntime,
     targets: Target,
     ctx: StepContext,
@@ -211,7 +208,7 @@ def _run_two_qubit_step(
         raw_results = automatic
 
     session.record_stage_result(step.name, raw_results)
-    result = cast("TwoQubitResult", step._build_result(raw_results))
+    result = step._build_result(raw_results)
     get_run_logger().info(
         f"[{step.name}] Completed. "
         f"{len(result.successful_couplings())}/{len(raw_results)} successful"
@@ -219,7 +216,7 @@ def _run_two_qubit_step(
     return result
 
 
-def _init_mode(step: Any) -> PairRounds | None:
+def _init_mode(step: TwoQubit) -> PairRounds | None:
     """Validate ``execution_mode``, ``rounds`` and ``max_parallel_ops``; store pairs as tuples."""
     step.execution_mode = validate_two_qubit_execution_mode(step.execution_mode)
     rounds = pair_rounds_for_mode(
@@ -229,14 +226,14 @@ def _init_mode(step: Any) -> PairRounds | None:
     return rounds
 
 
-def _max_parallel_ops(step: Any) -> int:
-    value = cast("int | None", step.max_parallel_ops)
+def _max_parallel_ops(step: TwoQubit) -> int:
+    value = step.max_parallel_ops
     return DEFAULT_MAX_PARALLEL_OPS if value is None else value
 
 
 def _execute_manual_two_qubit(
-    step: Any, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
-) -> dict[str, Any]:
+    step: TwoQubit, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
+) -> TargetResultsMap:
     """Run manual rounds after checking them against the current candidate qubits."""
     from qdash.workflow.service.manual_rounds import run_pair_rounds
 
@@ -244,130 +241,18 @@ def _execute_manual_two_qubit(
         get_run_logger().info(
             f"[{step.name}] Manual rounds run as written; the earlier CR schedule is not used"
         )
-    assert step._rounds is not None
+    if step._rounds is None:
+        raise RuntimeError("step._rounds is not set")
     return run_pair_rounds(
         session, step._rounds, plan=plan, candidates=ctx.candidate_qids, step=step.name
     )
 
 
-def _preflight_manual(step: Any, session: ExecutionRuntime) -> None:
+def _preflight_manual(step: TwoQubit, session: ExecutionRuntime) -> None:
     if step._rounds is not None:
         from qdash.workflow.service.manual_rounds import check_pair_rounds
 
         check_pair_rounds(session, step._rounds, step=step.name)
-
-
-@dataclass
-class CustomTwoQubit(CalibrationStep):
-    """Custom 2-qubit calibration step with user-defined tasks.
-
-    Similar to CustomOneQubit, this allows specifying exactly which
-    2-qubit tasks to run.
-
-    Example:
-        # Run only CR check
-        CustomTwoQubit(
-            step_name="cr_check",
-            tasks=[TaskCall(name="CheckCrossResonance")],
-        )
-
-        # Run ZX90 calibration twice with different settings
-        CustomTwoQubit(
-            step_name="zx90_tune",
-            tasks=[
-                TaskCall(name="CreateZX90"),
-                TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
-                TaskCall(name="CheckZX90", call_id="zx90_check_fine", run={"shots": 4096}),
-            ],
-        )
-
-        # Run exactly these rounds of directed (control, target) pairs
-        CustomTwoQubit(
-            step_name="cr_rounds",
-            execution_mode="manual",
-            rounds=[[("0", "1"), ("4", "5")], [("8", "9")]],
-            tasks=[TaskCall(name="CheckCrossResonance")],
-        )
-
-    ``continue_on_failure`` keeps a pair's independent later calls running. A
-    call's ``on_failure="stop"`` keeps a prerequisite fail-fast for that pair.
-
-    ``max_parallel_ops`` caps the pairs of an automatically generated group
-    (default 10). It is rejected with ``manual``, whose rounds are never split.
-    """
-
-    step_name: str = "custom_two_qubit"
-    tasks: list[TaskCall] = field(default_factory=list)
-    max_parallel_ops: int | None = None
-    continue_on_failure: bool = False
-    execution_mode: TwoQubitExecutionMode = "automatic"
-    rounds: list[list[tuple[str, str]]] | None = None
-
-    def __post_init__(self) -> None:
-        self._rounds = _init_mode(self)
-        if self.step_id is not None and self.step_id != self.step_name:
-            raise ValueError(
-                f"CustomTwoQubit uses step_name as its step_id; got step_name="
-                f"{self.step_name!r} and step_id={self.step_id!r}"
-            )
-        self.tasks = list(normalize_calls(self.tasks, where=f"{self.step_name}.tasks"))
-
-    @property
-    @override
-    def name(self) -> str:
-        return self.step_name
-
-    @override
-    def calls(self) -> tuple[TaskCall, ...]:
-        return tuple(self.tasks)
-
-    @property
-    @override
-    def requires(self) -> set[str]:
-        return {"candidate_qids"}
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {self.step_name, "candidate_couplings"}
-
-    @override
-    def preflight(self, session: ExecutionRuntime) -> None:
-        """Check manual rounds against the chip before the pipeline starts."""
-        _preflight_manual(self, session)
-
-    @override
-    def execute(
-        self,
-        session: ExecutionRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Execute custom 2-qubit calibration."""
-        logger = get_run_logger()
-
-        if not self.tasks:
-            logger.warning(f"[{self.name}] No tasks specified, skipping")
-            return ctx
-
-        plan = self.step_calls(session)
-        logger.info(
-            f"[{self.name}] Starting with {len(self.tasks)} calls: "
-            f"{[call.resolved_call_id for call in self.tasks]}"
-        )
-
-        result = _run_two_qubit_step(self, session, targets, ctx, plan)
-        ctx.metadata[self.step_name] = result
-        ctx.record_step_result(self.resolved_step_id, result)
-        return ctx
-
-    def _build_result(self, raw_results: dict[str, Any]) -> TwoQubitResult:
-        """Build typed result from raw backend data."""
-        return build_two_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
-
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Custom steps derive no metrics; read calls with ``CouplingCalibData.call``."""
-        return {}
 
 
 @dataclass
@@ -456,7 +341,7 @@ class GenerateCRSchedule(TransformStep):
         )
         ctx.metadata["cr_schedule"] = parallel_groups
         if not parallel_groups:
-            logger.warning(f"[{self.name}] No valid CR pairs found")
+            logger.warning("[%s] No valid CR pairs found", self.name)
             if isinstance(targets, CouplingTargets):
                 reason = "No target pair has both qubits among the candidates"
             elif len(ctx.candidate_qids) < 2:
@@ -471,47 +356,79 @@ class GenerateCRSchedule(TransformStep):
         all_couplings = [f"{c}-{t}" for group in parallel_groups for c, t in group]
         ctx.candidate_couplings = all_couplings
         logger.info(
-            f"[{self.name}] Generated {len(all_couplings)} couplings in "
-            f"{len(parallel_groups)} groups (direction: {direction})"
+            "[%s] Generated %s couplings in %s groups (direction: %s)",
+            self.name,
+            len(all_couplings),
+            len(parallel_groups),
+            direction,
         )
         return ctx
 
 
 @dataclass
-class TwoQubitCalibration(CalibrationStep):
-    """2-qubit coupling calibration step.
+class TwoQubit(CalibrationStep):
+    """2-qubit calibration step that runs the listed task calls on coupling pairs.
 
-    Executes FULL_2Q_TASKS on scheduled coupling pairs.
-    Uses the groups of an earlier GenerateCRSchedule if available in
-    ctx.metadata["cr_schedule"], otherwise groups the pairs itself: the
-    directed pairs of ``CouplingTargets`` as listed, or pairs the scheduler
-    picks among the candidate qubits for other targets.
+    ``execution_mode="automatic"`` (the default) uses the groups of an earlier
+    ``GenerateCRSchedule`` if available in ``ctx.metadata["cr_schedule"]``,
+    otherwise groups the pairs itself: the directed pairs of ``CouplingTargets``
+    as listed, or pairs the scheduler picks among the candidate qubits for other
+    targets. ``max_parallel_ops`` caps the pairs of a generated group (default
+    10). With ``execution_mode="manual"`` it runs ``rounds`` of directed pairs
+    exactly as written instead, and ``max_parallel_ops`` is rejected.
 
-    With ``execution_mode="manual"`` it runs ``rounds`` of directed pairs exactly
-    as written instead, and ``max_parallel_ops`` is rejected.
+    Example:
+        # The full two-qubit calibration
+        TwoQubit(tasks=FULL_2Q_TASKS)
 
-    Requires: candidate_qids (and optionally cr_schedule in metadata)
-    Provides: two_qubit, candidate_couplings
+        # Run ZX90 calibration twice with different settings
+        TwoQubit(
+            step_id="zx90_tune",
+            tasks=[
+                TaskCall(name="CreateZX90"),
+                TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
+                TaskCall(name="CheckZX90", call_id="zx90_check_fine", run={"shots": 4096}),
+            ],
+        )
+
+        # Run exactly these rounds of directed (control, target) pairs
+        TwoQubit(
+            step_id="cr_rounds",
+            execution_mode="manual",
+            rounds=[[("0", "1"), ("4", "5")], [("8", "9")]],
+            tasks=[TaskCall(name="CheckCrossResonance")],
+        )
+
+    ``continue_on_failure`` keeps a pair's independent later calls running. A
+    call's ``on_failure="stop"`` keeps a prerequisite fail-fast for that pair.
+    The step derives no step-level metrics; read a call with
+    ``CouplingCalibData.call(call_id)``.
+
+    Requires: candidate_qids
+    Provides: candidate_couplings and its step_id (default ``two_qubit``)
     """
 
-    tasks: list[TaskCall] | None = None
-    max_parallel_ops: int | None = None
+    tasks: list[TaskCall]
     execution_mode: TwoQubitExecutionMode = "automatic"
     rounds: list[list[tuple[str, str]]] | None = None
+    max_parallel_ops: int | None = None
+    continue_on_failure: bool = False
+    _rounds: PairRounds | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self._rounds = _init_mode(self)
-        calls = self.tasks if self.tasks is not None else FULL_2Q_TASKS
-        self._calls = normalize_calls(calls, where=f"{self.name}.tasks")
+        self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
+        if not self.tasks:
+            raise ValueError(f"{self.name}: tasks must list at least one TaskCall")
 
     @property
     @override
     def name(self) -> str:
-        return self.step_id or "two_qubit_calibration"
+        return self.step_id or "two_qubit"
 
     @override
     def calls(self) -> tuple[TaskCall, ...]:
-        return self._calls
+        return tuple(self.tasks)
 
     @property
     @override
@@ -521,7 +438,7 @@ class TwoQubitCalibration(CalibrationStep):
     @property
     @override
     def provides(self) -> set[str]:
-        return {"two_qubit", "candidate_couplings"}
+        return {self.resolved_step_id, "candidate_couplings"}
 
     @override
     def preflight(self, session: ExecutionRuntime) -> None:
@@ -535,39 +452,19 @@ class TwoQubitCalibration(CalibrationStep):
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Execute 2-qubit calibration."""
+        """Run the calls on the manual rounds or the automatic groups."""
         plan = self.step_calls(session)
+        get_run_logger().info(
+            "[%s] Starting with execution_mode=%s, %s calls: %s",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
+            [call.resolved_call_id for call in plan.calls],
+        )
         result = _run_two_qubit_step(self, session, targets, ctx, plan)
-        ctx.two_qubit = result
         ctx.record_step_result(self.resolved_step_id, result)
         return ctx
 
-    def _build_result(self, raw_results: dict[str, Any]) -> TwoQubitResult:
+    def _build_result(self, raw_results: TargetResultsMap) -> TwoQubitResult:
         """Build typed result from raw backend data."""
-        return build_two_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
-
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Extract metrics from the latest call of each task in the step."""
-        metrics = {}
-        fidelity = latest_call_output(
-            raw,
-            "ZX90InterleavedRandomizedBenchmarkingV2",
-            fallback_task_name="ZX90InterleavedRandomizedBenchmarking",
-        )
-        value = normalize_metric_value(
-            fidelity.get("zx90_gate_fidelity_v2", fidelity.get("zx90_gate_fidelity"))
-        )
-        if value is not None:
-            metrics["zx90_fidelity"] = value
-        for task_name, parameter, metric in (
-            ("CheckBellState", "bell_fidelity", "bell_fidelity"),
-            (
-                "Check2QGateCoherenceLimit",
-                "two_qubit_gate_coherence_limit",
-                "two_qubit_gate_coherence_limit",
-            ),
-        ):
-            value = normalize_metric_value(latest_call_output(raw, task_name).get(parameter))
-            if value is not None:
-                metrics[metric] = value
-        return metrics
+        return build_two_qubit_result(raw_results, self.resolved_step_id, lambda _raw: {})

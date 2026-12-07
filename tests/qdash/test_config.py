@@ -115,3 +115,25 @@ def test_resolve_api_cors_origins_returns_empty_list_without_configuration() -> 
     )
 
     assert resolve_api_cors_origins(settings) == []
+
+
+def test_settings_need_no_environment_for_the_compose_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A minimal .env still loads: the core settings default to the compose stack."""
+    for name in (
+        "ENV",
+        "PREFECT_API_URL",
+        "POSTGRES_DATA_PATH",
+        "MONGO_DATA_PATH",
+        "CALIB_DATA_PATH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings()
+
+    assert settings.env == "dev-fake"
+    assert settings.prefect_api_url == "http://prefect-server:4200/api"
+    assert settings.postgres_data_path == "./postgres_data"
+    assert settings.mongo_data_path == "./mongo_data/data/db"
+    assert settings.calib_data_path == "./calib_data"

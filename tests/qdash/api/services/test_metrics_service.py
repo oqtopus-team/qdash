@@ -1,6 +1,6 @@
 """Tests for metrics_service helpers."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -204,7 +204,7 @@ def _insert_anharmonicity(seq: int, value: float, unit: str) -> None:
 
 
 def _insert_metric(seq: int, metric: str, value: float, unit: str, qid: str = "0") -> None:
-    TaskResultHistoryDocument.get_motor_collection().insert_one(
+    TaskResultHistoryDocument.get_collection().insert_one(
         {
             "project_id": "project-1",
             "chip_id": "chip-1",
@@ -220,7 +220,7 @@ def _insert_metric(seq: int, metric: str, value: float, unit: str, qid: str = "0
             "output_parameter_names": [metric],
             "note": {},
             "figure_path": [],
-            "start_at": datetime(2026, 1, seq, tzinfo=timezone.utc),
+            "start_at": datetime(2026, 1, seq, tzinfo=UTC),
             "end_at": None,
             "elapsed_time": None,
             "task_type": "coupling" if "-" in qid else "qubit",
@@ -265,7 +265,7 @@ def _history_doc(seq: int, metric_data: dict[str, Any]) -> SimpleNamespace:
         output_parameters=output_parameters,
         execution_id=f"exec-{seq}",
         task_id=f"task-{seq}",
-        start_at=datetime(2026, 1, seq, tzinfo=timezone.utc),
+        start_at=datetime(2026, 1, seq, tzinfo=UTC),
         end_at=None,
         name="CheckQubitSpectroscopy",
         input_parameters={},

@@ -15,7 +15,7 @@ import {
   runDisplayName,
   runKindLabel,
   runTriggerLabel,
-} from "@/lib/chatCalibrationSession";
+} from "@/lib/agentChat/chatCalibrationSession";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { type SessionReturnContext, calibrationSessionDetailHref } from "@/lib/executionArea";
 import { formatDateTime } from "@/lib/utils/datetime";
@@ -28,6 +28,7 @@ import {
   calibrationSessionBorderStyle,
 } from "./CalibrationSessionStatus";
 import { ExecutionListCard } from "./ExecutionListCard";
+import { pickActiveExecution, useLiveElapsedTime } from "./useLiveElapsedTime";
 
 interface CalibrationSessionGroupRowProps {
   item: ExecutionGroupItem;
@@ -156,6 +157,18 @@ export function CalibrationSessionGroupRow({
   hasDayFilter,
   sessionReturn,
 }: CalibrationSessionGroupRowProps) {
+  // The collapsed header still shows how long the running execution has been going.
+  const active = pickActiveExecution([
+    ...(item.pipeline_runs ?? []).flatMap((run) => run.executions ?? []),
+    ...(item.nested_agent_sessions ?? []).flatMap((group) =>
+      (group.children ?? []).map((child) => child.execution),
+    ),
+  ]);
+  const activeElapsed = useLiveElapsedTime({
+    status: active?.status,
+    startAt: active?.start_at,
+    elapsedTime: active?.elapsed_time,
+  });
   const summary = item.calibration_session;
   if (!summary) return null;
   const { counts } = summary;
@@ -236,7 +249,14 @@ export function CalibrationSessionGroupRow({
               {hasDayFilter && counts.executions_in_filter !== counts.executions
                 ? ` (${counts.executions_in_filter} on this day)`
                 : ""}
-              {counts.running > 0 ? ` · ${counts.running} running` : ""}
+              {counts.running > 0 && !activeElapsed.isLive ? ` · ${counts.running} running` : ""}
+              {activeElapsed.isLive ? (
+                <span className="tabular-nums">
+                  {counts.running > 0
+                    ? ` · ${counts.running} running · ${activeElapsed.display}`
+                    : ` · Cancelling · ${activeElapsed.display}`}
+                </span>
+              ) : null}
               {counts.failed > 0 ? ` · ${counts.failed} failed` : ""}
               {unknownDispatch > 0
                 ? ` · ${pluralize(unknownDispatch, "run")} with unknown launch`

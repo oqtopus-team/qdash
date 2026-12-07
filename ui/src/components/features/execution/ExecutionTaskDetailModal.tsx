@@ -7,6 +7,7 @@ import { ChevronRight, FileText, GitBranch, History, ListTodo } from "lucide-rea
 import type { Task } from "@/schemas";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { DiagnoseTaskWithAi } from "@/components/features/execution/DiagnoseTaskWithAi";
 import { ExecutionTaskProgress } from "@/components/features/execution/ExecutionTaskProgress";
 import { distinctCallId } from "@/components/features/execution/executionTopologyTasks";
 import {
@@ -20,6 +21,7 @@ import { TaskResultMemo } from "@/components/features/metrics/TaskResultMemo";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import type { InvestigationTarget, TaskChatContext } from "@/types/agentChat";
 import { firstPublishedParameter, inExecution } from "@/lib/provenanceTarget";
@@ -34,6 +36,8 @@ interface ExecutionTaskDetailModalProps {
   chipId: string;
   executionId: string;
   executionName?: string;
+  /** The execution's status; a task result is diagnosed only once the execution ended. */
+  executionStatus?: string | null;
   qid: string;
   tasks: Task[];
   initialTaskIndex?: number;
@@ -53,6 +57,7 @@ export function ExecutionTaskDetailModal({
   chipId,
   executionId,
   executionName,
+  executionStatus,
   qid,
   tasks,
   initialTaskIndex = 0,
@@ -174,9 +179,12 @@ export function ExecutionTaskDetailModal({
                       <div className="text-xs opacity-70 mt-1">
                         {task.start_at ? formatDateTimeCompact(String(task.start_at)) : ""}
                       </div>
-                      <span className={`badge badge-xs mt-1 ${statusBadgeClass(task.status)}`}>
-                        {task.status}
-                      </span>
+                      <div className="mt-1 flex items-center gap-1">
+                        <span className={`badge badge-xs ${statusBadgeClass(task.status)}`}>
+                          {task.status}
+                        </span>
+                        <TaskWarningsBadge warnings={task.warnings} />
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-xs opacity-60">#{idx + 1}</span>
@@ -301,6 +309,8 @@ export function ExecutionTaskDetailModal({
         </div>
       )}
 
+      <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
+
       {investigation && (
         <TaskMessagePanel
           status={selectedTask?.status}
@@ -308,6 +318,18 @@ export function ExecutionTaskDetailModal({
           showEmptyFallback
           className="mt-2"
           action={<InvestigateWithAiButton target={investigation} surface="mini" />}
+        />
+      )}
+
+      {selectedTask?.task_id && executionId && (
+        <DiagnoseTaskWithAi
+          key={selectedTask.task_id}
+          executionId={executionId}
+          qid={selectedTask.qid ?? qid}
+          taskId={selectedTask.task_id}
+          taskName={selectedTask.name ?? undefined}
+          executionStatus={executionStatus}
+          flagged={selectedTask.status === "failed" || (selectedTask.warnings?.length ?? 0) > 0}
         />
       )}
 

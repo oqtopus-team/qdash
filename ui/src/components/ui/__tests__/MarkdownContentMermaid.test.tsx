@@ -12,6 +12,12 @@ const mermaid = vi.hoisted(() => ({
   render: vi.fn(),
 }));
 vi.mock("mermaid", () => ({ default: mermaid }));
+// Drive every diagram through the Mermaid fallback; chatMermaid.test.ts covers the fast renderer.
+vi.mock("beautiful-mermaid", () => ({
+  renderMermaidSVG: () => {
+    throw new Error("unsupported");
+  },
+}));
 vi.mock("@/contexts/ThemeContext", () => ({ useIsDarkTheme: () => false }));
 
 const NOTE = '```mermaid\ngraph TD\n  N1[Note] --> N2\n  click N1 href "https://example.com"\n```';

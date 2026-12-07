@@ -5,13 +5,14 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps.one_qubit import CustomOneQubit, OneQubitCheck, OneQubitFineTune
+from qdash.workflow.service.steps.one_qubit import OneQubit
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service.results import OneQubitResult
 
 
-def test_custom_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> None:
+def test_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> None:
     from unittest.mock import MagicMock
 
     run = MagicMock(return_value={"1": {"status": "success"}})
@@ -27,7 +28,7 @@ def test_custom_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> No
         record_stage_result=MagicMock(),
         finish_calibration=MagicMock(side_effect=AssertionError("pipeline owns completion")),
     )
-    step = CustomOneQubit(step_name="simple_tasks", tasks=[TaskCall(name="CheckRabi")])
+    step = OneQubit(step_id="simple_tasks", tasks=[TaskCall(name="CheckRabi")])
     result = step._execute_direct(cast("ExecutionRuntime", session), ["1"])
 
     assert result == {"direct": {"1": {"status": "success"}}}
@@ -38,7 +39,7 @@ def test_custom_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> No
     session.finish_calibration.assert_not_called()
 
 
-def test_custom_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
+def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
@@ -66,8 +67,8 @@ def test_custom_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> N
         flow_name="simple_calibration",
         note={},
     )
-    step = CustomOneQubit(
-        step_name="simple_tasks",
+    step = OneQubit(
+        step_id="simple_tasks",
         tasks=[TaskCall(name="Configure", on_failure="stop"), TaskCall(name="CheckRabi")],
         execution_mode="parallel_by_mux",
         continue_on_failure=True,
@@ -83,8 +84,7 @@ def test_custom_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> N
     assert [call.on_failure for call in calls[0].plan.calls] == ["stop", None]
 
 
-def test_one_qubit_check_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
-    from qdash.workflow.service.steps.one_qubit import OneQubitCheck
+def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
@@ -112,7 +112,7 @@ def test_one_qubit_check_qubit_targets_use_scheduled_strategy(monkeypatch) -> No
         flow_name="one_qubit",
         note={},
     )
-    step = OneQubitCheck(execution_mode="parallel_by_round", tasks=[TaskCall(name="CheckRabi")])
+    step = OneQubit(execution_mode="parallel_by_round", tasks=[TaskCall(name="CheckRabi")])
 
     step.execute(cast("ExecutionRuntime", session), QubitTargets(["2", "5"]), StepContext())
 
@@ -123,44 +123,52 @@ def test_one_qubit_check_qubit_targets_use_scheduled_strategy(monkeypatch) -> No
 
 
 @pytest.mark.parametrize("successful_qids", [[], ["1"]])
-def test_fine_tune_respects_coarse_status_filter(monkeypatch, successful_qids) -> None:
+def test_second_one_qubit_step_runs_on_the_filtered_candidates(
+    monkeypatch, successful_qids
+) -> None:
     from unittest.mock import MagicMock
 
     from qdash.workflow.service.results import OneQubitResult, QubitCalibData
-    from qdash.workflow.service.steps import FilterByStatus, OneQubitFineTune, StepContext
+    from qdash.workflow.service.steps import FilterByStatus, StepContext
     from qdash.workflow.service.targets import QubitTargets
 
-    coarse_result = OneQubitResult()
+    coarse_result = OneQubitResult(step_id="one_qubit_check")
     for qid in ["0", "1"]:
         coarse_result.add_qubit(
             qid, QubitCalibData(status="success" if qid in successful_qids else "failed")
         )
-    ctx = StepContext(candidate_qids=["0", "1"], one_qubit_check=coarse_result)
+    ctx = StepContext(candidate_qids=["0", "1"])
+    ctx.record_step_result("one_qubit_check", coarse_result)
     session = cast("ExecutionRuntime", SimpleNamespace(chip_id="64Q"))
     targets = QubitTargets(["0", "1"])
+    # Without step, the filter reads the latest one-qubit result.
     ctx = FilterByStatus().execute(session, targets, ctx)
     execute = MagicMock(return_value={})
-    step = OneQubitFineTune()
+    step = OneQubit(step_id="one_qubit_fine_tune", tasks=[TaskCall(name="CheckRabi")])
     monkeypatch.setattr(step, "_execute_scheduled", execute)
 
     step.execute(session, targets, ctx)
 
+    # The step runs on the filtered candidates, not the pipeline targets, and
+    # skips the hardware when the filter left none.
     if successful_qids:
         assert execute.call_args.args[1] == successful_qids
     else:
         execute.assert_not_called()
-        assert ctx.one_qubit_fine_tune is not None
-        assert ctx.one_qubit_fine_tune.qubits == {}
+    result = ctx.get_step_result("one_qubit_fine_tune")
+    assert isinstance(result, OneQubitResult)
+    assert result.qubits == {}
+    assert ctx.get_latest_one_qubit_result() is result
 
 
 @pytest.mark.parametrize(
     ("step_factory", "stage_name"),
     [
-        (lambda: CustomOneQubit(step_name="custom", tasks=[TaskCall(name="CheckRabi")]), "custom"),
-        (OneQubitCheck, "one_qubit_check"),
+        (lambda: OneQubit(step_id="custom", tasks=[TaskCall(name="CheckRabi")]), "custom"),
+        (lambda: OneQubit(tasks=[TaskCall(name="CheckRabi")]), "one_qubit"),
         (
-            lambda: OneQubitFineTune(execution_mode="sequential"),
-            "one_qubit_fine_tune",
+            lambda: OneQubit(execution_mode="sequential", tasks=[TaskCall(name="CheckRabi")]),
+            "one_qubit",
         ),
     ],
 )
@@ -190,3 +198,60 @@ def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(
             "execution_mode": step.execution_mode,
         }
     ]
+
+
+def _x90_result(step_id: str, fidelities: dict[str, float]) -> "OneQubitResult":
+    from qdash.workflow.service.results import OneQubitResult, QubitCalibData
+
+    result = OneQubitResult(step_id=step_id)
+    for qid, fidelity in fidelities.items():
+        call = {
+            "call_id": "X90InterleavedRandomizedBenchmarking",
+            "name": "X90InterleavedRandomizedBenchmarking",
+            "status": "success",
+            "output": {"x90_gate_fidelity": {"value": fidelity}},
+        }
+        status = "success" if fidelity >= 0.5 else "failed"
+        result.add_qubit(qid, QubitCalibData(status=status, raw={"calls": [call]}))
+    return result
+
+
+@pytest.mark.parametrize(
+    ("order", "kept"),
+    [
+        # BringUp ran last, so its result is the one read.
+        (("one_qubit", "bringup"), ["1", "2"]),
+        (("bringup", "one_qubit"), ["0", "1"]),
+    ],
+)
+@pytest.mark.parametrize("kind", ["status", "metric"])
+def test_filter_without_step_reads_the_latest_one_qubit_or_bringup_result(
+    order: tuple[str, str], kept: list[str], kind: str
+) -> None:
+    from qdash.workflow.service.steps import FilterByMetric, FilterByStatus, StepContext
+    from qdash.workflow.service.steps.base import CandidateSnapshot
+    from qdash.workflow.service.targets import QubitTargets
+
+    results = {
+        "one_qubit": _x90_result("one_qubit", {"0": 0.99, "1": 0.95, "2": 0.4}),
+        "bringup": _x90_result("bringup", {"0": 0.3, "1": 0.97, "2": 0.96}),
+    }
+    ctx = StepContext(candidate_qids=["0", "1", "2"])
+    for step_id in order:
+        ctx.record_step_result(step_id, results[step_id])
+    session = cast("ExecutionRuntime", SimpleNamespace(chip_id="64Q"))
+    step: FilterByStatus | FilterByMetric = (
+        FilterByStatus()
+        if kind == "status"
+        else FilterByMetric(
+            call_id="X90InterleavedRandomizedBenchmarking",
+            metric="x90_gate_fidelity",
+            threshold=0.9,
+        )
+    )
+    before = CandidateSnapshot.of(ctx)
+
+    ctx = step.execute(session, QubitTargets(["0", "1", "2"]), ctx)
+
+    assert ctx.candidate_qids == kept
+    assert step.result_record(before, ctx).source_step == order[-1]

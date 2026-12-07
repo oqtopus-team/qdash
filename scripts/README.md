@@ -1,0 +1,20 @@
+# Repository Scripts
+
+This directory holds repository automation: scripts that `Taskfile.yaml`, CI workflows, or
+pre-commit hooks run, and generators whose output is committed. Scripts here must not need a
+running QDash deployment unless their name and docstring say so. Operator and calibration
+utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/tools/README.md).
+
+| Script | Run by |
+| --- | --- |
+| `check_fast.py`, `check_resources.py`, `check_bun_deps.py` | `task check-fast`, `task check`, CI |
+| `check_betterleaks_version.sh`, `scan_local_leaks.sh`, `scan_staged_leaks.sh` | `task check`, pre-commit |
+| `code_quality_local.py` | `task code-quality-local`, weekly Code Quality workflow |
+| `dist_manifest.py` | Taskfile build `status:` checks, CI |
+| `pytest_shard.py` | Backend CI test shards |
+| `generate_task_catalog.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |
+| `generate_topology.py` | Topology files ([square lattice topology](../docs/developer-guide/architecture/square-lattice-topology.md)) |
+| `fetch_task_figures.py`, `export_issue_knowledge.py` | Documentation and knowledge exports, run by hand |
+| `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |
+
+Tests for these scripts live in `tests/scripts/`.

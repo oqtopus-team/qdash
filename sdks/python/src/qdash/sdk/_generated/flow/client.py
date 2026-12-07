@@ -4,6 +4,7 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.archive_flow_response import ArchiveFlowResponse
 from ..types.delete_schedule_response import DeleteScheduleResponse
 from ..types.execute_flow_response import ExecuteFlowResponse
 from ..types.flow_execution_plan_response import FlowExecutionPlanResponse
@@ -15,6 +16,7 @@ from ..types.get_flow_response import GetFlowResponse
 from ..types.list_flow_schedules_response import ListFlowSchedulesResponse
 from ..types.list_flows_response import ListFlowsResponse
 from ..types.move_flow_response import MoveFlowResponse
+from ..types.run_triage_config import RunTriageConfig
 from ..types.save_flow_response import SaveFlowResponse
 from ..types.schedule_flow_response import ScheduleFlowResponse
 from ..types.update_schedule_response import UpdateScheduleResponse
@@ -39,12 +41,17 @@ class FlowClient:
         """
         return self._raw_client
 
-    def list_flows(self, *, request_options: typing.Optional[RequestOptions] = None) -> ListFlowsResponse:
+    def list_flows(
+        self, *, include_archived: typing.Optional[bool] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> ListFlowsResponse:
         """
-        List all Flows for the current project.
+        List the Flows of the current project; archived Flows only with ``include_archived``.
 
         Parameters
         ----------
+        include_archived : typing.Optional[bool]
+            Include archived flows
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -64,7 +71,7 @@ class FlowClient:
         )
         client.flow.list_flows()
         """
-        _response = self._raw_client.list_flows(request_options=request_options)
+        _response = self._raw_client.list_flows(include_archived=include_archived, request_options=request_options)
         return _response.data
 
     def save_flow(
@@ -583,6 +590,7 @@ class FlowClient:
         parameters: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         calibration_session_id: typing.Optional[str] = OMIT,
         idempotency_key: typing.Optional[str] = OMIT,
+        triage: typing.Optional[RunTriageConfig] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecuteFlowResponse:
         """
@@ -592,7 +600,8 @@ class FlowClient:
         (refused before launch if that session cannot take it); otherwise an automatic session
         created for it. Every step execution of the run
         carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-        return the recorded run instead of starting another.
+        return the recorded run instead of starting another. ``triage`` opts the run into a
+        post-run Agent triage of its failed and borderline tasks.
 
         Parameters
         ----------
@@ -609,6 +618,9 @@ class FlowClient:
 
         idempotency_key : typing.Optional[str]
             A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run.
+
+        triage : typing.Optional[RunTriageConfig]
+            Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -638,6 +650,7 @@ class FlowClient:
             parameters=parameters,
             calibration_session_id=calibration_session_id,
             idempotency_key=idempotency_key,
+            triage=triage,
             request_options=request_options,
         )
         return _response.data
@@ -678,6 +691,52 @@ class FlowClient:
         )
         """
         _response = self._raw_client.move_flow(name, folder=folder, request_options=request_options)
+        return _response.data
+
+    def archive_flow(
+        self, name: str, *, archived: bool, request_options: typing.Optional[RequestOptions] = None
+    ) -> ArchiveFlowResponse:
+        """
+        Archive or restore a Flow.
+
+        An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+        moved, executed or scheduled until it is restored. Archiving records the archive, then
+        pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+        if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+        archive state is preserved. Archiving an archived Flow stops its schedules again
+        and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+        schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+
+        Parameters
+        ----------
+        name : str
+
+        archived : bool
+            True archives the flow; false restores it
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ArchiveFlowResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.flow.archive_flow(
+            name="name",
+            archived=True,
+        )
+        """
+        _response = self._raw_client.archive_flow(name, archived=archived, request_options=request_options)
         return _response.data
 
     def schedule_flow(
@@ -810,12 +869,17 @@ class AsyncFlowClient:
         """
         return self._raw_client
 
-    async def list_flows(self, *, request_options: typing.Optional[RequestOptions] = None) -> ListFlowsResponse:
+    async def list_flows(
+        self, *, include_archived: typing.Optional[bool] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> ListFlowsResponse:
         """
-        List all Flows for the current project.
+        List the Flows of the current project; archived Flows only with ``include_archived``.
 
         Parameters
         ----------
+        include_archived : typing.Optional[bool]
+            Include archived flows
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -843,7 +907,9 @@ class AsyncFlowClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.list_flows(request_options=request_options)
+        _response = await self._raw_client.list_flows(
+            include_archived=include_archived, request_options=request_options
+        )
         return _response.data
 
     async def save_flow(
@@ -1464,6 +1530,7 @@ class AsyncFlowClient:
         parameters: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         calibration_session_id: typing.Optional[str] = OMIT,
         idempotency_key: typing.Optional[str] = OMIT,
+        triage: typing.Optional[RunTriageConfig] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecuteFlowResponse:
         """
@@ -1473,7 +1540,8 @@ class AsyncFlowClient:
         (refused before launch if that session cannot take it); otherwise an automatic session
         created for it. Every step execution of the run
         carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
-        return the recorded run instead of starting another.
+        return the recorded run instead of starting another. ``triage`` opts the run into a
+        post-run Agent triage of its failed and borderline tasks.
 
         Parameters
         ----------
@@ -1490,6 +1558,9 @@ class AsyncFlowClient:
 
         idempotency_key : typing.Optional[str]
             A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run.
+
+        triage : typing.Optional[RunTriageConfig]
+            Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1527,6 +1598,7 @@ class AsyncFlowClient:
             parameters=parameters,
             calibration_session_id=calibration_session_id,
             idempotency_key=idempotency_key,
+            triage=triage,
             request_options=request_options,
         )
         return _response.data
@@ -1575,6 +1647,60 @@ class AsyncFlowClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.move_flow(name, folder=folder, request_options=request_options)
+        return _response.data
+
+    async def archive_flow(
+        self, name: str, *, archived: bool, request_options: typing.Optional[RequestOptions] = None
+    ) -> ArchiveFlowResponse:
+        """
+        Archive or restore a Flow.
+
+        An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+        moved, executed or scheduled until it is restored. Archiving records the archive, then
+        pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+        if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+        archive state is preserved. Archiving an archived Flow stops its schedules again
+        and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+        schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+
+        Parameters
+        ----------
+        name : str
+
+        archived : bool
+            True archives the flow; false restores it
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ArchiveFlowResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.flow.archive_flow(
+                name="name",
+                archived=True,
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.archive_flow(name, archived=archived, request_options=request_options)
         return _response.data
 
     async def schedule_flow(

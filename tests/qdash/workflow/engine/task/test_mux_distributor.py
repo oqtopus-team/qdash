@@ -15,7 +15,7 @@ from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
 
 
 def _distributor(mux_mapping: MuxMapping | None = None) -> MuxDistributor:
@@ -32,16 +32,16 @@ def _distributor(mux_mapping: MuxMapping | None = None) -> MuxDistributor:
 
 def _fanout(distributor: MuxDistributor, representative_qid: str) -> list[str]:
     targets: list[str] = []
-    execution_service = cast(
-        "ExecutionService", SimpleNamespace(project_id="project-1", chip_id="chip-x")
+    execution_record = cast(
+        "ExecutionRecord", SimpleNamespace(project_id="project-1", chip_id="chip-x")
     )
     with patch.object(
         distributor,
         "_distribute_to_qid",
-        side_effect=lambda _task, _backend, _service, _result, qid, **_kwargs: targets.append(qid),
+        side_effect=lambda _task, _backend, _record, _result, qid, **_kwargs: targets.append(qid),
     ):
         distributor.distribute(
-            MagicMock(), MagicMock(), execution_service, MagicMock(), representative_qid
+            MagicMock(), MagicMock(), execution_record, MagicMock(), representative_qid
         )
     return targets
 
@@ -118,12 +118,12 @@ def test_fanout_keeps_the_representative_invocation() -> None:
     invocation = object()
     state_manager = cast("MagicMock", distributor._state_manager)
     state_manager.get_task.return_value = SimpleNamespace(invocation=invocation)
-    execution_service = cast(
-        "ExecutionService", SimpleNamespace(project_id="project-1", chip_id="chip-x")
+    execution_record = cast(
+        "ExecutionRecord", SimpleNamespace(project_id="project-1", chip_id="chip-x")
     )
 
     with patch.object(distributor, "_distribute_to_qid") as distribute_to_qid:
-        distributor.distribute(MagicMock(), MagicMock(), execution_service, MagicMock(), "12")
+        distributor.distribute(MagicMock(), MagicMock(), execution_record, MagicMock(), "12")
 
     distribute_to_qid.assert_called_once()
     assert distribute_to_qid.call_args.args[4] == "3"
@@ -138,7 +138,7 @@ def test_prefixed_representative_gets_no_second_result(representative: str) -> N
 
 
 def test_execution_mapping_reaches_the_distributor_without_a_chip_lookup() -> None:
-    """The orchestrator's mapping flows TaskContext -> TaskExecutor -> MuxDistributor."""
+    """The runner's mapping flows TaskContext -> TaskExecutor -> MuxDistributor."""
     from qdash.workflow.engine.task.context import TaskContext
 
     mapping = MuxMapping.from_groups({9: ["12", "3"]})
@@ -239,7 +239,7 @@ def _executor(mux_mapping: MuxMapping | None) -> TaskExecutor:
 def _execute(executor: TaskExecutor, task: _ProbeTask, qid: str) -> Any:
     # The probe implements only what execute() calls; the backend is never used.
     return executor.execute(
-        cast("Any", task), cast("Any", SimpleNamespace()), qid, execution_service=MagicMock()
+        cast("Any", task), cast("Any", SimpleNamespace()), qid, execution_record=MagicMock()
     )
 
 
@@ -298,7 +298,7 @@ def test_legacy_pinned_mux_task_fans_out_through_the_executor() -> None:
 def _execute_batch(executor: TaskExecutor, task: _ProbeTask, qids: list[str]) -> Any:
     # The probe implements only what execute_batch() calls; the backend is never used.
     return executor.execute_batch(
-        cast("Any", task), cast("Any", SimpleNamespace()), qids, execution_service=MagicMock()
+        cast("Any", task), cast("Any", SimpleNamespace()), qids, execution_record=MagicMock()
     )
 
 
@@ -433,6 +433,61 @@ def test_rejected_sibling_is_failed_while_other_siblings_publish() -> None:
     assert saved["6"] == "figure:6"
 
 
+def _failed_stack_traces(executor: TaskExecutor) -> dict[str, str]:
+    """qid -> recorded stack trace for each failed status update."""
+    calls = cast("MagicMock", executor.state_manager).update_task_status_to_failed.call_args_list
+    return {call.args[3]: call.args[4] for call in calls}
+
+
+def test_rejected_sibling_records_the_executor_validation_contract() -> None:
+    """A distributed rejection is recorded like a TaskExecutor rejection, so triage sees it."""
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected={"6"})
+
+    _execute(executor, task, "4")
+
+    [stack_trace] = _failed_stack_traces(executor).values()
+    assert stack_trace.rstrip().splitlines()[-1] == (
+        "qdash.workflow.engine.task.types.PostprocessValidationError: "
+        "mapping is ambiguous for qid=6"
+    )
+
+
+def test_rejected_representative_and_sibling_share_the_validation_contract() -> None:
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected={"4", "6"})
+
+    with pytest.raises(ValueError, match="mapping is ambiguous for qid=4"):
+        _execute(executor, task, "4")
+
+    traces = _failed_stack_traces(executor)
+    assert set(traces) == {"4", "6"}
+    for qid, trace in traces.items():
+        assert f"PostprocessValidationError: mapping is ambiguous for qid={qid}" in trace
+
+
+def test_sibling_code_error_records_its_traceback() -> None:
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected=set())
+    original = task.postprocess
+
+    def postprocess(
+        backend: object, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        if qid == "5":
+            raise KeyError("fig")
+        return original(backend, execution_id, run_result, qid)
+
+    task.postprocess = postprocess  # ty: ignore[invalid-assignment]
+
+    _execute(executor, task, "4")
+
+    traces = _failed_stack_traces(executor)
+    assert set(traces) == {"5"}
+    assert traces["5"].rstrip().splitlines()[-1] == "KeyError: 'fig'"
+    assert "PostprocessValidationError" not in traces["5"]
+
+
 def test_rejected_representative_still_fans_out_and_then_fails() -> None:
     executor = _per_qid_executor()
     task = _PerQidProbeTask(rejected={"4"})
@@ -466,3 +521,40 @@ def test_rejected_non_mux_task_does_not_fan_out() -> None:
         _execute(executor, task, "4")
 
     assert [call for call in task.calls if call.startswith("postprocess")] == ["postprocess:4"]
+
+
+class _WarningProbeTask(_ProbeTask):
+    """MUX probe whose postprocess warns on every qid but 5, each with its own message."""
+
+    def __init__(self) -> None:
+        super().__init__("CheckResonatorQubitMapping", is_mux_level=True)
+
+    @override
+    def postprocess(
+        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        from qdash.datamodel.task import TaskWarning
+
+        self.calls.append(f"postprocess:{qid}")
+        warnings = [] if qid == "5" else [TaskWarning(code="weak_dip", message=f"qid={qid}")]
+        return PostProcessResult(output_parameters={}, warnings=warnings)
+
+
+def test_each_mux_member_keeps_its_own_warnings() -> None:
+    from qdash.datamodel.task import QubitTaskModel
+
+    executor = _per_qid_executor()
+    models: dict[str, QubitTaskModel] = {}
+    cast("MagicMock", executor.state_manager).get_task.side_effect = lambda name, _task_type, qid: (
+        models.setdefault(qid, QubitTaskModel(name=name, qid=qid))
+    )
+
+    _, result = _execute(executor, _WarningProbeTask(), "4")
+
+    assert result.success
+    assert {qid: [w.message for w in model.warnings] for qid, model in models.items()} == {
+        "4": ["qid=4"],
+        "5": [],
+        "6": ["qid=6"],
+        "7": ["qid=7"],
+    }

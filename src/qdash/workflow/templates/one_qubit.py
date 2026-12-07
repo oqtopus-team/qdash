@@ -19,8 +19,7 @@ from qdash.calibration import (
     ExecutionStep,
     FilterByStatus,
     MuxTargets,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     QubitTargets,
     TaskCall,
     sweep,  # noqa: F401  # used by commented range overrides below
@@ -79,10 +78,12 @@ def one_qubit(
     # To choose rounds yourself, edit a step to execution_mode="manual" with
     # rounds=[["0", "8"], ["1", "9"]]: rounds run in order, the qubits of a round in
     # parallel, and the chip checks run before any qubit. The rounds must name
-    # exactly the step's current qubits, so a manual OneQubitFineTune fails when
-    # FilterByStatus drops a qubit it lists. See docs/user-guide/manual-execution-rounds.md.
+    # exactly the step's current qubits, so a manual fine-tune step fails when
+    # FilterByStatus drops a qubit it lists. See
+    # docs/src/content/docs/user-guide/manual-execution-rounds.mdx.
     steps: list[ExecutionStep] = [
-        OneQubitCheck(
+        OneQubit(
+            step_id="one_qubit_check",
             execution_mode="parallel_by_round",
             tasks=[
                 # Apply the starting configuration before the readout search.
@@ -177,7 +178,11 @@ def one_qubit(
         # Run coarse -> filter successful qubits -> fine, with one Execution per stage.
         steps += [
             FilterByStatus(),  # Only proceed with successful qubits
-            OneQubitFineTune(execution_mode="parallel_by_round", tasks=fine_tasks),
+            OneQubit(
+                step_id="one_qubit_fine_tune",
+                execution_mode="parallel_by_round",
+                tasks=fine_tasks,
+            ),
         ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)

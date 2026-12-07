@@ -5,7 +5,7 @@ data access operations.
 """
 
 import logging
-from typing import Any, cast
+from typing import Any
 
 from qdash.dbmodel.user import UserDocument
 
@@ -38,7 +38,7 @@ class MongoUserRepository:
             The user document if found, None otherwise
 
         """
-        return cast("UserDocument | None", UserDocument.find_one(query).run())
+        return UserDocument.find_one(query).run()
 
     def get_default_project_id(self, username: str) -> str | None:
         """Get the user's default project ID.

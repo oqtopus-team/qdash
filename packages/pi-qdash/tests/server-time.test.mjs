@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { inZone, NON_UTC_ZONES } from "./helpers/time-zone.mjs";
-import { compareServerTimestamps, parseServerTimestamp, serverTimestampText } from "../.test-dist/lib/server-time.js";
+import { compareServerTimestamps, parseServerTimestamp, serverTimestampText } from "../.test-dist/lib/connection/server-time.js";
 
 const INSTANT = Date.UTC(2026, 10, 22, 2, 53, 20, 768);
 

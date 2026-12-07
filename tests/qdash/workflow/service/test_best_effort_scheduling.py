@@ -11,19 +11,20 @@ from qdash.workflow.service._internal.scheduling_tasks import (
     _execute_mux_qubits_with_session,
     _execute_single_qubit_with_session,
 )
-from qdash.workflow.service.steps import CustomTwoQubit, StepContext
+from qdash.workflow.service.steps import StepContext, TwoQubit
 from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import CallResultDict, TargetCallSummaryDict
 
 
 class FakeLogger:
-    def error(self, message: str) -> None:
-        _ = message
+    def error(self, message: str, *args: object) -> None:
+        _ = message, args
 
-    def info(self, message: str) -> None:
-        _ = message
+    def info(self, message: str, *args: object) -> None:
+        _ = message, args
 
 
 class FakeSession:
@@ -59,8 +60,13 @@ def plan(*names: str, continue_on_failure: bool = False, **on_failure: OnFailure
     return StepCalls(step_id="step", calls=calls, continue_on_failure=continue_on_failure)
 
 
-def statuses(result: dict[str, Any]) -> list[tuple[str, str]]:
+def statuses(result: TargetCallSummaryDict) -> list[tuple[str, str]]:
     return [(call["call_id"], call["status"]) for call in result["calls"]]
+
+
+def ran_task_id(call: CallResultDict) -> str | None:
+    """The task id of a call that ran; a skipped call has none."""
+    return call.get("task_id") if call["status"] != "skipped" else None
 
 
 def test_single_qubit_best_effort_continues_after_task_failure() -> None:
@@ -75,10 +81,22 @@ def test_single_qubit_best_effort_continues_after_task_failure() -> None:
 
     assert session.calls == [("first", "0"), ("fails", "0"), ("last", "0")]
     assert statuses(result) == [("first", "success"), ("fails", "failed"), ("last", "success")]
-    assert result["calls"][0]["task_id"] == "first-0"
+    assert result["calls"][0] == {
+        "call_id": "first",
+        "name": "first",
+        "status": "success",
+        "task_id": "first-0",
+        "output": {"value": 1.0},
+    }
     # A failed call keeps the task id of its failed run.
-    assert result["calls"][1]["task_id"] == "fails-0"
-    assert result["calls"][2]["output"] == {"value": 1.0}
+    assert ran_task_id(result["calls"][1]) == "fails-0"
+    assert result["calls"][2] == {
+        "call_id": "last",
+        "name": "last",
+        "status": "success",
+        "task_id": "last-0",
+        "output": {"value": 1.0},
+    }
     assert result["status"] == "failed"
     assert "fails (fails): fit failed" in result["error"]
 
@@ -95,8 +113,13 @@ def test_single_qubit_remains_fail_fast_by_default_and_keeps_earlier_calls() -> 
 
     assert session.calls == [("first", "0"), ("fails", "0")]
     assert statuses(result) == [("first", "success"), ("fails", "failed"), ("last", "skipped")]
-    assert result["calls"][2]["reason"] == "stopped_after_failure"
-    assert result["calls"][2]["after_call_id"] == "fails"
+    assert result["calls"][2] == {
+        "call_id": "last",
+        "name": "last",
+        "status": "skipped",
+        "reason": "stopped_after_failure",
+        "after_call_id": "fails",
+    }
     assert result["status"] == "failed"
 
 
@@ -156,8 +179,8 @@ def test_mux_best_effort_continues_each_qubit_independently() -> None:
         FakeLogger(),
     )
 
-    assert result["0"]["calls"][1]["task_id"] == "last-0"
-    assert result["1"]["calls"][1]["task_id"] == "last-1"
+    assert ran_task_id(result["0"]["calls"][1]) == "last-0"
+    assert ran_task_id(result["1"]["calls"][1]) == "last-1"
     assert result["0"]["status"] == "failed"
     assert result["1"]["status"] == "failed"
 
@@ -182,7 +205,7 @@ def test_repeated_task_keeps_one_result_per_call_with_its_own_invocation() -> No
         ("ramsey_coarse", "CheckRamsey"),
         ("ramsey_fine", "CheckRamsey"),
     ]
-    assert [call["task_id"] for call in result["calls"]] == ["ramsey_coarse-0", "ramsey_fine-0"]
+    assert [ran_task_id(call) for call in result["calls"]] == ["ramsey_coarse-0", "ramsey_fine-0"]
     assert [(inv.step_id, inv.call_id, inv.plan_digest) for inv in session.invocations] == [
         ("coherence", "ramsey_coarse", "abc"),
         ("coherence", "ramsey_fine", "abc"),
@@ -201,7 +224,7 @@ def test_coupling_best_effort_continues_after_task_failure() -> None:
 
     assert session.calls == [("fails", "0-1"), ("last", "0-1")]
     assert statuses(result) == [("fails", "failed"), ("last", "success")]
-    assert result["calls"][1]["task_id"] == "last-0-1"
+    assert ran_task_id(result["calls"][1]) == "last-0-1"
     assert result["status"] == "failed"
 
 
@@ -227,8 +250,8 @@ def test_custom_two_qubit_uses_saved_schedule_after_candidate_filtering(monkeypa
     ctx = StepContext(
         candidate_qids=["0", "1"], metadata={"cr_schedule": [[("0", "1"), ("4", "5")]]}
     )
-    step = CustomTwoQubit(
-        step_name="jazz_characterization",
+    step = TwoQubit(
+        step_id="jazz_characterization",
         tasks=[TaskCall(name="CheckJAZZ")],
         continue_on_failure=True,
     )
@@ -239,7 +262,8 @@ def test_custom_two_qubit_uses_saved_schedule_after_candidate_filtering(monkeypa
     assert calls[0]["plan"].continue_on_failure is True
     assert calls[0]["plan"].step_id == "jazz_characterization"
     assert calls[0]["worker"] is spec
-    assert result.metadata["jazz_characterization"].successful_couplings() == ["0-1"]
-    assert (
-        result.get_step_result("jazz_characterization") is result.metadata["jazz_characterization"]
-    )
+    latest = result.get_latest_two_qubit_result()
+    assert latest is result.get_step_result("jazz_characterization")
+    assert latest is not None
+    assert latest.successful_couplings() == ["0-1"]
+    assert "jazz_characterization" not in result.metadata

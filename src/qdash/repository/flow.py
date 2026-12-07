@@ -1,6 +1,6 @@
 """Flow repository implementation."""
 
-from typing import Any, cast
+from typing import Any
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.flow import FlowDocument
@@ -37,28 +37,34 @@ class MongoFlowRepository:
         """
         return FlowDocument.find_by_project_and_name(project_id, name)
 
-    def list_by_user(self, username: str, project_id: str) -> list[FlowDocument]:
-        """List all flows for a user, sorted by update time (newest first).
+    def list_by_user(
+        self, username: str, project_id: str, *, include_archived: bool = False
+    ) -> list[FlowDocument]:
+        """List the flows of a user, sorted by update time (newest first).
 
         Args:
             username: Username of the flow owner
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_user(username, project_id)
+        return FlowDocument.list_by_user(username, project_id, include_archived=include_archived)
 
-    def list_by_project(self, project_id: str) -> list[FlowDocument]:
-        """List all flows for a project, sorted by update time (newest first).
+    def list_by_project(
+        self, project_id: str, *, include_archived: bool = False
+    ) -> list[FlowDocument]:
+        """List the flows of a project, sorted by update time (newest first).
 
         Args:
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_project(project_id)
+        return FlowDocument.list_by_project(project_id, include_archived=include_archived)
 
     def insert(self, flow: FlowDocument) -> None:
         """Insert a new flow document.
@@ -183,26 +189,46 @@ class MongoFlowRepository:
         Returns:
             Updated FlowDocument
         """
-        if description is not None:
-            flow.description = description
-        if chip_id is not None:
-            flow.chip_id = chip_id
-        if flow_function_name is not None:
-            flow.flow_function_name = flow_function_name
-        if default_parameters is not None:
-            flow.default_parameters = default_parameters
-        if default_run_parameters is not None:
-            flow.default_run_parameters = default_run_parameters
-        if file_path is not None:
-            flow.file_path = file_path
-        if deployment_id is not None:
-            flow.deployment_id = deployment_id
-        if tags is not None:
-            flow.tags = tags
-        if folder is not None:
-            flow.folder = folder
-        flow.updated_at = now()
-        flow.save()
+        candidates: dict[str, Any] = {
+            "description": description,
+            "chip_id": chip_id,
+            "flow_function_name": flow_function_name,
+            "default_parameters": default_parameters,
+            "default_run_parameters": default_run_parameters,
+            "file_path": file_path,
+            "deployment_id": deployment_id,
+            "tags": tags,
+            "folder": folder,
+        }
+        fields = {key: value for key, value in candidates.items() if value is not None}
+        fields["updated_at"] = now()
+        # Scope the write to the edited fields so a concurrent archive or restore keeps its
+        # is_archived and archived_at values.
+        flow.set(fields)
+        return flow
+
+    def set_archived(self, flow: FlowDocument, *, is_archived: bool) -> FlowDocument:
+        """Archive or restore a flow.
+
+        Archiving keeps the first ``archived_at`` when the flow is already archived;
+        restoring clears it.
+
+        Args:
+            flow: Flow document to update
+            is_archived: Whether the flow should be archived
+
+        Returns:
+            Updated FlowDocument
+        """
+        timestamp = now()
+        fields: dict[str, Any] = {"is_archived": is_archived, "updated_at": timestamp}
+        if not is_archived:
+            fields["archived_at"] = None
+        elif not flow.is_archived or flow.archived_at is None:
+            fields["archived_at"] = timestamp
+        # Only the archive fields are written, so a concurrent edit of the flow's metadata
+        # (deployment, tags, folder) is not overwritten by this stale document.
+        flow.set(fields)
         return flow
 
     def find_one(self, query: dict[str, Any]) -> FlowDocument | None:
@@ -214,4 +240,4 @@ class MongoFlowRepository:
         Returns:
             FlowDocument if found, None otherwise
         """
-        return cast("FlowDocument | None", FlowDocument.find_one(query).run())
+        return FlowDocument.find_one(query).run()

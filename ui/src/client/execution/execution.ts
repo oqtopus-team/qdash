@@ -36,6 +36,8 @@ import type {
   ExecutionAvailabilityResponse,
   ExecutionLockStatusResponse,
   ExecutionResponseDetail,
+  ExecutionTriageResponse,
+  ExecutionTriagesResponse,
   GetExecutionActivityParams,
   GetFigureByPathParams,
   HTTPValidationError,
@@ -43,7 +45,8 @@ import type {
   ListExecutionGroupsResponse,
   ListExecutionsParams,
   ListExecutionsResponse,
-  PreviewArtifactByPathParams
+  PreviewArtifactByPathParams,
+  TriageExecutionBody
 } from '../../schemas';
 
 import { customInstance } from '../../lib/api/custom-instance';
@@ -1146,6 +1149,176 @@ export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetExecutionQueryOptions(executionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Diagnose the execution's failed and warned task results with the Agent, read-only.
+ *
+ * The deterministic gate runs in this request. When it flags nothing, the diagnosis is
+ * returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
+ * one read-only Agent turn runs in the background in a chat of the caller; it never runs a
+ * task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
+ * task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+ * for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+ * ``GET /executions/{execution_id}/triage`` for its progress.
+ * @summary Start a read-only AI diagnosis of an ended execution
+ */
+export const triageExecution = (
+    executionId: string,
+    triageExecutionBody?: TriageExecutionBody,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ExecutionTriageResponse>(
+      {url: `/executions/${executionId}/triage`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: triageExecutionBody, signal
+    },
+      options);
+    }
+
+
+
+
+export const getTriageExecutionMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof triageExecution>>, TError,{executionId: string;data?: TriageExecutionBody}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof triageExecution>>, TError,{executionId: string;data?: TriageExecutionBody}, TContext> => {
+
+const mutationKey = ['triageExecution'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof triageExecution>>, {executionId: string;data?: TriageExecutionBody}> = (props) => {
+          const {executionId,data} = props ?? {};
+
+          return  triageExecution(executionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TriageExecutionMutationResult = NonNullable<Awaited<ReturnType<typeof triageExecution>>>
+    export type TriageExecutionMutationBody = TriageExecutionBody | undefined
+    export type TriageExecutionMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Start a read-only AI diagnosis of an ended execution
+ */
+export const useTriageExecution = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof triageExecution>>, TError,{executionId: string;data?: TriageExecutionBody}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof triageExecution>>,
+        TError,
+        {executionId: string;data?: TriageExecutionBody},
+        TContext
+      > => {
+      return useMutation(getTriageExecutionMutationOptions(options), queryClient);
+    }
+    /**
+ * Return the execution's recent diagnoses, newest first, of every scope.
+ *
+ * ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a
+ * qubit or task result is only in ``evaluations``.
+ * @summary Get the AI diagnoses of an execution
+ */
+export const getExecutionTriage = (
+    executionId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ExecutionTriagesResponse>(
+      {url: `/executions/${executionId}/triage`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetExecutionTriageQueryKey = (executionId: string,) => {
+    return [
+    `/executions/${executionId}/triage`
+    ] as const;
+    }
+
+
+export const getGetExecutionTriageQueryOptions = <TData = Awaited<ReturnType<typeof getExecutionTriage>>, TError = Detail | HTTPValidationError>(executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionTriage>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetExecutionTriageQueryKey(executionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecutionTriage>>> = ({ signal }) => getExecutionTriage(executionId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: executionId !== null && executionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExecutionTriage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetExecutionTriageQueryResult = NonNullable<Awaited<ReturnType<typeof getExecutionTriage>>>
+export type GetExecutionTriageQueryError = Detail | HTTPValidationError
+
+
+export function useGetExecutionTriage<TData = Awaited<ReturnType<typeof getExecutionTriage>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionTriage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionTriage>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionTriage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionTriage<TData = Awaited<ReturnType<typeof getExecutionTriage>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionTriage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionTriage>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionTriage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionTriage<TData = Awaited<ReturnType<typeof getExecutionTriage>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionTriage>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the AI diagnoses of an execution
+ */
+
+export function useGetExecutionTriage<TData = Awaited<ReturnType<typeof getExecutionTriage>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionTriage>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetExecutionTriageQueryOptions(executionId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

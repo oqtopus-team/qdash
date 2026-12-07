@@ -17,6 +17,7 @@ import type { CalibrationRunStateResponsePlanId } from './calibrationRunStateRes
 import type { CalibrationRunStateResponsePrefectState } from './calibrationRunStateResponsePrefectState';
 import type { CalibrationRunStateResponseReportedOrigin } from './calibrationRunStateResponseReportedOrigin';
 import type { CalibrationRunStateResponseReviewDigest } from './calibrationRunStateResponseReviewDigest';
+import type { CalibrationRunStateResponseTriage } from './calibrationRunStateResponseTriage';
 import type { CalibrationRunTrigger } from './calibrationRunTrigger';
 import type { ExecutionResponseSummary } from './executionResponseSummary';
 import type { RunFlowStatus } from './runFlowStatus';
@@ -66,6 +67,8 @@ export interface CalibrationRunStateResponse {
   pipeline?: CalibrationRunStateResponsePipeline;
   /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
   executions?: ExecutionResponseSummary[];
+  /** The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one */
+  triage?: CalibrationRunStateResponseTriage;
   /** The whole flow run's state in this read: dispatching, not_launched, running (Prefect reports a state it may still leave), completed, failed, cancelled, crashed, unknown (no flow run recorded, an unknown launch outcome, or Prefect does not report it), or unavailable (Prefect could not be read). Never derived from step executions */
   flow_status: RunFlowStatus;
   /** Prefect's state type for the flow run in this read, such as RUNNING or SCHEDULED; null when Prefect was not read or did not report it */

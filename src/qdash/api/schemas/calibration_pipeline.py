@@ -12,20 +12,29 @@ from qdash.api.schemas.flow import (
     IDEMPOTENCY_KEY_FIELD,
     ExecuteFlowResponse,
 )
+from qdash.datamodel.calibration_pipeline import PipelineStepKind  # noqa: TC001 - pydantic field
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin  # noqa: TC001 - pydantic field
 from qdash.datamodel.task import TaskDocumentation  # noqa: TC001 - pydantic field type
-from qdash.datamodel.task_call import TaskCall  # noqa: TC001 - pydantic field type
+from qdash.datamodel.task_call import (  # noqa: TC001 - pydantic field types
+    OnFailure,
+    TaskCall,
+)
 
 _SPEC_EXAMPLE: dict[str, Any] = {
-    "spec_version": 2,
+    "spec_version": 3,
     "name": "coarse-then-two-pass-ramsey",
     "targets": {"qids": ["0", "1"]},
     "steps": [
-        {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"},
+        {
+            "type": "OneQubit",
+            "step_id": "coarse",
+            "execution_mode": "parallel_by_mux",
+            "tasks": [{"name": "CheckRabi"}, {"name": "CreateHPIPulse"}, {"name": "CreatePIPulse"}],
+        },
         {"type": "FilterByStatus"},
         {
-            "type": "CustomOneQubit",
-            "step_name": "coherence",
+            "type": "OneQubit",
+            "step_id": "coherence",
             "execution_mode": "parallel_by_mux",
             "continue_on_failure": True,
             "tasks": [
@@ -94,20 +103,46 @@ class PipelinePlanUnprocessableResponse(BaseModel):
     detail: list[RequestFieldError] | PipelineProblemsDetail | str
 
 
+class ResolvedTaskCallSettings(BaseModel):
+    """A call's effective settings in canonical form."""
+
+    run: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Run parameters by name, each as {value, value_type?, unit?, description?}.",
+    )
+    input: dict[str, Any] = Field(
+        default_factory=dict, description="Calibration input overrides, as plain values."
+    )
+    update_calibration_parameters: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Whether the call writes its results back; omitted when not set.",
+    )
+
+
 class ResolvedTaskCall(BaseModel):
     """One call as it will run: identity and settings after per-task defaults."""
 
     call_id: str = Field(description="Identifier of the call within its step.")
     name: str = Field(description="Task name.")
-    on_failure: str = Field(
+    on_failure: OnFailure = Field(
         description='"stop" or "continue": what the target\'s later calls do if this one fails.'
     )
-    settings: dict[str, Any] = Field(
+    settings: ResolvedTaskCallSettings = Field(
         description=(
             "Effective call settings (run, input, and update_calibration_parameters when "
             "set): the call's own settings over the deprecated task_parameters. default_run_parameters "
             "and task declarations fill in the rest when the task runs."
         )
+    )
+
+
+class ResolvedStepReference(BaseModel):
+    """The step, and optionally the call, whose results a filter reads."""
+
+    step: str = Field(description="step_id of the calibration step the filter reads.")
+    call_id: str | None = Field(
+        default=None, description="Call within that step, or null for its default call."
     )
 
 
@@ -120,14 +155,16 @@ class ResolvedPipelineStep(BaseModel):
     step_id: str | None = Field(
         default=None, description="Plan-scoped id of a calibration step; filters reference it."
     )
-    kind: str = Field(description='"calibration" runs hardware; "transform" only filters.')
+    kind: PipelineStepKind = Field(
+        description='"calibration" runs hardware; "transform" only filters.'
+    )
     tasks: list[str] = Field(
         description="Task names in call order, with repeats; empty for transforms."
     )
     calls: list[ResolvedTaskCall] = Field(
         default_factory=list, description="The calls each target runs, in order."
     )
-    reference: dict[str, Any] | None = Field(
+    reference: ResolvedStepReference | None = Field(
         default=None,
         description="For filters: the step and call they read, or null for the default.",
     )
@@ -181,14 +218,6 @@ class ValidatePipelineResponse(BaseModel):
     )
     spec: dict[str, Any] | None = Field(
         default=None, description="The normalized spec, when it parsed; defaults filled in."
-    )
-    migrated_spec: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            "For a convertible version 1 spec: the same pipeline converted to version 2. "
-            "Absent when a one-qubit step uses a removed mode setting or name. Review it, "
-            "rename generated call_ids if you like, and submit it instead."
-        ),
     )
     plan_digest: str | None = Field(
         default=None,
@@ -388,15 +417,17 @@ class PipelineStepTypeInfo(BaseModel):
     """One step type an agent may use."""
 
     type: str
-    kind: str
+    kind: PipelineStepKind
     description: str
-    requires: list[str] = Field(description="Any one of these must come from an earlier step.")
+    requires: list[str] = Field(description="Context keys earlier steps must provide.")
     provides: list[str]
     task_scope: str | None = Field(description='"qubit" or "coupling" for steps that run tasks.')
     default_step_id: str | None = Field(
         default=None, description="step_id of a calibration step that sets none."
     )
-    default_tasks: list[TaskCall] = Field(description="Calls the step runs without tasks.")
+    default_tasks: list[TaskCall] = Field(
+        description="Calls the step runs without tasks; empty for steps that require tasks."
+    )
     step_metrics: list[str] = Field(
         default_factory=list, description="Metrics FilterByMetric can read from the step itself."
     )
@@ -408,16 +439,10 @@ class PipelineCatalogResponse(BaseModel):
     backend_name: str
     step_types: list[PipelineStepTypeInfo]
     one_qubit_execution_modes: list[str] = Field(
-        description=(
-            "Values OneQubitCheck, OneQubitFineTune and CustomOneQubit accept for "
-            "execution_mode; manual requires rounds."
-        )
+        description=("Values OneQubit accepts for execution_mode; manual requires rounds.")
     )
     two_qubit_execution_modes: list[str] = Field(
-        description=(
-            "Values TwoQubitCalibration and CustomTwoQubit accept for execution_mode; "
-            "manual requires rounds."
-        )
+        description=("Values TwoQubit accepts for execution_mode; manual requires rounds.")
     )
     tasks: dict[str, list[str]] = Field(
         description='Available task names by task_type ("qubit", "coupling", ...).'

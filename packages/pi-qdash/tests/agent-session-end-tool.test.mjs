@@ -3,10 +3,10 @@ import { after, before, test } from "node:test";
 
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
-import { DEFERRED_TOOL_NAMES, NESTED_READ_TOOL_NAMES, REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
-import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/write-approval.js";
+import { DEFERRED_TOOL_NAMES, NESTED_READ_TOOL_NAMES, REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
+import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/approval/write-approval.js";
 import { END_AGENT_SESSION_TOOL, registerAgentSessionEndTool } from "../.test-dist/tools/agent-session-end.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
 

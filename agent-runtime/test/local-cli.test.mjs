@@ -21,7 +21,7 @@ import {
   selectModel,
   stdinMode,
 } from "../src/local-cli.ts";
-import { buildModelsConfig } from "../src/models-config.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
 
 const CHAT_YAML = `
 chat_models:

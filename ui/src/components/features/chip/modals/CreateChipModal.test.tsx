@@ -6,10 +6,10 @@ import { CreateChipModal } from "@/components/features/chip/modals/CreateChipMod
 const FAKE_PRESET = {
   preset_id: "fake",
   name: "Virtual fake device",
-  description: "64 simulated qubits on 16 MUXes.",
-  topology_id: "square-lattice-mux-64",
-  n_qubits: 64,
-  mux_count: 16,
+  description: "16 simulated qubits on 4 MUXes.",
+  topology_id: "square-lattice-mux-16",
+  n_qubits: 16,
+  mux_count: 4,
   workflow_template_id: "fake_calibration",
 };
 
@@ -471,7 +471,7 @@ describe("CreateChipModal", () => {
       mocks.configSources.presets = [FAKE_PRESET];
     }
 
-    it("creates the fixed 64-qubit virtual chip from the chip ID alone", async () => {
+    it("creates the fixed 16-qubit virtual chip from the chip ID alone", async () => {
       fakeDeployment();
       render(<CreateChipModal isOpen onClose={vi.fn()} />);
 
@@ -484,21 +484,21 @@ describe("CreateChipModal", () => {
       // The fixed device is shown as information
       expect(screen.getByText("Fake backend")).toBeTruthy();
       expect(screen.getByTestId("fake-device-topology")).toHaveTextContent(
-        "Square Lattice with MUX square-lattice-mux-64",
+        "16-qubit lattice square-lattice-mux-16",
       );
-      expect(screen.getByText("64 qubits, 16 MUX")).toBeTruthy();
+      expect(screen.getByText("16 qubits, 4 MUX")).toBeTruthy();
       expect(screen.getByText(/Fake Backend Calibration/)).toBeTruthy();
 
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
-        target: { value: " fake-64q " },
+        target: { value: " fake-16q " },
       });
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
       await waitFor(() =>
         expect(mocks.mutate).toHaveBeenCalledWith({
           data: {
-            chip_id: "fake-64q",
-            size: 64,
-            topology_id: "square-lattice-mux-64",
+            chip_id: "fake-16q",
+            size: 16,
+            topology_id: "square-lattice-mux-16",
             config: { preset: "fake" },
           },
         }),
@@ -512,15 +512,15 @@ describe("CreateChipModal", () => {
       // Create new is the default and creates the virtual device from its preset.
       expect(screen.getByText("Fake backend")).toBeTruthy();
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
-        target: { value: "fake-64q" },
+        target: { value: "fake-16q" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
       await waitFor(() =>
         expect(mocks.mutate).toHaveBeenCalledWith({
           data: {
-            chip_id: "fake-64q",
-            size: 64,
-            topology_id: "square-lattice-mux-64",
+            chip_id: "fake-16q",
+            size: 16,
+            topology_id: "square-lattice-mux-16",
             config: { preset: "fake" },
           },
         }),
@@ -585,7 +585,7 @@ describe("CreateChipModal", () => {
       mocks.configSources.available = false;
       render(<CreateChipModal isOpen onClose={vi.fn()} />);
       const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
-      fireEvent.change(input, { target: { value: "fake-64q" } });
+      fireEvent.change(input, { target: { value: "fake-16q" } });
 
       expect(screen.getByRole("alert")).toHaveTextContent(
         "the virtual configuration cannot be generated",
@@ -603,7 +603,7 @@ describe("CreateChipModal", () => {
       mocks.configSources.deployment_backend = "fake";
       render(<CreateChipModal isOpen onClose={vi.fn()} />);
       const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
-      fireEvent.change(input, { target: { value: "fake-64q" } });
+      fireEvent.change(input, { target: { value: "fake-16q" } });
 
       expect(screen.getByRole("alert")).toHaveTextContent("runs the fake backend");
       expect(screen.queryByLabelText("Topology Template")).toBeNull();
@@ -620,25 +620,25 @@ describe("CreateChipModal", () => {
       render(<CreateChipModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
       const config = {
         status: "created",
-        path: "fake-64q",
+        path: "fake-16q",
         preset: "fake",
         files: [],
-        message: "Created fake-64q/ for the virtual 64-qubit, 16-MUX fake device.",
+        message: "Created fake-16q/ for the virtual 16-qubit, 4-MUX fake device.",
       };
 
       act(() =>
         mocks.mutationOptions?.onSuccess({
-          data: { chip_id: "fake-64q", config },
+          data: { chip_id: "fake-16q", config },
         }),
       );
 
-      expect(onSuccess).toHaveBeenCalledWith("fake-64q", config, undefined);
+      expect(onSuccess).toHaveBeenCalledWith("fake-16q", config, undefined);
       const [message, options] = mocks.toastSuccess.mock.calls[0];
       expect(message).toBe(config.message);
       expect(options.action.label).toBe("Open template");
       options.action.onClick();
       expect(mocks.push).toHaveBeenCalledWith(
-        "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-64q",
+        "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-16q",
       );
     });
 
@@ -647,15 +647,15 @@ describe("CreateChipModal", () => {
       render(<CreateChipModal isOpen onClose={vi.fn()} guidedByJourney />);
       const config = {
         status: "created",
-        path: "fake-64q",
+        path: "fake-16q",
         preset: "fake",
         files: [],
-        message: "Created fake-64q/ for the virtual 64-qubit, 16-MUX fake device.",
+        message: "Created fake-16q/ for the virtual 16-qubit, 4-MUX fake device.",
       };
 
       act(() =>
         mocks.mutationOptions?.onSuccess({
-          data: { chip_id: "fake-64q", config },
+          data: { chip_id: "fake-16q", config },
         }),
       );
 

@@ -2,8 +2,8 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
+from qdash.common.domain.qubit import qid_to_label
 from qdash.workflow.calibtasks.base import BaseTask, RunResult
-from qdash.workflow.engine.util import qid_to_label
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.backend.fake import FakeBackend

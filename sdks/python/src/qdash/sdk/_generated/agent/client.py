@@ -4,6 +4,7 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.agent_chat_context import AgentChatContext
 from ..types.agent_chat_message_schema import AgentChatMessageSchema
 from ..types.agent_chat_session_response import AgentChatSessionResponse
 from ..types.agent_chat_share_response import AgentChatShareResponse
@@ -47,7 +48,7 @@ class AgentClient:
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
@@ -117,7 +118,7 @@ class AgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -131,7 +132,7 @@ class AgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -247,7 +248,7 @@ class AgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -260,7 +261,7 @@ class AgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -769,7 +770,7 @@ class AsyncAgentClient:
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
@@ -855,7 +856,7 @@ class AsyncAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -869,7 +870,7 @@ class AsyncAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1009,7 +1010,7 @@ class AsyncAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -1022,7 +1023,7 @@ class AsyncAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 

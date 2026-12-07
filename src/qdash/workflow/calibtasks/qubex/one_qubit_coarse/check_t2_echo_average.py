@@ -124,7 +124,7 @@ class CheckT2EchoAverage(QubexTask):
         r2_values = []
         results = []
 
-        for i in range(n_runs):
+        for _ in range(n_runs):
             result = exp.t2_experiment(
                 labels,
                 time_range=self.run_parameters["time_range"].get_value(),
@@ -175,9 +175,7 @@ class CheckT2EchoAverage(QubexTask):
         output_parameters = self.attach_execution_id(execution_id)
 
         fluctuation_fig = self._make_fluctuation_figure(t2_values, t2_err_values, r2_values, qid)
-        figures = [fluctuation_fig]
-        for r in results:
-            figures.append(r.data[label].fit()["fig"])
+        figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
 
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

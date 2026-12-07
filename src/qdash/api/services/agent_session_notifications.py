@@ -20,13 +20,13 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pymongo import ReturnDocument
 
-from qdash.api.services.agent_intervention_service import (
+from qdash.api.services.agent_intervention.notifications import (
     DELIVERY_LEASE,
     MAX_AUTOMATIC_DELIVERY_ATTEMPTS,
-    _delivery_backoff,
-    _short_error,
+    delivery_backoff,
+    short_error,
 )
-from qdash.api.services.agent_intervention_slack import (
+from qdash.api.services.agent_intervention.slack import (
     AgentInterventionSlackNotifier,
     post_session_event,
 )
@@ -87,7 +87,7 @@ class AgentSessionNotificationService:
 
     @staticmethod
     def _collection() -> Any:
-        return AgentSessionDocument.get_motor_collection()
+        return AgentSessionDocument.get_collection()
 
     def deliver(self, session_id: str, slot: Slot) -> None:
         """Make one attempt at a due message. Never raises."""
@@ -148,8 +148,10 @@ class AgentSessionNotificationService:
             (start.channel_id, start.message_ts)
             if slot == "end_notification"
             and start is not None
-            and start.channel_id
-            and start.message_ts
+            and start.channel_id is not None
+            and start.channel_id != ""
+            and start.message_ts is not None
+            and start.message_ts != ""
             else None
         )
         try:
@@ -169,9 +171,9 @@ class AgentSessionNotificationService:
                 slot,
                 {
                     f"{slot}.status": "failed" if exhausted else "pending",
-                    f"{slot}.last_error": _short_error(exc),
+                    f"{slot}.last_error": short_error(exc),
                     f"{slot}.next_attempt_at": (
-                        None if exhausted else now() + _delivery_backoff(attempts)
+                        None if exhausted else now() + delivery_backoff(attempts)
                     ),
                 },
             )
@@ -180,7 +182,7 @@ class AgentSessionNotificationService:
                 session_id,
                 slot,
                 attempts,
-                _short_error(exc),
+                short_error(exc),
             )
             return
         self._finish(
@@ -217,12 +219,9 @@ class AgentSessionNotificationService:
                 ("Client", doc.skill_name or "not reported"),
                 ("Expires", _iso(doc.expires_at)),
             ]
-        actions = cast(
-            "list[AgentActionDocument]",
-            AgentActionDocument.find(
-                {"session_id": doc.session_id, "decision": AgentActionDecision.AUTHORIZED.value}
-            ).run(),
-        )
+        actions = AgentActionDocument.find(
+            {"session_id": doc.session_id, "decision": AgentActionDecision.AUTHORIZED.value}
+        ).run()
         measurements = sum(
             1 for action in actions if action.action_type == AgentActionType.RUN_TASK
         )
@@ -256,44 +255,38 @@ class AgentSessionNotificationService:
         if not self.enabled:
             return 0
         timestamp = now()
-        overdue = cast(
-            "list[AgentSessionDocument]",
-            AgentSessionDocument.find(
-                {
-                    "status": {"$in": list(OPEN_STATUSES)},
-                    "expires_at": {"$lte": timestamp},
-                    "start_notification": {"$ne": None},
-                },
-                limit=limit,
-            ).run(),
-        )
+        overdue = AgentSessionDocument.find(
+            {
+                "status": {"$in": list(OPEN_STATUSES)},
+                "expires_at": {"$lte": timestamp},
+                "start_notification": {"$ne": None},
+            },
+            limit=limit,
+        ).run()
         for session in overdue:
             expire_session_if_due(session, at=timestamp)
         # Read the due messages after the expiries, which store end messages due now.
         timestamp = now()
         attempted = 0
         for slot in SLOTS:
-            due = cast(
-                "list[AgentSessionDocument]",
-                AgentSessionDocument.find(
-                    {
-                        "$or": [
-                            {
-                                f"{slot}.status": "pending",
-                                "$or": [
-                                    {f"{slot}.next_attempt_at": None},
-                                    {f"{slot}.next_attempt_at": {"$lte": timestamp}},
-                                ],
-                            },
-                            {
-                                f"{slot}.status": "sending",
-                                f"{slot}.lease_until": {"$lt": timestamp},
-                            },
-                        ]
-                    },
-                    limit=limit,
-                ).run(),
-            )
+            due = AgentSessionDocument.find(
+                {
+                    "$or": [
+                        {
+                            f"{slot}.status": "pending",
+                            "$or": [
+                                {f"{slot}.next_attempt_at": None},
+                                {f"{slot}.next_attempt_at": {"$lte": timestamp}},
+                            ],
+                        },
+                        {
+                            f"{slot}.status": "sending",
+                            f"{slot}.lease_until": {"$lt": timestamp},
+                        },
+                    ]
+                },
+                limit=limit,
+            ).run()
             for session in due:
                 self.deliver(session.session_id, slot)
                 attempted += 1

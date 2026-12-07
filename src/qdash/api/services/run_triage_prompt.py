@@ -1,0 +1,262 @@
+"""The opening message of a post-run triage chat.
+
+Built from the gate's flags and the run's record only, never from a client: the model sees
+which task results QDash flagged, per qubit in the order they ran, the order in which to
+handle them, and what the mode lets it do. It carries identifiers, never credentials.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from qdash.datamodel.run_triage import RunTriageMode
+
+if TYPE_CHECKING:
+    from qdash.api.services.run_triage_gate import TriageGateResult
+    from qdash.datamodel.run_triage import RunTriageConfig
+    from qdash.dbmodel.run import RunDocument
+
+# Qubits listed in full; the rest are named so the model can look them up.
+MAX_LISTED_QIDS = 24
+
+TRIAGE_CHAT_MESSAGE = "Triage the flagged tasks of run {run}"
+EXECUTION_TRIAGE_CHAT_MESSAGE = "Diagnose the flagged tasks of execution {execution}"
+
+
+@dataclass(frozen=True)
+class ExecutionTriageSubject:
+    """What an execution diagnosis opening names of the execution and its scope."""
+
+    execution_id: str
+    execution_name: str
+    chip_id: str
+    status: str
+    qid: str | None = None
+    task_id: str | None = None
+
+
+_PRIORITY = """\
+## How to triage
+
+Handle each qubit's cascade from its first flag; a later failure is often caused by an \
+earlier borderline result of the same qubit. In this order:
+
+1. **Gather the Execution Tree**: start with `qdash_build_execution_triage_context` for each \
+execution listed above (pass `qid` to focus on one qubit). One call returns each flagged \
+qubit's upstream tasks, its MUX siblings with their statuses and the resonator candidates no \
+mapped sibling claimed, the downstream tasks that were skipped or failed, its provenance \
+history on this run's chip only, the cooldown wiring, and figure handles for the flagged task \
+and its upstream MUX tasks.
+2. **Code bugs** (`TASK_FAILED_CODE_EXCEPTION`, marked do-not-retry): read the error and \
+the source it points to, and report the bug. Never retry it.
+3. **Visual check**: fetch the figure handles of each flagged result and of its upstream MUX \
+task (`qdash_build_qcal_evidence` or `qdash_get_task_figures`) and evaluate them with \
+`qcal_evaluate` using `use_examples: false` before spending hardware time.
+4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
+its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
+   1. Resonator punch-out: does the upstream `CheckResonatorSpectroscopy` figure show a \
+resonator of this qubit shifting with power? Without a punch-out the readout basis is missing, \
+not the qubit.
+   2. Mapping crosstalk or control line: is a resonator candidate left unclaimed, or does a \
+sibling respond on it only when driven? That points to drive crosstalk, a swapped or broken \
+control line, or a wiring anomaly, not a dead qubit.
+   3. Chip-scoped provenance history: did this qubit respond on this chip before, near the \
+unclaimed candidate? Never use another chip's history of the same qid.
+   4. Multiplexed or single pair: when the mapping read candidates together, compare a \
+single-pair measurement of the qubit and the unclaimed candidate (propose it when retries are \
+not allowed). A response in the single pair only is a multiplexing effect.
+   5. Only then classify it: `DEAD` needs no punch-out, no unclaimed candidate, no earlier \
+response on this chip, and no single-pair response; otherwise `RECOVERED`, `REANALYZED`, \
+`CODE_BUG`, or `NEEDS_HUMAN` when the evidence points to wiring or conflicts.
+5. **Offline reanalysis**: when the figure shows a real feature the fit missed, call \
+`qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the \
+result's task ID (use `frequencyMin`/`frequencyMax` to exclude an edge or a spur). This \
+costs no hardware time.
+6. {retry}
+7. **Classify** every flagged qubit as exactly one of `RECOVERED`, `REANALYZED`, `DEAD`, \
+`CODE_BUG`, or `NEEDS_HUMAN`."""
+
+_RETRY_TRIAGE_ONLY = (
+    "**No retries**: this triage is read-only. Do not run tasks, pipelines, or flows on "
+    "hardware; propose the retry you would run instead."
+)
+
+_RETRY_AUTO_RECOVER = (
+    "**Bounded retry**: only for qubits listed as recoverable, only through agent session "
+    "`{agent_session}`, at most {per_qubit} per qubit and {total} in total. Retry only after "
+    "the evidence supports a changed setting, and never retry a code bug."
+)
+
+_RETRY_NO_SESSION = (
+    "**No retries**: no qubit of this run is recoverable by a retry, so no agent session "
+    "was opened. Propose what a person should check instead."
+)
+
+_SUMMARY = """\
+## Finish with a Triage Summary
+
+End your answer with a `## Triage Summary` section holding one markdown table with the \
+columns `Qubit | Classification | Evidence | Next step`, one row per flagged qubit, and \
+nothing after the table. Keep each cell to one short sentence; cite task IDs, not figures."""
+
+
+_EXECUTION_REPORT = """\
+## Finish with a diagnosis report
+
+End your answer with these two sections, in this order, and nothing after them:
+
+1. `## Triage Summary`: one markdown table with the columns \
+`Qubit | Classification | Evidence | Next step`, one row per flagged qubit. Keep each cell to \
+one short sentence and cite task IDs.
+2. `## Detailed Findings`: one `### Qubit <qid>` subsection per flagged qubit that explains:
+   - **What failed and why**: the flagged task and the key upstream tasks, each cited by its \
+full task ID.
+   - **What the figures show**: for example a resonator punch-out or only a vertical bare \
+resonator, mapping scores or crosstalk, and how the qubit compares with its MUX siblings.
+   - **History**: the qubit's provenance history on this chip.
+   - **Why this classification**: the evidence that rules out the other classifications.
+   - **Next steps**: the concrete checks or retries you propose.
+
+Cite every task result by its full task ID so the report can link it."""
+
+
+def triage_chat_message(run: RunDocument) -> str:
+    """The short message the chat shows as the user's; the opening carries the detail."""
+    return TRIAGE_CHAT_MESSAGE.format(run=run.run_name or run.run_id)
+
+
+def build_triage_opening(
+    *,
+    run: RunDocument,
+    gate: TriageGateResult,
+    config: RunTriageConfig,
+    agent_session_id: str | None,
+    language_instruction: str,
+) -> str:
+    """The first message of the triage chat, from the gate's result and the run's record."""
+    sections: list[str] = [
+        "# Post-run triage",
+        "",
+        language_instruction,
+        "",
+        "## Run",
+        "",
+        f"- Run: `{run.run_id}` ({run.run_name or 'unnamed'})",
+        f"- Chip: `{run.chip_id}`",
+        f"- Calibration session: `{run.calibration_session_id or 'none'}`",
+        f"- Flow run end: {_end_of(run)}",
+        f"- Mode: `{config.mode.value}`",
+        f"- Flagged: {gate.flagged_count} task results on {len(gate.flagged_qids)} qubits",
+        f"- Executions with flags: {_executions_of(gate)}",
+        "",
+    ]
+    sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+
+    if config.mode == RunTriageMode.AUTO_RECOVER and agent_session_id is not None:
+        retry = _RETRY_AUTO_RECOVER.format(
+            agent_session=agent_session_id,
+            per_qubit=_times(config.max_retries_per_qubit),
+            total=_times(config.max_total_retries),
+        )
+    elif config.mode == RunTriageMode.AUTO_RECOVER:
+        retry = _RETRY_NO_SESSION
+    else:
+        retry = _RETRY_TRIAGE_ONLY
+    sections += [_PRIORITY.format(retry=retry), "", _SUMMARY]
+    return "\n".join(sections)
+
+
+def flagged_sections(gate: TriageGateResult, *, recoverable: set[str]) -> list[str]:
+    """The gate's flags as markdown, one section per qubit in the order its tasks ran."""
+    sections = ["## Flagged tasks, per qubit in the order they ran", ""]
+    for cascade in gate.cascades[:MAX_LISTED_QIDS]:
+        marker = "recoverable" if cascade.qid in recoverable else "do not retry"
+        sections.append(f"### Qubit `{cascade.qid}` ({marker})")
+        sections.append("")
+        for index, flag in enumerate(cascade.flags, start=1):
+            suffix = " [do_not_retry]" if flag.do_not_retry else ""
+            reason = (
+                f"{flag.reason.value} ({flag.warning_code})"
+                if flag.warning_code is not None
+                else flag.reason.value
+            )
+            execution = f", execution `{flag.execution_id}`" if flag.execution_id else ""
+            sections.append(
+                f"{index}. `{reason}` {flag.task_name} "
+                f"(task ID `{flag.task_id}`{execution}): {flag.detail}{suffix}"
+            )
+        sections.append("")
+    hidden = gate.cascades[MAX_LISTED_QIDS:]
+    if hidden:
+        names = ", ".join(f"`{cascade.qid}`" for cascade in hidden)
+        sections += [f"Also flagged (look them up by run): {names}.", ""]
+    return sections
+
+
+def execution_triage_chat_message(execution_name: str, execution_id: str) -> str:
+    """The short message an execution diagnosis chat shows as the user's."""
+    return EXECUTION_TRIAGE_CHAT_MESSAGE.format(execution=execution_name or execution_id)
+
+
+def build_execution_triage_opening(
+    *,
+    execution: ExecutionTriageSubject,
+    gate: TriageGateResult,
+    language_instruction: str,
+) -> str:
+    """The first message of a read-only diagnosis of one execution, from the gate's result.
+
+    Always ``triage_only``: the Agent may read, evaluate, and reanalyze offline, and proposes
+    the retries it would run instead of running them.
+    """
+    scope = []
+    if execution.qid is not None:
+        scope.append(f"- Scope: qubit `{execution.qid}` only")
+    if execution.task_id is not None:
+        scope.append(f"- Scope: task result `{execution.task_id}` only")
+    sections: list[str] = [
+        "# Execution diagnosis",
+        "",
+        language_instruction,
+        "",
+        "## Execution",
+        "",
+        f"- Execution: `{execution.execution_id}` ({execution.execution_name or 'unnamed'})",
+        f"- Chip: `{execution.chip_id}`",
+        f"- Execution status: {execution.status}",
+        *scope,
+        f"- Mode: `{RunTriageMode.TRIAGE_ONLY.value}`",
+        f"- Flagged: {gate.flagged_count} task results on {len(gate.flagged_qids)} qubits",
+        "",
+    ]
+    sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+    sections += [_PRIORITY.format(retry=_RETRY_TRIAGE_ONLY), "", _EXECUTION_REPORT]
+    return "\n".join(sections)
+
+
+def _executions_of(gate: TriageGateResult) -> str:
+    """The step executions that ran a flagged task, in the order their flags appear."""
+    seen: list[str] = []
+    for flag in gate.flags:
+        if flag.execution_id and flag.execution_id not in seen:
+            seen.append(flag.execution_id)
+    return ", ".join(f"`{execution_id}`" for execution_id in seen) or "not recorded"
+
+
+def _end_of(run: RunDocument) -> str:
+    return run.flow_end_state.value if run.flow_end_state is not None else "not recorded"
+
+
+def _times(count: int) -> str:
+    return "1 retry" if count == 1 else f"{count} retries"
+
+
+__all__ = [
+    "ExecutionTriageSubject",
+    "build_execution_triage_opening",
+    "build_triage_opening",
+    "execution_triage_chat_message",
+    "flagged_sections",
+    "triage_chat_message",
+]

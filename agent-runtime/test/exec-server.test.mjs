@@ -12,7 +12,7 @@ import { localDaemon } from "@earendil-works/pi-env";
 
 import { integer, startExecServer, workspaceUid } from "../exec/server.ts";
 import { ownerUid, workspaceName } from "../exec/protocol.ts";
-import { ExecWorkspace, removeWorkspace, WORKSPACE_TOOL_NAMES } from "../src/exec-env.ts";
+import { ExecWorkspace, removeWorkspace, WORKSPACE_TOOL_NAMES } from "../src/workspace/exec-env.ts";
 
 const daemon = localDaemon();
 const canRun = process.platform === "linux" && existsSync(daemon);

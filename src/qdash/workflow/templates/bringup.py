@@ -1,7 +1,8 @@
 """Bring-up calibration for MUX-level characterization.
 
-This template runs MUX-level bring-up tasks like resonator spectroscopy.
-Bring-up tasks are executed once per MUX, not per qubit.
+This template runs ConfigureAll for the selected MUXes, then MUX-level bring-up tasks
+like resonator spectroscopy. ConfigureAll deploys the target instruments the
+bring-up tasks drive. Bring-up tasks are executed once per MUX, not per qubit.
 
 Example:
     bringup(
@@ -15,6 +16,7 @@ from typing import Any
 
 from qdash.calibration import (
     BringUp,
+    ConfigureAll,
     MuxTargets,
     OneQubitExecutionMode,
     TaskCall,
@@ -88,8 +90,8 @@ def bringup(
 ) -> Any:
     """Bring-up calibration for MUX-level characterization.
 
-    This flow runs MUX-level tasks (e.g., CheckResonatorSpectroscopy) that
-    characterize the entire MUX unit. Tasks are executed only for the representative qubit
+    This flow first runs ConfigureAll for the selected MUXes, then MUX-level tasks
+    (e.g., CheckResonatorSpectroscopy) that characterize the entire MUX unit. Tasks are executed only for the representative qubit
     (local slot 0) of each MUX.
 
     Args:
@@ -124,10 +126,11 @@ def bringup(
         "interval": 150 * 1024,
     }
     steps = [
+        ConfigureAll(),
         BringUp(
             execution_mode=execution_mode,
             tasks=BRINGUP_TASKS,
-        )
+        ),
     ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)

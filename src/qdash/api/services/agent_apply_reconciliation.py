@@ -22,7 +22,7 @@ starts after its attempt was failed is refused by the same fence and writes noth
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -68,19 +68,16 @@ def reconcile_unsettled_applies(
     flow run are left as they are.
     """
     current = at or now()
-    collection = AgentCandidateCommitDocument.get_motor_collection()
-    docs = cast(
-        "list[dict[str, Any]]",
-        list(
-            collection.find(
-                {
-                    "backend_status": {"$in": list(UNSETTLED_APPLY_STATUSES)},
-                    "backend_dispatch_token": {"$nin": [None, ""]},
-                }
-            )
-            .sort("backend_requested_at", 1)
-            .limit(APPLY_SWEEP_BATCH)
-        ),
+    collection = AgentCandidateCommitDocument.get_collection()
+    docs = list(
+        collection.find(
+            {
+                "backend_status": {"$in": list(UNSETTLED_APPLY_STATUSES)},
+                "backend_dispatch_token": {"$nin": [None, ""]},
+            }
+        )
+        .sort("backend_requested_at", 1)
+        .limit(APPLY_SWEEP_BATCH)
     )
     flow_run_ids = sorted({op for doc in docs if (op := _operation_id(doc)) is not None})
     states: Mapping[str, str | None] | None = dict[str, str | None]()
@@ -111,8 +108,8 @@ def release_orphaned_leases() -> list[str]:
     release is a compare-and-delete on the lease's commit and token, so a lease taken again
     meanwhile stays.
     """
-    leases = AgentBackendApplyLockDocument.get_motor_collection().find({})
-    commits = AgentCandidateCommitDocument.get_motor_collection()
+    leases = AgentBackendApplyLockDocument.get_collection().find({})
+    commits = AgentCandidateCommitDocument.get_collection()
     released: list[str] = []
     for lease in list(leases):
         holding = commits.find_one(
@@ -154,7 +151,7 @@ def settle_failed_apply_dispatch(
         "backend_dispatch_token": token,
         "backend_status": "dispatching",
     }
-    collection = AgentCandidateCommitDocument.get_motor_collection()
+    collection = AgentCandidateCommitDocument.get_collection()
     if isinstance(error, HTTPException) and error.status_code == 503:
         collection.update_one(
             still_dispatching, {"$set": {"backend_status": "failed", "backend_error": str(error)}}
@@ -205,7 +202,7 @@ def _fail(doc: dict[str, Any], reason: str) -> bool:
     project_id = str(doc["project_id"])
     commit_id = str(doc["commit_id"])
     token = str(doc["backend_dispatch_token"])
-    result = AgentCandidateCommitDocument.get_motor_collection().update_one(
+    result = AgentCandidateCommitDocument.get_collection().update_one(
         {
             "project_id": project_id,
             "commit_id": commit_id,
@@ -233,8 +230,7 @@ def _fail(doc: dict[str, Any], reason: str) -> bool:
 def _session_chip(project_id: str, session_id: object) -> str:
     if not isinstance(session_id, str) or session_id == "":
         return ""
-    session = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    session = AgentSessionDocument.find_one(
+        {"project_id": project_id, "session_id": session_id}
+    ).run()
     return session.chip_id if session is not None else ""

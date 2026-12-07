@@ -72,9 +72,9 @@ const FAKE_SOURCES = {
           preset_id: "fake",
           name: "Virtual fake device",
           description: "",
-          topology_id: "square-lattice-mux-64",
-          n_qubits: 64,
-          mux_count: 16,
+          topology_id: "square-lattice-mux-16",
+          n_qubits: 16,
+          mux_count: 4,
           workflow_template_id: "fake_calibration",
         },
       ],
@@ -149,7 +149,7 @@ describe("HomePageContent", () => {
       error: null,
     });
     mockChips.mockReturnValue({
-      data: { data: { chips: [{ chip_id: "chip-1", size: 64 }] } },
+      data: { data: { chips: [{ chip_id: "chip-1", size: 16 }] } },
       isLoading: false,
       error: null,
     });
@@ -343,7 +343,7 @@ describe("HomePageContent", () => {
     render(<HomePageContent />);
 
     expect(screen.getByRole("heading", { name: "First calibration" })).toBeTruthy();
-    expect(screen.getByText(/64-qubit virtual device/)).toBeTruthy();
+    expect(screen.getByText(/16-qubit virtual device/)).toBeTruthy();
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
       expect.arrayContaining([expect.stringContaining("Prepare a chip")]),
     );
@@ -358,8 +358,8 @@ describe("HomePageContent", () => {
       data: {
         data: {
           chips: [
-            { chip_id: "small-chip", size: 16, installed_at: "2026-11-04T00:00:00Z" },
-            { chip_id: "fake64", size: 64, installed_at: "2026-11-01T00:00:00Z" },
+            { chip_id: "large-chip", size: 64, installed_at: "2026-11-04T00:00:00Z" },
+            { chip_id: "fake16", size: 16, installed_at: "2026-11-01T00:00:00Z" },
           ],
         },
       },
@@ -371,14 +371,14 @@ describe("HomePageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
     const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
-    // The fake backend calibrates 64 qubits, so the 16-qubit chip is not offered.
-    expect(Array.from(select.options).map((option) => option.value)).toEqual(["fake64", ""]);
-    expect(select.value).toBe("fake64");
+    // The fake backend calibrates 16 qubits, so the 64-qubit chip is not offered.
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(["fake16", ""]);
+    expect(select.value).toBe("fake16");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect(storedJourney()).toMatchObject({ status: "active", chipId: "fake64" });
+    expect(storedJourney()).toMatchObject({ status: "active", chipId: "fake16" });
     expect(mockPush).toHaveBeenCalledWith(
-      "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake64&journey=first-calibration",
+      "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake16&journey=first-calibration",
     );
   });
 
@@ -386,7 +386,7 @@ describe("HomePageContent", () => {
     mockChips.mockReturnValue({
       data: {
         data: {
-          chips: [{ chip_id: "fake64", size: 64, installed_at: "2026-11-01T00:00:00Z" }],
+          chips: [{ chip_id: "fake16", size: 16, installed_at: "2026-11-01T00:00:00Z" }],
         },
       },
       isLoading: false,
@@ -531,7 +531,7 @@ describe("HomePageContent", () => {
         data: { data: { ...FAKE_SOURCES.data.data, available: false } },
       });
       mockChips.mockReturnValue({
-        data: { data: { chips: [{ chip_id: "fake64", size: 64 }] } },
+        data: { data: { chips: [{ chip_id: "fake16", size: 16 }] } },
         isLoading: false,
         error: null,
       });
@@ -540,7 +540,7 @@ describe("HomePageContent", () => {
       fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
       const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
-      expect(Array.from(select.options).map((option) => option.value)).toEqual(["fake64"]);
+      expect(Array.from(select.options).map((option) => option.value)).toEqual(["fake16"]);
     });
 
     it("asks for hardware readiness on Home before it links to the editor", () => {

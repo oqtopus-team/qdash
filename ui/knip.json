@@ -1,18 +1,19 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/app/**/*.{ts,tsx}"],
   "project": ["src/**/*.{ts,tsx,js,jsx,css}"],
   "ignore": [
     "src/client/**/*.ts",
     "src/schemas/**/*.ts"
   ],
   "ignoreDependencies": ["sharp", "autoprefixer"],
+  "ignoreBinaries": ["orval"],
   "next": {
     "entry": [
       "next.config.js",
       "src/app/**/page.tsx",
       "src/app/**/layout.tsx",
       "src/app/**/error.tsx",
+      "src/app/global-error.tsx",
       "src/app/**/loading.tsx",
       "src/app/**/not-found.tsx",
       "src/app/**/route.ts",

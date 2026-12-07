@@ -28,6 +28,11 @@ vi.mock("@/components/selectors/ChipSelector", () => ({
     </button>
   ),
 }));
+vi.mock("../ExecutionDiagnosesList", () => ({
+  ExecutionDiagnosesList: ({ chipId, page }: { chipId: string; page: number }) => (
+    <div data-testid="execution-diagnoses">{`chip=${chipId} page=${page}`}</div>
+  ),
+}));
 vi.mock("@/components/selectors/TaskSelector", () => ({
   TaskSelector: ({ onTaskSelect }: { onTaskSelect: (task: string) => void }) => (
     <button type="button" onClick={() => onTaskSelect("CheckRabi")}>
@@ -217,6 +222,32 @@ describe("EvaluationRunsPageContent filters and pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(lastUrl(onUrlUpdate)?.queryString).toBe(""));
     expect(await screen.findByText("Task3")).toBeInTheDocument();
+  });
+});
+
+describe("EvaluationRunsPageContent scope", () => {
+  it("switches to execution diagnoses, keeping the chip and dropping the task filter", async () => {
+    reply = () => runs(3);
+    const { onUrlUpdate } = setup("chip=64Qv1&task=CheckT1&page=2");
+    expect(screen.getByRole("tab", { name: "Task Evaluations" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Execution Diagnoses" }));
+
+    expect(await screen.findByTestId("execution-diagnoses")).toHaveTextContent("chip=64Qv1 page=1");
+    expect(screen.queryByRole("button", { name: "Pick task CheckRabi" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(lastUrl(onUrlUpdate)?.queryString).toBe("?chip=64Qv1&task=CheckT1&scope=executions"),
+    );
+  });
+
+  it("lists no task evaluation runs while diagnoses are shown", () => {
+    setup("scope=executions");
+
+    expect(screen.getByTestId("execution-diagnoses")).toBeInTheDocument();
+    expect(requests).toEqual([]);
   });
 });
 

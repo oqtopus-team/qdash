@@ -1,0 +1,181 @@
+"""What a reanalysis reads, a stored task result and its raw figure, and how it returns one."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+from fastapi import HTTPException
+
+from qdash.api.services.reanalysis.inline_figure import MARKED_FIGURE_ROLE, RAW_FIGURE_ROLE
+from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
+from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    import plotly.graph_objs as go
+
+
+@dataclass(frozen=True)
+class ReanalysisSource:
+    """What a reanalysis reads: a stored task result, or an inline figure (no ``task_id``)."""
+
+    task_id: str | None
+    task_name: str
+    # Stored as ``{name: {"value": ..., "value_type": ...}}``; empty for an inline figure.
+    run_parameters: Mapping[str, Any]
+    raw_figure: go.Figure
+
+
+def load_source_doc(
+    *,
+    project_id: str,
+    chip_id: str,
+    qid: str,
+    task_name: str,
+    source_task_id: str | None,
+) -> TaskResultHistoryDocument:
+    """The named task result of the qubit, or its latest ``task_name`` result."""
+    if source_task_id is not None and source_task_id != "":
+        doc = TaskResultHistoryDocument.find_one(
+            {"project_id": project_id, "task_id": source_task_id}
+        ).run()
+        if doc is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Task result {source_task_id!r} not found in project {project_id!r}.",
+            )
+        if doc.chip_id != chip_id or doc.qid != qid or doc.name != task_name:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Task result {source_task_id!r} does not match "
+                    f"(chip_id={chip_id}, qid={qid}, name={task_name})."
+                ),
+            )
+        return doc
+
+    doc = TaskResultHistoryDocument.find_one(
+        {"project_id": project_id, "chip_id": chip_id, "name": task_name, "qid": qid},
+        sort=[("end_at", SortDirection.DESCENDING)],
+    ).run()
+    if doc is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"No {task_name} result found for chip_id={chip_id}, qid={qid} "
+                f"in project {project_id}."
+            ),
+        )
+    return doc
+
+
+def load_raw_figure(doc: TaskResultHistoryDocument) -> go.Figure:
+    """Load the raw (unmarked) Plotly figure of a spectroscopy task result.
+
+    Spectroscopy tasks store the marked figure first and the raw figure second,
+    so the raw figure is found by its ``raw`` filename suffix, then by its
+    ``layout.meta`` figure role. A marked figure is never re-analyzed, even under a
+    ``raw`` filename: when the raw figure cannot be identified or read, an HTTP
+    error is raised.
+
+    Records without role metadata predate the marked-first order and store the
+    raw figure first, so their first figure is used when every figure is readable.
+    """
+    paths = [path for path in doc.json_figure_path or [] if path]
+    if not paths:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Task result {doc.task_id!r} has no stored figure JSON; cannot re-analyze.",
+        )
+
+    for path in paths:
+        if has_raw_filename(path):
+            fig = read_figure(doc, path)
+            # The figure's own role wins over its filename.
+            if figure_role(fig) != MARKED_FIGURE_ROLE:
+                return fig
+
+    loaded = [try_read_figure(doc, path) for path in paths]
+    figures = [item for item in loaded if not isinstance(item, HTTPException)]
+    unreadable = [item for item in loaded if isinstance(item, HTTPException)]
+
+    for fig in figures:
+        if figure_role(fig) == RAW_FIGURE_ROLE:
+            return fig
+
+    # The raw figure may be the one that could not be read; never fall back
+    # to another figure, which may be the marked one.
+    if unreadable:
+        raise unreadable[0]
+
+    if any(figure_role(fig) is not None for fig in figures):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Task result {doc.task_id!r} has no raw figure (only marked or other "
+                "labeled figures); cannot re-analyze."
+            ),
+        )
+    return figures[0]
+
+
+def has_raw_filename(path: str) -> bool:
+    """Whether a figure filename carries the ``raw`` role suffix (``Task_qid_raw_1``)."""
+    return RAW_FIGURE_ROLE in Path(path).stem.lower().split("_")
+
+
+def figure_role(fig: go.Figure) -> str | None:
+    """The figure's ``layout.meta`` role, lower case, or None."""
+    meta = getattr(fig.layout, "meta", None)
+    if isinstance(meta, dict):
+        role: object = meta.get(FIGURE_ROLE_META_KEY)
+        if isinstance(role, str):
+            return role.strip().lower()
+    return None
+
+
+def try_read_figure(doc: TaskResultHistoryDocument, path: str) -> go.Figure | HTTPException:
+    """Read a figure, returning the HTTP error instead of raising it."""
+    try:
+        return read_figure(doc, path)
+    except HTTPException as exc:
+        return exc
+
+
+def read_figure(doc: TaskResultHistoryDocument, path: str) -> go.Figure:
+    """Read a stored figure JSON; HTTP 410 when the file is gone, 500 when it is unreadable."""
+    import plotly.io as pio
+
+    figure_path = resolve_calib_data_path(path)
+    if not figure_path.exists():
+        raise HTTPException(
+            status_code=410,
+            detail=f"Figure file {figure_path} for task {doc.task_id!r} is missing on disk.",
+        )
+    try:
+        return cast("go.Figure", pio.from_json(figure_path.read_text(encoding="utf-8")))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to parse figure JSON for task {doc.task_id!r}: {exc}",
+        ) from exc
+
+
+def render_png(fig: go.Figure) -> bytes:
+    """Render a figure to PNG bytes with Plotly's static image export (Kaleido)."""
+    png = fig.to_image(format="png")
+    if not isinstance(png, bytes) or not png:
+        raise RuntimeError("Plotly returned no PNG data")
+    return png
+
+
+def figure_to_dict(fig: go.Figure) -> dict[str, Any]:
+    """The figure as its JSON object."""
+    result: dict[str, Any] = json.loads(fig.to_json())
+    return result

@@ -10,7 +10,7 @@ import pytest
 
 from qdash.workflow.engine.backend.base import BaseBackend
 from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.fake_faults import (
+from qdash.workflow.engine.backend.fake.faults import (
     FAULT_INJECTION_ENV,
     MAX_FAULT_LIFETIME,
     FakeValidationFault,
@@ -18,7 +18,7 @@ from qdash.workflow.engine.backend.fake_faults import (
     load_fault,
     raise_validation_fault,
 )
-from qdash.workflow.engine.backend.qubex_paths import QubexPaths
+from qdash.workflow.engine.backend.qubex.paths import QubexPaths
 from qdash.workflow.engine.task.executor import TaskExecutor
 
 if TYPE_CHECKING:
@@ -112,7 +112,7 @@ def test_fake_backend_reads_the_fault_of_its_chip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = QubexPaths(config_base=tmp_path)
-    monkeypatch.setattr("qdash.workflow.engine.backend.fake.get_qubex_paths", lambda: paths)
+    monkeypatch.setattr("qdash.workflow.engine.backend.fake.backend.get_qubex_paths", lambda: paths)
     monkeypatch.setenv(FAULT_INJECTION_ENV, "1")
     write_fault(
         paths.chip_dir("val-chip"),

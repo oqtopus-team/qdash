@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildModelsConfig, chatCompactionOverrides } from "../src/models-config.ts";
-import { compactionBudget } from "../src/budget.ts";
+import { buildModelsConfig, chatCompactionOverrides } from "../src/config/models-config.ts";
+import { compactionBudget } from "../src/chat/budget.ts";
 
 const YAML = `
 chat_models:

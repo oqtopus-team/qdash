@@ -30,7 +30,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 from typing_extensions import override
 
@@ -241,9 +241,9 @@ class CheckerboardOrderingStrategy(MuxOrderingStrategy):
     """
 
     # Offset order for even MUXes: [0, 1, 2, 3]
-    EVEN_MUX_ORDER = [0, 1, 2, 3]
+    EVEN_MUX_ORDER: ClassVar[list[int]] = [0, 1, 2, 3]
     # Offset order for odd MUXes: [2, 3, 0, 1]
-    ODD_MUX_ORDER = [2, 3, 0, 1]
+    ODD_MUX_ORDER: ClassVar[list[int]] = [2, 3, 0, 1]
 
     @override
     def order_qids_in_mux(

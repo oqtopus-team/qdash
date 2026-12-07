@@ -21,7 +21,7 @@ by field (``validate_agent_profile_document``); the default files keep their
 lenient loading.
 
 The Pi Agent Runtime applies the same rules in
-``agent-runtime/src/agent-profile.ts``; keep the two in step.
+``agent-runtime/src/config/agent-profile.ts``; keep the two in step.
 """
 
 from __future__ import annotations
@@ -264,7 +264,8 @@ _CORE_FLOAT = re.compile(
 class _ProfileYamlLoader(yaml.SafeLoader):
     """SafeLoader restricted to the YAML 1.2 core schema the runtime uses."""
 
-    yaml_implicit_resolvers: dict[Any, Any] = {}
+    # PyYAML reads this class-level registry; typeshed types it as an instance attribute.
+    yaml_implicit_resolvers: dict[Any, Any] = {}  # noqa: RUF012
 
     @override
     def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
@@ -288,10 +289,8 @@ class _ProfileYamlLoader(yaml.SafeLoader):
 
     def construct_core_int(self, node: yaml.ScalarNode) -> int:
         value = str(self.construct_scalar(node))
-        if value.startswith("0o"):
-            return int(value[2:], 8)
-        if value.startswith("0x"):
-            return int(value[2:], 16)
+        if value.startswith(("0o", "0x")):
+            return int(value, 0)
         return int(value, 10)
 
 
@@ -322,7 +321,7 @@ def parse_agent_profile_yaml(text: str) -> object:
 # runtime builds anything from them, so a wrongly typed or unsupported value
 # fails with its file, entry and field instead of being coerced by the API's
 # ModelConfig or dropped by the runtime's models.json generation. The default
-# files are not checked here. agent-runtime/src/agent-profile.ts applies the
+# files are not checked here. agent-runtime/src/config/agent-profile.ts applies the
 # same rules with the same messages.
 
 PROFILE_MODEL_FIELDS: frozenset[str] = frozenset(
@@ -502,7 +501,7 @@ def _validate_profile_model(where: str, model: dict[Any, Any]) -> None:
     if unknown:
         raise AgentProfileError(
             f"{where} has unknown field(s) {', '.join(unknown)}; see "
-            "docs/developer-guide/agent/model-configuration.md#deployment-profiles"
+            "docs/src/content/docs/developer-guide/agent/model-configuration.mdx#deployment-profiles"
         )
     for field in ("provider", "name"):
         if field not in model:

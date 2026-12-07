@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service._internal import scheduling_tasks
-from qdash.workflow.service.steps import CustomTwoQubit, GenerateCRSchedule, TwoQubitCalibration
+from qdash.workflow.service.steps import GenerateCRSchedule, TwoQubit
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 CR = [TaskCall(name="CheckCrossResonance")]
 PAIRS = [("0", "1"), ("1", "0"), ("4", "5")]
@@ -25,7 +25,7 @@ QUBITS = ["0", "1", "4", "5"]
 class Scheduler:
     """Records the CRScheduler calls; each pair gets its own group."""
 
-    calls: list[tuple[str, Any, int, bool]] = []
+    calls: ClassVar[list[tuple[str, Any, int, bool]]] = []
 
     def __init__(self, *args: Any, mux_mapping: Any = None, **kwargs: Any) -> None:
         self.mux_mapping = mux_mapping
@@ -76,8 +76,8 @@ def _session() -> ExecutionRuntime:
 
 
 BUILDERS = {
-    "CustomTwoQubit": lambda **kw: CustomTwoQubit(tasks=CR, **kw),
-    "TwoQubitCalibration": lambda **kw: TwoQubitCalibration(tasks=CR, **kw),
+    "default_step_id": lambda **kw: TwoQubit(tasks=CR, **kw),
+    "named_step_id": lambda **kw: TwoQubit(step_id="cr_pairs", tasks=CR, **kw),
 }
 
 
@@ -128,7 +128,7 @@ def test_generated_groups_are_reused_and_never_resurrect_filtered_qubits(
     assert ctx.metadata["cr_schedule"] == [[("0", "1")], [("1", "0")], [("4", "5")]]
 
     ctx.candidate_qids = ["0", "1", "4"]  # A later filter removed qubit 5.
-    TwoQubitCalibration(tasks=CR).execute(session, targets, ctx)
+    TwoQubit(tasks=CR).execute(session, targets, ctx)
 
     # The groups are reused, not regrouped: the scheduler runs only once.
     assert len(Scheduler.calls) == 1
@@ -147,7 +147,7 @@ def test_qubit_targets_still_generate_pairs_from_candidates(groups: list[list[st
     ctx = GenerateCRSchedule(inverse=True).execute(
         _session(), QubitTargets(QUBITS), StepContext(candidate_qids=QUBITS)
     )
-    TwoQubitCalibration(tasks=CR).execute(_session(), QubitTargets(QUBITS), ctx)
+    TwoQubit(tasks=CR).execute(_session(), QubitTargets(QUBITS), ctx)
 
     assert Scheduler.calls == [("generate", QUBITS, 10, True)]
     assert groups == [["0-1"]]
@@ -161,6 +161,6 @@ def test_empty_generation_replaces_an_older_schedule(groups: list[list[str]]) ->
     GenerateCRSchedule().execute(session, targets, ctx)
     assert ctx.metadata["cr_schedule"] == []
     assert ctx.candidate_couplings == []
-    TwoQubitCalibration(tasks=CR).execute(session, targets, ctx)
+    TwoQubit(tasks=CR).execute(session, targets, ctx)
     assert groups == []
     assert Scheduler.calls == []

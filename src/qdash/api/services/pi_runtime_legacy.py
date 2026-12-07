@@ -24,7 +24,7 @@ from qdash.api.services.runtime_presentation import STREAM_LOST, evaluation_for_
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterable
 
-    from qdash.api.services.pi_chat_service import EvaluationRecorder
+    from qdash.api.services.pi_chat import EvaluationRecorder
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,16 @@ def tool_label(name: str) -> str:
     if name in _TOOL_LABELS:
         return _TOOL_LABELS[name]
     return name.removeprefix("qdash_").replace("_", " ").capitalize() or name
+
+
+def _check_event_fields(kind: Any, event: dict[str, Any]) -> None:
+    """Raise ``TypeError`` when a streamed event carries a non-string text field."""
+    if kind in ("text_delta", "thinking_delta", "tool_args_delta") and not isinstance(
+        event["delta"], str
+    ):
+        raise TypeError(kind)
+    if kind == "steer" and not isinstance(event["request_id"], str):
+        raise TypeError(kind)
 
 
 async def translate(
@@ -74,6 +84,7 @@ async def translate(
         try:
             event = json.loads(line)
             kind = event.get("type")
+            _check_event_fields(kind, event)
 
             if kind == "ping":
                 # Keepalive from a quiet turn. An SSE comment keeps every proxy
@@ -82,8 +93,6 @@ async def translate(
                 continue
             if kind in ("tool_start", "tool_draft"):
                 label = tool_label(event["name"])
-            elif kind == "tool_args_delta" and not isinstance(event["delta"], str):
-                raise TypeError(kind)
             elif kind == "tool_end":
                 completed_tools.append(tool_label(event["name"]))
             elif kind == "chart":
@@ -110,10 +119,6 @@ async def translate(
                 interactions.append(
                     {"type": "edit", "content": None, "chart": None, "edit": event["edit"]}
                 )
-            elif (
-                kind in ("text_delta", "thinking_delta") and not isinstance(event["delta"], str)
-            ) or (kind == "steer" and not isinstance(event["request_id"], str)):
-                raise TypeError(kind)
         except (ValueError, KeyError, TypeError):
             logger.warning("Malformed NDJSON line from agent runtime")
             yield sse_event("error", {"step": step, "detail": "Agent runtime sent malformed data"})

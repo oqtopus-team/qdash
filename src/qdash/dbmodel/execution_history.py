@@ -1,8 +1,7 @@
 # dbmodel/execution_history.py
 from datetime import timedelta
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -10,6 +9,7 @@ from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class ExecutionHistoryDocument(Document):
@@ -96,15 +96,12 @@ class ExecutionHistoryDocument(Document):
 
     @classmethod
     def upsert_document(cls, execution_model: ExecutionModel) -> "ExecutionHistoryDocument":
-        doc = cast(
-            "ExecutionHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": execution_model.project_id,
-                    "execution_id": execution_model.execution_id,
-                }
-            ).run(),
-        )
+        doc = cls.find_one(
+            {
+                "project_id": execution_model.project_id,
+                "execution_id": execution_model.execution_id,
+            }
+        ).run()
         if doc is None:
             doc = cls.from_execution_model(execution_model)
             doc.save()

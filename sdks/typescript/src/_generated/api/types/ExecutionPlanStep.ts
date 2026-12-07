@@ -8,7 +8,7 @@ import type * as QDashApi from "../index.js";
 export interface ExecutionPlanStep {
     /** 1-based position within its run */
     index: number;
-    /** Step class, e.g. CustomOneQubit */
+    /** Step class, e.g. OneQubit */
     type: string;
     /** Step name and step_id */
     name: string;

@@ -37,9 +37,9 @@ _BG_50_ALLOWED_FILES = frozenset({"ui/src/app/global-error.tsx"})
 
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
 _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
-    "packages/pi-qdash/extensions/lib/qcal-hydration-hook.ts": 1,
-    "packages/pi-qdash/extensions/lib/qdash-connection.ts": 2,
-    "packages/pi-qdash/extensions/lib/tool-selection.ts": 1,
+    "packages/pi-qdash/extensions/lib/qcal/qcal-hydration-hook.ts": 1,
+    "packages/pi-qdash/extensions/lib/connection/qdash-connection-core.ts": 2,
+    "packages/pi-qdash/extensions/lib/policy/tool-selection.ts": 1,
     "packages/pi-qdash/extensions/tools/task-knowledge.ts": 1,
     "sdks/typescript/src/calibration.ts": 4,
     "sdks/typescript/src/evidence.ts": 1,
@@ -47,8 +47,8 @@ _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
     "sdks/typescript/src/summary.ts": 2,
     "ui/src/components/charts/Plot.tsx": 1,
     "ui/src/components/features/chat/ChatUiBlock.tsx": 1,
+    "ui/src/components/features/config/FilesBulkDownloadButton.tsx": 1,
     "ui/src/components/features/cryo/WiringBlockEditor.tsx": 1,
-    "ui/src/components/features/files/FilesBulkDownloadButton.tsx": 1,
     "ui/src/components/features/forum/ForumBlockEditor.tsx": 2,
     "ui/src/components/features/metric-scripts/MetricScriptEditorPageContent.tsx": 2,
     "ui/src/components/features/metric-scripts/render/SeriesChart.tsx": 1,
@@ -64,43 +64,12 @@ _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
 _DEFAULT_LINE_LIMIT = 1000
 # Current line counts of files over the default limit. Lower an entry when a file shrinks
 # and delete it once the file is at or under the default; never raise one.
-_FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
-    "packages/pi-qdash/extensions/lib/qdash-connection.ts": 1336,
-    "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
-    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1247,
-    "src/qdash/api/lib/metrics_pdf.py": 1230,
-    "src/qdash/api/metric_runtime/sdk.py": 1074,
-    "src/qdash/api/services/agent_chat_session_service.py": 1533,
-    "src/qdash/api/services/agent_intervention_service.py": 1794,
-    "src/qdash/api/services/agent_session_audit.py": 1081,
-    "src/qdash/api/services/agent_session_service.py": 1676,
-    "src/qdash/api/services/evaluation_service.py": 1439,
-    "src/qdash/api/services/forum_service.py": 1551,
-    "src/qdash/api/services/note_service.py": 1230,
-    "src/qdash/api/services/pi_chat_service.py": 1041,
-    "src/qdash/api/services/provenance_service.py": 1337,
-    "src/qdash/api/services/reanalysis_service.py": 1008,
-    "src/qdash/datamodel/calibration_pipeline.py": 1277,
-    "src/qdash/dbmodel/migration.py": 2489,
-    "src/qdash/repository/protocols.py": 1227,
-    "src/qdash/repository/provenance.py": 1190,
-    "src/qdash/workflow/calibtasks/qubex/base.py": 1089,
-    "src/qdash/workflow/engine/backend/fake_qubex/measurement.py": 1024,
-    "src/qdash/workflow/engine/backend/fake_qubex/simulation.py": 1116,
-    "src/qdash/workflow/engine/backend/fake_qubex/two_qubit.py": 1112,
-    "src/qdash/workflow/engine/scheduler/one_qubit_scheduler.py": 1202,
-    "src/qdash/workflow/service/_internal/session.py": 1765,
-    "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
-    "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1061,
-    "ui/src/components/features/dashboards/DashboardPageContent.tsx": 1131,
-    "ui/src/components/features/forum/ForumDetailPage.tsx": 1160,
-    "ui/src/components/features/forum/ForumPageContent.tsx": 1315,
-    "ui/src/components/features/import/SeedParametersPanel.tsx": 1281,
-    "ui/src/components/features/overview/OverviewPageContent.tsx": 1218,
-    "ui/src/contexts/AgentChatSessionContext.tsx": 2389,
-}
+_FILE_LINE_LIMIT_BASELINE: dict[str, int] = {}
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
+
+# macOS Finder drops .DS_Store into directories it opens; it is not a skill entry.
+_IGNORED_SKILL_ENTRIES = frozenset({".DS_Store"})
 
 
 def _relative(path: Path) -> str:
@@ -166,7 +135,7 @@ def test_as_unknown_as_casts_do_not_grow() -> None:
 
 def test_production_source_file_line_limits() -> None:
     """Production modules stay under the line limit or their recorded baseline."""
-    roots = ["src", "ui/src", "packages", "sdks/typescript/src"]
+    roots = ["src", "ui/src", "packages", "sdks/typescript/src", "agent-runtime/src"]
     violations = []
     for path in _iter_sources(roots, frozenset({".py", ".ts", ".tsx"})):
         rel = _relative(path)
@@ -178,6 +147,34 @@ def test_production_source_file_line_limits() -> None:
     assert not violations, (
         "These modules grew past their line limit. Split the module by responsibility "
         "into focused modules instead of growing a monolith:\n" + "\n".join(violations)
+    )
+
+
+def test_claude_skills_match_agent_skills() -> None:
+    """Every shared skill in `.agents/skills/` is linked once into `.claude/skills/`."""
+    agent_skills = REPO_ROOT / ".agents/skills"
+    claude_skills = REPO_ROOT / ".claude/skills"
+    expected = {
+        path.name: path.resolve()
+        for path in agent_skills.iterdir()
+        if path.is_dir() and (path / "SKILL.md").is_file()
+    }
+    entries = sorted(p for p in claude_skills.iterdir() if p.name not in _IGNORED_SKILL_ENTRIES)
+    problems = []
+    for entry in entries:
+        target = expected.get(entry.name)
+        if not entry.is_symlink():
+            problems.append(f"{entry.name}: not a symlink")
+        elif target is None:
+            problems.append(f"{entry.name}: no matching skill in .agents/skills/")
+        elif entry.resolve() != target:
+            problems.append(f"{entry.name}: resolves to {entry.resolve()}, expected {target}")
+    linked = {entry.name for entry in entries}
+    problems.extend(f"{name}: missing link" for name in sorted(expected.keys() - linked))
+
+    assert not problems, (
+        "Claude Code loads skills from `.claude/skills/`. Link each skill with "
+        "`ln -s ../../.agents/skills/<name> .claude/skills/<name>`:\n" + "\n".join(problems)
     )
 
 

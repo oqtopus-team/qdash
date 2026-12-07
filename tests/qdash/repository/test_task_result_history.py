@@ -1,7 +1,7 @@
 """Tests for task result history repository persistence side effects."""
 
 import statistics
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal, TypedDict
 from unittest.mock import MagicMock, patch
 
@@ -10,7 +10,7 @@ import pytest
 from qdash.common.units import Unit
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+from qdash.datamodel.task import QubitTaskModel, TaskStatusModel, TaskWarning
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import (
     MetricAggregateResult,
@@ -64,6 +64,30 @@ def test_task_result_document_preserves_quality_metrics(init_db) -> None:
     assert document.quality_metrics == {"r2": 0.95}
 
 
+def test_task_result_document_keeps_quality_warnings_on_insert_and_update(init_db) -> None:
+    """Task warnings are stored with the result, and an update replaces them."""
+    task = _sample_task()
+    first = TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)")
+    task.warnings = [first]
+
+    inserted = TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    assert inserted.warnings == [first]
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.warnings == [first]
+
+    task.warnings = []
+    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    updated = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert updated is not None
+    assert updated.warnings == []
+
+
+def test_task_result_document_warnings_default_to_an_empty_list() -> None:
+    """A result recorded before warnings existed reads back with no warnings."""
+    assert TaskResultHistoryDocument.model_fields["warnings"].default_factory is list
+
+
 @patch("qdash.repository.task_result_history.TaskResultHistoryDocument")
 def test_save_upserts_document(mock_document: MagicMock) -> None:
     """Repository save persists the task result through the document upsert."""
@@ -109,12 +133,12 @@ def _insert_task_result_row(**overrides: Any) -> None:
         "chip_id": "chip-1",
     }
     row.update({k: v for k, v in overrides.items() if k != "_seq"})
-    TaskResultHistoryDocument.get_motor_collection().insert_one(row)
+    TaskResultHistoryDocument.get_collection().insert_one(row)
 
 
 def test_find_latest_by_chip_and_qids_returns_one_latest_per_group(init_db) -> None:
     """Only the most recent task result per (qid, name) is returned."""
-    dt = lambda d: datetime(2026, 1, d, tzinfo=timezone.utc)  # noqa: E731
+    dt = lambda d: datetime(2026, 1, d, tzinfo=UTC)  # noqa: E731
 
     # Same (qid=0, name=CheckRabi): three runs -> only the latest (day 3) wins.
     _insert_task_result_row(_seq=1, qid="0", name="CheckRabi", end_at=dt(1))
@@ -158,10 +182,11 @@ def test_find_accepts_a_query_time_limit_inside_a_pymongo_timeout(init_db) -> No
     mongomock ignores both; this only checks that the metric broker's bounded query runs.
     """
     import pymongo
-    from bunnet import SortDirection
 
-    _insert_task_result_row(_seq=1, start_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
-    _insert_task_result_row(_seq=2, start_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    from qdash.dbmodel.odm import SortDirection
+
+    _insert_task_result_row(_seq=1, start_at=datetime(2026, 1, 2, tzinfo=UTC))
+    _insert_task_result_row(_seq=2, start_at=datetime(2026, 1, 1, tzinfo=UTC))
 
     repo = MongoTaskResultHistoryRepository()
     with pymongo.timeout(1.0):
@@ -176,8 +201,8 @@ def test_find_accepts_a_query_time_limit_inside_a_pymongo_timeout(init_db) -> No
 
 
 def test_metric_aggregations_share_the_completed_result_match_stage() -> None:
-    cutoff = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    end = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    cutoff = datetime(2026, 1, 1, tzinfo=UTC)
+    end = datetime(2026, 1, 2, tzinfo=UTC)
     pipelines: list[list[dict[str, Any]]] = []
 
     def record(pipeline: list[dict[str, Any]]) -> MagicMock:
@@ -214,7 +239,7 @@ def test_metric_aggregations_share_the_completed_result_match_stage() -> None:
 def test_latest_fh_and_harmonic_metrics_keep_their_own_measurement_and_uncertainty(init_db) -> None:
     _insert_task_result_row(
         _seq=1,
-        start_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        start_at=datetime(2026, 1, 1, tzinfo=UTC),
         output_parameters={
             "fh_frequency": {"value": 4.5},
             "josephson_energy_second_harmonic": {"value": -0.15, "error": 0},
@@ -222,7 +247,7 @@ def test_latest_fh_and_harmonic_metrics_keep_their_own_measurement_and_uncertain
     )
     _insert_task_result_row(
         _seq=2,
-        start_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
+        start_at=datetime(2026, 1, 2, tzinfo=UTC),
         output_parameters={"fh_frequency": {"value": 4.51, "error": 0.001}},
     )
 
@@ -247,7 +272,7 @@ def _seed_mixed_unit_anharmonicity() -> None:
         _insert_task_result_row(
             _seq=seq,
             execution_id=f"exec-{seq}",
-            start_at=datetime(2026, 1, seq, tzinfo=timezone.utc),
+            start_at=datetime(2026, 1, seq, tzinfo=UTC),
             output_parameters={
                 "qubit_anharmonicity": {"value": value, "error": error, "unit": unit}
             },
@@ -378,7 +403,7 @@ def _seed_anharmonicity(*samples: tuple[Any, str | None]) -> None:
         _insert_task_result_row(
             _seq=seq,
             execution_id=f"exec-{seq}",
-            start_at=datetime(2026, 1, seq, tzinfo=timezone.utc),
+            start_at=datetime(2026, 1, seq, tzinfo=UTC),
             output_parameters={"qubit_anharmonicity": metric},
         )
 

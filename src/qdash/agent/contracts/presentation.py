@@ -1,7 +1,7 @@
 """The agent runtime's presentation contract, as the API validates it.
 
 The runtime maps a chat turn's events to what the chat shows and streams them
-as envelopes, one JSON object per line (``agent-runtime/src/presentation.ts``)::
+as envelopes, one JSON object per line (``agent-runtime/src/presentation/presentation.ts``)::
 
     {"v": 1, "event": "tool_end", "data": {...}, "internal": {...}}
 
@@ -68,7 +68,7 @@ class _StrictModel(BaseModel):
 def _number(value: Any) -> Any:
     """Refuse a non-numeric value before a non-strict float field would coerce it."""
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError("must be a number")
+        raise ValueError("must be a number")  # noqa: TRY004 - Pydantic validator: only ValueError becomes ValidationError
     return value
 
 

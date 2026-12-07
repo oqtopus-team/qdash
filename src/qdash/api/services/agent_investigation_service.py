@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 if TYPE_CHECKING:
     from qdash.agent.contracts import InvestigationTarget
-    from qdash.api.services.execution_service import ExecutionService
+    from qdash.api.services.execution import ExecutionService
     from qdash.api.services.source_access_service import SourceAccessService, SourceRoot
     from qdash.api.services.task_service import TaskService
 

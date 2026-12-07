@@ -9,7 +9,7 @@ import {
   MAX_PAGE_CODE_CHARS,
   parseDashboardDraft,
   parsePageContext,
-} from "../src/page-context.ts";
+} from "../src/context/page-context.ts";
 
 test("a page context is taken only in the shape the API sends", () => {
   assert.equal(parsePageContext(undefined), undefined);

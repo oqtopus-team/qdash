@@ -4,6 +4,7 @@ import bcrypt
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from qdash.api.lib.auth_cache import cached_user
 from qdash.api.schemas.auth import User, UserInDB
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.initialize import initialize
@@ -56,7 +57,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
             bcrypt.checkpw(_password_bytes(plain_password), hashed_password.encode("utf-8"))
         )
     except Exception as e:
-        logger.debug(f"Password verification failed: {e}")
+        logger.debug("Password verification failed: %s", e)
         return False
 
 
@@ -71,33 +72,47 @@ def get_password_hash(password: str) -> str:
 
 
 def _user_in_db(user: UserDocument | None) -> UserInDB | None:
-    logger.debug(f"Database lookup result: {user is not None}")
+    logger.debug("Database lookup result: %s", user is not None)
     return UserInDB.model_validate(user, from_attributes=True) if user is not None else None
 
 
 def get_user(username: str) -> UserInDB | None:
     """Retrieve a user from the database by username."""
-    logger.debug(f"Looking up user in database: {username}")
+    logger.debug("Looking up user in database: %s", username)
     return _user_in_db(UserDocument.find_one({"username": username}).run())
 
 
-def get_user_by_token(access_token: str) -> UserInDB | None:
-    """Retrieve a user from the database by access token."""
+def get_user_by_token(access_token: str) -> User | None:
+    """Retrieve a user from the database by access token, without its credentials.
+
+    The row is read as a ``UserDocument``, whose defaults fill fields that legacy rows
+    lack, and copied into ``User`` once.
+    """
     logger.debug("Looking up user by access token")
-    return _user_in_db(UserDocument.find_one({"access_token": access_token}).run())
+    user = UserDocument.find_one({"access_token": access_token}).run()
+    return User.model_validate(user, from_attributes=True) if user is not None else None
+
+
+def _load_user_for_token(access_token: str) -> User | None:
+    user = get_user_by_token(access_token)
+    if user is None or type(user) is User:
+        return user
+    # A subclass such as UserInDB carries credentials that must not travel with the request;
+    # model_validate would return such an instance unchanged.
+    return User.model_validate(user.model_dump(include=set(User.model_fields)))
 
 
 def authenticate_user(username: str, password: str) -> UserInDB | None:
     """Authenticate a user by username and password."""
-    logger.debug(f"Authenticating user: {username}")
+    logger.debug("Authenticating user: %s", username)
     user = get_user(username)
     if not user:
-        logger.error(f"User not found: {username}")
+        logger.error("User not found: %s", username)
         return None
     if not verify_password(password, user.hashed_password):
-        logger.error(f"Invalid password for user: {username}")
+        logger.error("Invalid password for user: %s", username)
         return None
-    logger.debug(f"Authentication successful for user: {username}")
+    logger.debug("Authentication successful for user: %s", username)
     return user
 
 
@@ -112,9 +127,10 @@ def _authenticated_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = get_user_by_token(credentials.credentials)
+    token = credentials.credentials
+    user = cached_user(token, lambda: _load_user_for_token(token))
 
-    if not user:
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token",
@@ -127,7 +143,7 @@ def _authenticated_user(
             detail="User account is disabled",
         )
 
-    return User.model_validate(user.model_dump(include=set(User.model_fields)))
+    return user
 
 
 def get_current_user(

@@ -40,7 +40,6 @@ router = APIRouter(
 
 @router.post(
     "",
-    response_model=ProjectResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new project",
     operation_id="createProject",
@@ -51,7 +50,7 @@ def create_project(
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> ProjectResponse:
     """Create a new project with the current user as owner."""
-    logger.debug(f"Creating project '{project_data.name}' for user {current_user.username}")
+    logger.debug("Creating project '%s' for user %s", project_data.name, current_user.username)
 
     if current_user.system_role != SystemRole.ADMIN:
         raise HTTPException(
@@ -71,7 +70,6 @@ def create_project(
 
 @router.get(
     "",
-    response_model=ProjectListResponse,
     summary="List user's projects",
     operation_id="listProjects",
 )
@@ -80,7 +78,7 @@ def list_projects(
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> ProjectListResponse:
     """List all projects the user has access to."""
-    logger.debug(f"Listing projects for user {current_user.username}")
+    logger.debug("Listing projects for user %s", current_user.username)
 
     projects = service.list_projects(current_user.username)
 
@@ -92,7 +90,6 @@ def list_projects(
 
 @router.get(
     "/{project_id}",
-    response_model=ProjectResponse,
     summary="Get project details",
     operation_id="getProject",
 )
@@ -105,7 +102,6 @@ def get_project(
 
 @router.patch(
     "/{project_id}",
-    response_model=ProjectResponse,
     summary="Update project",
     operation_id="updateProject",
 )
@@ -138,7 +134,7 @@ def delete_project(
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> None:
     """Delete a project. Owner only."""
-    logger.warning(f"Deleting project {ctx.project_id} by user {ctx.user.username}")
+    logger.warning("Deleting project %s by user %s", ctx.project_id, ctx.user.username)
     service.delete_project(ctx.project_id, ctx.project)
 
 
@@ -147,7 +143,6 @@ def delete_project(
 
 @router.get(
     "/{project_id}/members",
-    response_model=MemberListResponse,
     summary="List project members",
     operation_id="listProjectMembers",
 )
@@ -166,7 +161,6 @@ def list_members(
 
 @router.post(
     "/{project_id}/members",
-    response_model=MemberResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Invite a member",
     operation_id="inviteProjectMember",
@@ -188,7 +182,6 @@ def invite_member(
 
 @router.patch(
     "/{project_id}/members/{username}",
-    response_model=MemberResponse,
     summary="Update member role",
     operation_id="updateProjectMember",
 )
@@ -231,7 +224,6 @@ def remove_member(
 
 @router.post(
     "/{project_id}/transfer",
-    response_model=ProjectResponse,
     summary="Transfer project ownership",
     operation_id="transferProjectOwnership",
 )

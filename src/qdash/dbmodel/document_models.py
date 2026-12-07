@@ -34,6 +34,7 @@ from qdash.dbmodel.evaluation_run import EvaluationRunDocument
 from qdash.dbmodel.execution_counter import ExecutionCounterDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution_triage import ExecutionTriageDocument
 from qdash.dbmodel.flow import FlowDocument
 from qdash.dbmodel.forum import (
     ForumCategoryDocument,
@@ -110,6 +111,7 @@ def document_models() -> list[Any]:
         MetricNoteDocument,
         TargetNoteDocument,
         EvaluationRunDocument,
+        ExecutionTriageDocument,
         EvaluationDocument,
         EvaluationAssetDocument,
         NoteEventDocument,

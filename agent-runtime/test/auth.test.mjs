@@ -4,8 +4,8 @@ import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
-import { createQDashConnection, requestQDashAuth } from "../src/auth.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+import { createQDashConnection, requestQDashAuth } from "../src/server/auth.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 
 function installedTools() {
   const tools = new Map();

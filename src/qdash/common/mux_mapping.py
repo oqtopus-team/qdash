@@ -353,12 +353,12 @@ class MuxMapping:
                 continue
             ctrl = entry.get("ctrl")
             ports = len(ctrl) if isinstance(ctrl, list) else 0
-            for qid in self.groups[mux_id]:
-                if self.slot_of(qid) >= ports:
-                    errors.append(
-                        f"MUX {mux_id} qubit {qid} uses slot {self.slot_of(qid)} but "
-                        f"wiring lists {ports} control port(s)"
-                    )
+            errors.extend(
+                f"MUX {mux_id} qubit {qid} uses slot {self.slot_of(qid)} but "
+                f"wiring lists {ports} control port(s)"
+                for qid in self.groups[mux_id]
+                if self.slot_of(qid) >= ports
+            )
         return errors
 
     def check_wiring(self, wiring_entries: Iterable[Mapping[str, Any]]) -> None:

@@ -5,11 +5,10 @@ from a previous execution and provides input/run parameters for snapshot re-exec
 """
 
 import logging
-from typing import Any, cast
-
-from bunnet import SortDirection
+from typing import Any
 
 from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 logger = logging.getLogger(__name__)
@@ -102,9 +101,9 @@ class SnapshotParameterLoader:
                     self._cache[(doc.name, doc.qid)] = [self._record(doc)]
                 return
 
-            assert self._source_execution_id is not None
-            docs = cast(
-                "list[TaskResultHistoryDocument]",
+            if self._source_execution_id is None:
+                return
+            docs = (
                 TaskResultHistoryDocument.find(
                     {
                         "project_id": self._project_id,
@@ -113,7 +112,7 @@ class SnapshotParameterLoader:
                 )
                 .sort([("start_at", SortDirection.ASCENDING)])
                 .limit(self._limit)
-                .run(),
+                .run()
             )
 
             for doc in docs:
@@ -164,7 +163,8 @@ class SnapshotParameterLoader:
         if task_name in self._snapshot_exempt_tasks:
             return None
         self._load()
-        assert self._cache is not None
+        if self._cache is None:
+            raise RuntimeError("self._cache is not set")
         records = self._cache.get((task_name, qid), [])
         if not records:
             return None

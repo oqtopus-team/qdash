@@ -8,7 +8,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from qdash.common.utils.chip_id import validate_chip_id
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.note import NoteModel
-from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
+from qdash.datamodel.task import (
+    TaskResultInputParameter,
+    TaskResultOutputParameter,
+    TaskWarning,
+)
 
 
 class ChipResponse(BaseModel):
@@ -224,6 +228,10 @@ class MuxTask(BaseModel):
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None
     task_type: str | None = None
+    warnings: list[TaskWarning] = Field(
+        default_factory=list,
+        description="Borderline quality warnings the task reported; empty for clean or older results.",
+    )
 
 
 class MuxDetailResponse(BaseModel):

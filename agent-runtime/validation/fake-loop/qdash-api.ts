@@ -6,7 +6,7 @@
  * input or server internals, so it never reaches the report.
  */
 
-import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/server-time.ts";
+import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/connection/server-time.ts";
 
 import { FAKE_TASKS } from "./scenarios.ts";
 
@@ -134,7 +134,7 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
 
   if (!add("loopback_url", isLoopbackUrl(baseUrl), "QDASH_BASE_URL must point at a local deployment (127.0.0.1, localhost, ::1)")) return result;
   if (!add("validation_chip_id", CHIP_ID_PATTERN.test(chipId), "the chip id must match agentval-<name>")) return result;
-  if (!add("qid_format", /^\d{1,2}$/.test(qid) && Number(qid) < 64, "the qubit id must be a qubit of the 64-qubit fake device, such as 4")) return result;
+  if (!add("qid_format", /^\d{1,2}$/.test(qid) && Number(qid) < 16, "the qubit id must be a qubit of the 16-qubit fake device, such as 4")) return result;
 
   const me = await attempt("signed_in", () => api.get<Json>("/auth/me"));
   if (!me) return result;
@@ -199,7 +199,7 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
  * on a fake deployment, so a created chip is a second, server-side proof.
  */
 export async function createFakeChip(api: QDashApi, chipId: string): Promise<Json> {
-  return api.post("/chips", { chip_id: chipId, size: 64, topology_id: "square-lattice-mux-64", config: { preset: "fake" } });
+  return api.post("/chips", { chip_id: chipId, size: 16, topology_id: "square-lattice-mux-16", config: { preset: "fake" } });
 }
 
 /** The chip's qubit record, which proves the qubit is part of its topology. */

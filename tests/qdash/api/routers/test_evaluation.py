@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,9 +14,10 @@ import pytest
 
 from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_store
 from qdash.api.main import app
-from qdash.api.services.evaluation_service import EvaluationService
+from qdash.api.services import pi_chat
+from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.pi_evaluation_service import EvaluationRuntimeError
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.project import ProjectRole
@@ -194,6 +197,29 @@ def _task_result(
     ).insert()
 
 
+@dataclass
+class _Availability:
+    """What the faked runtime answers for evaluation model availability, and how often asked."""
+
+    available: set[tuple[str, str]] | Exception | None = None
+    calls: int = 0
+
+
+@pytest.fixture(autouse=True)
+def evaluation_availability(monkeypatch) -> _Availability:
+    """The runtime's evaluation model availability; ``None`` (unknown) unless a test sets it."""
+    state = _Availability()
+
+    async def answer() -> set[tuple[str, str]] | None:
+        state.calls += 1
+        if isinstance(state.available, Exception):
+            raise state.available
+        return state.available
+
+    monkeypatch.setattr(pi_chat, "available_evaluation_models", answer)
+    return state
+
+
 @pytest.fixture
 def service(project):
     """The app's evaluation service, with the runtime replaced and launches recorded."""
@@ -244,9 +270,8 @@ def test_run_queues_the_latest_evaluable_result_per_qubit(test_client, service):
     assert run["question"] is None
     assert (run["knowledge_draft_id"], run["knowledge_draft_name"]) == (None, None)
     assert (run["trigger"], run["mode"], run["planner_model"]) == ("bulk", "direct", None)
-    assert run["evaluation_model"] == (
-        "openai-compatible-evaluation/nvidia/Ising-Calibration-1.5-31B-NVFP4"
-    )
+    # Availability unknown: the first configured evaluation model judges the run.
+    assert run["evaluation_model"] == "openai/gpt-6-astra"
     assert run["requested_by"] == "eval_user"
     assert service.launched == [run["run_id"]]
 
@@ -268,7 +293,9 @@ def test_execution_records_the_judging_models_context_window(test_client, servic
             ModelConfig(provider="vllm", name="nvidia/Ising-Calibration", num_ctx=16384)
         ]
     )
-    monkeypatch.setattr("qdash.api.services.evaluation_service.load_agent_config", lambda: config)
+    monkeypatch.setattr(
+        "qdash.api.services.evaluation.serialization.load_agent_config", lambda: config
+    )
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     run_id = test_client.post(
         "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
@@ -290,7 +317,7 @@ def test_a_configured_evaluation_model_is_selected_and_an_unknown_one_is_rejecte
             ModelConfig(provider="openai-compatible-chat", name="qwen3.8-flash-next")
         ]
     )
-    monkeypatch.setattr("qdash.api.services.evaluation_service.load_agent_config", lambda: config)
+    monkeypatch.setattr("qdash.api.services.evaluation.models.load_agent_config", lambda: config)
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     selected = {
         "provider": "openai-compatible-chat",
@@ -319,6 +346,92 @@ def test_a_configured_evaluation_model_is_selected_and_an_unknown_one_is_rejecte
     )
     assert rejected.status_code == 400
     assert rejected.json()["detail"] == "evaluation model unknown/model is not configured"
+
+
+def _availability_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.agent.config.settings import AgentConfig, ModelConfig
+
+    config = AgentConfig(
+        evaluation_models=[
+            ModelConfig(
+                provider="openai-compatible-evaluation",
+                name="nvidia/Ising-Calibration-1.5-31B-NVFP4",
+            ),
+            ModelConfig(provider="anthropic", name="claude-opus-5-5"),
+            ModelConfig(provider="openai", name="gpt-6-astra"),
+        ]
+    )
+    monkeypatch.setattr("qdash.api.services.evaluation.models.load_agent_config", lambda: config)
+    _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
+
+
+def _request_run(test_client, **extra: Any):
+    return test_client.post(
+        "/evaluations/runs",
+        headers=HEADERS,
+        json={"chip_id": "chip-1", "task": "CheckRabi", **extra},
+    )
+
+
+def test_a_run_without_a_model_uses_the_first_available_evaluation_model(
+    test_client, service, monkeypatch, evaluation_availability
+):
+    _availability_config(monkeypatch)
+    # A commercial-only deployment: only OPENAI_API_KEY is set.
+    evaluation_availability.available = {("openai", "gpt-6-astra")}
+
+    response = _request_run(test_client)
+
+    assert response.status_code == 202, response.text
+    assert response.json()["run"]["evaluation_model"] == "openai/gpt-6-astra"
+
+
+def test_a_run_without_a_model_is_refused_when_no_evaluation_model_has_a_key(
+    test_client, service, monkeypatch, evaluation_availability
+):
+    _availability_config(monkeypatch)
+    evaluation_availability.available = set()
+
+    response = _request_run(test_client)
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("No evaluation model is available")
+    assert service.launched == []
+
+
+@pytest.mark.parametrize(
+    "available",
+    [None, RuntimeError("runtime down")],
+    ids=["older-runtime", "runtime-down"],
+)
+def test_a_run_without_a_model_keeps_the_first_configured_one_when_availability_is_unknown(
+    test_client, service, monkeypatch, evaluation_availability, available
+):
+    _availability_config(monkeypatch)
+    evaluation_availability.available = available
+
+    response = _request_run(test_client)
+
+    assert response.status_code == 202, response.text
+    assert response.json()["run"]["evaluation_model"] == (
+        "openai-compatible-evaluation/nvidia/Ising-Calibration-1.5-31B-NVFP4"
+    )
+
+
+def test_an_explicit_model_is_kept_without_asking_the_runtime(
+    test_client, service, monkeypatch, evaluation_availability
+):
+    _availability_config(monkeypatch)
+    # Availability that would refuse a default must not touch an explicit choice.
+    evaluation_availability.available = set()
+
+    response = _request_run(
+        test_client, evaluation_model={"provider": "anthropic", "name": "claude-opus-5-5"}
+    )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["run"]["evaluation_model"] == "anthropic/claude-opus-5-5"
+    assert evaluation_availability.calls == 0
 
 
 def test_execution_records_what_the_model_saw_and_answered(test_client, service):
@@ -674,17 +787,136 @@ def test_cancelled_run_can_retry_failed_items(test_client, service):
     assert service.launched[-1] == run_id
 
 
+@pytest.mark.asyncio
+async def test_cancel_from_a_worker_thread_stops_the_background_task(service):
+    EvaluationRunDocument(
+        run_id="run-bg",
+        project_id="eval_project",
+        chip_id="chip-1",
+        task_name="CheckRabi",
+        entity_type="qubit",
+        requested_by="eval_user",
+        requested_at=datetime(2026, 1, 2, tzinfo=UTC),
+        status="running",
+    ).insert()
+    started = asyncio.Event()
+
+    async def run_forever() -> None:
+        started.set()
+        await asyncio.sleep(3600)
+
+    task = asyncio.create_task(run_forever())
+    service._background["run-bg"] = task
+    await started.wait()
+
+    # The cancel route runs the service in a worker thread, off the task's loop.
+    summary = await asyncio.to_thread(
+        service.cancel_run, project_id="eval_project", run_id="run-bg"
+    )
+
+    assert summary.status == "cancelled"
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+
+
+class _CompletesBeforeFirstWrite:
+    """A collection on which an evaluation finishes just before cancel's first write lands."""
+
+    def __init__(self, collection: Any, task_id: str) -> None:
+        self._collection = collection
+        self._task_id = task_id
+        self._pending_completion = True
+
+    def _complete(self) -> None:
+        if self._pending_completion:
+            self._pending_completion = False
+            self._collection.update_one(
+                {"task_id": self._task_id}, {"$set": {"status": "completed"}}
+            )
+
+    def update_many(self, *args: Any, **kwargs: Any) -> Any:
+        self._complete()
+        return self._collection.update_many(*args, **kwargs)
+
+    def update_one(self, *args: Any, **kwargs: Any) -> Any:
+        self._complete()
+        return self._collection.update_one(*args, **kwargs)
+
+    def find_one_and_update(self, *args: Any, **kwargs: Any) -> Any:
+        self._complete()
+        return self._collection.find_one_and_update(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._collection, name)
+
+
+def test_cancel_keeps_an_evaluation_that_completes_during_the_cancel(
+    test_client, service, monkeypatch
+):
+    _task_result(task_id="task-q0", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
+    _task_result(task_id="task-q2", qid="2", end_at=datetime(2026, 1, 2, tzinfo=UTC))
+    run_id = test_client.post(
+        "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
+    ).json()["run"]["run_id"]
+    racing = _CompletesBeforeFirstWrite(EvaluationDocument.get_collection(), "task-q0")
+    monkeypatch.setattr(EvaluationDocument, "get_collection", classmethod(lambda cls: racing))
+
+    cancelled = test_client.post(f"/evaluations/runs/{run_id}/cancel", headers=HEADERS)
+
+    assert cancelled.status_code == 200
+    statuses = {doc.task_id: doc.status for doc in EvaluationDocument.find({"run_id": run_id})}
+    assert statuses == {"task-q0": "completed", "task-q2": "cancelled"}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_retries_of_a_run_launch_it_once(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from qdash.api.routers.evaluation import retry_evaluation_run
+
+    summary = object()
+
+    def slow_retry(*, project_id: str, run_id: str) -> tuple[Any, int]:
+        # Holds the worker thread so the second request arrives mid-retry.
+        time.sleep(0.2)
+        return summary, 1
+
+    monkeypatch.setattr(service, "retry_run", slow_retry)
+    monkeypatch.setattr(
+        "qdash.api.routers.evaluation.RetryEvaluationRunResponse",
+        lambda **fields: fields,
+    )
+    # Only project_id is read before the reservation and the patched retry.
+    ctx: Any = SimpleNamespace(project_id="eval_project")
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="eval_token")
+
+    results = await asyncio.gather(
+        retry_evaluation_run("run-1", ctx, credentials, service),
+        retry_evaluation_run("run-1", ctx, credentials, service),
+        return_exceptions=True,
+    )
+
+    assert service.launched == ["run-1"]
+    rejected = [r for r in results if isinstance(r, HTTPException)]
+    assert [r.status_code for r in rejected] == [409]
+    # The reservation ends with the launch, so a later retry is not refused by it.
+    assert service._launching == set()
+
+
 def test_stale_run_is_marked_interrupted_and_can_retry(test_client, service):
     _task_result(task_id="task-q0", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     created = test_client.post(
         "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
     ).json()
     run_id = created["run"]["run_id"]
-    doc = EvaluationDocument.find_one(EvaluationDocument.run_id == run_id).run()
+    doc = EvaluationDocument.find_one({"run_id": run_id}).run()
     assert doc is not None
     doc.requested_at = datetime.now(UTC) - timedelta(days=30)
     doc.save()
-    run = EvaluationRunDocument.find_one(EvaluationRunDocument.run_id == run_id).run()
+    run = EvaluationRunDocument.find_one({"run_id": run_id}).run()
     assert run is not None
     run.heartbeat_at = datetime.now(UTC) - timedelta(days=30)
     run.save()
@@ -705,7 +937,7 @@ def test_evaluation_figure_is_served_from_the_snapshot(test_client, service):
         "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
     ).json()
     run_id = created["run"]["run_id"]
-    doc = EvaluationDocument.find_one(EvaluationDocument.run_id == run_id).run()
+    doc = EvaluationDocument.find_one({"run_id": run_id}).run()
     assert doc is not None
     record = {
         **RECORD,
@@ -772,10 +1004,7 @@ def test_a_single_planner_run_records_the_planner_turn(test_client, service):
     mode, model, evaluation_model = service.modes[-1]
     assert mode == "planner"
     assert set(model) == {"provider", "name"}
-    assert evaluation_model == {
-        "provider": "openai-compatible-evaluation",
-        "name": "nvidia/Ising-Calibration-1.5-31B-NVFP4",
-    }
+    assert evaluation_model == {"provider": "openai", "name": "gpt-6-astra"}
     detail = test_client.get(f"/evaluations/runs/{run['run_id']}", headers=HEADERS).json()
     planner = detail["evaluations"][0]["planner"]
     assert planner["model"] == "openai-compatible/qwen"
@@ -894,7 +1123,7 @@ def _stream_turn(
 def _translate(events: list[dict[str, Any]], recorder: Any) -> list[tuple[str, dict[str, Any]]]:
     import json
 
-    from qdash.api.services.pi_chat_service import translate
+    from qdash.api.services.pi_runtime_legacy import translate
 
     async def lines():
         for event in events:
@@ -1042,7 +1271,7 @@ def test_a_failed_write_is_not_reported_and_a_replay_completes_it(service, monke
 
 
 def test_chat_evaluations_of_other_turns_and_projects_stay_apart(service):
-    from qdash.api.services.evaluation_service import ChatCallKey
+    from qdash.api.services.evaluation import ChatCallKey
 
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     # A local model may reuse a tool call ID in every turn; the turns stay separate.
@@ -1157,7 +1386,7 @@ def test_a_partial_write_is_completed_from_the_turns_record_not_the_reattach(ser
 
 
 def test_a_turn_is_never_filed_from_another_project_or_without_its_record(service):
-    from qdash.api.services.evaluation_service import ChatTurnRefusedError
+    from qdash.api.services.evaluation import ChatTurnRefusedError
 
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     turn = [_qcal_end("call-1"), {"type": "done", "text": "ok"}]

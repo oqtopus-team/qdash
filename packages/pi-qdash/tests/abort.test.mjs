@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { WaitCancelled, withAbort } from "../.test-dist/lib/abort.js";
+import { WaitCancelled, withAbort } from "../.test-dist/lib/connection/abort.js";
 
 test("a wait returns as cancelled the moment the host aborts", async () => {
   const controller = new AbortController();

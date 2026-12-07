@@ -9,6 +9,22 @@ const state = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
   username: "alice",
   requests: [] as Array<{ key: unknown[]; project: unknown }>,
+  refetchInterval: null as null | ((query: unknown) => number | false),
+  agentEnabled: false,
+  triage: vi.fn(),
+  openChat: vi.fn(),
+}));
+
+vi.mock("@/client/agent/agent", () => ({
+  useGetAgentConfig: () => ({ data: { data: { enabled: state.agentEnabled } } }),
+}));
+vi.mock("@/contexts/ChatDockContext", () => ({
+  useOptionalChatDock: () => ({ openMiniChatForSession: state.openChat }),
+}));
+vi.mock("@/components/ui/MarkdownContent", () => ({
+  MarkdownContent: ({ content }: { content: string }) => (
+    <div data-testid="markdown">{content}</div>
+  ),
 }));
 
 vi.mock("@/components/features/agent-session/useLinkedProject", () => ({
@@ -26,8 +42,12 @@ vi.mock("@/client/calibration-session/calibration-session", () => ({
   getGetCalibrationSessionQueryKey: (id: string) => [`/calibration-sessions/${id}`],
   useGetCalibrationSession: (
     _id: string,
-    options: { query: { queryKey: unknown[] }; request?: { headers: Record<string, string> } },
+    options: {
+      query: { queryKey: unknown[]; refetchInterval?: (query: unknown) => number | false };
+      request?: { headers: Record<string, string> };
+    },
   ) => {
+    state.refetchInterval = options.query.refetchInterval ?? null;
     state.requests.push({
       key: options.query.queryKey,
       project: options.request?.headers["X-Project-Id"],
@@ -40,6 +60,7 @@ vi.mock("@/client/calibration-session/calibration-session", () => ({
     };
   },
   useCloseCalibrationSession: () => ({ mutate: vi.fn(), isPending: false }),
+  useTriageCalibrationSessionRun: () => ({ mutate: state.triage, isPending: false }),
 }));
 
 const DETAIL = {
@@ -127,6 +148,9 @@ beforeEach(() => {
   state.detail = DETAIL;
   state.username = "alice";
   state.requests = [];
+  state.agentEnabled = false;
+  state.triage.mockReset();
+  state.openChat.mockReset();
 });
 
 describe("CalibrationSessionPageContent", () => {
@@ -147,6 +171,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(within(run).getByText("nightly_1q")).toBeTruthy();
     expect(within(run).getByText("Workflow")).toBeTruthy();
     expect(within(run).getByText("Scheduled")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
   it("shows one pipeline run with every step execution, and the agent session with its executions", () => {
@@ -669,4 +694,140 @@ describe("CalibrationSessionPageContent", () => {
       });
     });
   });
+});
+
+describe("CalibrationSessionPageContent Agent Triage", () => {
+  const [first] = DETAIL.pipeline_runs;
+  const ended = {
+    ...first,
+    flow_end_state: "failed",
+    pipeline: { ...first.pipeline, status: "failed" },
+  };
+  const triaged = {
+    ...ended,
+    triage: {
+      config: { enabled: true, mode: "triage_only" },
+      status: "completed",
+      flagged_count: 3,
+      flagged_qids: ["12", "14"],
+      flagged_task_ids: ["spec-12", "chevron-12", "drag-14"],
+      triggered_by: "alice",
+      chat_session_id: "triage-cpr-1-abc",
+      agent_session_id: null,
+      summary: "## Triage Summary\n\n| Qubit | Classification |",
+    },
+  };
+
+  it("shows a run's triage with its summary and opens its chat", () => {
+    state.detail = { ...DETAIL, pipeline_runs: [triaged] };
+    renderPage();
+
+    const panel = screen.getByTestId("run-triage");
+    expect(within(panel).getByText("Triaged")).toBeInTheDocument();
+    expect(within(panel).getByText("Read-only")).toBeInTheDocument();
+    expect(within(panel).getByText("3 flagged on 12, 14")).toBeInTheDocument();
+    expect(within(panel).getByTestId("markdown")).toHaveTextContent("## Triage Summary");
+    fireEvent.click(within(panel).getByRole("button", { name: "Open triage chat" }));
+    expect(state.openChat).toHaveBeenCalledWith("triage-cpr-1-abc");
+    // The Agent is disabled, so no new triage is offered.
+    expect(within(panel).queryByRole("button", { name: /Triage again/ })).toBeNull();
+  });
+
+  it("names whose chat holds a triage another user started, and its agent session", () => {
+    state.detail = {
+      ...DETAIL,
+      pipeline_runs: [
+        {
+          ...triaged,
+          triage: {
+            ...triaged.triage,
+            status: "failed",
+            config: { enabled: true, mode: "auto_recover" },
+            triggered_by: "bob",
+            agent_session_id: "as-triage",
+            summary: null,
+            error: "User bob may no longer edit project lab-a",
+          },
+        },
+      ],
+    };
+    renderPage();
+
+    const panel = screen.getByTestId("run-triage");
+    expect(within(panel).getByText("Triage failed")).toBeInTheDocument();
+    expect(within(panel).getByText("Auto-Recover")).toBeInTheDocument();
+    expect(within(panel).getByText("Chat of bob")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Open triage chat" })).toBeNull();
+    expect(within(panel).getByRole("link", { name: "Agent session" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("as-triage"),
+    );
+    expect(
+      within(panel).getByText("User bob may no longer edit project lab-a"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a triage of an ended run when the Agent is enabled", () => {
+    state.agentEnabled = true;
+    state.detail = { ...DETAIL, pipeline_runs: [ended] };
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run Triage" }));
+    expect(state.triage).toHaveBeenCalledWith(
+      { calibrationSessionId: "cs-1", runId: "cpr-1" },
+      expect.any(Object),
+    );
+  });
+
+  it("offers no triage of a run whose step failed while its flow run has not ended", () => {
+    state.agentEnabled = true;
+    state.detail = {
+      ...DETAIL,
+      pipeline_runs: [{ ...first, pipeline: { ...first.pipeline, status: "failed" } }],
+    };
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Run Triage" })).toBeNull();
+    expect(screen.queryByTestId("run-triage")).toBeNull();
+  });
+
+  it("offers no triage of a run still running or while the Agent is disabled", () => {
+    state.agentEnabled = true;
+    renderPage();
+    expect(screen.queryByTestId("run-triage")).toBeNull();
+
+    cleanup();
+    state.agentEnabled = false;
+    state.detail = { ...DETAIL, pipeline_runs: [ended] };
+    renderPage();
+    expect(screen.queryByTestId("run-triage")).toBeNull();
+  });
+});
+
+describe("CalibrationSessionPageContent triage polling", () => {
+  const [first] = DETAIL.pipeline_runs;
+  const interval = (detail: Record<string, unknown>) => {
+    renderPage();
+    expect(state.refetchInterval).not.toBeNull();
+    return state.refetchInterval?.({ state: { data: { data: detail } } });
+  };
+  const withTriage = (status: string) => ({
+    ...DETAIL,
+    status: "closed",
+    pipeline_runs: [{ ...first, triage: { config: { enabled: true }, status } }],
+  });
+
+  it.each(["pending", "evaluating_gate", "running"])(
+    "keeps reading a closed session while a triage is %s",
+    (status) => {
+      expect(interval(withTriage(status))).toBe(15_000);
+    },
+  );
+
+  it.each(["skipped_clean", "completed", "failed"])(
+    "stops reading a closed session once its triage is %s",
+    (status) => {
+      expect(interval(withTriage(status))).toBe(false);
+    },
+  );
 });

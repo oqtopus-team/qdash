@@ -1,4 +1,4 @@
-import type { TimeRangeState } from "@/types/qubit";
+import type { TimeRangeState } from "@/types/analysis";
 
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
 

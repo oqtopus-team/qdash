@@ -26,7 +26,7 @@ def _payload(message: AgentChatMessage) -> dict[str, Any]:
 
 
 def test_the_digest_matches_the_pages_digest() -> None:
-    # Values computed by transcriptDigest in ui/src/lib/agentObservedTurn.ts.
+    # Values computed by transcriptDigest in ui/src/lib/agentChat/agentObservedTurn.ts.
     messages = [
         AgentChatMessage(role="user", content='こんにちは "q" \n\t\x01 😀'),
         AgentChatMessage(
