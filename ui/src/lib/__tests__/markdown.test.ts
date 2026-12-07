@@ -2,7 +2,7 @@ import { parseMarkdown } from "@tanstack/markdown/parser";
 import type { BlockNode, InlineNode } from "@tanstack/markdown";
 import { describe, expect, it } from "vitest";
 
-import { markdownOptions, safeUrlTransform } from "../markdown";
+import { createHeadingSlugger, headingSlug, markdownOptions, safeUrlTransform } from "../markdown";
 
 function parse(source: string): BlockNode[] {
   return parseMarkdown(source, markdownOptions).children;
@@ -163,5 +163,32 @@ describe("markdownOptions", () => {
         { children: [{ type: "paragraph" }, { type: "code", value: "code in item" }] },
       ],
     });
+  });
+});
+
+describe("headingSlug", () => {
+  it.each([
+    ["Failure Modes", "failure-modes"],
+    ["Evaluation Criteria", "evaluation-criteria"],
+    ["  T1 (fit) & Q-factor  ", "t1-fit--q-factor"],
+    ["snake_case_rule", "snake_case_rule"],
+    ["判定基準", "判定基準"],
+  ])("anchors %j as %j, as GitHub does", (heading, slug) => {
+    expect(headingSlug(heading)).toBe(slug);
+  });
+});
+
+describe("createHeadingSlugger", () => {
+  it("numbers repeats in order and skips a suffix another heading claimed", () => {
+    const slug = createHeadingSlugger();
+    expect(
+      ["Failure Modes", "Failure Modes 1", "Failure Modes", "Failure Modes", "!!"].map(slug),
+    ).toEqual([
+      "failure-modes",
+      "failure-modes-1",
+      "failure-modes-2",
+      "failure-modes-3",
+      "section",
+    ]);
   });
 });

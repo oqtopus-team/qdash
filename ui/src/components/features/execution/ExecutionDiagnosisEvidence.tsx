@@ -1,11 +1,14 @@
 "use client";
 
-import { ImageIcon } from "lucide-react";
+import { BookOpen, ImageIcon } from "lucide-react";
+import Link from "next/link";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { statusBadgeClass } from "@/components/features/task-results/TaskResultPreviewSidebar";
 import { QubitTile } from "@/components/ui/QubitTile";
 import type { ExecutionTriageEvidenceTask } from "@/schemas";
+
+import { knowledgeHref, taskResultHref } from "./executionTriageDisplay";
 
 /** "comfortable" gives each figure room on the report page; "compact" fits the panels. */
 type EvidenceSize = "compact" | "comfortable";
@@ -40,6 +43,15 @@ function EvidenceCard({
         <span className={`badge badge-soft badge-xs ${statusBadgeClass(task.status)}`}>
           {task.status}
         </span>
+        <Link
+          href={knowledgeHref(task.task_name)}
+          className="link link-hover ml-auto inline-flex shrink-0 items-center gap-1 text-base-content/60"
+          aria-label={`task.md of ${task.task_name}`}
+          title={`Open the task knowledge (task.md) of ${task.task_name}`}
+        >
+          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+          task.md
+        </Link>
       </div>
       {onSelectTask ? (
         <button
@@ -51,9 +63,13 @@ function EvidenceCard({
           {task.task_id}
         </button>
       ) : (
-        <span className="select-all truncate font-mono text-xs text-base-content/60">
+        <Link
+          href={taskResultHref(task.task_id)}
+          className="link link-hover self-start truncate font-mono text-xs text-base-content/70"
+          title={`Open task result ${task.task_id}`}
+        >
           {task.task_id}
-        </span>
+        </Link>
       )}
       {figures.length > 0 ? (
         <div className={`${FIGURE_BOX[size]} overflow-hidden rounded bg-base-200`}>
@@ -72,8 +88,9 @@ function EvidenceCard({
 }
 
 /**
- * The task results a diagnosis cites, then the ones it flagged, each with its figures. With
- * `onSelectTask` a task ID opens that result; without it the ID is shown for copying.
+ * The task results a diagnosis cites, then the ones it flagged, each with its figures and a link
+ * to its task's knowledge (task.md). With `onSelectTask` a task ID opens that result in place;
+ * without it the ID links to the result's own page.
  */
 export function DiagnosisEvidence({
   tasks,

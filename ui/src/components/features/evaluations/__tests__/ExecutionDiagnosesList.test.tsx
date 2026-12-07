@@ -100,6 +100,9 @@ describe("ExecutionDiagnosesList", () => {
         model: "anthropic/claude-opus-5-5",
         thinking: "high",
         evaluation_model: "bedrock/anthropic.claude-sonnet-5-5",
+        include_provenance: false,
+        duration_ms: 24_300,
+        usage: { input_tokens: 15_000, output_tokens: 3_400, total_tokens: 18_400, cost_usd: 0.12 },
       }),
       triage({
         evaluation_id: "etr_2",
@@ -109,6 +112,7 @@ describe("ExecutionDiagnosesList", () => {
         status: "running",
         qid: "14",
         summary: null,
+        include_provenance: true,
         chat_session_id: "triage-exec-2",
         triggered_by: "colleague",
       }),
@@ -127,7 +131,10 @@ describe("ExecutionDiagnosesList", () => {
       "/evaluations/executions/etr_1",
     );
     expect(within(first).getByTestId("diagnosis-model").textContent).toBe(
-      "claude-opus-5-5 · thinking high · eval anthropic.claude-sonnet-5-5",
+      "claude-opus-5-5 · thinking high · eval anthropic.claude-sonnet-5-5 · Provenance: Off · 24.3s · 18.4k tokens",
+    );
+    expect(within(first).getByTestId("diagnosis-meta-usage").getAttribute("title")).toContain(
+      "Cost: $0.12",
     );
     fireEvent.click(within(first).getByRole("button", { name: "Open chat" }));
     expect(mocks.openMiniChatForSession).toHaveBeenCalledWith("triage-exec-1-abc");
@@ -138,7 +145,9 @@ describe("ExecutionDiagnosesList", () => {
     expect(within(second).getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(
       "/evaluations/executions/etr_2",
     );
-    expect(within(second).getByTestId("diagnosis-model").textContent).toBe("gpt-6");
+    expect(within(second).getByTestId("diagnosis-model").textContent).toBe(
+      "gpt-6 · Provenance: On",
+    );
     expect(within(second).getByText("Chat of colleague")).toBeTruthy();
     expect(screen.getByText("Diagnoses 1-2 of 2")).toBeTruthy();
     await expectNoA11yViolations();

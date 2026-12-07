@@ -247,6 +247,7 @@ export class PresentationStream {
         }
         const data: Record<string, unknown> = { ...result };
         if (typeof event.entry_id === "string" && event.entry_id) data.entry_id = event.entry_id;
+        if (event.usage) data.usage = event.usage;
         emit("status", { step: "complete", message: "Done" });
         emit("result", data, { answer });
         break;

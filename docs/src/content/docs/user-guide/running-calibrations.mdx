@@ -80,21 +80,35 @@ model's configured effort. The evaluation model judges the figures the Agent che
 `qcal_evaluate`. When no evaluation model has its API key set, the diagnosis still runs without
 requesting one, and `qcal_evaluate` uses its default fallback, such as a vision-capable Agent
 model. Which model judges the figures, or whether they can be judged at all, is then not
-guaranteed. Each diagnosis records the Agent model, thinking
-level, and evaluation model it ran with, so diagnoses by different models can be compared.
+guaranteed.
+
+**Provenance** is on by default: the Agent then reads the chip-scoped parameter history and
+lineage of each flagged qubit. Turn it off to have the Agent diagnose from the execution alone,
+using its task results, Execution Tree, wiring, and figures. Running the same execution with
+provenance on and off shows how much the history changes the diagnosis.
+
+Each diagnosis records the Agent model, thinking level, evaluation model, and provenance setting
+it ran with, how long the Agent's turn took, and its token usage and cost when the model provider
+reports them, so diagnoses with different settings can be compared.
 
 An execution with nothing failed or warned is recorded **Nothing to triage** without a model
-call. Otherwise the panel shows the status, the flagged qubits, the task results the Agent cites
-with their figures, and its report: a **Triage Summary** table
+call. Otherwise the Agent writes a report: a **Triage Summary** table
 (`Qubit | Classification | Evidence | Next step`) followed by **Detailed Findings** that explain,
-per flagged qubit, what failed and why, what the figures show, and the proposed next steps. On
-the execution page, selecting a cited task ID opens that task's details. **Open chat** shows the
-conversation to the user who started it. Only one diagnosis of the same execution, qubit, and
-task result runs at a time.
+per flagged qubit, what failed and why, what the figures show, and the proposed next steps. The
+execution page keeps the diagnosis to one compact row: its status, the flagged qubits, the
+settings it ran with (for example `Provenance: Off · 1m 12s · 18.4k tokens`; hold the pointer
+over the token count for the input, output, cache, and cost breakdown), and an error line when it
+failed. A diagnosis of one task result shows its cited tasks, figures, and report in the task's
+detail view. **Open chat** shows the conversation to the user who started it. Only one diagnosis
+of the same execution, qubit, and task result runs at a time.
 
-**Open report** opens a diagnosis on its own page, with the models, thinking level, timestamps,
-larger figures, and the full report; **Diagnose again** there starts a new diagnosis of the same
-scope. When an execution has more than one diagnosis, for example by different models,
+**Open report** opens a diagnosis on its own page, with its settings, duration, tokens, cost,
+timestamps, the task results it cites with larger figures, and the full report; **Diagnose
+again** there starts a new diagnosis of the same scope. On the report page, the execution, the
+diagnosed qubit or task result, the flagged qubits, and each cited task ID link to their pages,
+and **task.md** on a cited task opens that task's knowledge. The Agent links the task results it
+cites in the report, and the `task.md` section or labeled example a finding relies on, so a link
+such as `/knowledge/CheckRabi#failure-modes` opens that section directly. When an execution has more than one diagnosis, for example by different models,
 **All diagnoses** on the execution page links each one's report. **AI Evaluations** lists every
 diagnosis of the project under **Execution Diagnoses**, each with **Open report**.
 

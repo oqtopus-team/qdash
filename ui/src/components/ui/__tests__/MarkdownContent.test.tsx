@@ -217,3 +217,55 @@ describe("MarkdownContent preview", () => {
     expect(container.firstElementChild).toHaveClass("prose-p:my-0", "prose-img:my-0");
   });
 });
+
+describe("MarkdownContent heading anchors", () => {
+  // The renderer's own ids are ASCII-only and collapse runs ("fit-rules"); task.md links
+  // follow GitHub's slugs, which keep each dropped character's space ("fit--rules").
+  it("gives every heading a GitHub-style id that a section link scrolls to", () => {
+    render(
+      <MarkdownContent
+        content={
+          "# CheckT1\n\n## Failure Modes\n\n### Evaluation criteria (v2)\n\n#### `fit` & **rules**"
+        }
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "CheckT1" })).toHaveAttribute("id", "checkt1");
+    const failureModes = screen.getByRole("heading", { name: "Failure Modes" });
+    expect(failureModes).toHaveAttribute("id", "failure-modes");
+    expect(failureModes).toHaveClass("scroll-mt-20");
+    expect(screen.getByRole("heading", { name: "Evaluation criteria (v2)" })).toHaveAttribute(
+      "id",
+      "evaluation-criteria-v2",
+    );
+    expect(screen.getByRole("heading", { name: "fit & rules" })).toHaveAttribute(
+      "id",
+      "fit--rules",
+    );
+  });
+
+  it("anchors repeated headings uniquely in order, and the same way on every render", () => {
+    const content = [
+      "## Failure Modes 1",
+      "## Failure Modes",
+      "## Failure Modes",
+      "> ## Failure Modes",
+      "## Failure Modes",
+    ].join("\n\n");
+    const ids = () => screen.getAllByRole("heading").map((heading) => heading.getAttribute("id"));
+    const { rerender } = render(<MarkdownContent content={content} />);
+
+    const expected = [
+      "failure-modes-1",
+      "failure-modes",
+      "failure-modes-2",
+      "failure-modes-3",
+      "failure-modes-4",
+    ];
+    expect(ids()).toEqual(expected);
+    rerender(<MarkdownContent content={content} className="mt-2" />);
+    expect(ids()).toEqual(expected);
+    rerender(<MarkdownContent content={content} />);
+    expect(ids()).toEqual(expected);
+  });
+});

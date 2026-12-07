@@ -2937,6 +2937,22 @@ class ExecutionTriageEvidenceTask(BaseModel):
     figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
 
 
+class ExecutionTriageUsage(BaseModel):
+    """
+    The tokens and cost of the diagnosis's Agent turn, summed over its model requests.
+    """
+
+    input_tokens: Annotated[int, Field(title="Input Tokens")]
+    output_tokens: Annotated[int, Field(title="Output Tokens")]
+    total_tokens: Annotated[int, Field(title="Total Tokens")]
+    cache_read_tokens: Annotated[int | None, Field(title="Cache Read Tokens")] = None
+    cache_write_tokens: Annotated[int | None, Field(title="Cache Write Tokens")] = None
+    cost_usd: Annotated[float | None, Field(title="Cost Usd")] = None
+    """
+    Cost in US dollars, when the provider reported one
+    """
+
+
 class FidelityCondition(BaseModel):
     """
     Condition for fidelity filtering.
@@ -6935,6 +6951,10 @@ class TriageExecutionRequest(BaseModel):
     """
     Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model
     """
+    include_provenance: Annotated[bool, Field(title="Include Provenance")] = True
+    """
+    Let the Agent read the chip-scoped parameter history and lineage of the flagged qubits; false diagnoses from the execution alone, to compare the two
+    """
 
 
 class UITaskFilesSettings(BaseModel):
@@ -9440,6 +9460,18 @@ class ExecutionTriageResponse(BaseModel):
     evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
     """
     Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+    include_provenance: Annotated[bool | None, Field(title="Include Provenance")] = None
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+    usage: ExecutionTriageUsage | None = None
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
     """
     error: Annotated[str | None, Field(title="Error")] = None
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]

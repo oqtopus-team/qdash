@@ -280,6 +280,24 @@
       ]
     },
     {
+      "name": "answer_with_usage",
+      "description": "The answer carries the tokens and cost of every model request of the turn, for a caller that reports them.",
+      "runtime_events": [
+        {"type": "text_delta", "delta": "Q46 has no response."},
+        {"type": "done", "text": "Q46 has no response.", "entry_id": "5", "usage": {"input_tokens": 1200, "output_tokens": 300, "cache_read_tokens": 4000, "total_tokens": 5500, "cost_usd": 0.0125}}
+      ],
+      "presentation": [
+        {"v": 1, "event": "delta", "data": {"text": "Q46 has no response."}},
+        {"v": 1, "event": "status", "data": {"step": "complete", "message": "Done"}},
+        {"v": 1, "event": "result", "data": {"blocks": [{"type": "text", "content": "Q46 has no response.", "chart": null}], "assessment": null, "entry_id": "5", "usage": {"input_tokens": 1200, "output_tokens": 300, "cache_read_tokens": 4000, "total_tokens": 5500, "cost_usd": 0.0125}}, "internal": {"answer": "Q46 has no response."}}
+      ],
+      "sse": [
+        ["delta", {"text": "Q46 has no response."}],
+        ["status", {"step": "complete", "message": "Done"}],
+        ["result", {"blocks": [{"type": "text", "content": "Q46 has no response.", "chart": null}], "assessment": null, "entry_id": "5", "usage": {"input_tokens": 1200, "output_tokens": 300, "cache_read_tokens": 4000, "total_tokens": 5500, "cost_usd": 0.0125}}]
+      ]
+    },
+    {
       "name": "stream_ends_without_terminal",
       "description": "The runtime stream closes mid-turn: the API reports it lost so the chat reattaches.",
       "runtime_events": [

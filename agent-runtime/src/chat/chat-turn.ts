@@ -31,6 +31,7 @@ import { COMPACTION_FAILED_MESSAGE, isCompactionFailure } from "./compaction.ts"
 import { decisionMessage, type ApprovalRequest } from "../durable/durable-tools.ts";
 import { formatSettledDetail, toNdjsonEvents, type NdjsonEvent, type SessionEventLike } from "../presentation/events.ts";
 import { TurnFeed } from "./turn-feed.ts";
+import { turnUsage } from "./turn-usage.ts";
 import { ViewEventStream } from "../presentation/view-events.ts";
 import { answerText, pendingApproval, BACKGROUND_CONTEXT, type OpenDurableSession } from "../runtime.ts";
 
@@ -356,11 +357,18 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
         settled = storedTurnFinal(settlement.final, members);
       }
       if (settled.status === "done" && settled.type !== "write") {
-        write({
-          type: "done",
-          text: await answerText(conversation, settled.answer),
-          entry_id: String(settled.answer),
-        });
+        const text = await answerText(conversation, settled.answer);
+        // The turn's usage is what followed its own message; a continue placed none.
+        const ownRecord = await ownSubmission.status(BACKGROUND_CONTEXT);
+        const start = ownRecord?.type === "input" ? ownRecord.entry : undefined;
+        // Usage is a report on the turn: failing to read it does not fail the answer.
+        const usage = await turnUsage(conversation, start, settled.answer, BACKGROUND_CONTEXT).catch(
+          (error: unknown) => {
+            console.warn("[agent-runtime] turn usage could not be read:", error);
+            return undefined;
+          },
+        );
+        write({ type: "done", text, entry_id: String(settled.answer), ...(usage ? { usage } : {}) });
       } else if (settled.type === "continue" && settled.reason === "nothing_to_answer") {
         // Not a failure: the context ended in an answer, so nothing was asked of the model.
         write({ type: "noop", reason: "nothing_to_answer" });

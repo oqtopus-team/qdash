@@ -6,6 +6,7 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
+from .execution_triage_usage import ExecutionTriageUsage
 from .run_triage_mode import RunTriageMode
 from .run_triage_status import RunTriageStatus
 
@@ -80,6 +81,21 @@ class ExecutionTriageResponse(UniversalBaseModel):
     evaluation_model: typing.Optional[str] = pydantic.Field(default=None)
     """
     Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+
+    include_provenance: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+
+    duration_ms: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+
+    usage: typing.Optional[ExecutionTriageUsage] = pydantic.Field(default=None)
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
     """
 
     error: typing.Optional[str] = None

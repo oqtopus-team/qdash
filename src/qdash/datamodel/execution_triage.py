@@ -36,6 +36,19 @@ class ExecutionTriageEvidenceTask(BaseModel):
     figure_path: list[str] = Field(default_factory=list)
 
 
+class ExecutionTriageUsage(BaseModel):
+    """The tokens and cost of the diagnosis's Agent turn, summed over its model requests."""
+
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    cost_usd: float | None = Field(
+        default=None, description="Cost in US dollars, when the provider reported one"
+    )
+
+
 class ExecutionTriageModel(BaseModel):
     """One diagnosis of an execution, as stored and as the API returns it."""
 
@@ -76,6 +89,20 @@ class ExecutionTriageModel(BaseModel):
     evaluation_model: str | None = Field(
         default=None, description="Evaluation model used for qcal_evaluate calls (provider/name)"
     )
+    include_provenance: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the Agent read the chip-scoped parameter history and lineage; unset when "
+            "no Agent turn ran"
+        ),
+    )
+    duration_ms: int | None = Field(
+        default=None, description="How long the Agent turn ran, in milliseconds"
+    )
+    usage: ExecutionTriageUsage | None = Field(
+        default=None,
+        description="Tokens and cost of the Agent turn, when its provider reported them",
+    )
     error: str | None = None
     requested_at: datetime
     started_at: datetime | None = None
@@ -86,5 +113,6 @@ __all__ = [
     "ACTIVE_EXECUTION_TRIAGE_STATUSES",
     "ExecutionTriageEvidenceTask",
     "ExecutionTriageModel",
+    "ExecutionTriageUsage",
     "execution_triage_scope_key",
 ]

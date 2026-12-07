@@ -38,4 +38,9 @@ class TriageExecutionRequest(UniversalBaseModel):
     Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model
     """
 
+    include_provenance: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Let the Agent read the chip-scoped parameter history and lineage of the flagged qubits; false diagnoses from the execution alone, to compare the two
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

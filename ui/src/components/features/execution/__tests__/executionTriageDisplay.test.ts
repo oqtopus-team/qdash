@@ -4,9 +4,18 @@ import type { ExecutionTriageResponse } from "@/schemas";
 
 import {
   anyExecutionTriageActive,
+  diagnosisTokensLabel,
+  diagnosisUsageDetail,
   executionTriageScopeLabel,
   executionTriageSummaryPreview,
+  formatCostUsd,
+  formatDiagnosisDuration,
+  formatTokenCount,
+  knowledgeHref,
   latestScopedTriage,
+  provenanceLabel,
+  qubitPageHref,
+  taskResultHref,
 } from "../executionTriageDisplay";
 
 const base: ExecutionTriageResponse = {
@@ -83,5 +92,71 @@ describe("anyExecutionTriageActive", () => {
       }),
     ).toBe(false);
     expect(anyExecutionTriageActive(undefined)).toBe(false);
+  });
+});
+
+describe("provenanceLabel", () => {
+  it("names the recorded choice, and nothing when none was recorded", () => {
+    expect(provenanceLabel({ ...base, include_provenance: true })).toBe("Provenance: On");
+    expect(provenanceLabel({ ...base, include_provenance: false })).toBe("Provenance: Off");
+    expect(provenanceLabel({ ...base, include_provenance: null })).toBeNull();
+    expect(provenanceLabel(base)).toBeNull();
+  });
+});
+
+describe("formatDiagnosisDuration", () => {
+  it.each([
+    [850, "850ms"],
+    [24_300, "24.3s"],
+    [59_940, "59.9s"],
+    [72_400, "1m 12s"],
+    [3_900_000, "1h 5m"],
+  ])("shows %i ms as %s", (ms, label) => {
+    expect(formatDiagnosisDuration(ms)).toBe(label);
+  });
+
+  it("shows nothing for an unrecorded duration", () => {
+    expect(formatDiagnosisDuration(null)).toBeNull();
+    expect(formatDiagnosisDuration(undefined)).toBeNull();
+  });
+});
+
+describe("token and cost formatting", () => {
+  it("abbreviates token counts", () => {
+    expect(formatTokenCount(950)).toBe("950");
+    expect(formatTokenCount(18_400)).toBe("18.4k");
+    expect(formatTokenCount(20_000)).toBe("20k");
+    expect(formatTokenCount(1_230_000)).toBe("1.2M");
+  });
+
+  it("keeps a cheap turn's cost visible", () => {
+    expect(formatCostUsd(0.0042)).toBe("$0.0042");
+    expect(formatCostUsd(1.5)).toBe("$1.50");
+  });
+
+  it("summarizes a turn's usage and details it by kind", () => {
+    const usage = { input_tokens: 12_000, output_tokens: 2_400, total_tokens: 14_400 };
+    expect(diagnosisTokensLabel(usage)).toBe("14.4k tokens");
+    expect(diagnosisUsageDetail(usage)).toBe("Input: 12,000\nOutput: 2,400\nTotal: 14,400");
+    expect(
+      diagnosisUsageDetail({
+        ...usage,
+        cache_read_tokens: 4_000,
+        cache_write_tokens: 500,
+        total_tokens: 18_900,
+        cost_usd: 0.0815,
+      }),
+    ).toBe(
+      "Input: 12,000\nOutput: 2,400\nCache read: 4,000\nCache write: 500\nTotal: 18,900\nCost: $0.08",
+    );
+  });
+});
+
+describe("diagnosis links", () => {
+  it("links task results, task knowledge, and qubits but not couplings", () => {
+    expect(taskResultHref("map/12")).toBe("/task-results/map%2F12");
+    expect(knowledgeHref("CheckRabi")).toBe("/knowledge/CheckRabi");
+    expect(qubitPageHref("144Qv2", "46")).toBe("/chip/144Qv2/qubit/46");
+    expect(qubitPageHref("144Qv2", "12-13")).toBeNull();
   });
 });

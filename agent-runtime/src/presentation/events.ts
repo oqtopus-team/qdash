@@ -8,6 +8,16 @@ import { CLASSIFY_CHAT_TOOL, CLASSIFY_LIMITS, type ClassificationDetails } from 
 import { recordFromDetails, type EvaluateResult } from "../context/evaluate.ts";
 import { uiBlockFromDetails, type UiBlockPayload } from "../tools/ui-tool.ts";
 
+/** The tokens and cost of one chat turn, summed over every model request it made. */
+export interface TurnUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  total_tokens: number;
+  cost_usd?: number;
+}
+
 export type NdjsonEvent =
   | { type: "tool_start"; name: string; id?: string; args?: unknown }
   | {
@@ -76,8 +86,11 @@ export type NdjsonEvent =
    * runtime died answered a steer of that turn (`before_turn`) first. `answer` is the text that run ended with.
    */
   | { type: "turn_start"; answer: string }
-  /** `entry_id`: the durable entry of the answer. */
-  | { type: "done"; text: string; entry_id?: string }
+  /**
+   * `entry_id`: the durable entry of the answer. `usage`: the tokens and cost of every model request the turn made,
+   * when its provider reported them.
+   */
+  | { type: "done"; text: string; entry_id?: string; usage?: TurnUsage }
   /** A continue found nothing to answer: no request was sent and nothing was added. */
   | { type: "noop"; reason: "nothing_to_answer" }
   | { type: "error"; message: string; code?: "compaction_failed" | "turn_not_started" }

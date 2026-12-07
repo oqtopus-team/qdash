@@ -261,6 +261,28 @@ def _tool_end(**fields: Any) -> dict[str, Any]:
             ),
             "malformed data",
         ),
+        (
+            _env(
+                "result",
+                {
+                    "blocks": [{"type": "text", "content": "x", "chart": None}],
+                    "assessment": None,
+                    "usage": {"input_tokens": "1", "output_tokens": 0, "total_tokens": 1},
+                },
+            ),
+            "malformed data",
+        ),
+        (
+            _env(
+                "result",
+                {
+                    "blocks": [{"type": "text", "content": "x", "chart": None}],
+                    "assessment": None,
+                    "usage": {"input_tokens": 1, "output_tokens": 0, "total_tokens": 1, "x": 1},
+                },
+            ),
+            "malformed data",
+        ),
         (_env("tool_end", _tool_end(), evaluation_record={"record": {}}), "malformed data"),
         (_env("delta", {"text": "x"}) | {"extra": 1}, "malformed data"),
         ("not json", "malformed data"),

@@ -88,4 +88,44 @@ describe("TaskKnowledgeDetailPage", () => {
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());
   });
+
+  it("anchors each labeled example and scrolls to the one the link names", async () => {
+    axiosGet.mockImplementation(async (url: string) => {
+      if (url.endsWith("/knowledge/markdown")) return { data: "# CheckT1" };
+      return {
+        data: {
+          examples: [
+            { id: "ex-1", title: "Clean decay", outcome: "expected" },
+            { id: "ex-2", title: "Two-level system", outcome: "anomalous" },
+          ],
+        },
+      };
+    });
+    const scrolled: string[] = [];
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      scrolled.push(this.id);
+    });
+    window.history.replaceState(null, "", "#example-ex-2");
+    renderPage();
+
+    const example = (await screen.findByText("Two-level system")).closest("article");
+    expect(example).toHaveAttribute("id", "example-ex-2");
+    expect(example).toHaveClass("scroll-mt-20");
+    await waitFor(() => expect(scrolled).toEqual(["example-ex-2"]));
+    scroll.mockRestore();
+    window.history.replaceState(null, "", "#");
+  });
+
+  it("ignores a malformed hash instead of failing the page", async () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+    window.history.replaceState(null, "", "#%E0%A4%A");
+    renderPage();
+
+    expect(await screen.findByText(/rendered/)).toBeInTheDocument();
+    expect(scroll).not.toHaveBeenCalled();
+    scroll.mockRestore();
+    window.history.replaceState(null, "", "#");
+  });
 });

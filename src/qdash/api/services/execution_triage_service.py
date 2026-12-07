@@ -30,11 +30,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 
 from qdash.agent.config import (
     AgentConfig,
@@ -59,6 +61,7 @@ from qdash.api.services.run_triage_chat import (
     TriageChat,
     create_triage_chat_session,
     run_triage_chat,
+    triage_chat_result,
 )
 from qdash.api.services.run_triage_gate import GateTaskResult, evaluate_triage_gate
 from qdash.api.services.run_triage_prompt import (
@@ -77,6 +80,7 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.execution_triage import (
     ACTIVE_EXECUTION_TRIAGE_STATUSES,
+    ExecutionTriageUsage,
     execution_triage_scope_key,
 )
 from qdash.datamodel.run_triage import RunTriageStatus
@@ -120,6 +124,21 @@ class _Started:
     evaluation_model: str | None = None
 
 
+@dataclass
+class _TurnClock:
+    """When the diagnosis's Agent turn started, to record how long it ran, also on failure."""
+
+    started: float | None = field(default=None)
+
+    def start(self) -> None:
+        self.started = time.monotonic()
+
+    def elapsed_ms(self) -> int | None:
+        if self.started is None:
+            return None
+        return round((time.monotonic() - self.started) * 1000)
+
+
 class ExecutionTriageService:
     """Start, run, and read read-only Agent diagnoses of executions."""
 
@@ -145,8 +164,12 @@ class ExecutionTriageService:
         chat_model: ChatModelSelection | None = None,
         thinking: ChatThinkingLevel | None = None,
         evaluation_model: ChatModelSelection | None = None,
+        include_provenance: bool = True,
     ) -> ExecutionTriageResponse:
         """Diagnose an ended execution as ``username``; the chat turn runs in the background.
+
+        ``include_provenance`` False has the Agent diagnose from the execution alone, without
+        the chip-scoped parameter history and lineage, to compare diagnoses with and without.
 
         Refused with 400 while the Agent is disabled, ``chat_model`` is not a configured chat
         model, or ``evaluation_model`` is not a configured evaluation model, 503 when no chat model has its credential set in the agent runtime, 404 for an
@@ -172,6 +195,7 @@ class ExecutionTriageService:
             model,
             thinking,
             evaluator,
+            include_provenance,
         )
         if isinstance(started, _Started):
             spawn(self.execute(started))
@@ -188,6 +212,7 @@ class ExecutionTriageService:
         model: ModelConfig,
         thinking: ChatThinkingLevel | None,
         evaluation_model: str | None = None,
+        include_provenance: bool = True,
     ) -> ExecutionTriageDocument | _Started:
         execution = _ended_execution(project_id, execution_id)
         results = gate_results(execution, qid=qid, task_id=task_id)
@@ -239,12 +264,14 @@ class ExecutionTriageService:
             gate=gate,
             language_instruction=build_language_instruction(load_agent_config()),
             evaluation_model=evaluation_model,
+            include_provenance=include_provenance,
         )
         doc.status = RunTriageStatus.PENDING
         # Only a queued diagnosis runs a model, so a skipped one records neither.
         doc.model = f"{model.provider}/{model.name}"
         doc.thinking = thinking
         doc.evaluation_model = evaluation_model
+        doc.include_provenance = include_provenance
         doc.active_key = execution_triage_scope_key(execution_id, qid, task_id)
         if not self._repository.start(doc):
             active = self._repository.find_active(project_id, doc.active_key)
@@ -271,21 +298,29 @@ class ExecutionTriageService:
     async def execute(self, started: _Started) -> None:
         """Run a started diagnosis to its end; every failure is recorded on it."""
         evaluation_id = started.doc.evaluation_id
+        clock = _TurnClock()
         try:
-            await self._execute(started)
+            await self._execute(started, clock)
         except asyncio.CancelledError:
-            await asyncio.to_thread(self._repository.fail, evaluation_id, STOPPED_WITH_API)
+            await asyncio.to_thread(
+                self._repository.fail, evaluation_id, STOPPED_WITH_API, clock.elapsed_ms()
+            )
             raise
         except HTTPException as exc:
             logger.warning("Diagnosis %s refused: %s", evaluation_id, exc.detail)
-            await asyncio.to_thread(self._repository.fail, evaluation_id, str(exc.detail))
+            await asyncio.to_thread(
+                self._repository.fail, evaluation_id, str(exc.detail), clock.elapsed_ms()
+            )
         except Exception as exc:
             logger.exception("Diagnosis %s failed", evaluation_id)
             await asyncio.to_thread(
-                self._repository.fail, evaluation_id, f"{type(exc).__name__}: {exc}"
+                self._repository.fail,
+                evaluation_id,
+                f"{type(exc).__name__}: {exc}",
+                clock.elapsed_ms(),
             )
 
-    async def _execute(self, started: _Started) -> None:
+    async def _execute(self, started: _Started, clock: _TurnClock) -> None:
         doc = started.doc
         chat_session_id = f"triage-{doc.execution_id}-{uuid4().hex[:8]}"
         await asyncio.to_thread(
@@ -310,7 +345,8 @@ class ExecutionTriageService:
             chat_session_id=chat_session_id,
         ):
             return
-        answer = await (self._chat_runner or run_triage_chat)(
+        clock.start()
+        outcome = await (self._chat_runner or run_triage_chat)(
             TriageChat(
                 username=doc.triggered_by,
                 project_id=doc.project_id,
@@ -324,7 +360,10 @@ class ExecutionTriageService:
                 thinking=started.thinking,
             )
         )
-        summary = execution_triage_summary(answer)
+        duration_ms = clock.elapsed_ms()
+        result = triage_chat_result(outcome)
+        usage = _turn_usage(doc.evaluation_id, result.usage)
+        summary = execution_triage_summary(result.answer)
         evidence = await asyncio.to_thread(evidence_tasks, doc, summary)
         await asyncio.to_thread(
             self._repository.transition,
@@ -334,6 +373,8 @@ class ExecutionTriageService:
             summary=summary,
             evidence_tasks=[task.model_dump() for task in evidence],
             completed_at=now(),
+            duration_ms=duration_ms,
+            usage=usage.model_dump() if usage is not None else None,
         )
 
     # -- Reads ---------------------------------------------------------------------------
@@ -524,6 +565,17 @@ def _scope_label(qid: str | None, task_id: str | None) -> str:
     if task_id is not None:
         parts.append(f"for task result {task_id}")
     return " ".join(parts) or "as a whole"
+
+
+def _turn_usage(evaluation_id: str, reported: dict[str, Any] | None) -> ExecutionTriageUsage | None:
+    """The usage the runtime reported for a turn; one it reported malformed is left unset."""
+    if reported is None:
+        return None
+    try:
+        return ExecutionTriageUsage.model_validate(reported)
+    except ValidationError:
+        logger.warning("Diagnosis %s: the runtime reported malformed usage", evaluation_id)
+        return None
 
 
 def _response(doc: ExecutionTriageDocument) -> ExecutionTriageResponse:

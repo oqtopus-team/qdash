@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { downloadTaskKnowledgeArchive } from "@/client/task/task";
@@ -106,10 +106,30 @@ function DownloadArchiveButton({ taskName }: { taskName: string }) {
   );
 }
 
+/**
+ * Scroll to the section or example the URL's hash names once the page has rendered it. The
+ * browser scrolls to a hash on load, before task.md and its examples arrive, so a link such as
+ * `#failure-modes` or `#example-<id>` from a diagnosis report would otherwise land at the top.
+ */
+function useScrollToHash(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    let id: string;
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      // A malformed escape such as `#%E0%A4%A` names no section.
+      return;
+    }
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, [ready]);
+}
+
 export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
   const router = useRouter();
   const { data: markdown, isLoading: markdownLoading, error } = useTaskKnowledgeMarkdown(taskName);
   const { data: detail, isLoading: detailLoading } = useTaskKnowledgeDetail(taskName);
+  useScrollToHash(Boolean(markdown) && !markdownLoading && !detailLoading);
 
   if (markdownLoading || detailLoading) {
     return (
@@ -165,7 +185,9 @@ export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
             {detail?.examples?.map((example) => (
               <article
                 key={example.id}
-                className="rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-5"
+                // Diagnosis reports link a cited example as /knowledge/<task>#example-<id>.
+                id={`example-${example.id}`}
+                className="scroll-mt-20 rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-5"
               >
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <h3 className="text-sm font-medium">{example.title}</h3>

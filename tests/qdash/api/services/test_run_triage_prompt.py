@@ -141,7 +141,7 @@ def test_an_execution_diagnosis_asks_for_detailed_findings_after_the_summary():
     assert "## Detailed Findings" not in _opening(_q46_mapping())
 
 
-def _execution_opening(evaluation_model: str | None) -> str:
+def _execution_opening(evaluation_model: str | None, *, include_provenance: bool = True) -> str:
     from qdash.api.services.run_triage_prompt import (
         ExecutionTriageSubject,
         build_execution_triage_opening,
@@ -154,6 +154,7 @@ def _execution_opening(evaluation_model: str | None) -> str:
         gate=evaluate_triage_gate([_q46_mapping()]),
         language_instruction="",
         evaluation_model=evaluation_model,
+        include_provenance=include_provenance,
     )
 
 
@@ -174,3 +175,37 @@ def test_without_an_evaluation_model_no_model_is_passed():
     assert "Pass model:" not in _execution_opening(None)
     # The run triage never names one.
     assert "Pass model:" not in _opening(_q46_mapping())
+
+
+def test_an_execution_diagnosis_reads_provenance_by_default():
+    opening = _execution_opening(None)
+
+    assert "- Provenance: on" in opening
+    assert "includeProvenance" not in opening
+    assert "## Provenance is off" not in opening
+
+
+def test_a_diagnosis_without_provenance_reads_none_and_says_so_before_the_steps():
+    opening = _execution_opening(None, include_provenance=False)
+
+    assert "- Provenance: off" in opening
+    off = opening[opening.index("## Provenance is off") : opening.index("## How to triage")]
+    assert "`includeProvenance: false` to `qdash_build_execution_triage_context`" in off
+    for tool in ("provenance_history", "provenance_lineage", "qubit_history"):
+        assert f"`{tool}`" in off
+    assert "Diagnose solely from this execution's task results" in off
+    assert "provenance was not consulted" in off
+
+
+def test_an_execution_diagnosis_links_task_results_executions_and_task_knowledge():
+    opening = _execution_opening(None)
+
+    links = opening[opening.index("### Links in the report") :]
+    assert "`[<task_name> (<task_id>)](/task-results/<task_id>)`" in links
+    assert "`[<execution_id>](/execution/144Qv2/<execution_id>)`" in links
+    assert "`/knowledge/<TaskName>#<heading-slug>`" in links
+    assert "`## Failure Modes` is `#failure-modes`" in links
+    assert "`/knowledge/<TaskName>#example-<example_id>`" in links
+    assert "never invent one" in links
+    # The run triage keeps its short ending without report links.
+    assert "/task-results/" not in _opening(_q46_mapping())

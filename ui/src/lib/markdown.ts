@@ -200,3 +200,36 @@ export const markdownOptions = {
   urlTransform: safeUrlTransform,
   extensions: [indentedCodeExtension, autolinksExtension(), gfmAutolinksExtension],
 } satisfies MarkdownReactOptions;
+
+/**
+ * The GitHub-style anchor of a heading: lowercase, punctuation dropped, spaces as hyphens, so
+ * `/knowledge/<TaskName>#failure-modes` reaches the "Failure Modes" section of a task.md.
+ * Letters and digits of any script are kept, as GitHub keeps them.
+ */
+export function headingSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+/**
+ * Unique heading anchors in document order, as GitHub assigns them: a repeated heading gets
+ * `-1`, `-2`, ..., skipping a suffix a heading's own text already claimed ("Failure Modes 1").
+ * A heading without letters or digits is anchored as `section`.
+ */
+export function createHeadingSlugger(): (text: string) => string {
+  const occurrences = new Map<string, number>();
+  return (text) => {
+    const base = headingSlug(text) || "section";
+    let slug = base;
+    while (occurrences.has(slug)) {
+      const count = (occurrences.get(base) ?? 0) + 1;
+      occurrences.set(base, count);
+      slug = `${base}-${count}`;
+    }
+    occurrences.set(slug, 0);
+    return slug;
+  };
+}

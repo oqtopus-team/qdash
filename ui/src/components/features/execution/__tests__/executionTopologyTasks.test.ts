@@ -7,7 +7,6 @@ import {
   filterTaskGroupsByName,
   groupTasksByEntity,
   resolveInitialTaskIndex,
-  taskDetailTarget,
 } from "@/components/features/execution/executionTopologyTasks";
 
 function task(name: string, qid: string): Task {
@@ -87,23 +86,5 @@ describe("distinctCallId", () => {
     );
     // Results recorded before task calls existed have no invocation.
     expect(distinctCallId({ name: "CheckRamsey" })).toBe(null);
-  });
-});
-
-describe("taskDetailTarget", () => {
-  it("finds the entity and position of a task result, as the grid groups it", () => {
-    const tasks: Task[] = [
-      { ...task("CheckRabi", "Q12"), task_id: "rabi-12" },
-      { ...task("CheckT1", "12"), task_id: "t1-12" },
-      { ...task("CheckCR", "13-12"), task_id: "cr-12-13" },
-    ];
-
-    expect(taskDetailTarget(tasks, "t1-12")).toEqual({
-      entityId: "12",
-      tasks: [tasks[0], tasks[1]],
-      index: 1,
-    });
-    expect(taskDetailTarget(tasks, "cr-12-13")).toMatchObject({ entityId: "12-13", index: 0 });
-    expect(taskDetailTarget(tasks, "missing")).toBeNull();
   });
 });

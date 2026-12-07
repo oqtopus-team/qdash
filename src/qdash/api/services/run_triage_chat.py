@@ -43,7 +43,22 @@ class TriageChat:
     thinking: ChatThinkingLevel | None = None
 
 
-TriageChatRunner = Callable[[TriageChat], Awaitable[str]]
+@dataclass(frozen=True)
+class TriageChatResult:
+    """A triage turn's answer, with the tokens and cost the runtime reported for it."""
+
+    answer: str
+    # The runtime's turn usage (input_tokens, output_tokens, total_tokens, ...), when reported.
+    usage: dict[str, Any] | None = None
+
+
+# A runner may return the bare answer (a test double, an older runner) or a full result.
+TriageChatRunner = Callable[[TriageChat], Awaitable[str | TriageChatResult]]
+
+
+def triage_chat_result(outcome: str | TriageChatResult) -> TriageChatResult:
+    """A runner's outcome as a result: a bare answer reports no usage."""
+    return outcome if isinstance(outcome, TriageChatResult) else TriageChatResult(answer=outcome)
 
 
 def create_chat_session(username: str, session_id: str, run: RunDocument) -> None:
@@ -76,8 +91,8 @@ def create_triage_chat_session(
     )
 
 
-async def run_triage_chat(chat: TriageChat) -> str:
-    """Run one triage turn through the chat pipeline, persisted like any chat; its answer.
+async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
+    """Run one triage turn through the chat pipeline, persisted like any chat; its answer and usage.
 
     Raises RuntimeError with the runtime's error when the turn ends without an answer.
     """
@@ -126,6 +141,7 @@ async def run_triage_chat(chat: TriageChat) -> str:
         )
 
     answer: str | None = None
+    usage: dict[str, Any] | None = None
     error: str | None = None
     async for chunk in chat_turn_runs.stream_turn(
         request, username=chat.username, project_id=chat.project_id, source=source
@@ -140,17 +156,21 @@ async def run_triage_chat(chat: TriageChat) -> str:
                 for block in data.get("blocks", [])
                 if isinstance(block, dict) and block.get("type") == "text" and block.get("content")
             )
+            reported = data.get("usage")
+            usage = reported if isinstance(reported, dict) else None
         elif name == "error":
             error = str(data.get("detail") or "Agent runtime error")
     if answer is None:
         raise RuntimeError(error or "The Agent turn ended without an answer")
-    return answer
+    return TriageChatResult(answer=answer, usage=usage)
 
 
 __all__ = [
     "TriageChat",
+    "TriageChatResult",
     "TriageChatRunner",
     "create_chat_session",
     "create_triage_chat_session",
     "run_triage_chat",
+    "triage_chat_result",
 ]

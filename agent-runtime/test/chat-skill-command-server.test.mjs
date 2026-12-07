@@ -92,6 +92,7 @@ const preamble = (dir) => `
     assert.equal(response.status, 200, await response.clone().text());
     const out = (await response.text()).trim().split("\\n").filter(Boolean).map(JSON.parse);
     assert.ok(out.some((line) => line.type === "done"), JSON.stringify(out));
+    return out;
   };
   // The users' messages the store keeps, read without a writer.
   const stored = async (store) => {
@@ -191,5 +192,25 @@ test("a chat turn sent with read_only opens its session read-only; others do not
     await chat({ conversation_id: "general", request_id: "g1", message: "hello" });
     await chat({ conversation_id: "loose", request_id: "l1", message: "hello", read_only: "yes" });
     assert.deepEqual(readOnlyTurns, [true, false, false]);
+  `);
+});
+
+test("a turn's done event carries the tokens of that turn's model requests", { timeout: 70_000 }, () => {
+  runScenario(`
+    const done = async (body) => (await chat(body)).find((line) => line.type === "done");
+    const first = await done({ conversation_id: "usage", request_id: "u1", message: "hello" });
+    assert.ok(first.usage.total_tokens > 0, JSON.stringify(first));
+    assert.equal(first.usage.total_tokens, first.usage.input_tokens + first.usage.output_tokens + (first.usage.cache_read_tokens ?? 0) + (first.usage.cache_write_tokens ?? 0));
+
+    // The second turn reads the first as context but counts only its own request.
+    const second = await done({ conversation_id: "usage", request_id: "u2", message: "and again" });
+    const harness = await Harness.open(await openNodeSqliteStorage(pathOf("alice", "usage")), { models, registry: createRegistry(), readOnly: true }, BACKGROUND_CONTEXT);
+    try {
+      const view = await (await harness.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)).context(BACKGROUND_CONTEXT);
+      const answer = view.entries.find((entry) => String(entry.id) === second.entry_id);
+      assert.equal(second.usage.total_tokens, answer.model[0].usage.totalTokens);
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
   `);
 });
