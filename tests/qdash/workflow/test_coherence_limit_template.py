@@ -6,7 +6,7 @@ import importlib
 
 import pytest
 
-from qdash.workflow.service.steps import CustomOneQubit, CustomTwoQubit, GenerateCRSchedule
+from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit, TwoQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -31,11 +31,11 @@ def test_coherence_limit_sets_the_1q_gate_duration_on_its_call() -> None:
     )
 
     one_qubit, schedule, two_qubit = result["steps"]
-    assert isinstance(one_qubit, CustomOneQubit)
+    assert isinstance(one_qubit, OneQubit)
     assert one_qubit.name == "coherence_limit_1q"
     assert one_qubit.execution_mode == "sequential"
     assert isinstance(schedule, GenerateCRSchedule)
-    assert isinstance(two_qubit, CustomTwoQubit)
+    assert isinstance(two_qubit, TwoQubit)
     assert two_qubit.name == "coherence_limit_2q"
     assert effective_settings(one_qubit.tasks) == [
         ("Check1QGateCoherenceLimit", settings(run={"drag_hpi_duration": 16})),

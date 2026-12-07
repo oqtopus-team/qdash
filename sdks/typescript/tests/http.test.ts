@@ -13,7 +13,7 @@ import {
   QDashConfigError,
   QDashConflictError,
   QDashTransportError,
-  customOneQubit,
+  oneQubit,
   qubitTargets,
   type QDashConfigOptions,
   type QDashSessionOptions,
@@ -67,7 +67,7 @@ function session(
   return { qdash, sleeps };
 }
 
-const spec = { spec_version: 2, targets: qubitTargets(["0"]), steps: [customOneQubit({ tasks: [{ name: "CheckT1" }] })] };
+const spec = { spec_version: 3, targets: qubitTargets(["0"]), steps: [oneQubit({ tasks: [{ name: "CheckT1" }] })] };
 // The handler waits on the caller's signal, which the SDK's timeout timer keeps reachable. On
 // Node 24 and 26, a handler waiting only on request.signal never settled once a GC ran while it
 // was parked: the caller's abort no longer reached request.signal.
@@ -562,8 +562,8 @@ describe("wire serialization", () => {
   it("sends snake_case bodies as written: nested unions, nulls kept, undefined fields omitted", async () => {
     const { fetch, seen } = server({ "POST /calibration-pipelines/validate": [() => json({ valid: true, backend_name: "fake" })] });
     const { qdash } = session(fetch);
-    const step = customOneQubit({
-      step_name: "s",
+    const step = oneQubit({
+      step_id: "s",
       execution_mode: "manual",
       rounds: [["0"], ["1"]],
       tasks: [
@@ -572,18 +572,18 @@ describe("wire serialization", () => {
       ],
     });
     await qdash.pipelines.validate(
-      { spec_version: 2, targets: { mux_ids: [1], exclude_qids: ["5"] }, steps: [step, { type: "FilterByStatus" }] },
+      { spec_version: 3, targets: { mux_ids: [1], exclude_qids: ["5"] }, steps: [step, { type: "FilterByStatus" }] },
       { chipId: "C", backendName: undefined },
     );
     expect(JSON.parse(seen[0]!.body)).toEqual({
       chip_id: "C",
       spec: {
-        spec_version: 2,
+        spec_version: 3,
         targets: { mux_ids: [1], exclude_qids: ["5"] },
         steps: [
           {
-            type: "CustomOneQubit",
-            step_name: "s",
+            type: "OneQubit",
+            step_id: "s",
             execution_mode: "manual",
             rounds: [["0"], ["1"]],
             tasks: [

@@ -9,10 +9,10 @@
 /**
  * Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
  */
-export type OneQubitFineTuneStepExecutionMode = typeof OneQubitFineTuneStepExecutionMode[keyof typeof OneQubitFineTuneStepExecutionMode];
+export type OneQubitStepExecutionMode = typeof OneQubitStepExecutionMode[keyof typeof OneQubitStepExecutionMode];
 
 
-export const OneQubitFineTuneStepExecutionMode = {
+export const OneQubitStepExecutionMode = {
   parallel_by_round: 'parallel_by_round',
   parallel_by_mux: 'parallel_by_mux',
   simultaneous_spectroscopy: 'simultaneous_spectroscopy',

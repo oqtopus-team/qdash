@@ -24,10 +24,10 @@ from qdash.workflow.service._internal import scheduling_tasks
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
 from qdash.workflow.service.steps import (
     BringUp,
-    CustomOneQubit,
-    CustomTwoQubit,
     FilterByStatus,
+    OneQubit,
     StepContext,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
@@ -255,7 +255,7 @@ def test_parallel_modes_run_every_call_per_target_in_order(
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("ramsey_coarse", "4"))
-    step = CustomOneQubit(step_name="ramsey", execution_mode=mode, tasks=list(REPEATED))
+    step = OneQubit(step_id="ramsey", execution_mode=mode, tasks=list(REPEATED))
 
     ctx = step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
 
@@ -301,7 +301,7 @@ def test_serial_mode_runs_calls_in_the_parent_session(
     parent = RecordingSession(recorder.log, recorder.fail)
     set_current_session(cast("ExecutionRuntime", parent))
     try:
-        step = CustomOneQubit(step_name="ramsey", execution_mode="sequential", tasks=list(REPEATED))
+        step = OneQubit(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
         ctx = step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
     finally:
         clear_current_session()
@@ -379,8 +379,8 @@ def test_failed_mux_distribution_continues_when_the_step_continues_on_failure(
 ) -> None:
     _schedule(monkeypatch)
     recorder.distributed_failures.add(("CheckResonatorSpectroscopy", "1"))
-    step = CustomOneQubit(
-        step_name="custom",
+    step = OneQubit(
+        step_id="custom",
         execution_mode="parallel_by_mux",
         tasks=[TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")],
         continue_on_failure=True,
@@ -459,8 +459,8 @@ def test_member_stops_at_a_mux_call_its_representative_skipped_after_failure(
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("CheckT1", "0"))
-    step = CustomOneQubit(
-        step_name="custom",
+    step = OneQubit(
+        step_id="custom",
         execution_mode="parallel_by_mux",
         tasks=[
             TaskCall(name="CheckT1"),
@@ -488,8 +488,8 @@ def test_batch_mode_runs_each_call_once_per_batch(
     parent = RecordingSession(recorder.log, recorder.fail)
     recorder.fail.add(("spec_coarse", "4"))
     monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_coarse"),
@@ -531,8 +531,8 @@ def test_batch_missing_target_is_failed_and_obeys_call_policy(
 
     monkeypatch.setattr(parent, "execute_task_batch", incomplete_batch)
     monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[
             TaskCall(
@@ -565,8 +565,8 @@ def test_batch_mode_rejects_input_overrides_before_any_batch(
     recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _schedule(monkeypatch)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[TaskCall(name="CheckQubitSpectroscopy", input={"qubit_frequency": 5.0})],
     )
@@ -589,7 +589,7 @@ def test_isolated_workers_receive_each_calls_input_and_writeback(
         update_calibration_parameters=False,
     )
     calibrate = TaskCall(name="CheckRabi", call_id="rabi_calibrate")
-    step = CustomOneQubit(step_name="rabi", execution_mode=mode, tasks=[measure, calibrate])
+    step = OneQubit(step_id="rabi", execution_mode=mode, tasks=[measure, calibrate])
 
     step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
 
@@ -612,8 +612,8 @@ def test_stage_runner_batch_carries_measurement_only_calls(
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
     monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
-    step = CustomOneQubit(
-        step_name="spectroscopy",
+    step = OneQubit(
+        step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
         tasks=[
             TaskCall(
@@ -635,7 +635,7 @@ def test_two_qubit_calls_carry_identity_per_coupling(recorder: SimpleNamespace) 
         TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
         TaskCall(name="CheckZX90", call_id="zx90_check_fine", on_failure="continue"),
     ]
-    step = CustomTwoQubit(step_name="zx90", tasks=calls)
+    step = TwoQubit(step_id="zx90", tasks=calls)
     ctx = StepContext(candidate_qids=["0", "1", "4", "5"])
     ctx.metadata["cr_schedule"] = [[("0", "1"), ("4", "5")]]
 
@@ -659,8 +659,8 @@ def test_pipeline_filter_reads_the_custom_step_call(
     recorder.fail.add(("ramsey_fine", "1"))
     session = _session()
     ctx = StepContext(candidate_qids=["0", "1"])
-    step = CustomOneQubit(
-        step_name="ramsey",
+    step = OneQubit(
+        step_id="ramsey",
         execution_mode="parallel_by_mux",
         tasks=list(REPEATED),
         continue_on_failure=True,

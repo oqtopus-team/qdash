@@ -58,11 +58,11 @@ Supply `mux_ids` in the source or **Execute**, then inspect the result before sp
 ## Choose Tasks and Execution Order
 
 Tasks run in list order. Find names in **Tasks**. In **Simple Calibration**, edit the list after
-`else` in the `CustomOneQubit` step's `tasks=` argument:
+`else` in the `OneQubit` step's `tasks=` argument:
 
 ```python
-CustomOneQubit(
-    step_name="simple_tasks",
+OneQubit(
+    step_id="simple_tasks",
     tasks=tasks if tasks is not None else [
         TaskCall(name="CheckRabi"),
         TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),

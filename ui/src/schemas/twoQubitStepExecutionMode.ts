@@ -9,10 +9,10 @@
 /**
  * automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
  */
-export type TwoQubitCalibrationStepExecutionMode = typeof TwoQubitCalibrationStepExecutionMode[keyof typeof TwoQubitCalibrationStepExecutionMode];
+export type TwoQubitStepExecutionMode = typeof TwoQubitStepExecutionMode[keyof typeof TwoQubitStepExecutionMode];
 
 
-export const TwoQubitCalibrationStepExecutionMode = {
+export const TwoQubitStepExecutionMode = {
   automatic: 'automatic',
   manual: 'manual',
 } as const;

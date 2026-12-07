@@ -9,4 +9,4 @@
 /**
  * Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
  */
-export type TwoQubitCalibrationStepMaxParallelOps = number | null;
+export type TwoQubitStepMaxParallelOps = number | null;

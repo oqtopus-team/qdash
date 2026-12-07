@@ -15,16 +15,18 @@ import { sdkOver } from "./helpers/sdk-session.mjs";
 // What qdash_run_pipeline reports with every launch; never taken from the model.
 const TOOL_ORIGIN = { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" };
 
+const CHECK_TASKS = ["CheckRabi", "CheckRabi", "CreateHPIPulse", "CheckHPIPulse", "CheckRabi", "CreateHPIPulse", "CheckHPIPulse", "CheckT1", "CheckT2Echo", "CheckRamsey"];
+
 const SPEC = {
-  spec_version: 2,
+  spec_version: 3,
   name: "coarse-then-coherence",
   targets: { qids: ["0", "1"] },
   steps: [
-    { type: "OneQubitCheck", execution_mode: "parallel_by_mux" },
+    { type: "OneQubit", step_id: "one_qubit_check", execution_mode: "parallel_by_mux", tasks: CHECK_TASKS.map((name, i) => ({ name, call_id: `${name}_${i}` })) },
     { type: "FilterByStatus" },
     {
-      type: "CustomOneQubit",
-      step_name: "coherence",
+      type: "OneQubit",
+      step_id: "coherence",
       tasks: [
         { name: "CheckRamsey", call_id: "ramsey_coarse" },
         { name: "CheckRamsey", call_id: "ramsey_fine", run: { detuning: 0.0002 } },
@@ -34,12 +36,11 @@ const SPEC = {
 };
 
 const call = (name, callId = name) => ({ call_id: callId, name, on_failure: "stop", settings: { run: {}, input: {} } });
-const CHECK_TASKS = ["CheckRabi", "CheckRabi", "CreateHPIPulse", "CheckHPIPulse", "CheckRabi", "CreateHPIPulse", "CheckHPIPulse", "CheckT1", "CheckT2Echo", "CheckRamsey"];
 
 const STEPS = [
-  { index: 1, type: "OneQubitCheck", name: "one_qubit_check", step_id: "one_qubit_check", kind: "calibration", tasks: CHECK_TASKS, calls: CHECK_TASKS.map((name, i) => call(name, `${name}_${i}`)) },
+  { index: 1, type: "OneQubit", name: "one_qubit_check", step_id: "one_qubit_check", kind: "calibration", tasks: CHECK_TASKS, calls: CHECK_TASKS.map((name, i) => call(name, `${name}_${i}`)) },
   { index: 2, type: "FilterByStatus", name: "filter_by_status", step_id: null, kind: "transform", tasks: [], calls: [] },
-  { index: 3, type: "CustomOneQubit", name: "coherence", step_id: "coherence", kind: "calibration", tasks: ["CheckRamsey", "CheckRamsey"], calls: [call("CheckRamsey", "ramsey_coarse"), call("CheckRamsey", "ramsey_fine")] },
+  { index: 3, type: "OneQubit", name: "coherence", step_id: "coherence", kind: "calibration", tasks: ["CheckRamsey", "CheckRamsey"], calls: [call("CheckRamsey", "ramsey_coarse"), call("CheckRamsey", "ramsey_fine")] },
   { index: 4, type: "FilterByMetric", name: "filter_by_t2_star", step_id: null, kind: "transform", tasks: [], calls: [], reference: { step: "coherence", call_id: "ramsey_fine" } },
 ];
 
@@ -48,7 +49,7 @@ const VALID = {
   problems: [],
   warnings: [],
   backend_name: "qubex",
-  spec_version: 2,
+  spec_version: 3,
   spec: { ...SPEC },
   targets: { qids: ["0", "1"], mux_ids: [], exclude_qids: [] },
   steps: STEPS,
@@ -98,14 +99,14 @@ test("plan validates on the resolved chip and lists the resolved steps", async (
   assert.match(text, /Pipeline 'coarse-then-coherence' on chip 64Qv3 \(backend qubex\)/);
   assert.match(text, /Targets: qubits 0, 1/);
   assert.match(text, /Valid\. 12 task calls per target/);
-  assert.match(text, /1\. one_qubit_check \(OneQubitCheck\) — 10 calls: CheckRabi_0=CheckRabi, .*\+2 more/);
+  assert.match(text, /1\. one_qubit_check \(OneQubit\) — 10 calls: CheckRabi_0=CheckRabi, .*\+2 more/);
   assert.match(text, /2\. filter_by_status \(FilterByStatus\) — no tasks \(transform\)/);
-  assert.match(text, /3\. coherence \(CustomOneQubit\) — 2 calls: ramsey_coarse=CheckRamsey, ramsey_fine=CheckRamsey/);
+  assert.match(text, /3\. coherence \(OneQubit\) — 2 calls: ramsey_coarse=CheckRamsey, ramsey_fine=CheckRamsey/);
   assert.match(text, /4\. filter_by_t2_star \(FilterByMetric\) — reads coherence\.ramsey_fine/);
   assert.doesNotMatch(text, /Warnings/);
 });
 
-test("plan shows warnings without calling the spec invalid, and points to a migrated spec", async () => {
+test("plan shows warnings without calling the spec invalid, and surfaces legacy-spec problems", async () => {
   const tools = registeredTools({
     async validateCalibrationPipeline() {
       return { ...VALID, warnings: [{ path: "steps[3]", message: "FilterByStatus has no step reference" }] };
@@ -119,18 +120,25 @@ test("plan shows warnings without calling the spec invalid, and points to a migr
     async validateCalibrationPipeline() {
       return {
         valid: false,
-        problems: [{ path: "spec_version", message: "this is a version 1 spec" }],
+        problems: [
+          { path: "spec_version", message: "spec_version 2 is no longer accepted" },
+          { path: "steps[0]", message: "step type 'OneQubitCheck' was removed in spec_version 3" },
+          { path: "spec_version", message: "spec_version 3 replaces OneQubitCheck with OneQubit" },
+        ],
         backend_name: "qubex",
-        spec_version: 1,
-        migrated_spec: { spec_version: 2, steps: [] },
+        spec_version: 2,
         steps: [],
       };
     },
   });
-  const result = await legacy.get("qdash_plan_pipeline").execute("t", { spec: { steps: [{ type: "OneQubitCheck" }] } });
+  // A legacy-shape input on purpose: QDash rejects it and the tool must pass the problems through.
+  const result = await legacy.get("qdash_plan_pipeline").execute("t", { spec: { spec_version: 2, steps: [{ type: "OneQubitCheck" }] } });
   assert.equal(result.details.valid, false);
-  assert.match(result.content[0].text, /version 1 spec\. details\.data\.migrated_spec holds the same pipeline as spec_version 2/);
-  assert.equal(result.details.data.migrated_spec.spec_version, 2);
+  const text = result.content[0].text;
+  assert.match(text, /Not valid: 3 problems\./);
+  assert.match(text, /- spec_version: spec_version 2 is no longer accepted/);
+  assert.match(text, /- steps\[0\]: step type 'OneQubitCheck' was removed in spec_version 3/);
+  assert.doesNotMatch(text, /migrated/);
 });
 
 test("plan reports problems without throwing and passes an explicit chip and backend", async () => {
@@ -334,13 +342,15 @@ test("catalog lists step types and tasks by type and keeps the schema in details
   const catalog = {
     backend_name: "qubex",
     step_types: [
-      { type: "OneQubitCheck", kind: "calibration", description: "Coarse one-qubit characterization.", requires: [], provides: ["one_qubit_check", "candidate_qids"], task_scope: "qubit", default_step_id: "one_qubit_check", default_tasks: [{ name: "CheckRabi" }, { name: "CheckT1" }], step_metrics: ["t1_average"] },
-      { type: "FilterByStatus", kind: "transform", description: "Keep the qubits whose latest one-qubit step succeeded.", requires: ["one_qubit_check", "one_qubit_fine_tune"], provides: ["candidate_qids"], task_scope: null, default_tasks: [] },
+      { type: "ConfigureAll", kind: "calibration", description: "Configure every MUX of the targets.", requires: [], provides: [], task_scope: "system", default_tasks: [{ name: "ConfigureAll" }] },
+      { type: "OneQubit", kind: "calibration", description: "Run the listed one-qubit tasks.", requires: [], provides: ["candidate_qids"], task_scope: "qubit", default_step_id: "one_qubit", default_tasks: [], step_metrics: [] },
+      { type: "TwoQubit", kind: "calibration", description: "Run the listed two-qubit tasks.", requires: ["candidate_qids"], provides: ["candidate_couplings"], task_scope: "coupling", default_step_id: "two_qubit", default_tasks: [], step_metrics: [] },
+      { type: "FilterByStatus", kind: "transform", description: "Keep the qubits whose latest one-qubit step succeeded.", requires: [], provides: ["candidate_qids"], task_scope: null, default_tasks: [] },
     ],
     one_qubit_execution_modes: ["parallel_by_round", "parallel_by_mux", "manual"],
     two_qubit_execution_modes: ["automatic", "manual"],
     tasks: { qubit: ["CheckRabi", "CheckT1"], coupling: ["CheckCrossResonance"] },
-    spec_version: 2,
+    spec_version: 3,
     spec_schema: { title: "CalibrationPipelineSpec" },
   };
   const calls = [];
@@ -351,10 +361,14 @@ test("catalog lists step types and tasks by type and keeps the schema in details
 
   assert.deepEqual(calls, [{ backend_name: "qubex" }]);
   const text = result.content[0].text;
-  assert.match(text, /- OneQubitCheck \[calibration qubit tasks\]: Coarse one-qubit characterization\.; default 2 calls/);
-  assert.match(text, /Specs need spec_version: 2\./);
+  assert.match(text, /- ConfigureAll \[calibration system tasks\]: Configure every MUX of the targets\.; default 1 calls/);
+  assert.match(text, /- OneQubit \[calibration qubit tasks\]: Run the listed one-qubit tasks\.$/m);
+  assert.match(text, /- TwoQubit \[calibration coupling tasks\]: Run the listed two-qubit tasks\. needs candidate_qids;$/m);
+  assert.match(text, /Specs need spec_version: 3\./);
+  assert.match(text, /OneQubit and TwoQubit steps run exactly the tasks they list \(tasks is required\)/);
+  assert.match(text, /Filters read the latest earlier OneQubit or BringUp step unless they set step/);
   assert.match(text, /every occurrence has its own call_id/);
-  assert.match(text, /- FilterByStatus \[transform\]: .* needs one_qubit_check or one_qubit_fine_tune;/);
+  assert.match(text, /- FilterByStatus \[transform\]: Keep the qubits whose latest one-qubit step succeeded\.$/m);
   assert.match(text, /- qubit \(2\): CheckRabi, CheckT1/);
   assert.match(text, /Two-qubit execution_mode values: automatic, manual/);
   assert.match(text, /"manual" requires rounds and runs them exactly as written/);

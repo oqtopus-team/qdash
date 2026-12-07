@@ -35,10 +35,10 @@ const context = ({ calibrationSessions = [], approved = {}, plan = scenario.appr
   approvedCounts: approved,
 });
 const spec = (overrides = {}) => ({
-  spec_version: 2,
+  spec_version: 3,
   name: "t1",
   targets: { qids: ["4"] },
-  steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }] }],
+  steps: [{ type: "OneQubit", tasks: [{ name: "CheckT1" }] }],
   ...overrides,
 });
 const runArgs = (extra = {}) => ({ chipId: target.chipId, spec: spec(), calibrationSessionId: "cs-1", ...extra });
@@ -75,7 +75,7 @@ test("a calibration session is approved only on the validation chip, and only on
 test("a pipeline is approved only within the disposable qubit, the planned task, and the scenario's session", () => {
   const ok = decideApproval({ toolName: "qdash_run_pipeline", args: runArgs() }, context({ calibrationSessions: ["cs-1"] }));
   assert.equal(ok.approve, true, ok.reason);
-  assert.equal(decideApproval({ toolName: "qdash_run_pipeline", args: runArgs({ spec: spec({ steps: [{ type: "CustomOneQubit", tasks: ["CheckT1", "CheckT1"] }] }) }) }, context({ calibrationSessions: ["cs-1"] })).approve, true);
+  assert.equal(decideApproval({ toolName: "qdash_run_pipeline", args: runArgs({ spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1", "CheckT1"] }] }) }) }, context({ calibrationSessions: ["cs-1"] })).approve, true);
   const refused = {
     "no session": runArgs({ calibrationSessionId: undefined }),
     "another session": runArgs({ calibrationSessionId: "cs-other" }),
@@ -86,10 +86,10 @@ test("a pipeline is approved only within the disposable qubit, the planned task,
     mux: runArgs({ spec: spec({ targets: { mux_ids: [1] } }) }),
     "mux with qids": runArgs({ spec: spec({ targets: { qids: ["4"], mux_ids: [1] } }) }),
     excludes: runArgs({ spec: spec({ targets: { qids: ["4"], exclude_qids: ["5"] } }) }),
-    "default tasks": runArgs({ spec: spec({ steps: [{ type: "OneQubitCheck" }] }) }),
-    "other task": runArgs({ spec: spec({ steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckRabi" }] }] }) }),
-    "too many calls": runArgs({ spec: spec({ steps: [{ type: "CustomOneQubit", tasks: ["CheckT1", "CheckT1", "CheckT1"] }] }) }),
-    "a transform step": runArgs({ spec: spec({ steps: [{ type: "CustomOneQubit", tasks: ["CheckT1"] }, { type: "FilterByStatus" }] }) }),
+    "no tasks": runArgs({ spec: spec({ steps: [{ type: "OneQubit" }] }) }),
+    "other task": runArgs({ spec: spec({ steps: [{ type: "OneQubit", tasks: [{ name: "CheckRabi" }] }] }) }),
+    "too many calls": runArgs({ spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1", "CheckT1", "CheckT1"] }] }) }),
+    "a transform step": runArgs({ spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1"] }, { type: "FilterByStatus" }] }) }),
     "no steps": runArgs({ spec: spec({ steps: [] }) }),
     "no spec": runArgs({ spec: undefined }),
   };
@@ -285,7 +285,7 @@ const DIGEST = `sha256:v1:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:v1:${"b".repeat(64)}`;
 const resolvedStep = (index, names, extra = {}) => ({
   index,
-  type: "CustomOneQubit",
+  type: "OneQubit",
   name: `step-${index}`,
   kind: "calibration",
   tasks: names,
@@ -305,10 +305,10 @@ const storedPlan = ({ steps = [resolvedStep(1, ["CheckT1", "CheckT2Echo"])], spe
   review_version: 1,
   review_digest: DIGEST,
   spec: {
-    spec_version: 2,
+    spec_version: 3,
     name: "coherence",
     targets: specTargets,
-    steps: steps.map((step) => (step.kind === "transform" ? { type: step.type, step: "step-1" } : { type: step.type, step_name: step.name, tasks: step.calls.map((call) => ({ name: call.name })) })),
+    steps: steps.map((step) => (step.kind === "transform" ? { type: step.type, step: "step-1" } : { type: step.type, step_id: step.name, tasks: step.calls.map((call) => ({ name: call.name })) })),
   },
   target_qids: ["4"],
   steps,
@@ -394,7 +394,7 @@ const REFUSAL_REASONS = {
 
 test("a run of a stored plan is declined outside the target, tasks, budget, session, or what the dialog shows", async () => {
   const refused = {
-    "a raw spec": { args: runArgs({ spec: spec({ steps: [{ type: "CustomOneQubit", tasks: ["CheckT1", "CheckT2Echo"] }] }) }) },
+    "a raw spec": { args: runArgs({ spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1", "CheckT2Echo"] }] }) }) },
     "both spec and planId": { args: planArgs({ spec: spec() }) },
     "an empty planId": { args: planArgs({ planId: " " }) },
     "no session": { args: planArgs({ calibrationSessionId: undefined }) },

@@ -22,8 +22,9 @@ from qdash.api.services.manual_round_checks import ChipRoundModel
 
 HEADER = """
 from qdash.calibration import (
-    CouplingTargets, CustomOneQubit, MuxTargets, QubitTargets, TaskCall, TwoQubitCalibration,
+    CouplingTargets, MuxTargets, OneQubit, QubitTargets, TaskCall, TwoQubit,
 )
+from qdash.workflow.service.tasks import FULL_2Q_TASKS
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 """
 
@@ -44,7 +45,7 @@ context = resolve_calib_context(username, chip_id, project_id=project_id)
 session = CalibrationSession.from_context(context)
 return session.run(
     targets=MuxTargets([0, 1]),
-    steps=[CustomOneQubit(step_name="rabi", tasks=[TaskCall(name="CheckRabi")])],
+    steps=[OneQubit(step_id="rabi", tasks=[TaskCall(name="CheckRabi")])],
     name=flow_name,
 )
 """
@@ -97,7 +98,7 @@ def test_the_preview_reads_calibration_session_runs() -> None:
     plan = resolve_execution_plan(_flow('@calibration_flow(session_name="X")', RUN), "my_flow", {})
     [run] = plan.runs
     assert [(step.type, step.name, step.execution_mode) for step in run.steps] == [
-        ("CustomOneQubit", "rabi", "parallel_by_round")
+        ("OneQubit", "rabi", "parallel_by_round")
     ]
     assert run.target_type == "MuxTargets"
     inline = RUN.replace(
@@ -124,13 +125,13 @@ def test_target_defaults_and_pair_overrides_follow_the_new_syntax() -> None:
 context = resolve_calib_context(username, chip_id, project_id=project_id)
 session = CalibrationSession.from_context(context)
 targets = CouplingTargets([("0", "1")])
-return session.run(targets=targets, steps=[TwoQubitCalibration()], name=flow_name)
+return session.run(targets=targets, steps=[TwoQubit(tasks=FULL_2Q_TASKS)], name=flow_name)
 """,
     )
     assert supported_target_modes(pairs, "my_flow") == ["coupling_pairs"]
     manual = pairs.replace(
-        "TwoQubitCalibration()",
-        'TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])',
+        "TwoQubit(tasks=FULL_2Q_TASKS)",
+        'TwoQubit(tasks=FULL_2Q_TASKS, execution_mode="manual", rounds=[[("0", "1")]])',
     )
     assert supported_target_modes(manual, "my_flow") == []
     response = build_execution_plan(

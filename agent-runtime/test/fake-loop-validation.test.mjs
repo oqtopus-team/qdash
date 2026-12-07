@@ -258,9 +258,9 @@ test("the driver hands the whole stored-plan review to the approval policy, whic
     expires_at: "2026-11-28T00:00:00",
     expired: false,
     review_digest: digest,
-    spec: { targets: { qids: ["4"] }, steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }] },
+    spec: { targets: { qids: ["4"] }, steps: [{ type: "OneQubit", tasks: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }] },
     target_qids: ["4"],
-    steps: [{ index: 1, type: "CustomOneQubit", kind: "calibration", calls: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }],
+    steps: [{ index: 1, type: "OneQubit", kind: "calibration", calls: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }],
     task_run_count: 2,
   };
   // The text pi-qdash's write gate sends the RPC client for this call (fake-pi-rpc.mjs's args).

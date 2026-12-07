@@ -4,26 +4,29 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
-from .custom_one_qubit_step_execution_mode import CustomOneQubitStepExecutionMode
+from .one_qubit_step_execution_mode import OneQubitStepExecutionMode
 from .task_call import TaskCall
 
 
-class CustomOneQubitStep(UniversalBaseModel):
+class OneQubitStep(UniversalBaseModel):
     """
-    Any sequence of qubit task calls on the current candidate qubits.
+    The listed qubit task calls, in order, on every candidate qubit.
+
+    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    OneQubit or BringUp step it runs on the current candidate qubits.
     """
 
-    step_name: typing.Optional[str] = pydantic.Field(default=None)
+    step_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Name and step_id of this step; unique within the pipeline.
+    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
     """
 
     tasks: typing.List[TaskCall] = pydantic.Field()
     """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id.
+    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Put a {"name": "Configure"} call first to configure each qubit before its tasks.
     """
 
-    execution_mode: typing.Optional[CustomOneQubitStepExecutionMode] = pydantic.Field(default=None)
+    execution_mode: typing.Optional[OneQubitStepExecutionMode] = pydantic.Field(default=None)
     """
     Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
     """

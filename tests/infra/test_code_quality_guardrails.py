@@ -68,7 +68,7 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/qdash-connection.ts": 1336,
     "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
     "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1182,
-    "src/qdash/datamodel/calibration_pipeline.py": 1277,
+    "src/qdash/datamodel/calibration_pipeline.py": 1048,
     "src/qdash/dbmodel/migration.py": 2489,
     "src/qdash/repository/protocols.py": 1227,
     "src/qdash/repository/provenance.py": 1190,
