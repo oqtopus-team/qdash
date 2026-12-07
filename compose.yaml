@@ -83,6 +83,8 @@ services:
     command: python -m qdash.dbmodel.migration run --execute
     environment:
       - CALIB_DATA_PATH=/app/calib_data
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
     networks:
       - custom_net
   mongo-express:
@@ -152,13 +154,16 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./src/qdash:/app/qdash
-      - ./sdks/python/src/qdash/calibration:/app/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
       - ./config:/app/config
       - deployment-logs:/app/logs
     command: uvicorn deployment_service:app --host 0.0.0.0 --port 8001 --reload
     environment:
       - PREFECT_API_URL=http://prefect-server:4200/api
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
     networks:
       - custom_net
   user-flow-worker:
@@ -177,7 +182,8 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./src/qdash:/app/qdash
-      - ./sdks/python/src/qdash/calibration:/app/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
@@ -187,6 +193,11 @@ services:
     environment:
       - PREFECT_API_URL=http://prefect-server:4200/api
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
+      # Only the worker loads prefect.yaml; it opens /app/logs/prefect.log and sets
+      # logger levels that the deployment service's uvicorn should not inherit.
+      - PREFECT_LOGGING_SETTINGS_PATH=/app/config/app/logging/prefect.yaml
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
     networks:
       - custom_net
   api:
@@ -198,7 +209,7 @@ services:
       - .env
     volumes:
       - ./src/qdash:/app/qdash
-      - ./sdks/python/src/qdash/calibration:/app/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
       - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
       - ./config:/app/config # QDash app/domain/agent config files
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
@@ -241,6 +252,8 @@ services:
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
       - PI_AGENT_RUNTIME_URL=http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       - AGENT_RUNTIME_TOKEN=${AGENT_RUNTIME_TOKEN:-}
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
     networks:
       - custom_net
   agent-runtime-auth:
@@ -392,7 +405,7 @@ services:
       args:
         # The browser reaches the API through Caddy on the same origin.
         NEXT_PUBLIC_API_URL: /api
-        NEXT_PUBLIC_ENV: ${ENV:-default}
+        NEXT_PUBLIC_ENV: ${ENV:-dev-fake}
         NEXT_PUBLIC_DEFAULT_THEME: ${NEXT_PUBLIC_DEFAULT_THEME:-light}
     # Rebuild on every `docker compose up`, so a plain `up -d` after `git pull`
     # does not keep serving an old UI image. Unchanged sources hit the cache.

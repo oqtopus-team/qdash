@@ -45,10 +45,11 @@ COPY --from=builder /app/.venv /app/.venv
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Compose bind-mounts ./src/qdash at /app/qdash and a read-only copy at
-# /app/source/qdash for the Agent's source search.
+# Compose bind-mounts ./src/qdash at /app/qdash, a read-only copy at
+# /app/source/qdash for the Agent's source search, and the SDK's qdash/calibration
+# at /app/sdk/qdash/calibration, where the qdash namespace package picks it up.
 WORKDIR /app/qdash/api
-ENV PYTHONPATH=/app:/app/qdash:/app/qdash/api:/app/qdash/dbmodel:/app/qdash/datamodel
+ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/api:/app/qdash/dbmodel:/app/qdash/datamodel
 ENV QDASH_SOURCE_ROOT=/app/source/qdash
 # Written once per deployment by the agent-runtime-auth service.
 ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
