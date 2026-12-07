@@ -3453,7 +3453,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=12.2.0" },
     { name = "pint", specifier = ">=0.24" },
     { name = "plotly", specifier = ">=5.18.0" },
-    { name = "prefect-client" },
+    { name = "prefect-client", specifier = "==3.9.6" },
     { name = "pydantic-settings", specifier = ">=2.0.0" },
     { name = "pymongo", specifier = "==4.18.3" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
@@ -3571,7 +3571,7 @@ requires-dist = [
     { name = "openai" },
     { name = "pillow", specifier = ">=12.2.0" },
     { name = "pint", specifier = ">=0.24" },
-    { name = "prefect", extras = ["dask"], specifier = ">=3,<4" },
+    { name = "prefect", extras = ["dask"], specifier = "==3.9.6" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pymongo", specifier = "==4.18.3" },
@@ -3864,6 +3864,7 @@ wheels = [
 name = "regex"
 version = "2026.12.6"
 source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/ce/00ee9dca7b505c0a7a75f887f45d85869d1f38c136ee6ef40c1da2939235/regex-2026.12.6.tar.gz", hash = "sha256:5844feca8f9f11013f4a518acfea6898a3407889fd66f830b7dc75e90456849c", size = 427756, upload-time = "2026-12-06T18:03:28.758Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ed/67/fb2c5e21fcec7314730ec043b9e1fe1cadf59d9132749731f8de09028c83/regex-2026.12.6-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:57a9be7c4936ccde3e79513e8b20a41133e8a1bd6910503197d66c58e68c6dee", size = 501622, upload-time = "2026-12-06T18:00:40.613Z" },
     { url = "https://files.pythonhosted.org/packages/8b/4e/c5d4a9a372159d788664b792a51fa6c92eb7811002d0cc21856a0528e023/regex-2026.12.6-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:0ac46084b1592b1eaeb7d0410da3b1fa620dc52d229c538d30ceda436e601e35", size = 300636, upload-time = "2026-12-06T18:00:46.177Z" },

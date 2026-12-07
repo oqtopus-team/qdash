@@ -1,10 +1,16 @@
-"""Check that the Prefect server image in compose.yaml matches the Prefect release in uv.lock.
+"""Check that every Prefect pin in the repository names the same release.
 
-Renovate lock file maintenance upgrades uv.lock without touching compose.yaml, so the
-worker and API can drift ahead of the server they talk to. These tests read both files
-directly and need neither Docker nor a network.
+The worker, API and Prefect server must run one Prefect release. The workflow and API
+``pyproject.toml`` files pin ``prefect[dask]`` and ``prefect-client`` exactly, ``uv.lock``
+resolves those pins, and ``compose.yaml`` runs the matching ``prefecthq/prefect`` image.
+Renovate updates all of them in one ``prefect`` group: the pep621 manager handles the pins
+and lock file, and a regex custom manager handles the compose image. Exact pins keep lock
+file maintenance (``uv lock --upgrade``) from moving Prefect on its own.
+
+These tests read the files directly and need neither Docker nor a network.
 """
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -14,6 +20,14 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREFECT_IMAGE = re.compile(r"^prefecthq/prefect:(?P<version>[^-]+)-python3\.11$")
+# The JSON5 subset renovate.json5 uses: double-quoted strings, // comments, bare keys, and
+# trailing commas. Strings come first so "//" inside a URL is not taken as a comment.
+JSON5_TOKEN = re.compile(
+    r'(?P<string>"(?:[^"\\]|\\.)*")'
+    r"|(?P<comment>//[^\n]*)"
+    r"|(?P<key>[A-Za-z_$][\w$]*)(?=\s*:)"
+    r"|(?P<trailing_comma>,)(?=\s*[}\]])"
+)
 
 
 def locked_version(name: str) -> str:
@@ -24,6 +38,12 @@ def locked_version(name: str) -> str:
     return versions.pop()
 
 
+def project_dependencies(pyproject: str) -> list[str]:
+    """Return the project.dependencies list of a pyproject.toml relative to the repo root."""
+    data = tomllib.loads((REPO_ROOT / pyproject).read_text(encoding="utf-8"))
+    return [str(dependency) for dependency in data["project"]["dependencies"]]
+
+
 def prefect_server_image() -> str:
     """Return the image of the prefect-server service in compose.yaml."""
     compose: dict[str, Any] = yaml.safe_load(
@@ -32,8 +52,46 @@ def prefect_server_image() -> str:
     return cast("str", compose["services"]["prefect-server"]["image"])
 
 
+def _json5_token_to_json(match: re.Match[str]) -> str:
+    if isinstance(string := match.group("string"), str):
+        return string
+    if isinstance(key := match.group("key"), str):
+        return f'"{key}"'
+    return ""
+
+
+def renovate_config() -> dict[str, Any]:
+    """Return renovate.json5 parsed without a JSON5 dependency."""
+    text = (REPO_ROOT / "renovate.json5").read_text(encoding="utf-8")
+    return cast("dict[str, Any]", json.loads(JSON5_TOKEN.sub(_json5_token_to_json, text)))
+
+
+def renovate_package_rule(match_package_names: list[str]) -> dict[str, Any]:
+    """Return the single packageRules entry with exactly these matchPackageNames."""
+    rules = [
+        rule
+        for rule in renovate_config()["packageRules"]
+        if rule.get("matchPackageNames") == match_package_names
+    ]
+    assert len(rules) == 1, f"expected one packageRules entry for {match_package_names}"
+    return rules[0]
+
+
 def test_prefect_and_prefect_client_are_locked_to_the_same_release() -> None:
     assert locked_version("prefect") == locked_version("prefect-client")
+
+
+def test_pyproject_files_pin_the_locked_prefect_release() -> None:
+    locked = locked_version("prefect")
+    expected = {
+        "src/qdash/workflow/pyproject.toml": f"prefect[dask]=={locked}",
+        "src/qdash/api/pyproject.toml": f"prefect-client=={locked}",
+    }
+    for pyproject, requirement in expected.items():
+        assert requirement in project_dependencies(pyproject), (
+            f"{pyproject} must pin {requirement} so lock file maintenance cannot move "
+            "Prefect without also updating compose.yaml."
+        )
 
 
 def test_prefect_server_image_matches_locked_prefect() -> None:
@@ -46,4 +104,35 @@ def test_prefect_server_image_matches_locked_prefect() -> None:
         f"compose.yaml runs {image} but uv.lock pins prefect {locked}. "
         f"Set the prefect-server image to prefecthq/prefect:{locked}-python3.11 "
         "so the server matches the worker and API."
+    )
+
+
+def test_renovate_custom_manager_extracts_the_compose_prefect_image() -> None:
+    config = renovate_config()
+    assert "custom.regex" in config["enabledManagers"]
+    (manager,) = config["customManagers"]
+    assert manager["depNameTemplate"] == "prefecthq/prefect"
+    (pattern,) = manager["matchStrings"]
+    # Renovate uses JavaScript named groups; Python spells them (?P<name>...).
+    python_pattern = pattern.replace("(?<", "(?P<")
+    compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
+    matches = list(re.finditer(python_pattern, compose))
+    assert len(matches) == 1, "the Renovate regex must match the prefect-server image once"
+    assert matches[0]["currentValue"] == locked_version("prefect")
+
+
+def test_renovate_groups_prefect_updates_outside_security_alerts() -> None:
+    rule = renovate_package_rule(["prefect", "prefect-client", "prefecthq/prefect"])
+    assert rule["groupName"] == "prefect"
+    assert rule["groupSlug"] == "prefect"
+    # Without this condition the group would take vulnerability alerts away from the
+    # "security updates" group defined earlier in packageRules.
+    assert rule["matchJsonata"] == ["isVulnerabilityAlert = false"]
+
+
+def test_renovate_never_pins_the_prefect_image_digest() -> None:
+    rule = renovate_package_rule(["prefecthq/prefect"])
+    assert rule["pinDigests"] is False
+    assert set(rule) == {"matchPackageNames", "pinDigests"}, (
+        "the pinDigests rule must stay unconditional so it also covers security updates"
     )
