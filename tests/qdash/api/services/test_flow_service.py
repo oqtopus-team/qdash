@@ -348,8 +348,7 @@ async def test_save_flow_rejects_an_invalid_name_before_touching_storage(
     assert not (tmp_path / "user_flows" / "project-1").exists()
 
 
-@pytest.mark.asyncio
-async def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
+def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
     """Reading a flow returns its metadata and code."""
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
@@ -359,59 +358,54 @@ async def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
         repo=_FakeFlowRepository(flow=_make_flow(file_path, description="daily run")),
     )
 
-    response = await service.get_flow("my_flow", "operator", "project-1")
+    response = service.get_flow("my_flow", "operator", "project-1")
 
     assert response.code == FLOW_CODE
     assert response.description == "daily run"
     assert response.file_path == str(file_path)
 
 
-@pytest.mark.asyncio
-async def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """A flow without metadata is reported as not found."""
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path).get_flow("missing", "operator", "project-1")
+        _service(tmp_path).get_flow("missing", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
+def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
     """Metadata whose file disappeared is reported as not found."""
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(file_path)))
 
     with pytest.raises(HTTPException) as exc_info:
-        await service.get_flow("my_flow", "operator", "project-1")
+        service.get_flow("my_flow", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
     assert "Flow file not found" in str(exc_info.value.detail)
 
 
-@pytest.mark.asyncio
-async def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
+def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
     """Moving a flow rewrites its folder and nothing else."""
     repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
     service = _service(tmp_path, repo=repo)
 
-    response = await service.move_flow("my_flow", "project-1", "/daily/t1/")
+    response = service.move_flow("my_flow", "project-1", "/daily/t1/")
 
     assert repo.updated == [{"flow": repo.flow, "folder": "daily/t1"}]
     assert response.folder == "daily/t1"
     assert response.message == "Flow 'my_flow' moved to 'daily/t1'"
 
 
-@pytest.mark.asyncio
-async def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Moving a flow that does not exist is reported as not found."""
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path).move_flow("missing", "project-1", "daily")
+        _service(tmp_path).move_flow("missing", "project-1", "daily")
 
     assert exc_info.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> None:
+def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> None:
     """A summary flags flows whose source is gone."""
     present = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     present.parent.mkdir(parents=True)
@@ -423,19 +417,18 @@ async def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> No
     ]
     service = _service(tmp_path, repo=repo)
 
-    response = await service.list_flows("operator", "project-1")
+    response = service.list_flows("operator", "project-1")
 
     assert [summary.file_exists for summary in response.flows] == [True, False]
 
 
-@pytest.mark.asyncio
-async def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
+def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
     """A failing flow list is reported as a server error."""
     repo = _FakeFlowRepository()
     repo.list_failure = RuntimeError("mongo is down")
 
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path, repo=repo).list_flows("operator", "project-1")
+        _service(tmp_path, repo=repo).list_flows("operator", "project-1")
 
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Failed to list flows: mongo is down"
@@ -985,20 +978,19 @@ def test_check_execution_availability_asks_for_a_chip_when_none_resolves(
     assert coordinator.availability_calls == []
 
 
-@pytest.mark.asyncio
-async def test_template_accessors_delegate_to_the_catalog() -> None:
+def test_template_accessors_delegate_to_the_catalog() -> None:
     """Templates and helper files are served from the shipped workflow tree."""
     service = FlowService(
         flow_repository=cast("MongoFlowRepository", _FakeFlowRepository()),
     )
 
-    templates = await service.list_templates()
-    helpers = await service.list_helper_files()
+    templates = service.list_templates()
+    helpers = service.list_helper_files()
 
     assert any(template.id == "full_calibration" for template in templates)
     assert "__init__.py" in helpers
-    assert await service.get_helper_file("__init__.py") is not None
-    assert (await service.get_template("full_calibration")).code
+    assert service.get_helper_file("__init__.py") is not None
+    assert service.get_template("full_calibration").code
 
 
 @pytest.mark.asyncio
@@ -1354,16 +1346,15 @@ def _pair_service(tmp_path: Path, coordinator: _StubCoordinator, **flow: Any) ->
     )
 
 
-@pytest.mark.asyncio
-async def test_get_flow_offers_pairs_only_for_automatic_coupling_flows(tmp_path: Path) -> None:
+def test_get_flow_offers_pairs_only_for_automatic_coupling_flows(tmp_path: Path) -> None:
     coordinator = _StubCoordinator()
-    response = await _pair_service(tmp_path, coordinator).get_flow("my_flow", "op", "project-1")
+    response = _pair_service(tmp_path, coordinator).get_flow("my_flow", "op", "project-1")
     assert response.target_modes == ["coupling_pairs"]
     assert response.target_defaults is None
 
     (tmp_path / "my_flow.py").write_text(FLOW_CODE)
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(tmp_path / "my_flow.py")))
-    assert (await service.get_flow("my_flow", "op", "project-1")).target_modes == [
+    assert service.get_flow("my_flow", "op", "project-1").target_modes == [
         "mux_ids",
         "qids",
     ]

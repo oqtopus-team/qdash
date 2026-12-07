@@ -67,7 +67,7 @@ _DEFAULT_LINE_LIMIT = 1000
 _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/qdash-connection.ts": 1336,
     "packages/pi-qdash/extensions/tools/agent-loop.ts": 1097,
-    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1247,
+    "src/qdash/analysis/spectroscopy/estimate_resonator_frequency.py": 1182,
     "src/qdash/datamodel/calibration_pipeline.py": 1048,
     "src/qdash/dbmodel/migration.py": 2489,
     "src/qdash/repository/protocols.py": 1227,
@@ -78,7 +78,7 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
     "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1061,
     "ui/src/components/features/dashboards/DashboardPageContent.tsx": 1131,
-    "ui/src/components/features/forum/ForumDetailPage.tsx": 1160,
+    "ui/src/components/features/forum/ForumDetailPage.tsx": 1034,
     "ui/src/components/features/forum/ForumPageContent.tsx": 1315,
     "ui/src/components/features/import/SeedParametersPanel.tsx": 1281,
     "ui/src/components/features/overview/OverviewPageContent.tsx": 1218,

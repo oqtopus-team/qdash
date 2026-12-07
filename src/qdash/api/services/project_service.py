@@ -7,6 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
+from qdash.api.lib.auth_cache import (
+    invalidate_membership_cache,
+    invalidate_project_cache,
+    invalidate_user_auth_cache,
+)
 from qdash.api.schemas.project import MemberResponse, ProjectResponse
 from qdash.datamodel.project import ProjectRole
 from qdash.dbmodel.project import ProjectDocument
@@ -172,6 +177,7 @@ class ProjectService:
         user.default_project_id = new_project.project_id
         user.system_info.update_time()
         user.save()
+        invalidate_user_auth_cache(user.user_id)
         return new_project
 
     def set_user_default_project(self, user: UserDocument, project_id: str) -> None:
@@ -187,6 +193,7 @@ class ProjectService:
         """
         user.default_project_id = project_id
         self._user_repo.save(user)
+        invalidate_user_auth_cache(user.user_id)
 
     def list_projects(self, username: str) -> list[ProjectDocument]:
         """List all projects the user has access to.
@@ -234,6 +241,7 @@ class ProjectService:
 
         project.system_info.update_time()
         project.save()
+        invalidate_project_cache(project.project_id)
         return project
 
     def delete_project(self, project_id: str, project: ProjectDocument) -> None:
@@ -249,6 +257,7 @@ class ProjectService:
         """
         self._membership_repo.delete_by_project(project_id)
         project.delete()
+        invalidate_project_cache(project_id)
 
     def list_members(self, project_id: str) -> list[ProjectMembershipDocument]:
         """List active members of a project.
@@ -337,6 +346,7 @@ class ProjectService:
             existing.invited_by_user_id = self._user_id_for_username(admin_username)
             existing.system_info.update_time()
             self._membership_repo.save(existing)
+            invalidate_membership_cache(project_id)
             return existing
 
         membership = self._membership_repo.create_membership(
@@ -424,6 +434,7 @@ class ProjectService:
         membership.role = role
         membership.system_info.update_time()
         self._membership_repo.save(membership)
+        invalidate_membership_cache(project_id)
         return membership
 
     def remove_member(
@@ -486,6 +497,7 @@ class ProjectService:
         membership.status = "revoked"
         membership.system_info.update_time()
         self._membership_repo.save(membership)
+        invalidate_membership_cache(project_id)
 
         logger.info("Admin %s removed %s from project %s", admin_username, username, project_id)
 
@@ -546,6 +558,7 @@ class ProjectService:
             old_owner_membership.role = ProjectRole.EDITOR
             old_owner_membership.system_info.update_time()
             self._membership_repo.save(old_owner_membership)
+            invalidate_membership_cache(project_id)
 
         # Update or create new owner membership
         new_owner_membership = self._membership_repo.find_for_user(
@@ -560,6 +573,7 @@ class ProjectService:
             new_owner_membership.user_id = target_user.user_id
             new_owner_membership.system_info.update_time()
             self._membership_repo.save(new_owner_membership)
+            invalidate_membership_cache(project_id)
         else:
             self._membership_repo.create_membership(
                 project_id=project_id,
@@ -576,6 +590,7 @@ class ProjectService:
         project.owner_username = new_owner_username
         project.system_info.update_time()
         self._project_repo.save(project)
+        invalidate_project_cache(project_id)
 
         logger.warning(
             "Admin %s transferred project %s ownership to %s",
@@ -627,6 +642,7 @@ class ProjectService:
             membership.invited_by = invited_by
             membership.system_info.update_time()
             membership.save()
+            invalidate_membership_cache(project_id)
             return membership
 
         membership = ProjectMembershipDocument(

@@ -11105,7 +11105,7 @@
           "evaluation"
         ],
         "summary": "Start a bulk calibration evaluation run",
-        "description": "Queue the latest evaluable result of a task for every entity on a chip.\n\nThe evaluations run in the background as the requesting user; poll the run\nfor progress. Entities without an evaluable result are reported as skipped.\nWith `knowledge_draft_id` the run reads that uploaded draft instead of the\ntask's shared knowledge.",
+        "description": "Queue the latest evaluable result of a task for every entity on a chip.\n\nThe evaluations run in the background as the requesting user; poll the run\nfor progress. Entities without an evaluable result are reported as skipped.\nWith `knowledge_draft_id` the run reads that uploaded draft instead of the\ntask's shared knowledge.\n\nThe handler stays async because ``launch`` schedules the run on the event loop;\nthe database and draft reads before it run in a worker thread.",
         "operationId": "createEvaluationRun",
         "security": [
           {

@@ -18,6 +18,15 @@
     "function_name": "bringupv2"
   },
   {
+    "id": "bringupv3",
+    "name": "Bring-up v3 (Beta)",
+    "description": "Beta: do not use in production. Bring-up v2 with multiplexed readout in every measurement task: CheckResonatorQubitMapping groups the MUX's resonator candidates by readout band (chip independent, at most 0.375 GHz per group by default) and reads out each group at once while it drives a qubit, then CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron each measure every readout-band pair of the MUX's qubits at once (diagonal MUX slots first; a pair whose drive sweeps share a control port is scanned one qubit at a time). The multiplexed measurements use temporary QDash-side shims on lower-level Qubex APIs, pending upstreaming to Qubex; set multiplex_readout=False, multiplex_spectroscopy=False, multiplex_control_amplitude=False or multiplex_chevron=False to measure that task one at a time as in Bring-up v2. Requires explicit mux_ids and runs once per selected MUX.",
+    "category": "production",
+    "backend": "qubex",
+    "filename": "bringupv3.py",
+    "function_name": "bringupv3"
+  },
+  {
     "id": "box_setup",
     "name": "Box Setup",
     "description": "Box setup with capture delay correction for QuEL-1 and QuEL-3: ConfigureAll -> CorrectCaptureDelay once per MUX. Sweeps the capture delay with a fixed readout tone, then writes capture_delay.yaml (and capture_delay_word.yaml on QuEL-1). Requires explicit mux_ids; run first, before resonator spectroscopy.",

@@ -547,8 +547,7 @@ def _service(tmp_path: Path, code: str, chips: set[str]) -> tuple[FlowService, A
     return service, repo, chip_repo
 
 
-@pytest.mark.asyncio
-async def test_service_previews_the_saved_source_read_only(
+def test_service_previews_the_saved_source_read_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
@@ -557,7 +556,7 @@ async def test_service_previews_the_saved_source_read_only(
     service, repo, chips = _service(tmp_path, MANUAL, {"chip-1"})
     before = (tmp_path / "my_flow.py").read_text()
 
-    plan = await service.get_execution_plan("my_flow", "alice", "project-1", None)
+    plan = service.get_execution_plan("my_flow", "alice", "project-1", None)
 
     assert plan.status == "resolved" and plan.chip_id == "chip-1"
     assert plan.source_updated_at == UPDATED
@@ -567,17 +566,16 @@ async def test_service_previews_the_saved_source_read_only(
     assert (tmp_path / "my_flow.py").read_text() == before
 
 
-@pytest.mark.asyncio
-async def test_service_rejects_unknown_flows_and_chips(tmp_path: Path) -> None:
+def test_service_rejects_unknown_flows_and_chips(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path, MANUAL, {"chip-1"})
     with pytest.raises(HTTPException) as error:
-        await service.get_execution_plan("my_flow", "alice", "project-1", "other-chip")
+        service.get_execution_plan("my_flow", "alice", "project-1", "other-chip")
     assert error.value.status_code == 404 and "other-chip" in str(error.value.detail)
 
     empty, _, _ = _service(tmp_path, MANUAL, set())
     cast("Any", empty)._flow_repo.flow = None
     with pytest.raises(HTTPException) as error:
-        await empty.get_execution_plan("my_flow", "alice", "project-1", "chip-1")
+        empty.get_execution_plan("my_flow", "alice", "project-1", "chip-1")
     assert error.value.status_code == 404
 
 
@@ -681,8 +679,7 @@ def test_round_model_keeps_an_unusable_topology_as_an_error(
     assert model.mapping_error is not None and "Topology 'gone' not found" in model.mapping_error
 
 
-@pytest.mark.asyncio
-async def test_service_preview_uses_the_topology_of_the_chip_it_read(
+def test_service_preview_uses_the_topology_of_the_chip_it_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from qdash.api.services.flow import service as service_module
@@ -702,7 +699,7 @@ async def test_service_preview_uses_the_topology_of_the_chip_it_read(
     service, _, chips = _service(tmp_path, _sparse_source('[["36", "41"], ["5"]]'), {"chip-1"})
     chips.topology_id = "synthetic-sparse"
 
-    plan = await service.get_execution_plan("my_flow", "alice", "project-1", None)
+    plan = service.get_execution_plan("my_flow", "alice", "project-1", None)
 
     assert requested == ["synthetic-sparse"]
     assert plan.status == "invalid"

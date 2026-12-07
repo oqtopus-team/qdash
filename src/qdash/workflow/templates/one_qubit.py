@@ -79,7 +79,8 @@ def one_qubit(
     # rounds=[["0", "8"], ["1", "9"]]: rounds run in order, the qubits of a round in
     # parallel, and the chip checks run before any qubit. The rounds must name
     # exactly the step's current qubits, so a manual fine-tune step fails when
-    # FilterByStatus drops a qubit it lists. See docs/user-guide/manual-execution-rounds.md.
+    # FilterByStatus drops a qubit it lists. See
+    # docs/src/content/docs/user-guide/manual-execution-rounds.mdx.
     steps: list[ExecutionStep] = [
         OneQubit(
             step_id="one_qubit_check",

@@ -137,6 +137,7 @@ TEMPLATES = {
     "bringup": ("bringup", {"mux_ids": [0]}),
     "box_setup": ("box_setup", {"mux_ids": [0]}),
     "bringupv2": ("bringupv2", {"mux_ids": [0]}),
+    "bringupv3": ("bringupv3", {"mux_ids": [0]}),
 }
 
 

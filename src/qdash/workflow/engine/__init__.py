@@ -78,7 +78,7 @@ Most users should use CalibrationSession. Direct engine usage:
 
 See Also
 --------
-- docs/developer-guide/workflow/engine-architecture.md for detailed architecture
+- docs/src/content/docs/developer-guide/workflow/engine-architecture.mdx for detailed architecture
 - qdash.workflow.CalibrationSession for the high-level API
 """
 
