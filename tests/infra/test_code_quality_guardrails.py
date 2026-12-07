@@ -76,7 +76,6 @@ _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "ui/src/components/features/forum/ForumPageContent.tsx": 1219,
     "ui/src/components/features/import/SeedParametersPanel.tsx": 1281,
     "ui/src/components/features/overview/OverviewPageContent.tsx": 1197,
-    "ui/src/contexts/AgentChatSessionContext.tsx": 2389,
 }
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
