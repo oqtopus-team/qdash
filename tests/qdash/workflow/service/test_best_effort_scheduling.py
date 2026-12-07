@@ -11,7 +11,7 @@ from qdash.workflow.service._internal.scheduling_tasks import (
     _execute_mux_qubits_with_session,
     _execute_single_qubit_with_session,
 )
-from qdash.workflow.service.steps import CustomTwoQubit, StepContext
+from qdash.workflow.service.steps import StepContext, TwoQubit
 from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
@@ -250,8 +250,8 @@ def test_custom_two_qubit_uses_saved_schedule_after_candidate_filtering(monkeypa
     ctx = StepContext(
         candidate_qids=["0", "1"], metadata={"cr_schedule": [[("0", "1"), ("4", "5")]]}
     )
-    step = CustomTwoQubit(
-        step_name="jazz_characterization",
+    step = TwoQubit(
+        step_id="jazz_characterization",
         tasks=[TaskCall(name="CheckJAZZ")],
         continue_on_failure=True,
     )
@@ -262,7 +262,8 @@ def test_custom_two_qubit_uses_saved_schedule_after_candidate_filtering(monkeypa
     assert calls[0]["plan"].continue_on_failure is True
     assert calls[0]["plan"].step_id == "jazz_characterization"
     assert calls[0]["worker"] is spec
-    assert result.metadata["jazz_characterization"].successful_couplings() == ["0-1"]
-    assert (
-        result.get_step_result("jazz_characterization") is result.metadata["jazz_characterization"]
-    )
+    latest = result.get_latest_two_qubit_result()
+    assert latest is result.get_step_result("jazz_characterization")
+    assert latest is not None
+    assert latest.successful_couplings() == ["0-1"]
+    assert "jazz_characterization" not in result.metadata

@@ -156,7 +156,7 @@ def test_requested_task_calls_names_each_call_with_scalar_run_parameters() -> No
     spec = {
         "steps": [
             {
-                "step_name": "coarse",
+                "step_id": "coarse",
                 "tasks": [
                     "CheckRabi",
                     {

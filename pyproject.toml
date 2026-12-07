@@ -215,6 +215,23 @@ include = [
 incompatible-mutable-override = "ignore"
 incompatible-method-override = "ignore"
 
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: marks tests as integration tests that require running services",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pydantic_core.*",
+    "ignore:.*model_fields.*:DeprecationWarning",
+    'ignore:setDaemon\(\) is deprecated:DeprecationWarning:kaleido\..*',
+]
+
 [tool.coverage.run]
 source = ["src/qdash", "clients/python/src/qdash/client", "sdks/python/src/qdash/sdk"]
 omit = [

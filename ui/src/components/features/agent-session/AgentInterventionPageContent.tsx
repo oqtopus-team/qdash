@@ -15,6 +15,7 @@ import {
   useRetryAgentInterventionNotification,
 } from "@/client/agent-session/agent-session";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { useProject } from "@/contexts/ProjectContext";
@@ -532,7 +533,10 @@ export function AgentInterventionPageContent({
             </p>
           </div>
         </div>
-        <span className={`badge badge-soft shrink-0 ${status.badge}`}>{status.label}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`badge badge-soft ${status.badge}`}>{status.label}</span>
+          <CopyLinkButton />
+        </div>
       </div>
 
       <div className="flex flex-col gap-4">

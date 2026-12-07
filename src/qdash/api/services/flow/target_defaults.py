@@ -14,7 +14,7 @@ _OVERRIDABLE_TARGETS = {"MuxTargets", "QubitTargets", "CouplingTargets"}
 # CalibrationSession and the legacy CalibService.
 _SESSION_CLASSES = frozenset({"CalibrationSession", "CalibService"})
 # Steps that run the target pairs; a pair override needs one of them.
-_PAIR_STEPS = frozenset({"CustomTwoQubit", "TwoQubitCalibration"})
+_PAIR_STEPS = frozenset({"TwoQubit"})
 _QUBIT_MODES: list[TargetMode] = ["mux_ids", "qids"]
 
 
@@ -70,8 +70,7 @@ def _runs_pair_pipelines(
       comprehension or lambda;
     - defines nested functions or classes, or references any function or class
       defined in the module (a helper may run its own pipeline);
-    - builds other target types, or calls no ``CustomTwoQubit`` or
-      ``TwoQubitCalibration``;
+    - builds other target types, or calls no ``TwoQubit``;
     - passes targets that are not ``CouplingTargets(...)`` bound in the entrypoint;
     - passes steps that are not a list literal of built-in step calls, or a list
       name whose every assignment is such a literal and which is changed only
