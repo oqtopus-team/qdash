@@ -165,7 +165,7 @@ def requested_task_calls(spec: Mapping[str, Any] | None) -> list[RequestedTaskCa
             run: dict[str, Any] = raw_run if isinstance(raw_run, dict) else {}
             calls.append(
                 {
-                    "step": step.get("step_name") or step.get("name") or f"steps[{index}]",
+                    "step": step.get("step_id") or step.get("name") or f"steps[{index}]",
                     "task_name": str(task.get("name") or ""),
                     "call_id": task.get("call_id"),
                     "run": {key: param_value(value) for key, value in sorted(run.items())},

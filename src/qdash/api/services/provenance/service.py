@@ -34,11 +34,11 @@ if TYPE_CHECKING:
     )
     from qdash.dbmodel.provenance import ParameterVersionDocument
     from qdash.repository.provenance import (
-        LineageNode,
         MongoActivityRepository,
         MongoParameterVersionRepository,
         MongoProvenanceRelationRepository,
     )
+    from qdash.repository.provenance_types import LineageNode
 
 logger = logging.getLogger(__name__)
 

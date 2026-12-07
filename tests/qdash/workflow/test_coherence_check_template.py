@@ -11,7 +11,7 @@ import pytest
 
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.qubex import CheckChevron
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -44,7 +44,7 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
 
     assert len(result["steps"]) == 1
     (step,) = result["steps"]
-    assert isinstance(step, CustomOneQubit)
+    assert isinstance(step, OneQubit)
     assert step.name == "coherence_check"
     assert step.execution_mode == "parallel_by_round"
     # The default per-target fail-fast policy applies to every call.

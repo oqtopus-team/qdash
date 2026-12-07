@@ -6,11 +6,16 @@ import csv
 import logging
 import secrets
 from io import StringIO
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
 from qdash.api.lib.auth import get_password_hash
+from qdash.api.lib.auth_cache import (
+    invalidate_membership_cache,
+    invalidate_project_cache,
+    invalidate_user_auth_cache,
+)
 from qdash.api.schemas.admin import (
     BulkUserImportResponse,
     BulkUserImportResult,
@@ -304,6 +309,7 @@ class AdminService:
             user.system_info.updated_at = now()
 
         user.save()
+        invalidate_user_auth_cache(user.user_id)
         return self._user_to_detail(user)
 
     def delete_user(self, username: str, admin_username: str) -> dict[str, str]:
@@ -345,6 +351,7 @@ class AdminService:
                 {"$set": {"default_project_id": None}}
             ).run()
             project.delete()
+            invalidate_project_cache(project.project_id)
 
         ProjectMembershipDocument.find(
             {
@@ -355,6 +362,8 @@ class AdminService:
             }
         ).delete().run()
         user.delete()
+        invalidate_user_auth_cache()
+        invalidate_membership_cache(user_id=user.user_id)
         return {"message": f"User '{username}' deleted successfully"}
 
     # --- Project Management ---
@@ -364,11 +373,10 @@ class AdminService:
         total = ProjectDocument.find_all().count()
         projects = list(ProjectDocument.find_all().skip(skip).limit(limit).run())
 
+        member_counts = self._active_member_counts([p.project_id for p in projects])
         project_list = []
         for p in projects:
-            member_count = ProjectMembershipDocument.find(
-                {"project_id": p.project_id, "status": "active"}
-            ).count()
+            member_count = member_counts.get(p.project_id, 0)
             project_list.append(
                 ProjectListItem(
                     project_id=p.project_id,
@@ -382,6 +390,30 @@ class AdminService:
             )
 
         return ProjectListResponse(projects=project_list, total=total)
+
+    @staticmethod
+    def _active_member_counts(project_ids: list[str]) -> dict[str, int]:
+        """Active members per project, counted in one aggregation."""
+        if not project_ids:
+            return {}
+        rows = ProjectMembershipDocument.get_collection().aggregate(
+            [
+                {"$match": {"project_id": {"$in": project_ids}, "status": "active"}},
+                {"$group": {"_id": "$project_id", "count": {"$sum": 1}}},
+            ]
+        )
+        return {row["_id"]: row["count"] for row in rows}
+
+    @staticmethod
+    def _member_profiles(usernames: list[str]) -> dict[str, dict[str, Any]]:
+        """The profile fields of each named user, read in one query."""
+        if not usernames:
+            return {}
+        rows = UserDocument.get_collection().find(
+            {"username": {"$in": usernames}},
+            {"_id": 0, "username": 1, "display_name": 1, "organization": 1, "avatar_key": 1},
+        )
+        return {row["username"]: row for row in rows}
 
     def delete_project(self, project_id: str, admin_username: str) -> dict[str, str]:
         """Delete a project with cascade cleanup."""
@@ -408,6 +440,8 @@ class AdminService:
             {"$set": {"default_project_id": None}}
         ).run()
         project.delete()
+        invalidate_project_cache(project_id)
+        invalidate_user_auth_cache()
 
         logger.info("Deleted project %s (%s)", project_id, project.name)
         return {"message": f"Project '{project.name}' deleted successfully"}
@@ -427,16 +461,17 @@ class AdminService:
             ProjectMembershipDocument.find({"project_id": project_id, "status": "active"}).run()
         )
 
+        profiles = self._member_profiles([m.username for m in memberships])
         members = []
         for m in memberships:
-            user = UserDocument.find_one({"username": m.username}).run()
+            user = profiles.get(m.username, {})
             members.append(
                 MemberItem(
                     user_id=m.user_id,
                     username=m.username,
-                    display_name=user.display_name if user else None,
-                    organization=user.organization if user else None,
-                    avatar_key=user.avatar_key if user else None,
+                    display_name=user.get("display_name"),
+                    organization=user.get("organization"),
+                    avatar_key=user.get("avatar_key"),
                     role=m.role,
                     status=m.status,
                 )
@@ -481,6 +516,7 @@ class AdminService:
             existing.invited_by_user_id = user_id_for_username(admin_username)
             existing.system_info.update_time()
             existing.save()
+            invalidate_membership_cache(project_id)
             logger.info("Reactivated %s in project %s as %s", username, project_id, role.value)
             return MemberItem(
                 user_id=existing.user_id,
@@ -553,6 +589,7 @@ class AdminService:
         membership.status = "revoked"
         membership.system_info.update_time()
         membership.save()
+        invalidate_membership_cache(project_id)
 
         return {"message": f"Member '{username}' removed from project"}
 
@@ -573,6 +610,7 @@ class AdminService:
             if user.system_info:
                 user.system_info.updated_at = now()
             user.save()
+            invalidate_user_auth_cache(user.user_id)
             logger.info("Linked existing project to user %s", username)
             return self._user_to_detail(user)
 
@@ -592,5 +630,6 @@ class AdminService:
         if user.system_info:
             user.system_info.updated_at = now()
         user.save()
+        invalidate_user_auth_cache(user.user_id)
 
         return self._user_to_detail(user)

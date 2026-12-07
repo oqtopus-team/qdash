@@ -18,6 +18,7 @@ import { TaskHistoryViewer } from "@/components/features/qubit/TaskHistoryViewer
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { CooldownSelector } from "@/components/selectors/CooldownSelector";
 import { TaskSelector } from "@/components/selectors/TaskSelector";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useChipUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
@@ -100,28 +101,31 @@ function QubitDetailPageContent() {
             <h1 className="text-xl font-medium">
               Qubit {qubitId} Analysis - {chipData?.data?.chip_id || chipId}
             </h1>
-            <div className="join rounded-lg overflow-hidden">
-              <button
-                className={`join-item btn btn-sm ${viewMode === "dashboard" ? "btn-primary" : ""}`}
-                onClick={() => setViewMode("dashboard")}
-              >
-                <Eye data-icon="inline-start" />
-                <span>Dashboard</span>
-              </button>
-              <button
-                className={`join-item btn btn-sm ${viewMode === "history" ? "btn-primary" : ""}`}
-                onClick={() => setViewMode("history")}
-              >
-                <Clock data-icon="inline-start" />
-                <span>History</span>
-              </button>
-              <button
-                className={`join-item btn btn-sm ${viewMode === "timeseries" ? "btn-primary" : ""}`}
-                onClick={() => setViewMode("timeseries")}
-              >
-                <TrendingUp data-icon="inline-start" />
-                <span>Time Series</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyLinkButton />
+              <div className="join rounded-lg overflow-hidden">
+                <button
+                  className={`join-item btn btn-sm ${viewMode === "dashboard" ? "btn-primary" : ""}`}
+                  onClick={() => setViewMode("dashboard")}
+                >
+                  <Eye data-icon="inline-start" />
+                  <span>Dashboard</span>
+                </button>
+                <button
+                  className={`join-item btn btn-sm ${viewMode === "history" ? "btn-primary" : ""}`}
+                  onClick={() => setViewMode("history")}
+                >
+                  <Clock data-icon="inline-start" />
+                  <span>History</span>
+                </button>
+                <button
+                  className={`join-item btn btn-sm ${viewMode === "timeseries" ? "btn-primary" : ""}`}
+                  onClick={() => setViewMode("timeseries")}
+                >
+                  <TrendingUp data-icon="inline-start" />
+                  <span>Time Series</span>
+                </button>
+              </div>
             </div>
           </div>
 

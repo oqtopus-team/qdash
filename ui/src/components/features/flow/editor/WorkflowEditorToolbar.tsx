@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 /** The editor actions on the active pane's workflow, shared by the header and the mobile menu. */
@@ -128,6 +129,7 @@ export function WorkflowEditorHeader({
           <CircleHelp data-icon="inline-start" />
           <span className="hidden md:inline">Execution help</span>
         </button>
+        <CopyLinkButton />
         <button
           type="button"
           onClick={actions.onOpenProperties}

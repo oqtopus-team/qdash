@@ -12,13 +12,13 @@ import type { FilterByMetricStepStep } from './filterByMetricStepStep';
  * Keep only the qubits whose metric from the referenced step or call meets the threshold.
  */
 export interface FilterByMetricStep {
-  /** step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1. */
+  /** step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter. */
   step?: FilterByMetricStepStep;
-  /** call_id within `step` to read; requires `step`. */
+  /** call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted. */
   call_id?: FilterByMetricStepCallId;
   type: 'FilterByMetric';
   /**
-     * Metric name, e.g. "x90_fidelity". With call_id it is an output parameter of that call, e.g. "t2_star".
+     * With call_id, an output parameter of that call, e.g. "x90_gate_fidelity" of X90InterleavedRandomizedBenchmarking or "t2_star" of CheckRamsey. Without call_id, a metric the step derives; only BringUp derives any, e.g. "qubit_frequency".
      * @minLength 1
      */
   metric: string;

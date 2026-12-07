@@ -87,7 +87,10 @@ def estimate_resonator_powers(
             for resonance in [*resonances, *rejected]
         ]
         optimal_powers = estimate_optimal_powers(
-            ys, local_boundaries[: len(resonances)], minimum_usable_power
+            ys,
+            local_boundaries[: len(resonances)],
+            minimum_usable_power,
+            fallback_low_power=config.low_power,
         )
     except Exception:
         logger.warning(

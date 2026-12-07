@@ -11,14 +11,12 @@ from typing_extensions import override
 from qdash.calibration import (
     CalibrationResult,
     CouplingTargets,
-    CustomOneQubit,
-    CustomTwoQubit,
     FilterByMetric,
     MuxTargets,
-    OneQubitCheck,
+    OneQubit,
     QubitTargets,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
     sweep,
 )
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
@@ -89,7 +87,7 @@ def test_runs_share_the_launch_membership_and_return_the_common_result(
     session = _session()
     before = (session.calibration_session_id, session.run_id)
     assert before == (None, None)
-    steps = [CustomOneQubit(step_name="rabi", tasks=[TaskCall(name="CheckRabi")])]
+    steps = [OneQubit(step_id="rabi", tasks=[TaskCall(name="CheckRabi")])]
 
     first = session.run(targets=QubitTargets(["0", "1"]), steps=steps, name="nightly")
     second = session.run(QubitTargets(["0", "1"]), steps, name="nightly")
@@ -104,7 +102,7 @@ def test_runs_share_the_launch_membership_and_return_the_common_result(
         assert result.steps == {"rabi": {"typed": index}}
     assert (session.calibration_session_id, session.run_id) == ("cs-auto-1", "cpr-1")
     [step] = runs[0]["steps"]
-    assert isinstance(step, runtime.CustomOneQubit)
+    assert isinstance(step, runtime.OneQubit)
     assert isinstance(runs[0]["targets"], runtime_targets.QubitTargets)
     assert runs[0]["settings"].flow_name == "nightly"
 
@@ -112,7 +110,7 @@ def test_runs_share_the_launch_membership_and_return_the_common_result(
 def test_run_defaults_are_normalized_and_left_to_the_saved_flow_when_absent(
     runs: list[dict[str, Any]],
 ) -> None:
-    steps = [CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])]
+    steps = [OneQubit(tasks=[TaskCall(name="CheckRabi")])]
     _session().run(
         QubitTargets(["0"]),
         steps,
@@ -144,7 +142,7 @@ def test_a_failing_run_raises_its_own_exception(monkeypatch: pytest.MonkeyPatch)
         lambda project_id, flow_name: {},
     )
     with pytest.raises(StepFailedError, match="CheckRabi failed"):
-        _session().run(QubitTargets(["0"]), [CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])])
+        _session().run(QubitTargets(["0"]), [OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
 
 def test_custom_runtime_steps_run_beside_definitions(runs: list[dict[str, Any]]) -> None:
@@ -163,10 +161,14 @@ def test_custom_runtime_steps_run_beside_definitions(runs: list[dict[str, Any]])
     custom = KeepFirst()
     _session().run(
         MuxTargets([0]),
-        [OneQubitCheck(), custom, FilterByMetric(metric="t1_average", threshold=30.0)],
+        [
+            OneQubit(tasks=[TaskCall(name="CheckT1Average")]),
+            custom,
+            FilterByMetric(call_id="CheckT1Average", metric="t1_average", threshold=30.0),
+        ],
     )
     built = runs[0]["steps"]
-    assert isinstance(built[0], runtime.OneQubitCheck)
+    assert isinstance(built[0], runtime.OneQubit)
     assert built[1] is custom
     assert isinstance(built[2], runtime.FilterByMetric)
 
@@ -174,20 +176,20 @@ def test_custom_runtime_steps_run_beside_definitions(runs: list[dict[str, Any]])
 def test_validate_reports_problems_without_running(runs: list[dict[str, Any]]) -> None:
     session = _session()
     valid = session.validate(
-        QubitTargets(["0"]), [CustomOneQubit(step_name="a", tasks=[TaskCall(name="CheckRabi")])]
+        QubitTargets(["0"]), [OneQubit(step_id="a", tasks=[TaskCall(name="CheckRabi")])]
     )
     assert valid.valid and valid.problems == ()
     repeated = session.validate(
         QubitTargets(["0"]),
         [
-            CustomOneQubit(step_name="a", tasks=[TaskCall(name="CheckRabi")]),
-            CustomOneQubit(step_name="a", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="a", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="a", tasks=[TaskCall(name="CheckRabi")]),
         ],
     )
     assert not repeated.valid and "step_id 'a'" in repeated.problems[0]
     duplicate_calls = session.validate(
         QubitTargets(["0"]),
-        [CustomOneQubit(tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckRabi")])],
+        [OneQubit(tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckRabi")])],
     )
     assert not duplicate_calls.valid and "call_id" in duplicate_calls.problems[0]
     assert runs == []
@@ -202,9 +204,18 @@ def test_two_qubit_definitions_keep_modes_rounds_and_direction() -> None:
         "list[Any]",
         runtime_steps(
             [
-                TwoQubitCalibration(execution_mode="manual", rounds=[[("1", "0")], [("4", "5")]]),
-                TwoQubitCalibration(max_parallel_ops=3),
-                CustomTwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
+                TwoQubit(
+                    step_id="manual",
+                    tasks=[TaskCall(name="CheckCrossResonance")],
+                    execution_mode="manual",
+                    rounds=[[("1", "0")], [("4", "5")]],
+                ),
+                TwoQubit(
+                    step_id="automatic",
+                    tasks=[TaskCall(name="CheckCrossResonance")],
+                    max_parallel_ops=3,
+                ),
+                TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
             ]
         ),
     )
@@ -214,10 +225,15 @@ def test_two_qubit_definitions_keep_modes_rounds_and_direction() -> None:
     assert (custom.execution_mode, custom.max_parallel_ops, custom.name) == (
         "automatic",
         None,
-        "custom_two_qubit",
+        "two_qubit",
     )
     with pytest.raises(ValueError, match="max_parallel_ops"):
-        TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]], max_parallel_ops=2)
+        TwoQubit(
+            tasks=[TaskCall(name="CheckCrossResonance")],
+            execution_mode="manual",
+            rounds=[[("0", "1")]],
+            max_parallel_ops=2,
+        )
 
 
 def test_calibration_flow_sets_qdash_hooks_and_the_session_name(
@@ -318,7 +334,7 @@ def _outside_flow_run(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-STEPS = [CustomOneQubit(step_name="rabi", tasks=[TaskCall(name="CheckRabi")])]
+STEPS = [OneQubit(step_id="rabi", tasks=[TaskCall(name="CheckRabi")])]
 
 
 def test_a_qdash_launch_names_the_run_and_reads_defaults_from_its_saved_flow(

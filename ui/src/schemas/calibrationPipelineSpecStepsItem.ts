@@ -7,13 +7,10 @@
  */
 import type { BringUpStep } from './bringUpStep';
 import type { ConfigureAllStep } from './configureAllStep';
-import type { CustomOneQubitStep } from './customOneQubitStep';
-import type { CustomTwoQubitStep } from './customTwoQubitStep';
 import type { FilterByMetricStep } from './filterByMetricStep';
 import type { FilterByStatusStep } from './filterByStatusStep';
 import type { GenerateCRScheduleStep } from './generateCRScheduleStep';
-import type { OneQubitCheckStep } from './oneQubitCheckStep';
-import type { OneQubitFineTuneStep } from './oneQubitFineTuneStep';
-import type { TwoQubitCalibrationStep } from './twoQubitCalibrationStep';
+import type { OneQubitStep } from './oneQubitStep';
+import type { TwoQubitStep } from './twoQubitStep';
 
-export type CalibrationPipelineSpecStepsItem = ConfigureAllStep | BringUpStep | OneQubitCheckStep | OneQubitFineTuneStep | CustomOneQubitStep | FilterByStatusStep | FilterByMetricStep | GenerateCRScheduleStep | TwoQubitCalibrationStep | CustomTwoQubitStep;
+export type CalibrationPipelineSpecStepsItem = ConfigureAllStep | BringUpStep | OneQubitStep | FilterByStatusStep | FilterByMetricStep | GenerateCRScheduleStep | TwoQubitStep;

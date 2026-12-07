@@ -6,7 +6,7 @@ import importlib
 
 import pytest
 
-from qdash.workflow.service.steps import OneQubitCheck
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -30,7 +30,7 @@ def test_coarse_one_configures_before_readout_search_and_calibrates_all_pulses()
 
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubitCheck)
+    assert isinstance(step, OneQubit) and step.step_id == "one_qubit_check"
     assert step.execution_mode == "parallel_by_round"
     assert names(step.tasks) == [
         "Configure",

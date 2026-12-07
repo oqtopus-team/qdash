@@ -17,14 +17,14 @@ export interface PipelineStepTypeInfo {
   type: string;
   kind: PipelineStepTypeInfoKind;
   description: string;
-  /** Any one of these must come from an earlier step. */
+  /** Context keys earlier steps must provide. */
   requires: string[];
   provides: string[];
   /** "qubit" or "coupling" for steps that run tasks. */
   task_scope: PipelineStepTypeInfoTaskScope;
   /** step_id of a calibration step that sets none. */
   default_step_id?: PipelineStepTypeInfoDefaultStepId;
-  /** Calls the step runs without tasks. */
+  /** Calls the step runs without tasks; empty for steps that require tasks. */
   default_tasks: TaskCall[];
   /** Metrics FilterByMetric can read from the step itself. */
   step_metrics?: string[];
