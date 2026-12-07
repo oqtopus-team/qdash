@@ -46,6 +46,14 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: docs
 
+      - name: Test docs version generation
+        run: bun test
+        working-directory: docs
+
+      - name: Generate docs versions from release tags
+        run: bun run docs:prepare-versions
+        working-directory: docs
+
       - name: Build documentation
         run: bun run docs:build
         working-directory: docs

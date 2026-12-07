@@ -14,7 +14,8 @@
     "docs:check": "nimbus-docs check",
     "docs:lint": "nimbus-docs lint",
     "docs:typecheck": "astro check",
-    "docs:check-mermaid": "bun scripts/check-mermaid.ts"
+    "docs:check-mermaid": "bun scripts/check-mermaid.ts",
+    "docs:prepare-versions": "bun scripts/prepare-versions.ts"
   },
   "dependencies": {
     "@cloudflare/nimbus-docs": "0.20.2",

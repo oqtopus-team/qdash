@@ -12,18 +12,21 @@ nimbus.json                  # records the last reviewed Nimbus package version
 oas/openapi.json             # the OpenAPI spec the API reference is generated from (`task generate` writes it)
 diagrams/*.svg               # QDash diagrams, inlined by src/components/Diagram.astro
 scripts/check-mermaid.ts     # renders every Mermaid diagram of the build in Chromium
+scripts/prepare-versions.ts  # generates the frozen docs versions from release tags (gitignored output)
 src/
 ├── components.ts            # MDX globals — components every .mdx can use without an import
 ├── components/              # AgentDirective, Header, Logo (drawn from logo.ts), Render + ui/<slug>/
 ├── content/
-│   ├── docs/*.mdx
+│   ├── docs/*.mdx           # latest
+│   ├── docs-vX.Y/           # generated version snapshots, served under /vX.Y/
 │   └── partials/*.mdx       # referenced via <Render file="..." />
-├── content.config.ts        # registers docsCollection() + partialsCollection() + apiCollection()
+├── content.config.ts        # registers docsCollection() per version + partialsCollection() + apiCollection()
 ├── layouts/                 # BaseLayout (NimbusHead), DocsLayout (sidebar/TOC/breadcrumbs)
 ├── lib/cn.ts                # Tailwind className merger
 ├── pages/
 │   ├── [...slug].astro
 │   ├── api/[...slug].astro     # the API reference, at /api
+│   ├── vX.Y/[...slug].astro    # generated route of each docs version
 │   ├── [...slug]/index.md.ts   # Markdown version of every page, all collections
 │   ├── [...slug]/index.mdx.ts  # authored source of every page, all collections
 │   ├── [...section]/llms.txt.ts  # per-section llms.txt, nested sections included

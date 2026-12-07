@@ -111,26 +111,35 @@ in `sidebar.items` in `docs/astro.config.ts`. When moving a page, add its old pa
 
 ## Versions
 
-The site serves `latest`, built from `develop`, at the root, and each older release as a frozen
-snapshot under `/<version>/`, such as `/v1.11/`. The header picker switches versions and keeps
-the reader on the same page when it exists in both. Edit only `latest`; a snapshot changes only
-to keep its build and links working.
+The site serves `latest`, built from `develop`, at the root, and each recent release as a frozen
+snapshot under `/<version>/`, such as `/v1.12/`. The header picker switches versions and keeps
+the reader on the same page when it exists in both; with no snapshot, the picker is hidden. Edit
+only `latest`; a snapshot is the pages of its release tag.
 
-To add a version, for example `v1.12` at its release tag:
+`bun run docs:prepare-versions` in `docs/` generates the snapshots from Git tags
+(`docs/scripts/prepare-versions.ts`). For each of the three newest minor releases, it takes the
+highest stable `vX.Y.Z` tag, extracts `docs/src/content/docs/` at that tag to
+`docs/src/content/docs-vX.Y/`, prefixes its internal links with the version, and writes the
+route `docs/src/pages/vX.Y/[...slug].astro` and the manifest `docs/.generated-versions.json`.
+Tags without these docs, such as releases before the Nimbus site, are skipped. Every run
+replaces the previous output, all of which is gitignored; `-- --clean` only removes it. Without
+the manifest, the site builds `latest` only.
 
-1. Copy the pages of `latest` (or of the tag) to `docs/src/content/docs-v1.12/`. Prefix every
-   internal link with the version (`/v1.12/user-guide/setup/`) so it stays in the snapshot.
-2. Register `"docs-v1.12"` in `docs/src/content.config.ts` with the same `schemaFields`.
-3. Copy `docs/src/pages/v1.11/` to `docs/src/pages/v1.12/` and replace the version in it.
-4. Add `"v1.12"` to `versions.others` in `docs/astro.config.ts` and to the `exclude` list of
-   `legacyRedirects`.
-5. Run the checks below; the link and Mermaid checks cover every version.
+The deploy workflow runs it before each build, on pushes to `develop` and to release tags, so
+tagging a release publishes its version. Set these variables to change the selection:
 
-To retire a version, add it to `versions.deprecated` to show a banner and drop it from default
-search, or delete its folder, route, collection, and `versions` entry. The sidebar of a
-version reuses `sidebar.items` and omits pages the version lacks
-(`docs/src/lib/version-sidebar.ts`). Diagrams in `docs/diagrams/` and the API reference are
-not versioned.
+| Variable | Effect |
+| --- | --- |
+| `DOCS_MAX_VERSIONS` | Number of versions to keep. Default `3`; `0` keeps none. |
+| `DOCS_VERSION_TAGS` | Explicit `<version>=<ref>` list instead of the tags, for example `v1.12=HEAD` to preview the next version locally, or `v1.12=v1.12.0,v1.11=v1.11.0`. |
+
+To check a snapshot locally, run
+`DOCS_VERSION_TAGS="v1.12=HEAD" bun run docs:prepare-versions`, then the [checks](#checks); the
+link and Mermaid checks cover every version. A snapshot uses the components, sidebar, and
+redirects of `latest`, so keep components that released pages use, or the build of that
+version fails. The sidebar of a version reuses `sidebar.items` and omits pages the version
+lacks (`docs/src/lib/version-sidebar.ts`). Diagrams in `docs/diagrams/` and the API reference
+are not versioned.
 
 ## Agent Skills
 
