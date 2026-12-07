@@ -18,7 +18,7 @@ import pytest
 from pymongo import ASCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
-import qdash.dbmodel.migration as migration
+import qdash.dbmodel.migration.run_scope as run_scope_migration
 from qdash.dbmodel.migration import MigrationError, migrate_prepare_run_scope
 from qdash.dbmodel.run import LEGACY_SESSION_KEY_INDEX, RUN_COLLECTION, RUN_SCOPE_INDEX
 
@@ -304,7 +304,7 @@ class TestReadiness:
         self, ready_db: Database[Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         reads = 0
-        real = migration._run_scope_readiness
+        real = run_scope_migration._run_scope_readiness
 
         def readiness(database: Database[Any], *, at: datetime) -> dict[str, Any]:
             nonlocal reads
@@ -313,7 +313,7 @@ class TestReadiness:
                 _run(database, "r-late", status="dispatching", updated_at=_ago(seconds=1))
             return real(database, at=at)
 
-        monkeypatch.setattr(migration, "_run_scope_readiness", readiness)
+        monkeypatch.setattr(run_scope_migration, "_run_scope_readiness", readiness)
         with pytest.raises(MigrationError, match="recheck before the drop"):
             migrate_prepare_run_scope(ready_db, dry_run=False, writers_quiesced=True)
         assert LEGACY_SESSION_KEY_INDEX in _indexes(ready_db)
