@@ -12,7 +12,7 @@ Key features:
 
 import logging
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import SortDirection
@@ -22,42 +22,14 @@ from qdash.dbmodel.provenance import (
     ProvenanceRelationDocument,
     ProvenanceRelationType,
 )
+from qdash.repository.provenance_types import (
+    LineageEdge,
+    LineageGraph,
+    LineageNode,
+    ParameterDiff,
+)
 
 logger = logging.getLogger(__name__)
-
-
-class LineageNode(TypedDict):
-    """Node in a lineage graph."""
-
-    id: str
-    type: Literal["entity", "activity"]
-    name: str
-    metadata: dict[str, Any]
-
-
-class LineageEdge(TypedDict):
-    """Edge in a lineage graph."""
-
-    source: str
-    target: str
-    relation_type: str
-
-
-class LineageGraph(TypedDict):
-    """Complete lineage graph."""
-
-    nodes: list[LineageNode]
-    edges: list[LineageEdge]
-
-
-class ParameterDiff(TypedDict):
-    """Difference between two parameter versions."""
-
-    parameter_name: str
-    qid: str
-    before: dict[str, Any] | None
-    after: dict[str, Any] | None
-    change_type: Literal["added", "removed", "changed"]
 
 
 class MongoParameterVersionRepository:

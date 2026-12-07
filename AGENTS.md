@@ -106,7 +106,7 @@ regardless of change size, including documentation-only changes.
 - Ruff line length is 100. The project uses Ruff for linting and formatting.
 - Type checking uses Astral's `ty` (`task ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
 - Tests use pytest. Many tests are designed to run in memory without MongoDB.
-- The test tasks run pytest-xdist with `--dist loadgroup`, so tests must not depend on order or on sharing a process. A module that uses a `scope="module"` fixture sets `pytestmark = pytest.mark.xdist_group("<name>")` (enforced by `tests/test_xdist_groups.py`).
+- The test tasks run pytest-xdist with `--dist loadgroup`, so tests must not depend on order or on sharing a process. A module that uses a `scope="module"` fixture sets `pytestmark = pytest.mark.xdist_group("<name>")` (enforced by `tests/infra/test_xdist_groups.py`).
 - Ruff enforces rules agents often trip on: annotate functions (`ANN`); no `assert` in production code (`S101`); no `print` (`T20`); no commented-out code (`ERA`); pass logging arguments with `%s` instead of f-strings (`G`); chain re-raised errors with `raise ... from err` (`B904`, `TRY`); and FastAPI, pytest-style, and naming rules (`FAST`, `PT`, `N`). Fix the code rather than adding `# noqa`.
 - Prefer structured contract types (Pydantic models, dataclasses, `TypedDict`, `Protocol`) over untyped `dict` values across repository, service, and workflow boundaries.
 - Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
