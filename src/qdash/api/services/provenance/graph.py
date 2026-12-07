@@ -12,12 +12,8 @@ from qdash.api.services.provenance.serialization import (
 )
 
 if TYPE_CHECKING:
-    from qdash.repository.provenance import (
-        LineageEdge,
-        LineageGraph,
-        LineageNode,
-        MongoParameterVersionRepository,
-    )
+    from qdash.repository.provenance import MongoParameterVersionRepository
+    from qdash.repository.provenance_types import LineageEdge, LineageGraph, LineageNode
 
 
 def build_graph_responses(

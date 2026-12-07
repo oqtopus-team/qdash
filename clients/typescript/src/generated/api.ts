@@ -3698,6 +3698,9 @@ const downloadFiguresAsZip = (
  * for progress. Entities without an evaluable result are reported as skipped.
  * With `knowledge_draft_id` the run reads that uploaded draft instead of the
  * task's shared knowledge.
+ *
+ * The handler stays async because ``launch`` schedules the run on the event loop;
+ * the database and draft reads before it run in a worker thread.
  * @summary Start a bulk calibration evaluation run
  */
 const createEvaluationRun = (

@@ -30,6 +30,7 @@ import {
   useValidateMetricScript,
 } from "@/client/metric-script/metric-script";
 import type { MetricInfo, MetricScriptResponseVisibility, ScriptDiagnostic } from "@/schemas";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { VisibilityLabel } from "@/components/ui/VisibilityLabel";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -692,6 +693,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <CopyLinkButton />
           {canEdit && (
             <button
               type="button"

@@ -171,6 +171,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(within(run).getByText("nightly_1q")).toBeTruthy();
     expect(within(run).getByText("Workflow")).toBeTruthy();
     expect(within(run).getByText("Scheduled")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
   it("shows one pipeline run with every step execution, and the agent session with its executions", () => {

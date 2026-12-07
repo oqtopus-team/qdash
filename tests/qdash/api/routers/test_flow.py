@@ -976,7 +976,7 @@ class TestFlowFormat:
 MANUAL_FLOW = """
 from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import QubitTargets
 
 
@@ -985,7 +985,7 @@ def run_manual(username, chip_id):
     return cal.run(
         QubitTargets(["0", "8"]),
         steps=[
-            CustomOneQubit(
+            OneQubit(
                 execution_mode="manual",
                 rounds=[["0", "8"]],
                 tasks=[TaskCall(name="CheckRabi")],

@@ -2,8 +2,8 @@
 """Print the pytest test files of one CI shard, one POSIX path per line.
 
 Usage: ``pytest_shard.py --shard K --total N ROOT...``. Every ``test_*.py`` file under the
-roots, the pattern of ``python_files`` in pytest.ini, goes to exactly one of the N shards. The Caddy proxy tests always go to
-shard 1, so only that shard needs Caddy. The other files are spread so the shards take about
+roots, the pattern of ``python_files`` in pyproject.toml, goes to exactly one of the N
+shards. The Caddy proxy tests always go to shard 1, so only that shard needs Caddy. The other files are spread so the shards take about
 the same time: each file is weighted by an estimate of its run time and handed, longest
 first, to the shard with the least estimated time. Stdlib only.
 """

@@ -2,7 +2,7 @@
 
 import { Command as CommandPrimitive } from "cmdk";
 import { Search } from "lucide-react";
-import type { ComponentPropsWithoutRef, ElementRef } from "react";
+import type { ComponentPropsWithoutRef, ElementRef, ReactNode } from "react";
 import { forwardRef, useRef } from "react";
 import { twMerge } from "tailwind-merge";
 
@@ -16,12 +16,22 @@ export const Command = forwardRef<
 ));
 Command.displayName = CommandPrimitive.displayName;
 
+// `prefix` is also an RDFa string attribute on inputs; the slot replaces it.
+interface CommandInputProps extends Omit<
+  ComponentPropsWithoutRef<typeof CommandPrimitive.Input>,
+  "prefix"
+> {
+  /** Rendered between the search icon and the field, such as chips for the active scopes. */
+  prefix?: ReactNode;
+}
+
 export const CommandInput = forwardRef<
   ElementRef<typeof CommandPrimitive.Input>,
-  ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
->(({ className, ...props }, ref) => (
+  CommandInputProps
+>(({ className, prefix, ...props }, ref) => (
   <div className="flex items-center gap-2.5 border-b border-base-content/10 px-4">
     <Search size={16} className="shrink-0 text-base-content/40" aria-hidden="true" />
+    {prefix}
     <CommandPrimitive.Input
       ref={ref}
       className={twMerge(

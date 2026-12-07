@@ -1,5 +1,5 @@
 /**
- * Calibration definitions: pure builders for the pipeline spec (version 2), the TypeScript
+ * Calibration definitions: pure builders for the pipeline spec (version 3), the TypeScript
  * counterpart of the Python `qdash.calibration` module.
  *
  * Every builder takes the spec's own snake_case fields, the same names the Python classes take
@@ -20,26 +20,23 @@ import type { QDashApi } from "./_generated/index.js";
 import type { CalibrationPipelineSpec, CalibrationPipelineSpecStepsItem, PipelineTargets, TaskCall } from "./types.js";
 
 /** Spec format version the builders write. */
-export type SpecVersion = 2;
+export type SpecVersion = 3;
 
 /** Every built-in step type, by its spec `type`. */
 export type CalibrationStepType =
   | "ConfigureAll"
   | "BringUp"
-  | "OneQubitCheck"
-  | "OneQubitFineTune"
-  | "CustomOneQubit"
+  | "OneQubit"
   | "FilterByStatus"
   | "FilterByMetric"
   | "GenerateCRSchedule"
-  | "TwoQubitCalibration"
-  | "CustomTwoQubit";
+  | "TwoQubit";
 
 /** Modes of `BringUp`; it has no manual rounds. */
 export type OneQubitExecutionMode = "parallel_by_round" | "parallel_by_mux" | "simultaneous_spectroscopy" | "sequential";
-/** Modes of `OneQubitCheck`, `OneQubitFineTune` and `CustomOneQubit`. */
+/** Modes of `OneQubit`. */
 export type OneQubitStepExecutionMode = OneQubitExecutionMode | "manual";
-/** Modes of `TwoQubitCalibration` and `CustomTwoQubit`. */
+/** Modes of `TwoQubit`. */
 export type TwoQubitExecutionMode = "automatic" | "manual";
 
 /** A swept run parameter in the spec's wire format; the worker expands it. */
@@ -66,27 +63,21 @@ export interface SweepBuilders {
 export type TaskCallFields = TaskCall;
 export type ConfigureAllFields = QDashApi.ConfigureAllStep;
 export type BringUpFields = QDashApi.BringUpStep;
-export type OneQubitCheckFields = QDashApi.OneQubitCheckStep;
-export type OneQubitFineTuneFields = QDashApi.OneQubitFineTuneStep;
-export type CustomOneQubitFields = QDashApi.CustomOneQubitStep;
+export type OneQubitFields = QDashApi.OneQubitStep;
 export type FilterByStatusFields = QDashApi.FilterByStatusStep;
 export type FilterByMetricFields = QDashApi.FilterByMetricStep;
 export type GenerateCRScheduleFields = QDashApi.GenerateCrScheduleStep;
-export type TwoQubitCalibrationFields = QDashApi.TwoQubitCalibrationStep;
-export type CustomTwoQubitFields = QDashApi.CustomTwoQubitStep;
+export type TwoQubitFields = QDashApi.TwoQubitStep;
 
 /** Fields of each step type, by its spec `type`. */
 export interface CalibrationStepFields {
   ConfigureAll: ConfigureAllFields;
   BringUp: BringUpFields;
-  OneQubitCheck: OneQubitCheckFields;
-  OneQubitFineTune: OneQubitFineTuneFields;
-  CustomOneQubit: CustomOneQubitFields;
+  OneQubit: OneQubitFields;
   FilterByStatus: FilterByStatusFields;
   FilterByMetric: FilterByMetricFields;
   GenerateCRSchedule: GenerateCRScheduleFields;
-  TwoQubitCalibration: TwoQubitCalibrationFields;
-  CustomTwoQubit: CustomTwoQubitFields;
+  TwoQubit: TwoQubitFields;
 }
 
 /** A step's JSON, with its `type`, by its spec `type`. */
@@ -133,17 +124,16 @@ export interface CalibrationDefinitions {
   couplingTargets(pairs: readonly (readonly [string, string] | readonly string[])[]): PipelineTargets;
   configureAll(fields?: ConfigureAllFields): CalibrationStep<"ConfigureAll">;
   bringUp(fields?: BringUpFields): CalibrationStep<"BringUp">;
-  oneQubitCheck(fields?: OneQubitCheckFields): CalibrationStep<"OneQubitCheck">;
-  oneQubitFineTune(fields?: OneQubitFineTuneFields): CalibrationStep<"OneQubitFineTune">;
-  customOneQubit(fields: CustomOneQubitFields): CalibrationStep<"CustomOneQubit">;
+  /** Task calls on every candidate qubit; put `taskCall("Configure")` first to configure each qubit. */
+  oneQubit(fields: OneQubitFields): CalibrationStep<"OneQubit">;
   filterByStatus(fields?: FilterByStatusFields): CalibrationStep<"FilterByStatus">;
   filterByMetric(fields: FilterByMetricFields): CalibrationStep<"FilterByMetric">;
   generateCRSchedule(fields?: GenerateCRScheduleFields): CalibrationStep<"GenerateCRSchedule">;
-  twoQubitCalibration(fields?: TwoQubitCalibrationFields): CalibrationStep<"TwoQubitCalibration">;
-  customTwoQubit(fields: CustomTwoQubitFields): CalibrationStep<"CustomTwoQubit">;
+  /** Task calls on every candidate coupling, automatically grouped or in manual rounds. */
+  twoQubit(fields: TwoQubitFields): CalibrationStep<"TwoQubit">;
   /** A step by its spec `type`, e.g. `calibrationStep("FilterByStatus", { step: "t1" })`. */
   calibrationStep<T extends CalibrationStepType>(type: T, fields?: CalibrationStepFields[T]): CalibrationStep<T>;
-  /** The spec version 2 object for `targets` and `steps`, with only the options given. */
+  /** The spec version 3 object for `targets` and `steps`, with only the options given. */
   calibrationSpec(
     targets: PipelineTargets,
     steps: readonly CalibrationPipelineSpecStepsItem[],
@@ -347,6 +337,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const optionalCalls: FieldRule = { check: calls(0), nullable: true };
   const requiredCalls: FieldRule = { check: calls(1), required: true };
   const flag: FieldRule = { check: boolean };
+  const label = (type: string, fields: Fields): string => (fields.step_id as string | null | undefined) ?? type;
 
   const checkRounds = (owner: string, label: string, fields: Fields, defaultMode: string): void => {
     const mode = (fields.execution_mode as string | undefined) ?? defaultMode;
@@ -361,32 +352,12 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       fail(owner, `${label}: max_parallel_ops only caps automatic groups; remove it with manual rounds`);
     }
   };
-  const checkReference = (owner: string, type: string, fields: Fields): void => {
-    if (fields.call_id !== undefined && fields.call_id !== null && (fields.step === undefined || fields.step === null)) {
-      fail(owner, `${type}: call_id requires step`);
-    }
-  };
 
   type StepRule = { rules: Record<string, FieldRule>; check?: (owner: string, fields: Fields) => void };
-  const oneQubitStep = (type: string): StepRule => ({
-    rules: {
-      step_id: stepId,
-      execution_mode: { check: oneOf(ONE_QUBIT_STEP_MODES) },
-      rounds: qubitRounds,
-      tasks: optionalCalls,
-      configure: flag,
-    },
-    check: (owner, fields) => checkRounds(owner, type, fields, "parallel_by_round"),
-  });
-  const reference = (type: string, extra: Record<string, FieldRule> = {}): StepRule => ({
+  // Without `step`, a filter reads the latest earlier OneQubit or BringUp step, with or without `call_id`.
+  const reference = (extra: Record<string, FieldRule> = {}): StepRule => ({
     rules: { step: stepId, call_id: { check: string(CALL_ID_PATTERN), nullable: true }, ...extra },
-    check: (owner, fields) => checkReference(owner, type, fields),
   });
-  const twoQubitFields: Record<string, FieldRule> = {
-    execution_mode: { check: oneOf(TWO_QUBIT_MODES) },
-    rounds: pairRounds,
-    max_parallel_ops: { check: integer(1, 100), nullable: true },
-  };
 
   const STEPS: Record<string, StepRule> = {
     ConfigureAll: {
@@ -405,39 +376,34 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     BringUp: {
       rules: { step_id: stepId, tasks: optionalCalls, execution_mode: { check: oneOf(ONE_QUBIT_MODES) } },
     },
-    OneQubitCheck: oneQubitStep("OneQubitCheck"),
-    OneQubitFineTune: oneQubitStep("OneQubitFineTune"),
-    CustomOneQubit: {
+    OneQubit: {
       rules: {
-        step_name: { check: string(STEP_ID_PATTERN) },
+        step_id: stepId,
         tasks: requiredCalls,
         execution_mode: { check: oneOf(ONE_QUBIT_STEP_MODES) },
         rounds: qubitRounds,
         continue_on_failure: flag,
       },
-      check: (owner, fields) =>
-        checkRounds(owner, (fields.step_name as string | undefined) ?? "custom_one_qubit", fields, "parallel_by_round"),
+      check: (owner, fields) => checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round"),
     },
-    FilterByStatus: reference("FilterByStatus"),
-    FilterByMetric: reference("FilterByMetric", {
+    FilterByStatus: reference(),
+    FilterByMetric: reference({
       metric: { check: string(undefined, 1), required: true },
       threshold: { check: finite, required: true },
     }),
     GenerateCRSchedule: {
       rules: { max_parallel_ops: { check: integer(1, 100) }, inverse: flag },
     },
-    TwoQubitCalibration: {
-      rules: { ...twoQubitFields, step_id: stepId, tasks: optionalCalls },
-      check: (owner, fields) => checkPairRounds(owner, "TwoQubitCalibration", fields),
-    },
-    CustomTwoQubit: {
+    TwoQubit: {
       rules: {
-        ...twoQubitFields,
-        step_name: { check: string(STEP_ID_PATTERN) },
+        step_id: stepId,
         tasks: requiredCalls,
+        execution_mode: { check: oneOf(TWO_QUBIT_MODES) },
+        rounds: pairRounds,
+        max_parallel_ops: { check: integer(1, 100), nullable: true },
         continue_on_failure: flag,
       },
-      check: (owner, fields) => checkPairRounds(owner, (fields.step_name as string | undefined) ?? "custom_two_qubit", fields),
+      check: (owner, fields) => checkPairRounds(owner, label("TwoQubit", fields), fields),
     },
   };
   const STEP_TYPES = Object.keys(STEPS) as CalibrationStepType[];
@@ -482,7 +448,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     const defaults = given.defaultRunParameters ?? given.default_run_parameters;
     if (given.name !== undefined && typeof given.name !== "string") fail("calibrationSpec", "name must be a string", "type");
     return {
-      spec_version: 2,
+      spec_version: 3,
       ...(given.name !== undefined ? { name: given.name as string } : {}),
       targets: targets as PipelineTargets,
       steps: [...(steps as CalibrationPipelineSpecStepsItem[])],
@@ -547,7 +513,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   });
 
   return Object.freeze({
-    SPEC_VERSION: 2,
+    SPEC_VERSION: 3,
     STEP_TYPES: Object.freeze([...STEP_TYPES]),
     sweep,
     taskCall,
@@ -556,14 +522,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     couplingTargets,
     configureAll: stepBuilder("ConfigureAll"),
     bringUp: stepBuilder("BringUp"),
-    oneQubitCheck: stepBuilder("OneQubitCheck"),
-    oneQubitFineTune: stepBuilder("OneQubitFineTune"),
-    customOneQubit: stepBuilder("CustomOneQubit"),
+    oneQubit: stepBuilder("OneQubit"),
     filterByStatus: stepBuilder("FilterByStatus"),
     filterByMetric: stepBuilder("FilterByMetric"),
     generateCRSchedule: stepBuilder("GenerateCRSchedule"),
-    twoQubitCalibration: stepBuilder("TwoQubitCalibration"),
-    customTwoQubit: stepBuilder("CustomTwoQubit"),
+    twoQubit: stepBuilder("TwoQubit"),
     calibrationStep,
     calibrationSpec,
   }) as unknown as CalibrationDefinitions;
@@ -580,14 +543,11 @@ export const muxTargets: CalibrationDefinitions["muxTargets"] = definitions.muxT
 export const couplingTargets: CalibrationDefinitions["couplingTargets"] = definitions.couplingTargets;
 export const configureAll: CalibrationDefinitions["configureAll"] = definitions.configureAll;
 export const bringUp: CalibrationDefinitions["bringUp"] = definitions.bringUp;
-export const oneQubitCheck: CalibrationDefinitions["oneQubitCheck"] = definitions.oneQubitCheck;
-export const oneQubitFineTune: CalibrationDefinitions["oneQubitFineTune"] = definitions.oneQubitFineTune;
-export const customOneQubit: CalibrationDefinitions["customOneQubit"] = definitions.customOneQubit;
+export const oneQubit: CalibrationDefinitions["oneQubit"] = definitions.oneQubit;
 export const filterByStatus: CalibrationDefinitions["filterByStatus"] = definitions.filterByStatus;
 export const filterByMetric: CalibrationDefinitions["filterByMetric"] = definitions.filterByMetric;
 export const generateCRSchedule: CalibrationDefinitions["generateCRSchedule"] = definitions.generateCRSchedule;
-export const twoQubitCalibration: CalibrationDefinitions["twoQubitCalibration"] = definitions.twoQubitCalibration;
-export const customTwoQubit: CalibrationDefinitions["customTwoQubit"] = definitions.customTwoQubit;
+export const twoQubit: CalibrationDefinitions["twoQubit"] = definitions.twoQubit;
 export const calibrationStep: CalibrationDefinitions["calibrationStep"] = definitions.calibrationStep;
 export const calibrationSpec: CalibrationDefinitions["calibrationSpec"] = definitions.calibrationSpec;
 

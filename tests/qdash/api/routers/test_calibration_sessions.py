@@ -223,9 +223,9 @@ def _step_execution(
             "pipeline": {
                 "name": "coarse-then-coherence",
                 "steps": [
-                    {"index": 1, "name": "OneQubitCheck", "type": "OneQubitCheck"},
+                    {"index": 1, "name": "one_qubit_check", "type": "OneQubit"},
                     {"index": 2, "name": "FilterByStatus", "kind": "transform"},
-                    {"index": 3, "name": "coherence", "type": "CustomOneQubit"},
+                    {"index": 3, "name": "coherence", "type": "OneQubit"},
                 ],
             },
         },
