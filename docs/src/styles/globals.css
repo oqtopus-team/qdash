@@ -927,6 +927,21 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	color: var(--nb-muted-foreground);
 }
 
+.qd-landing-video {
+	margin-top: 1rem;
+	overflow: hidden;
+	border: 1px solid var(--nb-border);
+	border-radius: 1rem;
+	background: var(--nb-card);
+}
+
+.qd-landing-video video {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 9;
+}
+
 @media (min-width: 64rem) {
 	.qd-landing-section [data-slot="card-grid"] {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
