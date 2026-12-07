@@ -2,8 +2,6 @@
 
 import { useMemo, useEffect, useCallback } from "react";
 
-import Select, { type SingleValue } from "react-select";
-
 import { useListChips } from "@/client/chip/chip";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
 import { PlotCard } from "@/components/charts/PlotCard";
@@ -11,10 +9,10 @@ import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
+import { Select } from "@/components/ui/Select";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
 import { useCorrelationUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
 import {
@@ -141,8 +139,6 @@ export function CorrelationView() {
     const ySupports = yMetricConfig?.evaluationMode !== "none";
     return xSupports || ySupports;
   }, [xMetricConfig, yMetricConfig]);
-
-  const metricSelectStyles = useSelectStyles<MetricOption>();
 
   // Auto-switch to latest mode when metrics don't support best mode
   useEffect(() => {
@@ -509,41 +505,35 @@ export function CorrelationView() {
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <span className="text-sm font-medium">X:</span>
+                <span className="text-sm font-medium" aria-hidden="true">
+                  X:
+                </span>
                 <div className="flex-1 sm:w-56 sm:flex-none">
-                  <Select<MetricOption, false>
-                    className="text-base-content"
-                    classNamePrefix="react-select"
+                  <Select
                     options={metricOptions}
-                    value={metricOptions.find((option) => option.value === xParameter) ?? null}
-                    onChange={(option: SingleValue<MetricOption>) => {
-                      if (option) {
-                        setXParameter(option.value);
-                      }
+                    value={xParameter || null}
+                    onValueChange={(metric) => {
+                      if (metric) setXParameter(metric);
                     }}
                     placeholder="X parameter"
-                    isSearchable={false}
-                    styles={metricSelectStyles}
+                    aria-label="X parameter"
                   />
                 </div>
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <span className="text-sm font-medium">Y:</span>
+                <span className="text-sm font-medium" aria-hidden="true">
+                  Y:
+                </span>
                 <div className="flex-1 sm:w-56 sm:flex-none">
-                  <Select<MetricOption, false>
-                    className="text-base-content"
-                    classNamePrefix="react-select"
+                  <Select
                     options={metricOptions}
-                    value={metricOptions.find((option) => option.value === yParameter) ?? null}
-                    onChange={(option: SingleValue<MetricOption>) => {
-                      if (option) {
-                        setYParameter(option.value);
-                      }
+                    value={yParameter || null}
+                    onValueChange={(metric) => {
+                      if (metric) setYParameter(metric);
                     }}
                     placeholder="Y parameter"
-                    isSearchable={false}
-                    styles={metricSelectStyles}
+                    aria-label="Y parameter"
                   />
                 </div>
               </div>

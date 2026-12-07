@@ -82,7 +82,9 @@ real browser:
 - It turns off document rules that the root layout owns, such as `document-title` and
   `html-has-lang`.
 - It does not check background content that an open Radix modal layer hides with
-  `data-aria-hidden`. Check that content in its closed state.
+  `data-aria-hidden`, or that an open Base UI combobox hides and marks with
+  `data-base-ui-inert`. Check that content in its closed state.
+- It does not check the focus guards that Base UI places around a popup.
 - It does not check the `<selectedcontent>` button of a customizable `<select>`, which
   happy-dom leaves empty.
 

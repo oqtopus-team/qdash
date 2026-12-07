@@ -3,7 +3,6 @@
 import { useMemo, useEffect, useCallback } from "react";
 
 import type { PlotData } from "plotly.js";
-import Select from "react-select";
 
 import { useListChips } from "@/client/chip/chip";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
@@ -12,11 +11,11 @@ import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
+import { MultiCombobox } from "@/components/ui/Combobox";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { useCDFUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
@@ -131,8 +130,6 @@ export function CDFView() {
     });
     return configs;
   }, [selectedParameters, qubitMetrics, couplingMetrics]);
-
-  const parameterSelectStyles = useSelectStyles<{ value: string; label: string }, true>();
 
   // Check if any selected parameter has best mode supported
   const isBestModeSupported = useMemo(() => {
@@ -699,22 +696,12 @@ export function CDFView() {
               </div>
 
               <div className="w-full sm:flex-1">
-                <Select<{ value: string; label: string }, true>
-                  isMulti
+                <MultiCombobox
                   options={availableParameters}
-                  value={selectedParameters
-                    .map((p) => {
-                      const config = selectedMetricConfigs[p];
-                      return config ? { value: p, label: config.title } : null;
-                    })
-                    .filter((item): item is { value: string; label: string } => item !== null)}
-                  onChange={(options) => {
-                    const values = options ? options.map((option) => option!.value) : [];
-                    setSelectedParameters(values);
-                  }}
+                  value={selectedParameters}
+                  onValueChange={setSelectedParameters}
                   placeholder="Select parameters"
-                  className="text-base-content"
-                  styles={parameterSelectStyles}
+                  aria-label="Parameters"
                 />
               </div>
             </div>
