@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -60,6 +60,7 @@ function toFormValues(chip: ChipResponse | undefined): ChipSettingsFormInput {
   };
 }
 
+/** Manages the selected chip's settings and deletion. */
 export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalProps) {
   const queryClient = useQueryClient();
   const { data: chipData } = useGetChip(chipId);
@@ -71,6 +72,7 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
   const impact = impactData?.data;
 
   const [serverError, setServerError] = useState<string | null>(null);
+  const formGenerationRef = useRef(0);
   const [forceDelete, setForceDelete] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -90,6 +92,7 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
     if (chip) {
       reset(toFormValues(chip));
       // A save failure belongs to the values it was submitted with, not to the reloaded chip.
+      formGenerationRef.current += 1;
       setServerError(null);
     }
   }, [chip, reset]);
@@ -105,6 +108,7 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
   /** Saves the validated settings and surfaces an API failure as a server error. */
   const handleSave = async (data: ChipSettingsFormData) => {
     setServerError(null);
+    const generation = formGenerationRef.current;
     const body: UpdateChipRequest = {
       topology_id: data.topologyId,
       activity_status: data.activityStatus,
@@ -113,7 +117,10 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
     try {
       await updateChip.mutateAsync({ chipId, data: body });
     } catch (err) {
-      setServerError(getApiErrorMessage(err, "Failed to update chip."));
+      // A reset replaces the submitted values, so their failure no longer applies.
+      if (formGenerationRef.current === generation) {
+        setServerError(getApiErrorMessage(err, "Failed to update chip."));
+      }
       return;
     }
     invalidate();
@@ -236,12 +243,19 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
                   rows={3}
                   placeholder="Serial number, fabrication batch, design doc link…"
                   aria-invalid={Boolean(errors.note)}
-                  aria-describedby={errors.note ? "chip-manage-note-error" : undefined}
+                  aria-describedby={
+                    [
+                      chip.note?.updated_by && "chip-manage-note-hint",
+                      errors.note && "chip-manage-note-error",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
                   {...register("note")}
                 />
                 <FieldError id="chip-manage-note-error" message={errors.note?.message} />
                 {chip.note?.updated_by && (
-                  <p className="text-xs text-base-content/50 mt-1">
+                  <p id="chip-manage-note-hint" className="text-xs text-base-content/50 mt-1">
                     Last edited by {chip.note.updated_by}
                     {chip.note.updated_at && (
                       <>
@@ -362,6 +376,7 @@ function describedBy(fieldId: string, error: unknown): string {
   return error ? `${fieldId}-hint ${fieldId}-error` : `${fieldId}-hint`;
 }
 
+/** Associates a settings control with its label. */
 function Field({
   label,
   htmlFor,
@@ -381,6 +396,7 @@ function Field({
   );
 }
 
+/** Displays a validation message when one is available. */
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (

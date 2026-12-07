@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChipResponse } from "@/schemas";
@@ -47,6 +47,7 @@ function renderModal(chipId = "chip-1") {
   };
 }
 
+/** Submits the settings through the visible save button. */
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
 describe("ChipManageModal settings form", () => {
@@ -68,6 +69,17 @@ describe("ChipManageModal settings form", () => {
     );
     expect((screen.getByLabelText("Activity status") as HTMLSelectElement).value).toBe("active");
     expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Batch A");
+  });
+
+  it("associates the note with its last editor hint", () => {
+    chipData = { ...baseChip, note: { content: "Batch A", updated_by: "alice" } } as ChipResponse;
+    renderModal();
+
+    const note = screen.getByLabelText("Note");
+    expect(note.getAttribute("aria-describedby")?.split(" ")).toContain("chip-manage-note-hint");
+    expect(document.getElementById("chip-manage-note-hint")?.textContent).toContain(
+      "Last edited by alice",
+    );
   });
 
   it("submits normalized values and maps them to UpdateChipRequest", async () => {
@@ -114,8 +126,12 @@ describe("ChipManageModal settings form", () => {
 
   it("shows a field error for an invalid activity status and does not submit", async () => {
     renderModal();
-    const select = screen.getByLabelText("Activity status");
+    const select = screen.getByLabelText("Activity status") as HTMLSelectElement;
 
+    const option = document.createElement("option");
+    option.textContent = "Retired";
+    option.value = "retired";
+    select.append(option);
     fireEvent.change(select, { target: { value: "retired" } });
     save();
 
@@ -169,6 +185,62 @@ describe("ChipManageModal settings form", () => {
     await waitFor(() =>
       expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
     );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("discards a save failure that settles after another chip was opened", async () => {
+    let rejectSave: (reason: unknown) => void = () => {};
+    updateMutateAsync.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject;
+        }),
+    );
+    const { rerender } = renderModal();
+
+    save();
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+
+    chipData = { ...baseChip, chip_id: "chip-2", note: { content: "Other chip" } } as ChipResponse;
+    rerender("chip-2");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+    );
+
+    await act(async () => {
+      rejectSave(new Error("boom"));
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("discards a save failure after switching away and back", async () => {
+    let rejectSave: (reason: unknown) => void = () => {};
+    updateMutateAsync.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject;
+        }),
+    );
+    const { rerender } = renderModal();
+
+    save();
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+
+    chipData = { ...baseChip, chip_id: "chip-2", note: { content: "Other chip" } } as ChipResponse;
+    rerender("chip-2");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+    );
+
+    chipData = { ...baseChip };
+    rerender("chip-1");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Batch A"),
+    );
+
+    await act(async () => {
+      rejectSave(new Error("boom"));
+    });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
