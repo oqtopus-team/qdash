@@ -88,11 +88,12 @@ function versions(parameter, qid) {
     { entity_id: `${parameter}:${qid}:e-old:t-old`, parameter_name: parameter, qid, value: 10.3, unit: "GHz", version: 3, execution_id: "e-old", task_id: "t-old", task_name: "CheckResonatorQubitMapping", project_id: "p", chip_id: CHIP, valid_from: "2026-11-20T10:00:00Z" },
     // A server without the chip filter would also return another chip's version.
     { entity_id: `${parameter}:${qid}:e-v1:t-v1`, parameter_name: parameter, qid, value: 9.9, unit: "GHz", version: 2, execution_id: "e-v1", task_id: "t-v1", project_id: "p", chip_id: "144Qv1" },
+    { entity_id: `${parameter}:${qid}:e-older:t-older`, parameter_name: parameter, qid, value: 10.25, unit: "GHz", version: 1, execution_id: "e-older", task_id: "t-older", task_name: "CheckResonatorQubitMapping", project_id: "p", chip_id: CHIP, valid_from: "2026-11-10T10:00:00Z" },
   ];
 }
 
 /** The tool over a QDash client answering GETs from fixtures; `overrides` replaces a route's body by path. */
-function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: bringUpTasks(), note: {} }, cooldowns, historyFails = new Set() } = {}) {
+function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: bringUpTasks(), note: {} }, cooldowns, historyFails = new Set(), historyVersions } = {}) {
   const requests = [];
   const client = new QDashConnection(new QDash({ baseUrl: "http://qdash.test/api", apiToken: "token", readAttempts: 1 }, {
     fetch: async (input, init) => {
@@ -106,7 +107,10 @@ function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: 
         const parameter = url.searchParams.get("parameter_name");
         const qid = url.searchParams.get("qid");
         if (historyFails.has(parameter)) return reply(500, { detail: "boom" });
-        const found = parameter === "t1" ? [] : versions(parameter, qid);
+        const override = historyVersions?.[parameter];
+        const found = override
+          ? override.map((entry, index) => ({ entity_id: `${parameter}:${qid}:e-${index}:t-${index}`, parameter_name: parameter, qid, unit: "GHz", execution_id: `e-${index}`, task_id: `t-${index}`, project_id: "p", chip_id: CHIP, ...entry }))
+          : parameter === "t1" ? [] : versions(parameter, qid);
         return reply(200, { parameter_name: parameter, qid, versions: found, total_versions: found.length });
       }
       if (path.startsWith("/api/provenance/lineage/")) {
@@ -163,11 +167,15 @@ test("a qubit without a mapping response gets its Execution Tree, unclaimed cand
   assert.equal(q46.provenance.status, "ok");
   assert.equal(q46.provenance.chip_id, CHIP);
   const history = Object.fromEntries(q46.provenance.parameter_history.map((entry) => [entry.parameter_name, entry]));
-  assert.deepEqual(Object.keys(history), ["resonator_frequency", "readout_frequency", "optimal_power", "qubit_frequency", "coarse_qubit_frequency", "t1"]);
-  assert.equal(history.resonator_frequency.total_versions, 1);
+  // A parameter with no version on this chip is listed by name only.
+  assert.deepEqual(Object.keys(history), ["resonator_frequency", "readout_frequency", "optimal_power", "qubit_frequency", "coarse_qubit_frequency"]);
+  assert.deepEqual(q46.provenance.missing_parameters, ["t1"]);
+  assert.equal(history.resonator_frequency.total_versions, 2);
   assert.equal(history.resonator_frequency.dropped_other_chip, 1);
   assert.ok(history.resonator_frequency.versions.every((version) => version.execution_id !== "e-v1"));
-  assert.equal(history.t1.total_versions, 0);
+  assert.equal(history.resonator_frequency.latest_value, 10.3);
+  assert.equal(history.resonator_frequency.previous_value, 10.25);
+  assert.ok(Math.abs(history.resonator_frequency.delta_from_previous - 0.05) < 1e-9);
   const historyRequests = requests.filter((request) => request.path === "/api/provenance/history");
   assert.ok(historyRequests.length > 0);
   assert.ok(historyRequests.every((request) => request.query.chip_id === CHIP));
@@ -202,6 +210,102 @@ test("a qubit without a mapping response gets its Execution Tree, unclaimed cand
   assert.equal(data.links.execution, `http://qdash.test/execution/${CHIP}/e-1`);
   assert.match(result.content[0].text, /^Execution e-1 \(bringupv3\) on chip 144Qv2/);
   assert.match(result.content[0].text, /unclaimed resonator candidates: 10\.3000 GHz \(stored on 46\)/);
+  assert.match(result.content[0].text, /history resonator_frequency: 2 shown, newest 10\.3 GHz .*; previous 10\.25 GHz, delta \+0\.05 GHz/);
+  assert.match(result.content[0].text, /no history on this chip: t1/);
+  // agent-runtime reads the context back from these details.
+  assert.equal(result.details.tool, EXECUTION_TRIAGE_TOOL);
+  assert.equal(result.details.data, data);
+});
+
+test("history summary fields need two versions for a previous value and two numbers for a delta", async () => {
+  const { tool } = toolWith({
+    historyVersions: {
+      resonator_frequency: [{ value: 10.3, version: 1 }],
+      qubit_frequency: [{ value: "8.0", version: 2 }, { value: 7.9, version: 1 }],
+    },
+  });
+  const data = (await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: ["resonator_frequency", "qubit_frequency", "t1"] })).details.data;
+  const history = Object.fromEntries(data.qubits[0].provenance.parameter_history.map((entry) => [entry.parameter_name, entry]));
+  assert.equal(history.resonator_frequency.latest_value, 10.3);
+  assert.equal(history.resonator_frequency.previous_value, undefined);
+  assert.equal(history.resonator_frequency.delta_from_previous, undefined);
+  assert.equal(history.qubit_frequency.latest_value, "8.0");
+  assert.equal(history.qubit_frequency.previous_value, 7.9);
+  assert.equal(history.qubit_frequency.delta_from_previous, undefined);
+  assert.deepEqual(data.qubits[0].provenance.missing_parameters, ["t1"]);
+});
+
+test("delta_from_previous is emitted only for a finite difference of two numbers", async () => {
+  const cases = {
+    resonator_frequency: [{ value: 1e308, version: 2 }, { value: -1e308, version: 1 }],
+    readout_frequency: [{ value: -1e308, version: 2 }, { value: 1e308, version: 1 }],
+    optimal_power: [{ value: -26, version: 2 }, { value: -26, version: 1 }],
+    qubit_frequency: [{ value: "8.0", version: 2 }, { value: 7.9, version: 1 }],
+    coarse_qubit_frequency: [{ value: 7.9, version: 1 }],
+    // JSON carries a non-finite value as null.
+    t1: [{ value: null, version: 2 }, { value: 30, version: 1 }],
+  };
+  const { tool } = toolWith({ historyVersions: cases });
+  const data = (await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: Object.keys(cases) })).details.data;
+  const history = Object.fromEntries(data.qubits[0].provenance.parameter_history.map((entry) => [entry.parameter_name, entry]));
+
+  for (const overflow of ["resonator_frequency", "readout_frequency"]) {
+    assert.equal("delta_from_previous" in history[overflow], false, overflow);
+    assert.notEqual(history[overflow].previous_value, undefined);
+  }
+  assert.equal(history.optimal_power.delta_from_previous, 0);
+  assert.equal("delta_from_previous" in history.qubit_frequency, false);
+  assert.equal(history.coarse_qubit_frequency.latest_value, 7.9);
+  assert.equal("previous_value" in history.coarse_qubit_frequency, false);
+  assert.equal("delta_from_previous" in history.coarse_qubit_frequency, false);
+  assert.equal(history.t1.latest_value, null);
+  assert.equal("delta_from_previous" in history.t1, false);
+  // Overflow never reaches the text either.
+  const text = (await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: Object.keys(cases) })).content[0].text;
+  assert.doesNotMatch(text, /Infinity|NaN/);
+});
+
+test("history values are compared only in one unit, converting Hz and seconds", async () => {
+  const cases = {
+    resonator_frequency: [{ value: 5.2, unit: "GHz", version: 2 }, { value: 5200, unit: "MHz", version: 1 }],
+    qubit_frequency: [{ value: 7.9, unit: "GHz", version: 2 }, { value: 7.8, unit: "GHz", version: 1 }],
+    t1: [{ value: 30, unit: "us", version: 2 }, { value: 25000, unit: "ns", version: 1 }],
+    optimal_power: [{ value: -26, unit: "dB", version: 2 }, { value: 0.05, unit: "V", version: 1 }],
+    readout_amplitude: [{ value: 0.05, unit: "a.u.", version: 2 }, { value: 0.04, unit: undefined, version: 1 }],
+  };
+  const { tool } = toolWith({ historyVersions: cases });
+  const result = await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: Object.keys(cases) });
+  const history = Object.fromEntries(result.details.data.qubits[0].provenance.parameter_history.map((entry) => [entry.parameter_name, entry]));
+  const text = result.content[0].text;
+
+  // Convertible: the previous value keeps its unit, the delta is in the newest's.
+  assert.equal(history.resonator_frequency.previous_value, 5200);
+  assert.equal(history.resonator_frequency.previous_unit, "MHz");
+  assert.ok(Math.abs(history.resonator_frequency.delta_from_previous) < 1e-12);
+  assert.match(text, /history resonator_frequency: .*newest 5\.2 GHz .*; previous 5200 MHz, delta /);
+  assert.doesNotMatch(text, /5200 GHz/);
+  assert.equal(history.t1.previous_unit, "ns");
+  assert.ok(Math.abs(history.t1.delta_from_previous - 5) < 1e-9);
+
+  // Same unit: no previous_unit, a plain difference.
+  assert.equal("previous_unit" in history.qubit_frequency, false);
+  assert.ok(Math.abs(history.qubit_frequency.delta_from_previous - 0.1) < 1e-9);
+  assert.match(text, /history qubit_frequency: .*; previous 7\.8 GHz, delta \+0\.1 GHz/);
+
+  // Not convertible, or one side without a unit: no delta, each value in its own unit.
+  assert.equal("delta_from_previous" in history.optimal_power, false);
+  assert.equal(history.optimal_power.previous_unit, "V");
+  assert.match(text, /history optimal_power: .*newest -26 dB .*; previous 0\.05 V$/m);
+  assert.equal("delta_from_previous" in history.readout_amplitude, false);
+  assert.equal(history.readout_amplitude.previous_unit, "");
+  assert.match(text, /history readout_amplitude: .*; previous 0\.04$/m);
+});
+
+test("missing_parameters is omitted when every parameter has history", async () => {
+  const { tool } = toolWith();
+  const data = (await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: ["resonator_frequency"] })).details.data;
+  assert.equal("missing_parameters" in data.qubits[0].provenance, false);
+  assert.equal(data.qubits[0].provenance.parameter_history.length, 1);
 });
 
 test("qid keeps one flagged qubit, and failed history reads are reported per parameter", async () => {
@@ -210,6 +314,7 @@ test("qid keeps one flagged qubit, and failed history reads are reported per par
   assert.deepEqual(data.flagged_qids, ["45"]);
   const [failed, ok] = data.qubits[0].provenance.parameter_history;
   assert.equal(failed.status, "failed");
+  assert.equal(failed.parameter_name, "optimal_power");
   assert.match(failed.error, /500|boom/);
   assert.equal(ok.status, "ok");
   assert.deepEqual(data.qubits[0].provenance.lineage.map((entry) => entry.parameter_name), ["coarse_qubit_frequency"]);

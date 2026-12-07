@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ExecutionTriageResponse } from "@/schemas";
+import type { ExecutionDiagnosisBundleResponse, ExecutionTriageResponse } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
 
 import { ExecutionDiagnosisDetailPageContent } from "../ExecutionDiagnosisDetailPageContent";
@@ -21,6 +21,14 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   push: vi.fn(),
   openMiniChatForSession: vi.fn(),
+  bundle: undefined as ExecutionDiagnosisBundleResponse | undefined,
+  bundleReads: [] as string[],
+  bundleKeys: [] as (readonly unknown[])[],
+  bundleFor: undefined as ((version: string) => ExecutionDiagnosisBundleResponse) | undefined,
+  getBundle: vi.fn(),
+  saveBlob: vi.fn(),
+  copyText: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
@@ -38,7 +46,28 @@ vi.mock("@/client/evaluation/evaluation", () => ({
       isError: mocks.isError,
     };
   },
+  getGetExecutionDiagnosisBundleQueryKey: (evaluationId: string) => [
+    `/evaluations/executions/${evaluationId}/bundle`,
+  ],
+  useGetExecutionDiagnosisBundle: (
+    evaluationId: string,
+    options: { query: { queryKey: readonly unknown[] } },
+  ) => {
+    mocks.bundleReads.push(evaluationId);
+    mocks.bundleKeys.push(options.query.queryKey);
+    // A real query reads again under a new key; the mock answers for the key's version.
+    const version = String(options.query.queryKey[options.query.queryKey.length - 1]);
+    const answer = mocks.bundleFor ? mocks.bundleFor(version) : mocks.bundle;
+    return {
+      data: answer ? { data: answer } : undefined,
+      isLoading: false,
+      isError: false,
+    };
+  },
+  getExecutionDiagnosisBundle: mocks.getBundle,
 }));
+vi.mock("@/lib/utils/download", () => ({ saveBlob: mocks.saveBlob }));
+vi.mock("@/lib/utils/clipboard", () => ({ copyText: mocks.copyText }));
 vi.mock("@/client/agent/agent", () => ({
   useGetAgentConfig: () => ({
     data: {
@@ -61,7 +90,7 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ projectId: "lab-a" }) }));
 vi.mock("@/components/ui/Toast", () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+  useToast: () => ({ success: vi.fn(), error: mocks.toastError }),
 }));
 vi.mock("@/components/ui/CopyLinkButton", () => ({ CopyLinkButton: () => null }));
 vi.mock("@/components/ui/MarkdownContent", () => ({
@@ -149,8 +178,82 @@ function renderPage() {
   );
 }
 
+const TRIAGE_CONTEXT = {
+  execution: { execution_id: "exec-1", chip_id: "144Qv2" },
+  flagged_qids: ["12"],
+  qids_omitted: [],
+  qubits: [
+    {
+      qid: "12",
+      flagged: [{ flag: "failed", name: "CheckResonatorQubitMapping" }],
+      provenance: {
+        status: "ok",
+        chip_id: "144Qv2",
+        parameter_history: [
+          {
+            status: "ok",
+            parameter_name: "resonator_frequency",
+            total_versions: 2,
+            versions: [
+              { value: 10.3, unit: "GHz" },
+              { value: 10.25, unit: "GHz" },
+            ],
+            latest_value: 10.3,
+            previous_value: 10.25,
+            delta_from_previous: 0.050000000000000711,
+          },
+          { status: "failed", parameter_name: "optimal_power", error: "HTTP 500" },
+        ],
+        missing_parameters: ["t1", "qubit_frequency"],
+        lineage: [{ status: "ok" }],
+      },
+      figure_handles: [{ task_id: "map-12" }, { task_id: "crs-12" }],
+    },
+  ],
+  cooldown: {
+    status: "ok",
+    cooldown_id: "cd-1",
+    cryo_id: "mackerel",
+    wiring: { status: "ok", entries: [{ anomaly: true }, { anomaly: false }] },
+  },
+};
+
+function bundle(override: Partial<ExecutionDiagnosisBundleResponse> = {}) {
+  return {
+    ...triage({ tool_call_count: 2, has_evidence_bundle: true }),
+    bundle_version: 1 as const,
+    triage_context: TRIAGE_CONTEXT,
+    tool_trace: [
+      {
+        tool: "qdash_build_execution_triage_context",
+        label: "Build execution triage context",
+        is_error: false,
+        duration_ms: 1_200,
+        figures: [],
+      },
+      {
+        tool: "qcal_evaluate",
+        is_error: true,
+        duration_ms: 9_400,
+        figures: [],
+        evaluation: {
+          model: "google/gemini-4-pro",
+          task_id: "map-12",
+          status: "NO_SIGNAL",
+          outcome: "anomalous",
+        },
+      },
+    ],
+    ...override,
+  };
+}
+
 beforeEach(() => {
   mocks.triage = triage();
+  mocks.bundle = bundle();
+  mocks.bundleReads = [];
+  mocks.bundleKeys = [];
+  mocks.bundleFor = undefined;
   mocks.isError = false;
   mocks.isLoading = false;
   mocks.agentEnabled = true;
@@ -186,7 +289,7 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
     expect(stat("Duration")?.textContent).toBe("1m 12s");
     expect(stat("Tokens")?.textContent).toBe("18.4k tokens");
     expect(stat("Tokens")?.querySelector("[title]")?.getAttribute("title")).toBe(
-      "Input: 12,000\nOutput: 2,400\nCache read: 4,000\nTotal: 18,400\nCost: $0.08",
+      "Input: 16,000 (12,000 uncached, 4,000 cache read)\nOutput: 2,400\nTotal: 18,400\nCost: $0.08",
     );
     expect(stat("Cost")?.textContent).toBe("$0.08");
     expect(screen.getByText("openai/gpt-6-sol")).toBeTruthy();
@@ -294,6 +397,125 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
 
     expect(screen.getByText("Chat of owner")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull();
+  });
+
+  it("downloads the diagnosis bundle as one JSON file", async () => {
+    mocks.getBundle.mockResolvedValue({ data: mocks.bundle });
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+
+    await waitFor(() => expect(mocks.saveBlob).toHaveBeenCalledTimes(1));
+    expect(mocks.getBundle).toHaveBeenCalledWith("etr_1");
+    const [blob, filename] = mocks.saveBlob.mock.calls[0] as [Blob, string];
+    expect(filename).toBe("diagnosis-exec-1-etr_1.json");
+    expect(blob.type).toBe("application/json");
+    const saved = JSON.parse(await blob.text());
+    expect(saved.triage_context.flagged_qids).toEqual(["12"]);
+    expect(saved.tool_trace).toHaveLength(2);
+    expect(saved.model).toBe("openai/gpt-6-sol");
+  });
+
+  it("reports a bundle that cannot be downloaded", async () => {
+    mocks.getBundle.mockRejectedValue({ response: { data: { detail: "not found" } } });
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("not found"));
+    expect(mocks.saveBlob).not.toHaveBeenCalled();
+  });
+
+  it("reads the tool trace and triage context only once the section is opened", async () => {
+    mocks.triage = triage({ tool_call_count: 2, has_evidence_bundle: true });
+    const { container } = renderPage();
+
+    const toggle = screen.getByText("Provenance & tool trace");
+    expect(toggle.textContent).toContain("2 tool calls");
+    expect(mocks.bundleReads).toEqual([]);
+
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+
+    const trace = await screen.findByRole("list", { name: "Tool trace" });
+    expect(mocks.bundleReads).toContain("etr_1");
+    const steps = within(trace).getAllByRole("listitem");
+    expect(steps[0].textContent).toContain("qdash_build_execution_triage_context");
+    expect(steps[0].textContent).toContain("1.2s");
+    expect(within(steps[1]).getByText("Error")).toBeTruthy();
+    expect(steps[1].textContent).toContain(
+      "status NO_SIGNAL · outcome anomalous · google/gemini-4-pro · map-12",
+    );
+
+    const context = screen.getByRole("list", { name: "Triage context by qubit" });
+    const [q12] = within(context).getAllByRole("listitem");
+    expect(q12.textContent).toContain("failed CheckResonatorQubitMapping");
+    expect(q12.textContent).toContain("Provenance: ok · 1 lineage trace(s) · 2 figure handle(s)");
+    expect(q12.textContent).toContain(
+      "resonator_frequency: 10.3 GHz (previous 10.25 GHz, +0.05 GHz) · 2 version(s)",
+    );
+    expect(q12.textContent).toContain("optimal_power: read failed HTTP 500");
+    expect(q12.textContent).toContain("No history on this chip: t1, qubit_frequency");
+    expect(
+      screen.getByText(/Cooldown: ok · cd-1 \(mackerel\); 1 anomalous of 2 wiring line/),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
+    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(mocks.copyText.mock.calls[0][0] as string)).toEqual(TRIAGE_CONTEXT);
+    await expectNoA11yViolations();
+  });
+
+  it("reads an open section's bundle again once a running diagnosis completes", async () => {
+    const running = triage({
+      status: "running",
+      summary: null,
+      completed_at: null,
+      tool_call_count: null,
+    });
+    const completed = triage({ tool_call_count: 2, has_evidence_bundle: true });
+    // While the Agent runs the stored bundle is empty; once it settles it holds the evidence.
+    mocks.bundleFor = (version) =>
+      version.startsWith("running")
+        ? bundle({ ...running, triage_context: null, tool_trace: [] })
+        : bundle();
+    mocks.triage = running;
+    const { container, rerender } = renderPage();
+
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(await screen.findByText("No tool calls were recorded.")).toBeTruthy();
+
+    mocks.triage = completed;
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ExecutionDiagnosisDetailPageContent evaluationId="etr_1" />
+      </QueryClientProvider>,
+    );
+
+    const trace = await screen.findByRole("list", { name: "Tool trace" });
+    expect(within(trace).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText(/No triage context was recorded/)).toBeNull();
+    const versions = mocks.bundleKeys.map((key) => String(key[key.length - 1]));
+    expect(versions[0]).toBe("running::");
+    expect(versions[versions.length - 1]).toBe("completed:2026-12-07T09:04:00Z:2");
+    expect(mocks.bundleKeys[mocks.bundleKeys.length - 1]?.[0]).toBe(
+      "/evaluations/executions/etr_1/bundle",
+    );
+  });
+
+  it("says when a diagnosis recorded no trace or context", async () => {
+    mocks.bundle = bundle({ triage_context: null, tool_trace: [] });
+    const { container } = renderPage();
+
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+
+    expect(await screen.findByText("No tool calls were recorded.")).toBeTruthy();
+    expect(screen.getByText(/No triage context was recorded/)).toBeTruthy();
   });
 
   it("says when the diagnosis cannot be loaded", async () => {

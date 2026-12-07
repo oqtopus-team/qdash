@@ -147,8 +147,30 @@ describe("token and cost formatting", () => {
         cost_usd: 0.0815,
       }),
     ).toBe(
-      "Input: 12,000\nOutput: 2,400\nCache read: 4,000\nCache write: 500\nTotal: 18,900\nCost: $0.08",
+      "Input: 16,500 (12,000 uncached, 4,000 cache read, 500 cache write)\nOutput: 2,400\nTotal: 18,900\nCost: $0.08",
     );
+  });
+
+  it("shows the total input when most of it was read from the cache", () => {
+    // A Pi turn as reported: input_tokens counts only the uncached part.
+    const detail = diagnosisUsageDetail({
+      input_tokens: 30,
+      output_tokens: 2_727,
+      cache_read_tokens: 287_501,
+      cache_write_tokens: 39_448,
+      total_tokens: 329_706,
+    });
+    expect(detail.split("\n")[0]).toBe(
+      "Input: 326,979 (30 uncached, 287,501 cache read, 39,448 cache write)",
+    );
+    expect(
+      diagnosisUsageDetail({
+        input_tokens: 100,
+        output_tokens: 5,
+        cache_read_tokens: 900,
+        total_tokens: 1_005,
+      }).split("\n")[0],
+    ).toBe("Input: 1,000 (100 uncached, 900 cache read)");
   });
 });
 

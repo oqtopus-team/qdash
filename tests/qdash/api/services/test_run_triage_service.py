@@ -768,3 +768,82 @@ async def test_a_claimed_triage_of_a_stopped_run_is_skipped(end):
     assert triage.status == RunTriageStatus.SKIPPED_CLEAN
     assert triage.summary == f"Not triaged: the flow run ended {end.value}."
     assert chat.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_turns_tool_trace_and_triage_context_come_back_with_its_answer(monkeypatch):
+    from qdash.api.lib.sse import sse_event
+    from qdash.api.services import pi_chat
+    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.runtime_presentation import evaluation_for_chat
+
+    context = {"execution": {"execution_id": "ex-1"}, "flagged_qids": ["46"], "qubits": []}
+    record = {
+        "task_id": "map-46",
+        "task_name": "CheckResonatorQubitMapping",
+        "evaluation": {
+            "model": "vllm/ising",
+            "diagnosis": {
+                "calibration_diagnosis": {"status": "NO_SIGNAL"},
+                "experimental_conclusion": {"classification": "anomalous"},
+                "success": False,
+            },
+        },
+    }
+
+    async def stream(request, config, *, recorder=None, **_: Any):
+        triage = "qdash_build_execution_triage_context"
+        yield sse_event("tool_start", {"id": "c1", "tool": triage, "args": {"executionId": "ex-1"}})
+        yield sse_event(
+            "tool_end",
+            {"id": "c1", "tool": triage, "is_error": False, "triage_context": context},
+        )
+        yield sse_event(
+            "tool_start",
+            {"id": "c2", "tool": "qcal_evaluate", "args": {"apiToken": "secret-value"}},
+        )
+        # The runtime hands the record to the recorder before the chat sees the summary.
+        assert recorder is not None
+        # As the adapters do: what the recorder returns is merged into the shown evaluation.
+        shown = evaluation_for_chat(
+            {"prompt": "p", "model": "vllm/ising"}, record, recorder, call="entry:5"
+        )
+        yield sse_event(
+            "tool_end",
+            {"id": "c2", "tool": "qcal_evaluate", "is_error": False, "evaluation": shown},
+        )
+        yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}]})
+
+    monkeypatch.setattr(pi_chat, "stream", stream)
+    create_chat_session("owner", "triage-chat-trace", _run())
+
+    result = await run_triage_chat(
+        TriageChat(
+            username="owner",
+            project_id="lab-a",
+            session_id="triage-chat-trace",
+            chip_id=CHIP,
+            message="Diagnose",
+            opening="# Execution diagnosis",
+            access_token="owner-token",
+        )
+    )
+
+    assert result.triage_context == context
+    assert [step.tool for step in result.tool_trace] == [
+        "qdash_build_execution_triage_context",
+        "qcal_evaluate",
+    ]
+    assert result.tool_trace[0].args == {"executionId": "ex-1"}
+    assert result.tool_trace[1].args == {"apiToken": "[redacted]"}
+    assert result.tool_call_count == 2
+    evaluation = result.tool_trace[1].evaluation
+    assert evaluation is not None
+    assert (evaluation.model, evaluation.task_id, evaluation.status, evaluation.outcome) == (
+        "vllm/ising",
+        "map-46",
+        "NO_SIGNAL",
+        "anomalous",
+    )
+    assert evaluation.success is False
+    assert all(step.duration_ms is not None for step in result.tool_trace)

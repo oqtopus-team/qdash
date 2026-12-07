@@ -36,6 +36,11 @@ export type NdjsonEvent =
        * own result details (never from the model's arguments or text), for the chat to show.
        */
       calibrationSession?: CreatedCalibrationSession;
+      /**
+       * The context a successful `qdash_build_execution_triage_context` call assembled (its result's `details.data`),
+       * so a diagnosis can keep the evidence it was given; omitted above `MAX_TRIAGE_CONTEXT_BYTES`.
+       */
+      triageContext?: Record<string, unknown>;
       /** What a workspace tool printed or answered, for the chat to show under the step; bounded. */
       output?: string;
       /** A command's exit status (`bash`). */
@@ -124,6 +129,35 @@ export function createdCalibrationSessionFromDetails(
   if (typeof id !== "string" || !CALIBRATION_SESSION_ID.test(id)) return undefined;
   const chipId = typeof details.chipId === "string" && details.chipId ? details.chipId.slice(0, 200) : undefined;
   return { calibrationSessionId: id, ...(chipId ? { chipId } : {}) };
+}
+
+/** Tool whose successful result carries the execution triage context. */
+export const EXECUTION_TRIAGE_TOOL = "qdash_build_execution_triage_context";
+/** Largest serialized triage context a tool_end line carries, so one huge result cannot bloat the stream. */
+export const MAX_TRIAGE_CONTEXT_BYTES = 200_000;
+
+/**
+ * The context a `qdash_build_execution_triage_context` result assembled, when the call succeeded and its details
+ * (written by the pi-qdash tool) name the tool and carry the context as an object no larger than
+ * `MAX_TRIAGE_CONTEXT_BYTES` serialized. Anything else yields nothing.
+ */
+export function triageContextFromDetails(
+  toolName: string | undefined,
+  details: Record<string, unknown> | undefined,
+  isError: boolean,
+): Record<string, unknown> | undefined {
+  if (isError || toolName !== EXECUTION_TRIAGE_TOOL || !details) return undefined;
+  if (details.tool !== EXECUTION_TRIAGE_TOOL) return undefined;
+  const data = details.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(data);
+  } catch {
+    return undefined;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > MAX_TRIAGE_CONTEXT_BYTES) return undefined;
+  return data as Record<string, unknown>;
 }
 
 /**
@@ -352,6 +386,7 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
       event.toolName === CLASSIFY_CHAT_TOOL ? classificationFromDetails(details) : undefined;
     const isError = event.isError === true || durableResult?.isError === true;
     const calibrationSession = createdCalibrationSessionFromDetails(event.toolName, details, isError);
+    const triageContext = triageContextFromDetails(event.toolName, details, isError);
     out.push({
       type: "tool_end",
       name: event.toolName ?? "unknown",
@@ -359,6 +394,7 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
       ...(evaluation ? { evaluation } : {}),
       ...(classification ? { classification } : {}),
       ...(calibrationSession ? { calibrationSession } : {}),
+      ...(triageContext ? { triageContext } : {}),
       ...toolOutput(event),
       isError,
       ...(event.toolCallId ? { id: event.toolCallId } : {}),

@@ -11885,6 +11885,80 @@
         }
       }
     },
+    "/evaluations/executions/{evaluation_id}/bundle": {
+      "get": {
+        "tags": [
+          "evaluation"
+        ],
+        "summary": "Get the evidence bundle of one AI diagnosis of an execution",
+        "description": "One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.\n\nHolds the diagnosis's settings, usage, report, and cited tasks, plus the triage context\nthe Agent was given and the ordered trace of its tool calls, for post-analysis.",
+        "operationId": "getExecutionDiagnosisBundle",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "evaluation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evaluation Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionDiagnosisBundleResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such diagnosis in this project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/evaluations": {
       "get": {
         "tags": [
@@ -34608,6 +34682,290 @@
         "title": "ExecutionComparisonResponse",
         "description": "Response model for execution comparison.\n\nAttributes\n----------\nexecution_id_before : str\n    First execution ID\nexecution_id_after : str\n    Second execution ID\nadded_parameters : list[ParameterDiffResponse]\n    Parameters added in the second execution\nremoved_parameters : list[ParameterDiffResponse]\n    Parameters removed in the second execution\nchanged_parameters : list[ParameterDiffResponse]\n    Parameters with different values\nunchanged_count : int\n    Count of unchanged parameters"
       },
+      "ExecutionDiagnosisBundleResponse": {
+        "properties": {
+          "evaluation_id": {
+            "type": "string",
+            "title": "Evaluation Id",
+            "description": "Diagnosis identifier (etr_<hex>)"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "execution_name": {
+            "type": "string",
+            "title": "Execution Name",
+            "default": ""
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Only this qubit or coupling, when set"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "Only this task result, when set"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RunTriageMode",
+            "description": "Always triage_only: a diagnosis reads and never measures",
+            "default": "triage_only"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunTriageStatus",
+            "default": "pending"
+          },
+          "flagged_count": {
+            "type": "integer",
+            "title": "Flagged Count",
+            "description": "Task results the gate flagged",
+            "default": 0
+          },
+          "flagged_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Qids"
+          },
+          "flagged_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Task Ids"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The Agent's report: the Triage Summary table and its Detailed Findings"
+          },
+          "evidence_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionTriageEvidenceTask"
+            },
+            "type": "array",
+            "title": "Evidence Tasks",
+            "description": "Task results the report cites, then the flagged ones, with their figures"
+          },
+          "chat_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Session Id",
+            "description": "The Agent chat session of triggered_by the diagnosis ran in"
+          },
+          "triggered_by": {
+            "type": "string",
+            "title": "Triggered By",
+            "description": "The user the diagnosis runs as"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Agent model used for this diagnosis (provider/name); unset when none ran"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking",
+            "description": "Thinking level requested for this diagnosis, when one was set"
+          },
+          "evaluation_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Model",
+            "description": "Evaluation model used for qcal_evaluate calls (provider/name)"
+          },
+          "include_provenance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Provenance",
+            "description": "Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms",
+            "description": "How long the Agent turn ran, in milliseconds"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionTriageUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens and cost of the Agent turn, when its provider reported them"
+          },
+          "tool_call_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Call Count",
+            "description": "Tool calls the Agent turn made, when its trace was recorded"
+          },
+          "has_evidence_bundle": {
+            "type": "boolean",
+            "title": "Has Evidence Bundle",
+            "description": "A triage context or tool trace was recorded; read it from the diagnosis bundle",
+            "default": false
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "bundle_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Bundle Version",
+            "description": "Version of this bundle's shape",
+            "default": 1
+          },
+          "triage_context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage Context",
+            "description": "What qdash_build_execution_triage_context returned to the Agent: the Execution Tree, provenance, cooldown wiring, and figure handles of the flagged qubits. Unset when the tool did not run, failed, or its context exceeded the stored size bound"
+          },
+          "tool_trace": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionTriageToolStep"
+            },
+            "type": "array",
+            "title": "Tool Trace",
+            "description": "The Agent turn's tool calls in the order they started"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluation_id",
+          "project_id",
+          "execution_id",
+          "chip_id",
+          "triggered_by",
+          "requested_at"
+        ],
+        "title": "ExecutionDiagnosisBundleResponse",
+        "description": "One diagnosis with the evidence its Agent turn worked from, for post-analysis.\n\nSelf-contained: the diagnosis's settings (model, evaluation model, thinking, provenance),\nits duration, usage, flags, report, and cited tasks, plus the triage context the Agent\nwas given and the ordered trace of its tool calls."
+      },
       "ExecutionGroupItem": {
         "properties": {
           "kind": {
@@ -35281,6 +35639,108 @@
         "title": "ExecutionResponseSummary",
         "description": "ExecutionResponseSummary is a Pydantic model that represents the summary of an execution response.\n\nAttributes\n----------\n    name (str): The name of the execution.\n    execution_id (str): The ID of the execution.\n    status (str): The current status of the execution.\n    start_at (datetime | None): The start time of the execution.\n    end_at (datetime | None): The end time of the execution.\n    elapsed_time (timedelta | None): The total elapsed time of the execution.\n    user_id (str | None): Internal ID of the user who started the execution.\n    username (str): Username snapshot of the user who started the execution.\n    tags (list[str]): Tags associated with the execution.\n    note (dict): Notes for the execution."
       },
+      "ExecutionTriageEvaluationSummary": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "The judging model (provider/name)"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback",
+            "description": "True when the conversation's model judged instead"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "The task result the figures came from"
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "The calibration_diagnosis status code, such as SUCCESS"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome",
+            "description": "The experimental_conclusion outcome (expected, suboptimal, anomalous, ...)"
+          },
+          "fit_reliability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit Reliability",
+            "description": "The fit_reliability assessment (reliable, unreliable, no_fit)"
+          },
+          "success": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success",
+            "description": "The status is SUCCESS"
+          }
+        },
+        "type": "object",
+        "title": "ExecutionTriageEvaluationSummary",
+        "description": "What one ``qcal_evaluate`` call of a diagnosis judged, read from its evaluation record."
+      },
       "ExecutionTriageEvidenceTask": {
         "properties": {
           "task_id": {
@@ -35502,6 +35962,24 @@
             ],
             "description": "Tokens and cost of the Agent turn, when its provider reported them"
           },
+          "tool_call_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Call Count",
+            "description": "Tool calls the Agent turn made, when its trace was recorded"
+          },
+          "has_evidence_bundle": {
+            "type": "boolean",
+            "title": "Has Evidence Bundle",
+            "description": "A triage context or tool trace was recorded; read it from the diagnosis bundle",
+            "default": false
+          },
           "error": {
             "anyOf": [
               {
@@ -35554,6 +36032,76 @@
         ],
         "title": "ExecutionTriageResponse",
         "description": "One read-only Agent diagnosis of an execution."
+      },
+      "ExecutionTriageToolStep": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "args": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args",
+            "description": "The call's arguments, with secrets redacted and long values truncated"
+          },
+          "is_error": {
+            "type": "boolean",
+            "title": "Is Error",
+            "default": false
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms",
+            "description": "Milliseconds from the call's start to its end, when it ended"
+          },
+          "figures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Figures",
+            "description": "Figure paths the call fetched"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionTriageEvaluationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a qcal_evaluate call judged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool"
+        ],
+        "title": "ExecutionTriageToolStep",
+        "description": "One tool call of a diagnosis's Agent turn, in the order the calls started."
       },
       "ExecutionTriageUsage": {
         "properties": {
@@ -37447,6 +37995,7 @@
         "title": "InputParameterModel",
         "description": "Input parameter class."
       },
+      "JsonValue": {},
       "KnowledgeDraftResponse": {
         "properties": {
           "draft_id": {

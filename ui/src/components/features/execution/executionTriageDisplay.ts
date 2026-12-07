@@ -135,14 +135,29 @@ export function diagnosisTokensLabel(usage: ExecutionTriageUsage): string {
   return `${formatTokenCount(usage.total_tokens)} tokens`;
 }
 
-/** The turn's tokens by kind, and its cost when reported, one per line for a tooltip. */
+/**
+ * The turn's tokens by kind, and its cost when reported, one per line for a tooltip.
+ *
+ * Pi reports only uncached input in `input_tokens` and cached input apart, so the input line
+ * shows the total the model read, with the uncached and cached parts after it.
+ */
 export function diagnosisUsageDetail(usage: ExecutionTriageUsage): string {
   const count = (value: number) => value.toLocaleString("en-US");
+  const cacheRead = usage.cache_read_tokens ?? null;
+  const cacheWrite = usage.cache_write_tokens ?? null;
+  const cached = cacheRead != null || cacheWrite != null;
+  const input = cached
+    ? `Input: ${count(usage.input_tokens + (cacheRead ?? 0) + (cacheWrite ?? 0))} (${[
+        `${count(usage.input_tokens)} uncached`,
+        cacheRead != null ? `${count(cacheRead)} cache read` : null,
+        cacheWrite != null ? `${count(cacheWrite)} cache write` : null,
+      ]
+        .filter(Boolean)
+        .join(", ")})`
+    : `Input: ${count(usage.input_tokens)}`;
   return [
-    `Input: ${count(usage.input_tokens)}`,
+    input,
     `Output: ${count(usage.output_tokens)}`,
-    usage.cache_read_tokens != null ? `Cache read: ${count(usage.cache_read_tokens)}` : null,
-    usage.cache_write_tokens != null ? `Cache write: ${count(usage.cache_write_tokens)}` : null,
     `Total: ${count(usage.total_tokens)}`,
     usage.cost_usd != null ? `Cost: ${formatCostUsd(usage.cost_usd)}` : null,
   ]

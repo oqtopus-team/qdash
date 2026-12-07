@@ -301,6 +301,10 @@ export class PresentationStream {
       data.calibration_session = session;
     }
 
+    // What qdash_build_execution_triage_context gave the Agent (bounded by events.ts), for a
+    // diagnosis to keep with its report.
+    if (isRecord(event.triageContext) && !event.isError) data.triage_context = event.triageContext;
+
     // What a workspace tool (bash, read, write, edit) answered.
     if (typeof event.output === "string" && event.output) data.output = event.output;
     if (Number.isInteger(event.exitCode)) data.exit_code = event.exitCode;

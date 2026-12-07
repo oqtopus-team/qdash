@@ -19,6 +19,7 @@ from qdash.agent.config import load_agent_config
 if TYPE_CHECKING:
     from qdash.agent.config import ModelConfig
     from qdash.agent.contracts import ChatThinkingLevel
+    from qdash.datamodel.execution_triage import ExecutionTriageToolStep
     from qdash.dbmodel.run import RunDocument
 
 logger = logging.getLogger("uvicorn.app")
@@ -45,11 +46,18 @@ class TriageChat:
 
 @dataclass(frozen=True)
 class TriageChatResult:
-    """A triage turn's answer, with the tokens and cost the runtime reported for it."""
+    """A triage turn's answer, with its usage and the evidence it worked from."""
 
     answer: str
     # The runtime's turn usage (input_tokens, output_tokens, total_tokens, ...), when reported.
     usage: dict[str, Any] | None = None
+    # The turn's tool calls in order, bounded and with secrets redacted.
+    tool_trace: list[ExecutionTriageToolStep] = field(default_factory=list)
+    # What qdash_build_execution_triage_context returned, when it ran and the runtime sent it.
+    triage_context: dict[str, Any] | None = None
+    # Every tool call the turn started, also those past the steps tool_trace keeps; unset
+    # means len(tool_trace).
+    tool_call_count: int | None = None
 
 
 # A runner may return the bare answer (a test double, an older runner) or a full result.
@@ -101,6 +109,7 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
     from qdash.agent.contracts.models import ChatTurnStart
     from qdash.api.services import chat_turn_runs, pi_chat
     from qdash.api.services.chat_transcript import transcript_digest
+    from qdash.api.services.triage_tool_trace import ToolTrace
     from qdash.dbmodel.agent_chat_session import AgentChatMessage
 
     config = load_agent_config()
@@ -129,6 +138,8 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
         ),
     )
     auth = pi_chat.QDashAuth(access_token=chat.access_token, project_id=chat.project_id)
+    # Also the turn's evaluation recorder, to read each qcal_evaluate verdict; it stores none.
+    trace = ToolTrace(secrets=(chat.access_token,))
 
     def source(current: ChatRequest) -> Any:
         return pi_chat.stream(
@@ -138,6 +149,7 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
             auth=auth,
             opening_message=chat.opening,
             read_only=chat.read_only,
+            recorder=trace,
         )
 
     answer: str | None = None
@@ -150,6 +162,7 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
         if parsed is None:
             continue
         name, data = parsed
+        trace.apply(name, data)
         if name == "result":
             answer = "\n\n".join(
                 str(block.get("content"))
@@ -162,7 +175,13 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
             error = str(data.get("detail") or "Agent runtime error")
     if answer is None:
         raise RuntimeError(error or "The Agent turn ended without an answer")
-    return TriageChatResult(answer=answer, usage=usage)
+    return TriageChatResult(
+        answer=answer,
+        usage=usage,
+        tool_trace=trace.steps,
+        triage_context=trace.triage_context,
+        tool_call_count=trace.call_count,
+    )
 
 
 __all__ = [

@@ -98,6 +98,16 @@ class ExecutionTriageResponse(UniversalBaseModel):
     Tokens and cost of the Agent turn, when its provider reported them
     """
 
+    tool_call_count: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+
+    has_evidence_bundle: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
+
     error: typing.Optional[str] = None
     requested_at: dt.datetime
     started_at: typing.Optional[dt.datetime] = None

@@ -89,7 +89,13 @@ A supplied cooldown is checked for chip membership and time compatibility, not p
 The same reads are available through the [SDK](/reference/clients/typescript/#read-a-result-with-context).
 
 `qdash_build_execution_triage_context` reads provenance only for the execution's chip, and drops
-any version of another chip that a server without the `chip_id` filter returns. MUX members come
+any version of another chip that a server without the `chip_id` filter returns. Its provenance
+part keeps compact: `parameter_history` lists only parameters with a version on the chip and
+parameters whose read failed (named by `parameter_name`), each with `latest_value`,
+`previous_value` (with two or more versions), and `delta_from_previous` (when both are numbers);
+parameters read without a version are listed by name in `missing_parameters`. The tool's result
+details carry the whole context as `data` next to `tool`, which the agent runtime forwards on the
+call's `tool_end` (up to 200 KB) so a QDash diagnosis can store it with its report. MUX members come
 from the `resonator_candidates` that a `CheckResonatorQubitMapping` task of the execution recorded.
 Those name only members with readout settings, so the tool adds the qids of the same mapping run
 and, when the members fit one group of four consecutive qids, that group's qids from the

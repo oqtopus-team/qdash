@@ -32,6 +32,7 @@ import type {
   EvaluationItem,
   EvaluationRunDetailResponse,
   EvaluationRunSummary,
+  ExecutionDiagnosisBundleResponse,
   ExecutionTriageResponse,
   HTTPValidationError,
   KnowledgeDraftResponse,
@@ -640,6 +641,102 @@ export function useGetExecutionDiagnosis<TData = Awaited<ReturnType<typeof getEx
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetExecutionDiagnosisQueryOptions(evaluationId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+ *
+ * Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+ * the Agent was given and the ordered trace of its tool calls, for post-analysis.
+ * @summary Get the evidence bundle of one AI diagnosis of an execution
+ */
+export const getExecutionDiagnosisBundle = (
+    evaluationId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ExecutionDiagnosisBundleResponse>(
+      {url: `/evaluations/executions/${evaluationId}/bundle`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetExecutionDiagnosisBundleQueryKey = (evaluationId: string,) => {
+    return [
+    `/evaluations/executions/${evaluationId}/bundle`
+    ] as const;
+    }
+
+
+export const getGetExecutionDiagnosisBundleQueryOptions = <TData = Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError = Detail | HTTPValidationError>(evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetExecutionDiagnosisBundleQueryKey(evaluationId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>> = ({ signal }) => getExecutionDiagnosisBundle(evaluationId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: evaluationId !== null && evaluationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetExecutionDiagnosisBundleQueryResult = NonNullable<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>>
+export type GetExecutionDiagnosisBundleQueryError = Detail | HTTPValidationError
+
+
+export function useGetExecutionDiagnosisBundle<TData = Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionDiagnosisBundle<TData = Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionDiagnosisBundle<TData = Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the evidence bundle of one AI diagnosis of an execution
+ */
+
+export function useGetExecutionDiagnosisBundle<TData = Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosisBundle>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetExecutionDiagnosisBundleQueryOptions(evaluationId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

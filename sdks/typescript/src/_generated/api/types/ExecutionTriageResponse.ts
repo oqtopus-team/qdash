@@ -43,6 +43,10 @@ export interface ExecutionTriageResponse {
     duration_ms?: (number | null) | undefined;
     /** Tokens and cost of the Agent turn, when its provider reported them */
     usage?: (QDashApi.ExecutionTriageUsage | null) | undefined;
+    /** Tool calls the Agent turn made, when its trace was recorded */
+    tool_call_count?: (number | null) | undefined;
+    /** A triage context or tool trace was recorded; read it from the diagnosis bundle */
+    has_evidence_bundle?: boolean | undefined;
     error?: (string | null) | undefined;
     requested_at: string;
     started_at?: (string | null) | undefined;

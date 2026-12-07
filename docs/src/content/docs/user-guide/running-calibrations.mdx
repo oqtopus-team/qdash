@@ -97,7 +97,8 @@ call. Otherwise the Agent writes a report: a **Triage Summary** table
 per flagged qubit, what failed and why, what the figures show, and the proposed next steps. The
 execution page keeps the diagnosis to one compact row: its status, the flagged qubits, the
 settings it ran with (for example `Provenance: Off · 1m 12s · 18.4k tokens`; hold the pointer
-over the token count for the input, output, cache, and cost breakdown), and an error line when it
+over the token count for the breakdown: total input with its uncached, cache-read, and
+cache-write parts, then output, total, and cost), and an error line when it
 failed. A diagnosis of one task result shows its cited tasks, figures, and report in the task's
 detail view. **Open chat** shows the conversation to the user who started it. Only one diagnosis
 of the same execution, qubit, and task result runs at a time.
@@ -111,6 +112,16 @@ cites in the report, and the `task.md` section or labeled example a finding reli
 such as `/knowledge/CheckRabi#failure-modes` opens that section directly. When an execution has more than one diagnosis, for example by different models,
 **All diagnoses** on the execution page links each one's report. **AI Evaluations** lists every
 diagnosis of the project under **Execution Diagnoses**, each with **Open report**.
+
+The report page also keeps the evidence the Agent worked from. Open **Provenance & tool trace**
+to see each tool call in order, with its duration, an error badge when it failed, and the status,
+outcome, and model of each `qcal_evaluate` verdict; beside it is the triage context the Agent was
+given: the cooldown and wiring, and for each flagged qubit its provenance, the newest and previous
+value of each parameter with a recorded history, and the parameters with no history on the chip.
+**Download JSON** saves the diagnosis with that context and trace as
+`diagnosis-<execution_id>-<evaluation_id>.json` for post-analysis; the same document is served by
+`GET /evaluations/executions/{evaluation_id}/bundle`. Diagnoses recorded before this evidence was
+kept have an empty trace and no context.
 
 ## Schedule a Workflow
 
