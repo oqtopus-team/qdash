@@ -27,6 +27,9 @@ MARKER_COLORS = [
     "#FECB52",  # yellow
 ]
 
+# Overlays stay faint so the heatmap punch-out bend remains readable beneath them.
+VLINE_OPACITY = 0.5
+
 
 def create_marked_figure(
     fig: go.Figure,
@@ -92,7 +95,7 @@ def create_marked_figure(
                     x=marker_xs,
                     y=marker_ys,
                     mode="markers",
-                    marker={"color": color, "size": 8, "symbol": "x"},
+                    marker={"color": color, "size": 5, "symbol": "x", "opacity": 0.55},
                     showlegend=False,
                 )
             )
@@ -105,7 +108,14 @@ def create_marked_figure(
                     x=[xs[resonance.low_power_peak.x]],
                     y=[ys[resonance.low_power_peak.y]],
                     mode="markers",
-                    marker={"color": color, "size": 8, "symbol": "circle"},
+                    # Open ring frames the peak without hiding the pixel under it.
+                    marker={
+                        "color": color,
+                        "size": 7,
+                        "symbol": "circle-open",
+                        "line": {"width": 1.5},
+                        "opacity": 0.85,
+                    },
                     showlegend=False,
                 )
             )
@@ -116,7 +126,7 @@ def create_marked_figure(
                     x=[xs[peak.x] for peak in resonance.complementary_peaks],
                     y=[ys[peak.y] for peak in resonance.complementary_peaks],
                     mode="markers",
-                    marker={"color": color, "size": 8, "symbol": "diamond"},
+                    marker={"color": color, "size": 5, "symbol": "diamond", "opacity": 0.6},
                     showlegend=False,
                 )
             )
@@ -127,7 +137,12 @@ def create_marked_figure(
                     x=[xs[resonance.x] + x_diff * 8],
                     y=[local_boundaries[i].low_power],
                     mode="markers",
-                    marker={"color": color, "size": 6, "symbol": "triangle-left"},
+                    marker={
+                        "color": color,
+                        "size": 5,
+                        "symbol": "triangle-left",
+                        "opacity": 0.75,
+                    },
                     showlegend=False,
                 )
             )
@@ -140,9 +155,10 @@ def create_marked_figure(
                     mode="markers",
                     marker={
                         "color": color,
-                        "size": 10,
+                        "size": 8,
                         "symbol": "star",
-                        "line": {"color": "white", "width": 1},
+                        "opacity": 0.85,
+                        "line": {"color": "white", "width": 0.8},
                     },
                     showlegend=False,
                 )
@@ -154,6 +170,7 @@ def create_marked_figure(
             line_width=1,
             line_color=selected_color,
             line_dash="dash",
+            opacity=VLINE_OPACITY,
         )
 
     if rejected_resonances is not None:
@@ -163,6 +180,7 @@ def create_marked_figure(
                 line_width=1,
                 line_color=rejected_color,
                 line_dash="dash",
+                opacity=VLINE_OPACITY,
             )
 
     if minimum_usable_power is not None:
