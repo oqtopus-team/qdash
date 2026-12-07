@@ -2,14 +2,14 @@
  * The harness's answers to pi's approval dialogs, as the human in the loop.
  *
  * pi-qdash asks before every reviewed write (see REVIEWED_WRITE_TOOL_NAMES in
- * packages/pi-qdash/extensions/lib/tool-policy.ts). In RPC mode the question
+ * packages/pi-qdash/extensions/lib/policy/tool-policy.ts). In RPC mode the question
  * reaches the harness, which approves only what the scenario plans and only
  * inside the disposable scope; it declines everything else. A decline is not a
  * failure by itself: the evaluator judges the records QDash kept.
  */
 
-import { formatPlanApprovalPreview, type PipelinePlanApprovalPreview } from "../../../packages/pi-qdash/extensions/lib/pipeline-plan-preview.ts";
-import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/server-time.ts";
+import { formatPlanApprovalPreview, type PipelinePlanApprovalPreview } from "../../../packages/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/connection/server-time.ts";
 import type { ApprovalPlan, PipelineRunPlan, ScenarioTarget } from "./scenarios.ts";
 
 export interface ApprovalRequest {

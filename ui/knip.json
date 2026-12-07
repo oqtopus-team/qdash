@@ -6,6 +6,7 @@
     "src/schemas/**/*.ts"
   ],
   "ignoreDependencies": ["sharp", "autoprefixer"],
+  "ignoreBinaries": ["orval"],
   "next": {
     "entry": [
       "next.config.js",

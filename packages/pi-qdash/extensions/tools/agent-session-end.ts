@@ -3,16 +3,16 @@ import type {
   AgentSessionResponse,
   QDashConnection,
   StopAgentSessionResponse,
-} from "../lib/qdash-connection.js";
+} from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/abort.js";
-import { callIdempotencyKey } from "../lib/agent-loop.js";
-import { hostModelIdentity } from "../lib/host-model.js";
-import { qdashWebUrl } from "../lib/links.js";
-import { toTextToolResult } from "../lib/results.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
-import { errorText, sdkStatusCode } from "../lib/errors.js";
+import { withAbort } from "../lib/connection/abort.js";
+import { callIdempotencyKey } from "../lib/session/agent-loop.js";
+import { hostModelIdentity } from "../lib/connection/host-model.js";
+import { qdashWebUrl } from "../lib/render/links.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { errorText, sdkStatusCode } from "../lib/connection/errors.js";
 
 export const END_AGENT_SESSION_TOOL = "qdash_end_agent_session";
 

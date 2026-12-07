@@ -14,9 +14,9 @@ import {
   resolveAgentModelFiles,
   selectedAgentProfile,
   validateAgentProfileDocument,
-} from "../src/agent-profile.ts";
-import { loadLanguageConfig } from "../src/config.ts";
-import { writeModelsConfig } from "../src/models-config.ts";
+} from "../src/config/agent-profile.ts";
+import { loadLanguageConfig } from "../src/config/config.ts";
+import { writeModelsConfig } from "../src/config/models-config.ts";
 
 const REPO_AGENT = new URL("../../config/agent/", import.meta.url);
 // The cases the API's tests/qdash/common/config/test_agent_profile.py checks too.

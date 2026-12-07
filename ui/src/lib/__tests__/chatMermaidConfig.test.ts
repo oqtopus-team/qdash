@@ -28,7 +28,8 @@ describe("renderMermaid config", () => {
     });
     expect(mermaid.mermaidAPI.getConfig().theme).toBe("forest");
 
-    await renderMermaid("graph TD\n  C-->D", "neutral");
+    // A type the fast renderer does not draw, so Mermaid initializes again.
+    await renderMermaid('pie\n  "C": 1', "neutral");
     expect(mermaid.mermaidAPI.getConfig()).toMatchObject({
       theme: "neutral",
       securityLevel: "strict",

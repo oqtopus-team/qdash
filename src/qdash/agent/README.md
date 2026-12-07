@@ -19,6 +19,8 @@ prompts, and holds the shared contracts.
   The opening message of a task chat and the knowledge extraction prompt.
 - [services/](services/__init__.py)
   Data loaders: task result, task history, neighbour and coupling parameters, figures.
+- [formatters/](formatters/__init__.py)
+  Compact number and payload formatting for model-facing data.
 - [blocks.py](blocks.py)
   Renders the chat's blocks answer as markdown for issue and forum replies.
 

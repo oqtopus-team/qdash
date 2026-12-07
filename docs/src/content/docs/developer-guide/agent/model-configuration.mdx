@@ -96,9 +96,9 @@ Generated configuration stores environment references, never secret values.
 
 ## Implementation Files
 
-Model translation lives in `agent-runtime/src/models-config.ts`. Profile rules live in
-`agent-runtime/src/agent-profile.ts` and `src/qdash/common/config/agent_profile.py`.
-Classifier loading lives in `agent-runtime/src/classifier-models.ts`.
+Model translation lives in `agent-runtime/src/config/models-config.ts`. Profile rules live in
+`agent-runtime/src/config/agent-profile.ts` and `src/qdash/common/config/agent_profile.py`.
+Classifier loading lives in `agent-runtime/src/config/classifier-models.ts`.
 
 Run `task ci-agent-runtime` and
 `uv run pytest tests/qdash/common/config/test_agent_profile.py` after configuration changes. Include missing

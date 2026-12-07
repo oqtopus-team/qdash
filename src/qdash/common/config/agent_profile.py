@@ -21,7 +21,7 @@ by field (``validate_agent_profile_document``); the default files keep their
 lenient loading.
 
 The Pi Agent Runtime applies the same rules in
-``agent-runtime/src/agent-profile.ts``; keep the two in step.
+``agent-runtime/src/config/agent-profile.ts``; keep the two in step.
 """
 
 from __future__ import annotations
@@ -321,7 +321,7 @@ def parse_agent_profile_yaml(text: str) -> object:
 # runtime builds anything from them, so a wrongly typed or unsupported value
 # fails with its file, entry and field instead of being coerced by the API's
 # ModelConfig or dropped by the runtime's models.json generation. The default
-# files are not checked here. agent-runtime/src/agent-profile.ts applies the
+# files are not checked here. agent-runtime/src/config/agent-profile.ts applies the
 # same rules with the same messages.
 
 PROFILE_MODEL_FIELDS: frozenset[str] = frozenset(

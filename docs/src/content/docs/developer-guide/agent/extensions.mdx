@@ -20,7 +20,7 @@ Keep reusable domain operations in the SDK, tool arguments and approval rules in
 and web presentation in the runtime/UI. `qdash-guidance.ts` supplies shared request policy and
 tool routing. Skills describe procedures and read task knowledge instead of duplicating it.
 
-`extensions/lib/tool-intents.ts` maps common tools to request purposes. For classified deferred
+`extensions/lib/guidance/tool-intents.ts` maps common tools to request purposes. For classified deferred
 tools, `applyToolPolicy` appends purpose words to the description used by Pi's native BM25
 `tool_search`. Both hosts include a guide built from the same mapping. This changes search
 relevance, not access or the session's tool selection. Update the mapping when adding a tool
@@ -32,9 +32,10 @@ adds web links. Keep reusable joins in the SDK so scripts can use them without P
 `qdash_summarize_task_results` similarly delegates pagination, counts, and completeness checks
 to `taskResults.summarize`; the tool maps arguments and formats the SDK result.
 
-`extensions/lib/connection.ts` resolves environment, TOML, or legacy INI settings and
-creates a TypeScript SDK session. `extensions/lib/qdash-connection.ts` adapts its generated
-API calls and responses for pi. Tool requests within one connection share its sign-in,
+`extensions/lib/connection/connection.ts` resolves environment, TOML, or legacy INI settings and
+creates a TypeScript SDK session. `extensions/lib/connection/qdash-connection.ts` adapts its generated
+API calls and responses for pi; the class builds on `qdash-connection-core.ts` (session
+plumbing and catalog reads) and `qdash-connection-agent-sessions.ts` (agent-session routes). Tool requests within one connection share its sign-in,
 project, and transport. The hosted runtime supplies its own temporary INI file for each
 authenticated connection. Standalone profile selection is described in
 [pi-qdash configuration](/reference/pi-qdash/#configuration).
@@ -53,8 +54,8 @@ and still pass server checks. A model-provided approval flag is never authority.
 
 ## Calibration builders in Code Mode
 
-`extensions/lib/script-prelude.ts` prepares scripts for both standalone `script-policy.ts` and
-`agent-runtime/src/codemode.ts`. After applying the existing deadline, it installs the SDK's
+`extensions/lib/scripts/script-prelude.ts` prepares scripts for both standalone `script-policy.ts` and
+`agent-runtime/src/tools/codemode.ts`. After applying the existing deadline, it installs the SDK's
 pure builders as frozen `qdash.calibration` when the source names `qdash`. The prelude uses
 `calibrationDefinitionsSource()` from `@oqtopus-team/qdash-sdk/calibration`; it gives the script
 no credentials, tool access, or execution authority.

@@ -20,7 +20,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Type } from "typebox";
 
-import { askUserTool } from "../src/ask-tool.ts";
+import { askUserTool } from "../src/tools/ask-tool.ts";
 import {
   ActiveChat,
   awaitsUser,
@@ -33,9 +33,9 @@ import {
   steerKey,
   steerOutcomeOf,
   submissionByRequest,
-} from "../src/chat-control.ts";
+} from "../src/chat/chat-control.ts";
 import { pendingApproval } from "../src/runtime.ts";
-import { ViewEventStream } from "../src/view-events.ts";
+import { ViewEventStream } from "../src/presentation/view-events.ts";
 
 /** A promise with its resolver, to hold a tool or a model call until the test releases it. */
 function gate() {

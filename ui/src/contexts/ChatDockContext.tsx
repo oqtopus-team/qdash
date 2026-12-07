@@ -150,7 +150,7 @@ const ChatDockCtx = createContext<ChatDockValue | null>(null);
 
 /**
  * Where the docked sidebar covers the whole page instead of sitting beside it: below the `lg`
- * breakpoint, the exact complement of the `lg:` and `max-lg:` variants ChatSidebar uses.
+ * breakpoint, the exact complement of the `lg:` and `max-lg:` variants AgentDockSidebar uses.
  */
 export const SIDEBAR_COVERS_PAGE_QUERY = "not all and (min-width: 64rem)";
 

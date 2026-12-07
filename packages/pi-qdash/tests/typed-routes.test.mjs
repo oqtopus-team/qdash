@@ -8,7 +8,7 @@ import test from "node:test";
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
 const MARKDOWN = '{"looks": "like JSON"}\n\n# CheckT1\n';
 
