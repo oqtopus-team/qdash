@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.results import (
     OneQubitResult,
     QubitCalibData,
@@ -12,8 +13,8 @@ from qdash.workflow.service.results import (
     normalize_metric_value,
 )
 from qdash.workflow.service.steps.bringup import BringUp
-from qdash.workflow.service.steps.one_qubit import OneQubitCheck, OneQubitFineTune
-from qdash.workflow.service.steps.two_qubit import TwoQubitCalibration
+from qdash.workflow.service.steps.one_qubit import OneQubit
+from qdash.workflow.service.steps.two_qubit import TwoQubit
 
 
 @pytest.mark.parametrize(
@@ -71,14 +72,14 @@ def test_build_one_qubit_result_skips_non_dict_stage_values(stage_value: object)
     assert data.raw is qubit
 
 
-def test_one_qubit_fine_tune_filters_serialized_fidelity() -> None:
+def test_one_qubit_filters_serialized_call_metric() -> None:
     # Plain dicts, as the results arrive across a worker boundary.
     raw_results: dict[str, Any] = {
         "Box_A": {
             "0": target(
                 ok(
-                    "X90InterleavedRandomizedBenchmarkingV2",
-                    x90_gate_fidelity_v2={"value": 0.95, "error": 0.01},
+                    "X90InterleavedRandomizedBenchmarking",
+                    x90_gate_fidelity={"value": 0.95, "error": 0.01},
                 )
             ),
             "1": target(
@@ -89,41 +90,36 @@ def test_one_qubit_fine_tune_filters_serialized_fidelity() -> None:
             ),
         }
     }
+    step = OneQubit(
+        step_id="one_qubit_fine_tune",
+        tasks=[TaskCall(name="X90InterleavedRandomizedBenchmarking")],
+    )
 
-    result = OneQubitFineTune()._build_result(raw_results)
+    result = step._build_result(raw_results)
 
     assert result.step_id == "one_qubit_fine_tune"
-    assert result.get_metric("0", "x90_fidelity") == 0.95
-    assert result.filter_by_metric("x90_fidelity", 0.9) == ["0"]
+    assert result.filter_by_call_metric(
+        "X90InterleavedRandomizedBenchmarking", "x90_gate_fidelity", 0.9
+    ) == ["0"]
 
 
-def test_step_metrics_use_the_latest_call_of_a_task_without_fallback() -> None:
-    raw = target(
-        ok("CheckT1Average", "t1_coarse", t1_average={"value": 50.0}),
-        failed("CheckT1Average", "t1_fine"),
-    )
-
-    # The fine call failed; the coarse call's good value must not stand in for it.
-    assert OneQubitCheck()._extract_metrics(raw) == {}
-    raw_ok = target(
-        ok("CheckT1Average", "t1_coarse", t1_average={"value": 50.0}),
-        ok("CheckT1Average", "t1_fine", t1_average={"value": 42.0}),
-    )
-    assert OneQubitCheck()._extract_metrics(raw_ok) == {"t1_average": 42.0}
-
-
-def test_failed_paired_irb_withholds_metrics_even_with_a_successful_original_benchmark() -> None:
+def test_one_and_two_qubit_steps_derive_no_step_metrics() -> None:
     qubit = target(
         ok("X90InterleavedRandomizedBenchmarking", x90_gate_fidelity=0.99),
-        failed("X90InterleavedRandomizedBenchmarkingV2"),
+        ok("CheckT1Average", t1_average={"value": 42.0}),
     )
     coupling = target(
         ok("ZX90InterleavedRandomizedBenchmarking", zx90_gate_fidelity=0.99),
-        failed("ZX90InterleavedRandomizedBenchmarkingV2"),
+        ok("CheckBellState", bell_fidelity=0.91),
     )
 
-    assert OneQubitFineTune()._extract_metrics(qubit) == {}
-    assert TwoQubitCalibration()._extract_metrics(coupling) == {}
+    assert OneQubit(tasks=[TaskCall(name="CheckT1Average")])._extract_metrics(qubit) == {}
+    two_qubit = TwoQubit(tasks=[TaskCall(name="CheckBellState")])
+    raw_results: dict[str, Any] = {"0-1": coupling}
+    built = two_qubit._build_result(raw_results)
+    data = built.get_coupling("0-1")
+    assert data is not None
+    assert data.metrics == {}
 
 
 def test_calls_are_ordered_and_addressable_by_call_id() -> None:
@@ -199,23 +195,6 @@ def test_bringup_normalizes_serialized_metrics() -> None:
         "readout_amplitude": 0.25,
         "coarse_qubit_frequency": 5.2,
         "qubit_frequency": 5.15,
-    }
-
-
-def test_two_qubit_calibration_normalizes_serialized_metrics() -> None:
-    metrics = TwoQubitCalibration()._extract_metrics(
-        target(
-            ok("ZX90InterleavedRandomizedBenchmarking", zx90_gate_fidelity={"value": 0.92}),
-            ok("ZX90InterleavedRandomizedBenchmarkingV2", zx90_gate_fidelity_v2={"value": 0.94}),
-            ok("CheckBellState", bell_fidelity=SimpleNamespace(value=0.91)),
-            ok("Check2QGateCoherenceLimit", two_qubit_gate_coherence_limit=0.89),
-        )
-    )
-
-    assert metrics == {
-        "zx90_fidelity": 0.94,
-        "bell_fidelity": 0.91,
-        "two_qubit_gate_coherence_limit": 0.89,
     }
 
 

@@ -16,9 +16,7 @@ from qdash.workflow.service import strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
     ConfigureAll,
-    CustomOneQubit,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
 )
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets
@@ -33,12 +31,10 @@ REMOVED = ["synchronized", "scheduled", "serial"]
 RABI = [TaskCall(name="CheckRabi")]
 
 STEP_BUILDERS = [
-    lambda **kw: CustomOneQubit(tasks=RABI, **kw),
-    lambda **kw: OneQubitCheck(tasks=RABI, **kw),
-    lambda **kw: OneQubitFineTune(tasks=RABI, **kw),
+    lambda **kw: OneQubit(tasks=RABI, **kw),
     lambda **kw: BringUp(tasks=RABI, **kw),
 ]
-STEP_IDS = ["CustomOneQubit", "OneQubitCheck", "OneQubitFineTune", "BringUp"]
+STEP_IDS = ["OneQubit", "BringUp"]
 
 
 # ---------------------------------------------------------------------------
@@ -74,9 +70,7 @@ def test_get_strategy_rejects_removed_and_unknown_names(value: str) -> None:
 
 
 def test_step_defaults_are_unchanged() -> None:
-    assert CustomOneQubit(tasks=RABI).execution_mode == "parallel_by_round"
-    assert OneQubitCheck().execution_mode == "parallel_by_round"
-    assert OneQubitFineTune().execution_mode == "parallel_by_round"
+    assert OneQubit(tasks=RABI).execution_mode == "parallel_by_round"
     assert BringUp().execution_mode == "parallel_by_mux"
 
 
@@ -100,9 +94,9 @@ def test_steps_no_longer_take_a_mode_keyword(build: Any) -> None:
 
 
 def test_parallel_by_round_connects_in_isolated_workers_only() -> None:
-    assert CustomOneQubit(tasks=RABI).connect_parent_backend is False
-    assert CustomOneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
-    assert CustomOneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
+    assert OneQubit(tasks=RABI).connect_parent_backend is False
+    assert OneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
+    assert OneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
@@ -124,7 +118,7 @@ def test_execute_dispatches_the_strategy_of_its_mode(
     monkeypatch.setattr("qdash.workflow.service.steps.one_qubit.get_run_logger", lambda: logger)
     session = SimpleNamespace(chip_id="64Qv3", plan_digest=None)
 
-    OneQubitCheck(tasks=RABI, execution_mode=mode).execute(
+    OneQubit(tasks=RABI, execution_mode=mode).execute(
         cast("ExecutionRuntime", session), MuxTargets(mux_ids=[0]), StepContext()
     )
 
@@ -143,6 +137,7 @@ TEMPLATES = {
     "bringup": ("bringup", {"mux_ids": [0]}),
     "box_setup": ("box_setup", {"mux_ids": [0]}),
     "bringupv2": ("bringupv2", {"mux_ids": [0]}),
+    "bringupv3": ("bringupv3", {"mux_ids": [0]}),
 }
 
 

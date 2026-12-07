@@ -1,4 +1,4 @@
-"""Declarative calibration pipeline specification, version 2.
+"""Declarative calibration pipeline specification, version 3.
 
 A pipeline spec is what an agent (or a user) writes to run a calibration
 without authoring a Python flow: targets, an ordered list of steps, and the
@@ -7,11 +7,14 @@ settings of every task call. Every step maps onto one of the Step classes in
 the handshake between the API (which validates and dispatches) and the worker
 (which builds the Step objects) is this module alone.
 
-Version 2 lists :class:`~qdash.datamodel.task_call.TaskCall` entries instead of
-task names, so one step can run the same task several times with different
-settings. Each calibration step has a ``step_id`` unique within the pipeline and
-each call a ``call_id`` unique within its step; filters reference them to select
-exactly one step or call. :func:`migrate_pipeline_spec` converts a version 1 spec.
+Steps list :class:`~qdash.datamodel.task_call.TaskCall` entries, so one step can
+run the same task several times with different settings. Each calibration step
+has a ``step_id`` unique within the pipeline and each call a ``call_id`` unique
+within its step; filters reference them to select exactly one step or call.
+Version 3 has one one-qubit step type, ``OneQubit``, and one two-qubit step type,
+``TwoQubit``, each running exactly the calls it lists. Older specs are rejected
+with a description of the changes (:func:`check_spec_version`); QDash does not
+convert them.
 
 The module stays free of workflow imports so the API process, which has no
 Prefect runtime, can validate a spec. ``STEP_CATALOG`` therefore restates each
@@ -21,8 +24,6 @@ two agree.
 
 from __future__ import annotations
 
-import copy
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -47,10 +48,8 @@ from qdash.common.manual_rounds import (
     qubit_rounds_for_mode,
 )
 
-# Runtime imports: Pydantic validates execution_mode against these Literals,
-# and the migration names the accepted modes.
-from qdash.datamodel.one_qubit_execution_mode import (
-    ONE_QUBIT_STEP_EXECUTION_MODES,
+# Runtime imports: Pydantic validates execution_mode against these Literals.
+from qdash.datamodel.one_qubit_execution_mode import (  # noqa: TC001 - pydantic resolves them at runtime
     OneQubitExecutionMode,
     OneQubitStepExecutionMode,
 )
@@ -62,7 +61,6 @@ from qdash.datamodel.task_call import (
     normalize_calls,
     plan_digest,
 )
-from qdash.datamodel.task_settings import TaskParametersDict, task_parameters_from_run_parameters
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,
     TwoQubitExecutionMode,
@@ -71,13 +69,16 @@ from qdash.datamodel.two_qubit_execution_mode import (
 if TYPE_CHECKING:
     from pydantic.config import JsonDict
 
-SPEC_VERSION = 2
+    from qdash.datamodel.task_settings import TaskParametersDict
+
+SPEC_VERSION = 3
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 # ---------------------------------------------------------------------------
 # Default task calls
 # ---------------------------------------------------------------------------
-# These are the standard call sequences the workflow templates build on.
+# These are the standard call sequences the workflow templates build on; a
+# OneQubit or TwoQubit step lists the calls it runs, often one of these lists.
 # ``qdash.workflow.service.tasks`` re-exports them; keep the single copy here so
 # both the worker and the API resolve a step's effective calls identically.
 
@@ -89,7 +90,7 @@ BRINGUP_TASKS: list[TaskCall] = [
 ]
 
 # Coarse one-qubit calibration: Rabi, then the HPI and PI pulses. DRAG pulses
-# and coherence checks are their own steps so a pipeline can filter first.
+# and coherence checks are a separate step so a pipeline can filter first.
 CHECK_1Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckRabi"),
     TaskCall(name="CreateHPIPulse"),
@@ -144,8 +145,6 @@ FULL_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
 ]
 
-CONFIGURE_CALL = TaskCall(name="Configure")
-
 CONFIGURE_ALL_CALL = TaskCall(name="ConfigureAll")
 
 
@@ -162,33 +161,6 @@ def configure_all_call(call: TaskCall | None) -> TaskCall:
             f"a ConfigureAll step's call must name {CONFIGURE_ALL_CALL.name}, got {chosen.name!r}"
         )
     return chosen.model_copy(update={"call_id": chosen.resolved_call_id})
-
-
-def calls_with_configure(
-    calls: Sequence[Any], *, configure: bool, where: str = "tasks"
-) -> tuple[TaskCall, ...]:
-    """A one-qubit step's calls, with the Configure call ``configure=True`` prepends.
-
-    The prepended call has call_id ``Configure``. A step that also lists a
-    Configure call, or another call with that call_id, is rejected rather than
-    renamed, so a call_id never depends on the ``configure`` flag. Paths in the
-    error refer to the step's own ``tasks`` list.
-    """
-    own = normalize_calls(calls, where=where)
-    if not configure:
-        return own
-    implicit = CONFIGURE_CALL.model_copy(update={"call_id": CONFIGURE_CALL.name})
-    conflicts = [
-        f"{where}[{index}]"
-        for index, call in enumerate(own)
-        if call.name == implicit.name or call.resolved_call_id == implicit.call_id
-    ]
-    if conflicts:
-        raise ValueError(
-            f"configure=True already runs Configure first with call_id {implicit.call_id!r}; "
-            f"remove configure or the conflicting call at {', '.join(conflicts)}"
-        )
-    return (implicit, *own)
 
 
 # ---------------------------------------------------------------------------
@@ -329,13 +301,6 @@ def _check_pair_rounds(step: Any) -> Any:
     return step
 
 
-def _check_configure_call(step: Any) -> Any:
-    # Resolve the complete call list here so a conflicting implicit Configure
-    # call is a validation problem of this step, not an error at plan time.
-    step_calls(step)
-    return step
-
-
 _STEP_ID_DESCRIPTION = (
     "Identifier of this step, unique within the pipeline; filters reference it. "
     "Defaults to the step's name. Set it when a pipeline runs the same step type twice."
@@ -405,65 +370,24 @@ class BringUpStep(_StepBase):
     _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
 
 
-class OneQubitCheckStep(_StepBase):
-    """Coarse one-qubit characterization (Rabi, HPI, PI pulses)."""
+class OneQubitStep(_StepBase):
+    """The listed qubit task calls, in order, on every candidate qubit.
 
-    type: Literal["OneQubitCheck"]
+    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    OneQubit or BringUp step it runs on the current candidate qubits.
+    """
+
+    type: Literal["OneQubit"]
     step_id: str | None = Field(
-        default=None, pattern=STEP_ID_PATTERN, description=_STEP_ID_DESCRIPTION
-    )
-    execution_mode: OneQubitStepExecutionMode = Field(
-        default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
-    )
-    # Omitted from dumps when unset so specs without it keep their plan digest.
-    rounds: list[list[str]] | None = Field(
-        default=None, exclude_if=lambda value: value is None, description=_QUBIT_ROUNDS_DESCRIPTION
-    )
-    tasks: list[TaskCall] | None = Field(
-        default=None, description=_TASKS_DESCRIPTION + " Defaults to CHECK_1Q_TASKS."
-    )
-    configure: bool = Field(default=False, description="Run Configure before the first task.")
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
-    _check_configure = model_validator(mode="after")(_check_configure_call)
-    _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
-
-
-class OneQubitFineTuneStep(_StepBase):
-    """Fine one-qubit calibration (DRAG, readout classification, benchmarking)."""
-
-    type: Literal["OneQubitFineTune"]
-    step_id: str | None = Field(
-        default=None, pattern=STEP_ID_PATTERN, description=_STEP_ID_DESCRIPTION
-    )
-    execution_mode: OneQubitStepExecutionMode = Field(
-        default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
-    )
-    # Omitted from dumps when unset so specs without it keep their plan digest.
-    rounds: list[list[str]] | None = Field(
-        default=None, exclude_if=lambda value: value is None, description=_QUBIT_ROUNDS_DESCRIPTION
-    )
-    tasks: list[TaskCall] | None = Field(
         default=None,
-        description=_TASKS_DESCRIPTION + " Defaults to FULL_1Q_TASKS_AFTER_CHECK.",
-    )
-    configure: bool = Field(default=False, description="Run Configure before the first task.")
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
-    _check_configure = model_validator(mode="after")(_check_configure_call)
-    _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
-
-
-class CustomOneQubitStep(_StepBase):
-    """Any sequence of qubit task calls on the current candidate qubits."""
-
-    type: Literal["CustomOneQubit"]
-    step_name: str = Field(
-        default="custom_one_qubit",
         pattern=STEP_ID_PATTERN,
-        description="Name and step_id of this step; unique within the pipeline.",
+        description=_STEP_ID_DESCRIPTION.replace("the step's name", '"one_qubit"'),
     )
-    tasks: list[TaskCall] = Field(min_length=1, description=_TASKS_DESCRIPTION)
+    tasks: list[TaskCall] = Field(
+        min_length=1,
+        description=_TASKS_DESCRIPTION
+        + ' Put a {"name": "Configure"} call first to configure each qubit before its tasks.',
+    )
     execution_mode: OneQubitStepExecutionMode = Field(
         default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
     )
@@ -482,14 +406,17 @@ class _FilterReference(_StepBase):
         default=None,
         pattern=STEP_ID_PATTERN,
         description=(
-            "step_id of an earlier one-qubit step to read. Omitted: the latest of "
-            "OneQubitFineTune and OneQubitCheck, as in version 1."
+            "step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest "
+            "OneQubit or BringUp step before this filter."
         ),
     )
     call_id: str | None = Field(
         default=None,
         pattern=CALL_ID_PATTERN,
-        description="call_id within `step` to read; requires `step`.",
+        description=(
+            "call_id to read within `step`, or within the latest earlier OneQubit or BringUp "
+            "step when `step` is omitted."
+        ),
     )
 
 
@@ -506,8 +433,9 @@ class FilterByMetricStep(_FilterReference):
     metric: str = Field(
         min_length=1,
         description=(
-            'Metric name, e.g. "x90_fidelity". With call_id it is an output '
-            'parameter of that call, e.g. "t2_star".'
+            'With call_id, an output parameter of that call, e.g. "x90_gate_fidelity" of '
+            'X90InterleavedRandomizedBenchmarking or "t2_star" of CheckRamsey. Without '
+            'call_id, a metric the step derives; only BringUp derives any, e.g. "qubit_frequency".'
         ),
     )
     threshold: float = Field(description="Qubits with metric >= threshold are kept.")
@@ -524,65 +452,22 @@ class GenerateCRScheduleStep(_StepBase):
     )
 
 
-class _TwoQubitModeStep(_StepBase):
-    """Two-qubit steps with an execution_mode; adds no fields.
+class TwoQubitStep(_StepBase):
+    """The listed coupling task calls, in order, on the candidate couplings.
 
-    ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit steps, so a
-    client that serializes every field can send ``null`` for a manual step. Dumps keep their
-    earlier form, and so their plan digest: a manual step leaves the cap out and an automatic
-    step writes the cap it runs with.
+    ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit step, so a
+    client that serializes every field can send ``null`` for a manual step. Dumps leave a
+    manual step's cap out and write the cap an automatic step runs with.
     """
 
-    @model_serializer(mode="wrap")
-    def _dump_cap(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """Drop a manual step's cap; write an automatic step's effective cap."""
-        data = handler(self)
-        if isinstance(data, dict) and "max_parallel_ops" in data:
-            if getattr(self, "execution_mode", None) == "manual":
-                del data["max_parallel_ops"]
-            elif data["max_parallel_ops"] is None:
-                data["max_parallel_ops"] = DEFAULT_MAX_PARALLEL_OPS
-        return data
-
-
-class TwoQubitCalibrationStep(_TwoQubitModeStep):
-    """Full coupling calibration on the scheduled pairs."""
-
-    type: Literal["TwoQubitCalibration"]
+    type: Literal["TwoQubit"]
     step_id: str | None = Field(
-        default=None, pattern=STEP_ID_PATTERN, description=_STEP_ID_DESCRIPTION
-    )
-    tasks: list[TaskCall] | None = Field(
-        default=None, description=_TASKS_DESCRIPTION + " Defaults to FULL_2Q_TASKS."
-    )
-    # Omitted from dumps at their defaults so existing specs keep their plan digest.
-    execution_mode: TwoQubitExecutionMode = Field(
-        default="automatic",
-        exclude_if=lambda value: value == "automatic",
-        description=_TWO_QUBIT_MODE_DESCRIPTION,
-    )
-    rounds: list[list[QubitIdPair]] | None = Field(
-        default=None, exclude_if=lambda value: value is None, description=_PAIR_ROUNDS_DESCRIPTION
-    )
-    max_parallel_ops: int | None = Field(
-        default=None, ge=1, le=100, description=_MAX_PARALLEL_OPS_DESCRIPTION
-    )
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
-    _check_rounds = model_validator(mode="after")(_check_pair_rounds)
-
-
-class CustomTwoQubitStep(_TwoQubitModeStep):
-    """Any sequence of coupling task calls on the candidate couplings."""
-
-    type: Literal["CustomTwoQubit"]
-    step_name: str = Field(
-        default="custom_two_qubit",
+        default=None,
         pattern=STEP_ID_PATTERN,
-        description="Name and step_id of this step; unique within the pipeline.",
+        description=_STEP_ID_DESCRIPTION.replace("the step's name", '"two_qubit"'),
     )
     tasks: list[TaskCall] = Field(min_length=1, description=_TASKS_DESCRIPTION)
-    # Omitted from dumps at their defaults so existing specs keep their plan digest.
+    # Omitted from dumps at their defaults so specs without them keep their plan digest.
     execution_mode: TwoQubitExecutionMode = Field(
         default="automatic",
         exclude_if=lambda value: value == "automatic",
@@ -599,18 +484,26 @@ class CustomTwoQubitStep(_TwoQubitModeStep):
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
     _check_rounds = model_validator(mode="after")(_check_pair_rounds)
 
+    @model_serializer(mode="wrap")
+    def _dump_cap(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """Drop a manual step's cap; write an automatic step's effective cap."""
+        data = handler(self)
+        if isinstance(data, dict) and "max_parallel_ops" in data:
+            if self.execution_mode == "manual":
+                del data["max_parallel_ops"]
+            elif data["max_parallel_ops"] is None:
+                data["max_parallel_ops"] = DEFAULT_MAX_PARALLEL_OPS
+        return data
+
 
 PipelineStep = Annotated[
     ConfigureAllStep
     | BringUpStep
-    | OneQubitCheckStep
-    | OneQubitFineTuneStep
-    | CustomOneQubitStep
+    | OneQubitStep
     | FilterByStatusStep
     | FilterByMetricStep
     | GenerateCRScheduleStep
-    | TwoQubitCalibrationStep
-    | CustomTwoQubitStep,
+    | TwoQubitStep,
     Field(discriminator="type"),
 ]
 
@@ -642,17 +535,9 @@ class StepCatalogEntry(BaseModel):
     )
 
 
-# Keys every pipeline starts with, as in ``Pipeline._validate``.
+# Keys every pipeline starts with, as in ``StepSequence._validate``.
 INITIAL_CONTEXT_KEYS: frozenset[str] = frozenset({"candidate_qids", "candidate_couplings"})
 
-ONE_QUBIT_CHECK_METRICS: tuple[str, ...] = ("t1_average", "t2_echo_average")
-ONE_QUBIT_FINE_TUNE_METRICS: tuple[str, ...] = (
-    "x90_fidelity",
-    "rb_fidelity",
-    "t1_average",
-    "t2_echo_average",
-    "one_qubit_gate_coherence_limit",
-)
 BRINGUP_METRICS: tuple[str, ...] = (
     "readout_frequency",
     "readout_amplitude",
@@ -682,33 +567,11 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             step_metrics=BRINGUP_METRICS,
         ),
         StepCatalogEntry(
-            type="OneQubitCheck",
+            type="OneQubit",
             kind="calibration",
-            name="one_qubit_check",
-            description="Coarse one-qubit characterization.",
-            provides=frozenset({"one_qubit_check", "candidate_qids"}),
-            task_scope="qubit",
-            default_tasks=tuple(CHECK_1Q_TASKS),
-            one_qubit_result=True,
-            step_metrics=ONE_QUBIT_CHECK_METRICS,
-        ),
-        StepCatalogEntry(
-            type="OneQubitFineTune",
-            kind="calibration",
-            name="one_qubit_fine_tune",
-            description="Fine one-qubit calibration and benchmarking.",
-            provides=frozenset({"one_qubit_fine_tune", "candidate_qids"}),
-            task_scope="qubit",
-            default_tasks=tuple(FULL_1Q_TASKS_AFTER_CHECK),
-            one_qubit_result=True,
-            step_metrics=ONE_QUBIT_FINE_TUNE_METRICS,
-        ),
-        StepCatalogEntry(
-            type="CustomOneQubit",
-            kind="calibration",
-            name="custom_one_qubit",
-            description="Any sequence of qubit task calls on the current candidates.",
-            provides=frozenset({"candidate_qids"}),  # plus its own step_name
+            name="one_qubit",
+            description="The listed qubit task calls on the current candidate qubits.",
+            provides=frozenset({"candidate_qids"}),  # plus its own step_id
             task_scope="qubit",
             one_qubit_result=True,
         ),
@@ -717,7 +580,6 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             kind="transform",
             name="filter_by_status",
             description="Keep the qubits whose referenced step or call succeeded.",
-            requires=frozenset({"one_qubit_check", "one_qubit_fine_tune"}),
             provides=frozenset({"candidate_qids"}),
         ),
         StepCatalogEntry(
@@ -726,7 +588,6 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             name="filter_by_metric",
             description="Keep the qubits whose metric from the referenced step or call meets a "
             "threshold.",
-            requires=frozenset({"one_qubit_check", "one_qubit_fine_tune"}),
             provides=frozenset({"candidate_qids"}),
         ),
         StepCatalogEntry(
@@ -738,22 +599,12 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
             provides=frozenset({"candidate_couplings"}),
         ),
         StepCatalogEntry(
-            type="TwoQubitCalibration",
+            type="TwoQubit",
             kind="calibration",
-            name="two_qubit_calibration",
-            description="Full coupling calibration on the scheduled pairs.",
+            name="two_qubit",
+            description="The listed coupling task calls on the candidate couplings.",
             requires=frozenset({"candidate_qids"}),
-            provides=frozenset({"two_qubit", "candidate_couplings"}),
-            task_scope="coupling",
-            default_tasks=tuple(FULL_2Q_TASKS),
-        ),
-        StepCatalogEntry(
-            type="CustomTwoQubit",
-            kind="calibration",
-            name="custom_two_qubit",
-            description="Any sequence of coupling task calls on the candidate couplings.",
-            requires=frozenset({"candidate_qids"}),
-            provides=frozenset({"candidate_couplings"}),  # plus its own step_name
+            provides=frozenset({"candidate_couplings"}),  # plus its own step_id
             task_scope="coupling",
         ),
     )
@@ -761,10 +612,10 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
 
 
 def step_name(step: PipelineStep) -> str:
-    """The step's name in execution history: its step_id, step_name, or catalog name."""
+    """The step's name in execution history: its step_id, or its catalog name."""
     if isinstance(step, FilterByMetricStep):
         return f"filter_by_{step.metric}"
-    own = getattr(step, "step_name", None) or getattr(step, "step_id", None)
+    own = getattr(step, "step_id", None)
     return str(own) if own else STEP_CATALOG[step.type].name
 
 
@@ -784,7 +635,7 @@ def step_calls(step: PipelineStep) -> list[TaskCall]:
         return []
     own = getattr(step, "tasks", None)
     calls = list(own) if own is not None else list(entry.default_tasks)
-    return list(calls_with_configure(calls, configure=bool(getattr(step, "configure", False))))
+    return list(normalize_calls(calls))
 
 
 def step_tasks(step: PipelineStep) -> list[str]:
@@ -808,7 +659,7 @@ def step_manual_rounds(
     if getattr(step, "execution_mode", None) != "manual":
         return None
     name = step_name(step)
-    if isinstance(step, CustomTwoQubitStep | TwoQubitCalibrationStep):
+    if isinstance(step, TwoQubitStep):
         return "coupling", manual_pair_rounds(step.rounds, step=name)
     return "qubit", manual_qubit_rounds(getattr(step, "rounds", None), step=name)
 
@@ -836,8 +687,11 @@ class CalibrationPipelineSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_version: Literal[2] = Field(
-        description="Spec format version. Convert a version 1 spec with migrate_pipeline_spec.",
+    spec_version: Literal[3] = Field(
+        description=(
+            "Spec format version. Older versions are rejected with a description of the "
+            "changes; QDash does not convert them."
+        ),
     )
     # Optional and omitted from dumps when unset: an unnamed run names each step's
     # execution after the step alone, while a given name prefixes them. The schema
@@ -875,6 +729,16 @@ class CalibrationPipelineSpec(BaseModel):
         description="Run parameters applied to every task, e.g. shots or interval.",
     )
     tags: list[str] = Field(default=[], max_length=16)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _current_version(cls, data: Any) -> Any:
+        """Reject an older spec with the changes it needs, before field validation."""
+        if isinstance(data, Mapping):
+            problems = legacy_spec_problems(data)
+            if problems:
+                raise ValueError(str(UnsupportedPipelineSpecError(problems)))
+        return data
 
     @model_validator(mode="after")
     def _structure(self) -> CalibrationPipelineSpec:
@@ -918,58 +782,89 @@ class CalibrationPipelineSpec(BaseModel):
         return plan_digest(self.model_dump(mode="json"))
 
 
+# Output parameters that replace the step-level metrics the removed one-qubit steps
+# derived: metric -> (task whose call produces it, output parameter of that call).
+FORMER_ONE_QUBIT_METRICS: dict[str, tuple[str, str]] = {
+    "x90_fidelity": ("X90InterleavedRandomizedBenchmarking", "x90_gate_fidelity"),
+    "rb_fidelity": ("RandomizedBenchmarking", "fidelity"),
+    "t1_average": ("CheckT1Average", "t1_average"),
+    "t2_echo_average": ("CheckT2EchoAverage", "t2_echo_average"),
+    "one_qubit_gate_coherence_limit": (
+        "Check1QGateCoherenceLimit",
+        "one_qubit_gate_coherence_limit",
+    ),
+}
+
+
+def _metric_hint(metric: str) -> str:
+    former = FORMER_ONE_QUBIT_METRICS.get(metric)
+    if former is None:
+        return 'e.g. call_id "X90InterleavedRandomizedBenchmarking" with metric "x90_gate_fidelity"'
+    task, parameter = former
+    return f"e.g. call_id {task!r} with metric {parameter!r}"
+
+
 def _reference_errors(
     index: int,
     step: FilterByStatusStep | FilterByMetricStep,
     earlier: Mapping[str, PipelineStep],
+    latest_one_qubit: str | None,
 ) -> list[str]:
+    """Problems with the step or call a filter reads; empty when it resolves."""
     label = f"step {index} ({step.type})"
-    if step.call_id is not None and step.step is None:
-        return [f"{label} sets call_id {step.call_id!r} without the step it belongs to"]
     if step.step is None:
-        return []
-    target = earlier.get(step.step)
+        if latest_one_qubit is None:
+            return [
+                f"{label} reads the latest earlier OneQubit or BringUp step, but none runs "
+                "before it; add one before the filter or set step"
+            ]
+        source_id = latest_one_qubit
+        source = f"the latest earlier one-qubit step {source_id!r}"
+    else:
+        source_id = step.step
+        source = f"step {source_id!r}"
+    target = earlier.get(source_id)
     if target is None:
         known = ", ".join(sorted(earlier)) or "none"
-        return [f"{label} references step {step.step!r}, which is not an earlier step ({known})"]
+        return [f"{label} references step {source_id!r}, which is not an earlier step ({known})"]
     entry = STEP_CATALOG[target.type]
     if not entry.one_qubit_result:
-        return [f"{label} references step {step.step!r}, a {target.type} without qubit results"]
+        return [f"{label} references step {source_id!r}, a {target.type} without qubit results"]
     if step.call_id is not None:
         call_ids = [call.resolved_call_id for call in step_calls(target)]
         if step.call_id not in call_ids:
             return [
-                f"{label} references call {step.call_id!r}, which step {step.step!r} does not "
+                f"{label} references call {step.call_id!r}, which {source} does not "
                 f"run ({', '.join(call_ids)})"
             ]
         return []
     if isinstance(step, FilterByMetricStep) and step.metric not in entry.step_metrics:
         derived = ", ".join(entry.step_metrics) or "none"
         return [
-            f"{label} reads metric {step.metric!r} from step {step.step!r}, whose step-level "
-            f"metrics are {derived}; set call_id to read an output parameter of one call"
+            f"{label} reads metric {step.metric!r} from {source}, a {target.type} whose "
+            f"step-level metrics are {derived}; set call_id to read an output parameter of "
+            f"one of its calls, {_metric_hint(step.metric)}"
         ]
     return []
 
 
 def validate_step_chain(steps: Sequence[PipelineStep]) -> list[str]:
-    """Check step order the way ``Pipeline._validate`` does, plus identity rules.
+    """Check step order the way ``StepSequence._validate`` does, plus identity rules.
 
-    A step whose ``requires`` lists several keys needs at least one of them
-    (FilterByStatus accepts either one-qubit step), matching the worker's rule.
-    A filter that references a step needs that step earlier instead. Calibration
-    step ids must be unique. Returns human-readable problems; empty means sound.
+    A filter reads the step it names, or the latest OneQubit or BringUp step before it,
+    so that step must run earlier, and a referenced call must be one of its calls.
+    Calibration step ids must be unique. Returns human-readable problems; empty means
+    sound.
     """
     errors: list[str] = []
     available: set[str] = set(INITIAL_CONTEXT_KEYS)
     seen_ids: dict[str, int] = {}
     earlier: dict[str, PipelineStep] = {}
+    latest_one_qubit: str | None = None
     for index, step in enumerate(steps, start=1):
         entry = STEP_CATALOG[step.type]
-        if isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
-            step.step is not None or step.call_id is not None
-        ):
-            errors.extend(_reference_errors(index, step, earlier))
+        if isinstance(step, FilterByStatusStep | FilterByMetricStep):
+            errors.extend(_reference_errors(index, step, earlier, latest_one_qubit))
         elif entry.requires and not (entry.requires & available):
             wanted = " or ".join(sorted(entry.requires))
             errors.append(
@@ -981,11 +876,13 @@ def validate_step_chain(steps: Sequence[PipelineStep]) -> list[str]:
             if own_id in seen_ids:
                 errors.append(
                     f"step {index} ({step.type}) reuses step_id {own_id!r} of step "
-                    f"{seen_ids[own_id]}; set a unique step_id (or step_name) on repeated steps"
+                    f"{seen_ids[own_id]}; set a unique step_id on repeated steps"
                 )
             else:
                 seen_ids[own_id] = index
                 earlier[own_id] = step
+                if entry.one_qubit_result:
+                    latest_one_qubit = own_id
         available |= step_provides(step)
     return errors
 
@@ -997,10 +894,6 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
 
     A ``run.mux_ids`` for ConfigureAll, on a step's call or in ``task_parameters``,
     is replaced by the step's MUXes at run time, so it has no effect.
-
-    A filter without a step reference reads the latest built-in one-qubit step
-    (OneQubitFineTune, else OneQubitCheck), as in version 1; custom one-qubit
-    steps between that step and the filter are not read.
     """
     found: list[tuple[str, str]] = []
     if spec.task_parameters:
@@ -1014,23 +907,6 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
             )
         )
     found.extend(_ignored_mux_ids_warnings(spec))
-    custom_since_builtin: list[str] = []
-    for index, step in enumerate(spec.steps):
-        if isinstance(step, OneQubitCheckStep | OneQubitFineTuneStep):
-            custom_since_builtin = []
-        elif isinstance(step, CustomOneQubitStep | BringUpStep):
-            custom_since_builtin.append(step_name(step))
-        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
-            step.step is None and custom_since_builtin
-        ):
-            found.append(
-                (
-                    f"steps[{index}]",
-                    f"{step.type} has no step reference, so it reads the latest "
-                    "OneQubitFineTune/OneQubitCheck result and ignores "
-                    f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
-                )
-            )
     return found
 
 
@@ -1058,220 +934,115 @@ def pipeline_spec_json_schema() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Migration from version 1
+# Older spec versions
 # ---------------------------------------------------------------------------
 
+# Step types removed in version 3, with their replacement and, for steps that had a
+# default task list, that list and the step_id the step had by default.
+_REMOVED_STEP_TYPES: dict[str, tuple[str, str | None, tuple[TaskCall, ...]]] = {
+    "OneQubitCheck": ("OneQubit", "one_qubit_check", tuple(CHECK_1Q_TASKS)),
+    "OneQubitFineTune": ("OneQubit", "one_qubit_fine_tune", tuple(FULL_1Q_TASKS_AFTER_CHECK)),
+    "CustomOneQubit": ("OneQubit", None, ()),
+    "TwoQubitCalibration": ("TwoQubit", "two_qubit_calibration", tuple(FULL_2Q_TASKS)),
+    "CustomTwoQubit": ("TwoQubit", None, ()),
+}
+REMOVED_STEP_TYPES: frozenset[str] = frozenset(_REMOVED_STEP_TYPES)
+"""Step types of earlier spec versions that version 3 rejects."""
 
-class SpecMigration(BaseModel):
-    """The result of converting a spec to the current version."""
-
-    from_version: int
-    spec: dict[str, Any]
-    notes: list[str] = Field(default_factory=list)
-
-    @property
-    def changed(self) -> bool:
-        return self.from_version != SPEC_VERSION
-
-
-_V1_CUSTOM_STEPS = frozenset({"CustomOneQubit", "CustomTwoQubit"})
-_V1_TASK_STEPS = frozenset(
-    {
-        "BringUp",
-        "OneQubitCheck",
-        "OneQubitFineTune",
-        "CustomOneQubit",
-        "TwoQubitCalibration",
-        "CustomTwoQubit",
-    }
+SPEC_V3_CHANGES = (
+    "Pipeline spec version 3 replaces OneQubitCheck, OneQubitFineTune and CustomOneQubit "
+    "with OneQubit, and TwoQubitCalibration and CustomTwoQubit with TwoQubit. A OneQubit or "
+    "TwoQubit step runs exactly the tasks it lists, so list them (the former defaults are "
+    "CHECK_1Q_TASKS, FULL_1Q_TASKS_AFTER_CHECK and FULL_2Q_TASKS), and name it with step_id, "
+    'which replaces step_name. Replace configure=true with a {"name": "Configure"} call '
+    "first in tasks. OneQubit derives no step-level metrics: a FilterByMetric that read one "
+    "sets call_id and an output parameter of that call, e.g. call_id "
+    '"X90InterleavedRandomizedBenchmarking" with metric "x90_gate_fidelity". A filter '
+    "without step reads the latest earlier OneQubit or BringUp step. Set spec_version to "
+    f"{SPEC_VERSION} and resubmit; QDash does not convert older specs."
 )
 
 
-def _unique_id(base: str, taken: set[str]) -> str:
-    """``base`` with the lowest ``_<n>`` suffix (n >= 2) not in ``taken``."""
-    nth = 2
-    while f"{base}_{nth}" in taken:
-        nth += 1
-    return f"{base}_{nth}"
+class UnsupportedPipelineSpecError(ValueError):
+    """A spec of an earlier version, or one using step types that version 3 removed.
 
-
-def _migrate_task_list(tasks: Sequence[Any], where: str, notes: list[str]) -> list[dict[str, Any]]:
-    counts = Counter(task for task in tasks if isinstance(task, str))
-    # Ids already claimed: explicit call_ids and the default id (the task name)
-    # of every task listed once, so a generated suffix never collides with them.
-    taken: set[str] = {task for task, count in counts.items() if count == 1}
-    for task in tasks:
-        if isinstance(task, Mapping):
-            claimed = task.get("call_id") or task.get("name")
-            if isinstance(claimed, str):
-                taken.add(claimed)
-    assigned: dict[str, list[str]] = {}
-    converted: list[dict[str, Any]] = []
-    for task in tasks:
-        if not isinstance(task, str):
-            # Already a call; keep it so validation reports anything wrong with it.
-            converted.append(dict(task) if isinstance(task, Mapping) else task)
-            continue
-        call: dict[str, Any] = {"name": task}
-        if counts[task] > 1:
-            call_id = task if task not in taken else _unique_id(task, taken)
-            taken.add(call_id)
-            assigned.setdefault(task, []).append(call_id)
-            call["call_id"] = call_id
-        converted.append(call)
-    for task, ids in assigned.items():
-        notes.append(
-            f"{where}: {task!r} runs {len(ids)} times; assigned call_ids {', '.join(ids)}. "
-            "Rename them to describe each call."
-        )
-    return converted
-
-
-def _migrate_step_ids(steps: list[Any], notes: list[str]) -> None:
-    """Give repeated built-in calibration steps unique step_ids.
-
-    Version 1 allowed the same built-in step twice; version 2 identifies each
-    calibration step by a unique step_id that defaults to the step's name. The
-    first step keeps its default, later ones get ``<name>_2``, ... skipping ids a
-    custom step's name or an explicit step_id already uses. Filters without a
-    step reference still read the latest OneQubitFineTune/OneQubitCheck result,
-    so renaming does not change what they read.
-    """
-    taken: set[str] = set()
-    for step in steps:
-        if not isinstance(step, Mapping) or step.get("type") not in STEP_CATALOG:
-            continue
-        entry = STEP_CATALOG[step["type"]]
-        if entry.kind != "calibration":
-            continue
-        own = step.get("step_name") if step["type"] in _V1_CUSTOM_STEPS else step.get("step_id")
-        if isinstance(own, str):
-            taken.add(own)
-        elif step["type"] in _V1_CUSTOM_STEPS:
-            taken.add(entry.name)
-    for index, step in enumerate(steps):
-        if not isinstance(step, dict) or step.get("type") not in STEP_CATALOG:
-            continue
-        if step["type"] in _V1_CUSTOM_STEPS or step.get("step_id") is not None:
-            continue
-        entry = STEP_CATALOG[step["type"]]
-        if entry.kind != "calibration":
-            continue
-        if entry.name not in taken:
-            taken.add(entry.name)
-            continue
-        new_id = _unique_id(entry.name, taken)
-        taken.add(new_id)
-        step["step_id"] = new_id
-        notes.append(
-            f"steps[{index}]: {step['type']} repeats step_id {entry.name!r}; assigned "
-            f"step_id {new_id!r}. Rename it to describe the step."
-        )
-
-
-# One-qubit steps of a version 1 spec carried ``mode``. Version 2 replaced it with
-# ``execution_mode`` and renamed the values; the old names are listed here only
-# to name the replacement in the rejection message, never to convert a spec.
-_V1_MODE_STEPS = frozenset({"OneQubitCheck", "OneQubitFineTune", "CustomOneQubit"})
-_FORMER_ONE_QUBIT_MODE_NAMES: dict[str, str] = {
-    "synchronized": "parallel_by_round",
-    "scheduled": "parallel_by_mux",
-    "serial": "sequential",
-}
-
-
-class LegacyExecutionModeError(ValueError):
-    """A version 1 spec uses the removed one-qubit ``mode`` or a former mode name.
-
-    The migration does not convert these: the step owner chooses the
-    ``execution_mode``. ``problems`` holds one ``(path, message)`` per step.
+    ``problems`` holds ``(path, message)`` pairs; the message of the error also
+    describes every change version 3 made, since QDash does not convert specs.
     """
 
     def __init__(self, problems: list[tuple[str, str]]) -> None:
         self.problems = problems
-        super().__init__("; ".join(f"{path}: {message}" for path, message in problems))
+        details = "; ".join(f"{path}: {message}" for path, message in problems)
+        super().__init__(f"{details}. {SPEC_V3_CHANGES}")
 
 
-def _legacy_execution_mode_problems(steps: Sequence[Any]) -> list[tuple[str, str]]:
+def _removed_step_problem(step_type: str, step: Mapping[str, Any]) -> str:
+    replacement, default_id, default_tasks = _REMOVED_STEP_TYPES[step_type]
+    changes = [f"replace type {step_type!r} with {replacement!r}"]
+    if "step_name" in step:
+        changes.append(f"rename step_name to step_id ({step['step_name']!r})")
+    elif default_id is not None and "step_id" not in step:
+        changes.append(f"set step_id {default_id!r} if a filter or reader refers to it")
+    if "tasks" not in step and default_tasks:
+        names = ", ".join(call.name for call in default_tasks)
+        changes.append(f"list its former default tasks ({names})")
+    if step.get("configure") is True:
+        changes.append('replace configure=true with a {"name": "Configure"} call first in tasks')
+    elif "configure" in step:
+        changes.append("remove configure")
+    return f"step type {step_type!r} was removed in spec_version 3; " + ", ".join(changes)
+
+
+def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """What keeps an older spec from being a version 3 spec, as (path, message) pairs.
+
+    Empty for a spec that states version 3 and uses no removed step type; such a spec
+    may still be invalid for other reasons, which validation reports.
+    """
     problems: list[tuple[str, str]] = []
+    version = spec.get("spec_version", 1)
+    if version != SPEC_VERSION:
+        problems.append(
+            (
+                "spec_version",
+                f"spec_version {version!r} is no longer accepted; this QDash reads "
+                f"spec_version {SPEC_VERSION}",
+            )
+        )
+    steps = spec.get("steps")
+    if not isinstance(steps, list):
+        return problems
     for index, step in enumerate(steps):
-        if not isinstance(step, Mapping) or step.get("type") not in _V1_MODE_STEPS:
+        if not isinstance(step, Mapping):
             continue
         where = f"steps[{index}]"
-        for key in ("mode", "execution_mode"):
-            if key not in step:
-                continue
-            value = step[key]
-            former = value if isinstance(value, str) else None
-            if key == "execution_mode" and former not in _FORMER_ONE_QUBIT_MODE_NAMES:
-                continue
-            if key == "mode":
-                removed = f"{where}.mode={value!r} uses the removed mode setting"
-            else:
-                removed = f"{where}.execution_mode={value!r} uses a removed mode name"
-            current = None if former is None else _FORMER_ONE_QUBIT_MODE_NAMES.get(former, former)
-            replacement = (
-                f"set {where}.execution_mode={current!r} instead"
-                if current in ONE_QUBIT_STEP_EXECUTION_MODES
-                else f"set {where}.execution_mode to one of "
-                + ", ".join(ONE_QUBIT_STEP_EXECUTION_MODES)
-            )
+        # Values that are not strings are left to field validation to report.
+        step_type, metric = step.get("type"), step.get("metric")
+        if not isinstance(step_type, str):
+            continue
+        if step_type in _REMOVED_STEP_TYPES:
+            problems.append((where, _removed_step_problem(step_type, step)))
+        elif (
+            step_type == "FilterByMetric"
+            and "call_id" not in step
+            and isinstance(metric, str)
+            and metric in FORMER_ONE_QUBIT_METRICS
+            and version != SPEC_VERSION
+        ):
             problems.append(
-                (where, f"{removed}, which is not converted; {replacement} and resubmit")
+                (
+                    where,
+                    f"metric {metric!r} was a step-level metric of a removed one-qubit "
+                    f"step; set call_id and an output parameter, {_metric_hint(metric)}",
+                )
             )
     return problems
 
 
-def migrate_pipeline_spec(spec: Mapping[str, Any]) -> SpecMigration:
-    """Convert a pipeline spec to version 2 without changing what it runs.
+def check_spec_version(spec: Mapping[str, Any]) -> None:
+    """Raise :class:`UnsupportedPipelineSpecError` for a spec QDash no longer reads.
 
-    Version 1 (no ``spec_version``) listed task names and kept run overrides in
-    ``task_run_parameters`` keyed by task name. The conversion turns every name
-    into a ``TaskCall`` (a task listed more than once in one step gets
-    ``call_id`` values ``<Task>``, ``<Task>_2``, ..., skipping ids the step
-    already uses), gives a repeated built-in calibration step a unique
-    ``step_id`` (``<name>_2``, ...), and moves
-    ``task_run_parameters`` into ``task_parameters`` with the same effect, since
-    version 1 overrides applied to every occurrence of the task. A version 2 spec
-    is returned unchanged. The function is pure and deterministic; it does not
-    validate the result.
-
-    A version 1 one-qubit step with ``mode``, or with ``execution_mode`` set to
-    a former name (``synchronized``, ``scheduled``, ``serial``), raises
-    :class:`LegacyExecutionModeError` naming the step and its
-    ``execution_mode`` replacement: the conversion does not choose a mode.
+    Older specs are not converted; the error names each change the spec needs.
     """
-    version = spec.get("spec_version", 1)
-    if version == SPEC_VERSION:
-        return SpecMigration(from_version=SPEC_VERSION, spec=copy.deepcopy(dict(spec)))
-    if version != 1:
-        raise ValueError(f"unknown spec_version {version!r}; this QDash reads 1 and 2")
-
-    converted = copy.deepcopy(dict(spec))
-    converted.pop("spec_version", None)
-    notes: list[str] = []
-    steps = converted.get("steps")
-    if isinstance(steps, list):
-        legacy_modes = _legacy_execution_mode_problems(steps)
-        if legacy_modes:
-            raise LegacyExecutionModeError(legacy_modes)
-        for index, step in enumerate(steps):
-            if not isinstance(step, dict) or step.get("type") not in _V1_TASK_STEPS:
-                continue
-            tasks = step.get("tasks")
-            if isinstance(tasks, list):
-                step["tasks"] = _migrate_task_list(tasks, f"steps[{index}].tasks", notes)
-        _migrate_step_ids(steps, notes)
-    run_overrides = converted.pop("task_run_parameters", None)
-    if run_overrides:
-        canonical = task_parameters_from_run_parameters(run_overrides)
-        task_parameters: dict[str, Any] = {}
-        for name, entry in canonical.items():
-            settings: dict[str, Any] = {"run": entry["run"]}
-            if "update_calibration_parameters" in entry:
-                settings["update_calibration_parameters"] = entry["update_calibration_parameters"]
-            task_parameters[name] = settings
-        converted["task_parameters"] = task_parameters
-        notes.append("task_run_parameters moved to task_parameters.<task>.run")
-    result = {"spec_version": SPEC_VERSION, **converted}
-    return SpecMigration(from_version=1, spec=result, notes=notes)
+    if problems := legacy_spec_problems(spec):
+        raise UnsupportedPipelineSpecError(problems)

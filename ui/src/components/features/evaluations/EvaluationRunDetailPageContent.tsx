@@ -11,6 +11,7 @@ import {
   useGetEvaluationRun,
   useRetryEvaluationRun,
 } from "@/client/evaluation/evaluation";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { EvaluationItem, EvaluationRunSummary } from "@/schemas";
@@ -213,6 +214,7 @@ export function EvaluationRunDetailPageContent({ runId }: { runId: string }) {
             onPick={(other) => router.push(compareHref(run.run_id, other))}
             className="max-w-xs"
           />
+          <CopyLinkButton />
           {runIsActive(run) && (
             <button
               type="button"

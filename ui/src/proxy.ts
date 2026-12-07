@@ -4,7 +4,6 @@ import type { NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
   const token = request.cookies.get("access_token");
   const isLoginPage = request.nextUrl.pathname === "/login";
-  const isSignupPage = request.nextUrl.pathname === "/signup";
   const isApiRoute =
     request.nextUrl.pathname.startsWith("/api/") || request.nextUrl.pathname === "/api";
 
@@ -12,16 +11,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 1. Handle pages that don't require authentication
-  if (isLoginPage || isSignupPage) {
-    // Redirect to execution if already authenticated on login page
-    if (isLoginPage && token) {
-      return NextResponse.redirect(new URL("/execution", request.url));
-    }
-    return NextResponse.next();
+  // The login page is public; a signed-in user goes to the same landing page as "/".
+  if (isLoginPage) {
+    return token ? NextResponse.redirect(new URL("/home", request.url)) : NextResponse.next();
   }
 
-  // 2. Other pages require authentication
   if (!token) {
     return NextResponse.redirect(new URL("/login", request.url));
   }

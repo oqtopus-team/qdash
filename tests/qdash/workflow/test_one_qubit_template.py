@@ -133,7 +133,7 @@ def test_one_qubit_template_check_calibrates_and_checks_all_pulses(monkeypatch, 
 def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     monkeypatch, use_mux
 ) -> None:
-    from qdash.workflow.service.steps import OneQubitFineTune
+    from qdash.workflow.service.steps import OneQubit
 
     fine_one_module = importlib.import_module("qdash.workflow.templates.fine_one")
     install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
@@ -158,7 +158,7 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
         assert result["targets"].qids == ["8"]
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubitFineTune)
+    assert isinstance(step, OneQubit) and step.step_id == "one_qubit_fine_tune"
     assert step.execution_mode == "parallel_by_round"
     assert step.tasks is not None
     tasks = names(step.tasks)

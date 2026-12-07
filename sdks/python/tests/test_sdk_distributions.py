@@ -40,7 +40,7 @@ CHECK_SDK = """
 import importlib.util
 import math
 
-from qdash.calibration import CouplingTargets, TwoQubitCalibration, pipeline_spec
+from qdash.calibration import CouplingTargets, TaskCall, TwoQubit, pipeline_spec
 from qdash.sdk import (
     CalibrationSession,
     QDash,
@@ -50,13 +50,19 @@ from qdash.sdk import (
     Workflow,
     WorkflowRun,
 )
-from qdash.sdk.calibration import CustomOneQubit, QubitTargets, TaskCall, sweep
+from qdash.sdk.calibration import OneQubit, QubitTargets, sweep
 from qdash.sdk.pipeline import Pipeline
 from qdash.sdk.types import ExecutionResponseDetail
 
 pairs = pipeline_spec(
     CouplingTargets([("0", "1")]),
-    [TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])],
+    [
+        TwoQubit(
+            execution_mode="manual",
+            rounds=[[("0", "1")]],
+            tasks=[TaskCall(name="CheckCrossResonance")],
+        )
+    ],
 )
 assert pairs["targets"] == {"pairs": [["0", "1"]]}, pairs
 assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
@@ -64,9 +70,9 @@ assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
 time_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
 spec = Pipeline(
     targets=QubitTargets(["0", "1"]),
-    steps=[CustomOneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
+    steps=[OneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
 ).to_spec()
-assert spec["steps"][0]["type"] == "CustomOneQubit", spec
+assert spec["steps"][0]["type"] == "OneQubit", spec
 
 # Opening a session and reaching its operations sends nothing to the unreachable host.
 with QDash(QDashConfig(base_url="http://qdash.invalid", api_token="t")) as session:

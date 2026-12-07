@@ -8,10 +8,11 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from qdash.sdk.calibration import TwoQubit
 from qdash.sdk.pipeline import (
     CalibrationPipelineSpec,
-    CustomOneQubit,
-    OneQubitCheckStep,
+    OneQubit,
+    OneQubitStep,
     Pipeline,
     PipelineTargets,
     Qubits,
@@ -28,8 +29,8 @@ def coherence_pipeline() -> Pipeline:
         name="coherence-t1-t2echo",
         targets=Qubits(["0", "1"]),
         steps=[
-            CustomOneQubit(
-                step_name="coherence",
+            OneQubit(
+                step_id="coherence",
                 tasks=[
                     TaskCall(name="Configure"),
                     TaskCall(name="CheckT1", run={"time_range": TIME_RANGE}),
@@ -41,19 +42,19 @@ def coherence_pipeline() -> Pipeline:
     )
 
 
-def test_example_serializes_to_spec_version_2() -> None:
+def test_example_serializes_to_spec_version_3() -> None:
     time_range = {
         "value": [math.log10(300), math.log10(500_000), 51],
         "value_type": "np.logspace",
     }
     assert coherence_pipeline().to_spec() == {
-        "spec_version": 2,
+        "spec_version": 3,
         "name": "coherence-t1-t2echo",
         "targets": {"qids": ["0", "1"]},
         "steps": [
             {
-                "type": "CustomOneQubit",
-                "step_name": "coherence",
+                "type": "OneQubit",
+                "step_id": "coherence",
                 "tasks": [
                     {"name": "Configure"},
                     {"name": "CheckT1", "run": {"time_range": time_range}},
@@ -78,8 +79,8 @@ def test_call_order_and_explicit_call_ids_are_kept() -> None:
     pipeline = Pipeline(
         targets=Qubits(["3"]),
         steps=[
-            CustomOneQubit(
-                step_name="ramsey",
+            OneQubit(
+                step_id="ramsey",
                 execution_mode="sequential",
                 continue_on_failure=True,
                 tasks=[
@@ -110,10 +111,14 @@ def test_generated_step_models_and_dict_steps_are_accepted() -> None:
     pipeline = Pipeline(
         targets={"mux_ids": [0], "exclude_qids": ["2"]},
         steps=[
-            OneQubitCheckStep.model_validate(
-                {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"}
+            OneQubitStep.model_validate(
+                {
+                    "type": "OneQubit",
+                    "execution_mode": "parallel_by_mux",
+                    "tasks": [{"name": "CheckRabi"}],
+                }
             ),
-            {"type": "FilterByStatus"},
+            {"type": "FilterByStatus", "call_id": "CheckRabi"},
         ],
     )
 
@@ -121,12 +126,17 @@ def test_generated_step_models_and_dict_steps_are_accepted() -> None:
 
     assert spec["targets"] == {"mux_ids": [0], "exclude_qids": ["2"]}
     assert spec["steps"] == [
-        {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"},
-        {"type": "FilterByStatus"},
+        {
+            "type": "OneQubit",
+            "execution_mode": "parallel_by_mux",
+            "tasks": [{"name": "CheckRabi"}],
+        },
+        {"type": "FilterByStatus", "call_id": "CheckRabi"},
     ]
 
 
 def test_a_mapping_spec_is_passed_through_unchanged() -> None:
+    # Not converted locally: the server reports what an older spec needs to change.
     legacy: dict[str, Any] = {
         "spec_version": 1,
         "targets": {"qids": ["0"]},
@@ -141,13 +151,24 @@ def test_local_checks_cover_the_schema_structure() -> None:
     with pytest.raises(ValidationError):
         TaskCall(name="not a task name")
     with pytest.raises(ValidationError):
-        CustomOneQubit(step_name="coherence", tasks=[])
+        OneQubit(step_id="coherence", tasks=[])
     with pytest.raises(ValidationError):
         Pipeline(targets=Qubits(["0"]), steps=[])
     with pytest.raises(ValidationError):
-        CustomOneQubit(step_name="Coherence", tasks=[TaskCall(name="CheckT1")])
+        OneQubit(step_id="Coherence", tasks=[TaskCall(name="CheckT1")])
     with pytest.raises(ValidationError):
         Pipeline(targets=Qubits(["0"]), steps=[{"type": "NoSuchStep"}])
+    with pytest.raises(ValidationError):
+        Pipeline(targets=Qubits(["0"]), steps=[{"type": "OneQubitCheck"}])
+    with pytest.raises(ValidationError, match="needs rounds"):
+        OneQubit(execution_mode="manual", tasks=[TaskCall(name="CheckT1")])
+    with pytest.raises(ValidationError, match="max_parallel_ops"):
+        TwoQubit(
+            execution_mode="manual",
+            rounds=[[("0", "1")]],
+            max_parallel_ops=2,
+            tasks=[TaskCall(name="CheckCrossResonance")],
+        )
 
 
 @pytest.mark.parametrize("field", ["tags", "default_run_parameters", "task_parameters"])
@@ -155,7 +176,7 @@ def test_optional_spec_fields_reject_none(field: str) -> None:
     # The server allows leaving these out but not null, so None fails before any request.
     options: dict[str, Any] = {field: None}  # the signatures already refuse None statically
     with pytest.raises(ValidationError, match=field):
-        Pipeline(targets=Qubits(["0"]), steps=[{"type": "OneQubitCheck"}], **options)
+        Pipeline(targets=Qubits(["0"]), steps=[{"type": "BringUp"}], **options)
     with pytest.raises(ValidationError, match="exclude_qids"):
         PipelineTargets(mux_ids=[0], exclude_qids=None)  # ty: ignore[invalid-argument-type]
 
@@ -164,7 +185,7 @@ def test_server_only_rules_are_not_checked_locally() -> None:
     # A repeated task without call_ids is rejected by the server, not by the SDK.
     pipeline = Pipeline(
         targets=Qubits(["0"]),
-        steps=[CustomOneQubit(tasks=[TaskCall(name="CheckT1"), TaskCall(name="CheckT1")])],
+        steps=[OneQubit(tasks=[TaskCall(name="CheckT1"), TaskCall(name="CheckT1")])],
     )
 
     assert [call["name"] for call in pipeline.to_spec()["steps"][0]["tasks"]] == [
@@ -218,7 +239,7 @@ def test_string_literals_match_the_generated_enums() -> None:
     from qdash.sdk._generated import _authoring as models
     from qdash.sdk.pipeline import OneQubitExecutionMode, OnFailure
 
-    modes = models.CustomOneQubitStep.model_fields["execution_mode"].annotation
+    modes = models.OneQubitStep.model_fields["execution_mode"].annotation
     assert isinstance(modes, type)
     assert set(get_args(OneQubitExecutionMode)) == {mode.value for mode in modes}
     assert set(get_args(OnFailure)) == {value.value for value in models.OnFailure}

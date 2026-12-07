@@ -145,11 +145,9 @@ def _session() -> ExecutionRuntime:
 
 
 def _step(tasks: list[TaskCall], mode: OneQubitStepExecutionMode = "parallel_by_mux") -> Any:
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
-    return CustomOneQubit(
-        step_name="check", tasks=tasks, execution_mode=mode, continue_on_failure=True
-    )
+    return OneQubit(step_id="check", tasks=tasks, execution_mode=mode, continue_on_failure=True)
 
 
 def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:
@@ -269,14 +267,12 @@ def test_manual_rounds_against_the_topology_fail_before_any_hardware(
     reason: str,
 ) -> None:
     from qdash.common.manual_rounds import ManualRoundsError
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
     from qdash.workflow.service.targets import QubitTargets
 
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
-    step = CustomOneQubit(
-        step_name="check", tasks=QUBIT_TASKS, execution_mode="manual", rounds=written
-    )
+    step = OneQubit(step_id="check", tasks=QUBIT_TASKS, execution_mode="manual", rounds=written)
 
     with pytest.raises(ManualRoundsError, match=reason):
         _session().run_pipeline(QubitTargets(qids=targets), [step])
@@ -296,13 +292,13 @@ def test_manual_pair_rounds_keep_standalone_pairs_alone(
 ) -> None:
     """20-21 joins two standalone qubits: the CR scheduler never groups it, nor may a round."""
     from qdash.common.manual_rounds import ManualRoundsError
-    from qdash.workflow.service.steps import CustomTwoQubit
+    from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import QubitTargets
 
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
-    step = CustomTwoQubit(
-        step_name="cr",
+    step = TwoQubit(
+        step_id="cr",
         tasks=[TaskCall(name="CheckCrossResonance")],
         execution_mode="manual",
         rounds=[[("14", "12"), ("20", "21")]],

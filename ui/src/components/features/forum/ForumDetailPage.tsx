@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -12,7 +12,6 @@ import {
   Pencil,
   Crosshair,
   Tag,
-  Trash2,
   UserRound,
   ClipboardList,
 } from "lucide-react";
@@ -34,6 +33,7 @@ import {
   useUpdateForumPost,
 } from "@/client/forum/forum";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { QdashBotAvatar, UserAvatar } from "@/components/ui/UserAvatar";
@@ -57,7 +57,7 @@ import {
 import { ForumLabelBadge } from "./ForumLabelBadge";
 import { ForumLabelPicker } from "./ForumLabelSelector";
 import { type ForumBlockSnapshotGetter, type ForumMentionCandidate } from "./ForumBlockEditor";
-import { ForumPostContent } from "./ForumPostContent";
+import { ForumPostBody } from "./ForumPostBody";
 import { ForumThreadDownloadButton } from "./ForumThreadDownloadButton";
 import {
   type ForumTargetContext,
@@ -76,139 +76,6 @@ const REPLY_PAGE_SIZE = 100;
 function dashboardTargetHref(context: ForumTargetContext): string {
   if (context.targetType === "qubit") return `/chip/${context.chipId}/qubit/${context.targetId}`;
   return `/overview?chip=${encodeURIComponent(context.chipId)}&type=coupling`;
-}
-
-function isEdited(createdAt: string, updatedAt: string): boolean {
-  return Math.abs(new Date(updatedAt).getTime() - new Date(createdAt).getTime()) > 1000;
-}
-
-function PostBody({
-  post,
-  currentUsername,
-  canEdit: canEditOverride,
-  onEdit,
-  onDelete,
-  editing,
-  editContent,
-  editInitialBlocks,
-  editLegacyMarkdown,
-  editMetaControls,
-  onEditChange,
-  onCancel,
-  onSave,
-  saving,
-  onImageUpload,
-  editorSnapshotRef,
-  mentionCandidates,
-}: {
-  post: ForumPostResponse;
-  currentUsername?: string;
-  canEdit?: boolean;
-  onEdit: () => void;
-  onDelete?: () => void;
-  editing: boolean;
-  /** Current markdown projection — used only to gate the Save button. */
-  editContent: string;
-  editInitialBlocks: Record<string, unknown>[];
-  editLegacyMarkdown: string;
-  editMetaControls?: ReactNode;
-  onEditChange: (blocks: Record<string, unknown>[], markdown: string) => void;
-  onCancel: () => void;
-  onSave: () => void;
-  saving: boolean;
-  onImageUpload: (file: File) => Promise<string>;
-  editorSnapshotRef?: MutableRefObject<ForumBlockSnapshotGetter | null>;
-  mentionCandidates?: ForumMentionCandidate[];
-}) {
-  const canEdit = canEditOverride ?? currentUsername === post.username;
-  const isAi = post.is_ai_reply || post.username === "qdash";
-
-  return (
-    <div
-      className={`rounded-lg border p-4 ${
-        isAi ? "border-primary/30 bg-primary/5" : "border-base-300 bg-base-100"
-      }`}
-    >
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {isAi ? <QdashBotAvatar size={24} /> : <UserAvatar username={post.username} size={24} />}
-          <span className={`badge badge-sm ${isAi ? "badge-primary" : "badge-neutral"}`}>
-            {post.username}
-          </span>
-          <span className="text-xs text-base-content/40">
-            {formatRelativeTime(post.created_at)}
-          </span>
-          {isEdited(post.created_at, post.updated_at) && (
-            <span className="text-xs italic text-base-content/30">(edited)</span>
-          )}
-        </div>
-        {canEdit && !editing && !isAi && (
-          <div className="flex items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm btn-square text-base-content/40 hover:text-primary"
-                  onClick={onEdit}
-                  aria-label="Edit"
-                >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Edit</TooltipContent>
-            </Tooltip>
-            {onDelete && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm btn-square text-base-content/40 hover:text-error"
-                    onClick={onDelete}
-                    aria-label="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>Delete</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-        )}
-      </div>
-      {editing ? (
-        <div className="space-y-3">
-          {editMetaControls}
-          <ForumBlockEditor
-            initialBlocks={editInitialBlocks}
-            legacyMarkdown={editLegacyMarkdown}
-            onChange={onEditChange}
-            onImageUpload={onImageUpload}
-            snapshotRef={editorSnapshotRef}
-            mentionCandidates={mentionCandidates}
-          />
-          <div className="flex justify-end gap-2">
-            <button className="btn btn-ghost btn-sm" onClick={onCancel}>
-              Cancel
-            </button>
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={onSave}
-              disabled={!editContent.trim() || saving}
-            >
-              {saving ? <span className="loading loading-spinner loading-xs" /> : "Save"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <ForumPostContent
-          content={post.content}
-          contentBlocks={post.content_blocks}
-          markdownClassName="text-sm text-base-content/80"
-          aboutTaskId={post.parent_id ? null : post.task_id}
-        />
-      )}
-    </div>
-  );
 }
 
 /** Page showing a forum thread with its replies and metadata controls. */
@@ -686,7 +553,14 @@ export function ForumDetailPage({ postId }: { postId: string }) {
               </Tooltip>
             )}
             {!editingTitle && (
-              <ForumThreadDownloadButton post={post} replies={replies} disabled={repliesLoading} />
+              <>
+                <CopyLinkButton className="btn btn-ghost btn-sm shrink-0" />
+                <ForumThreadDownloadButton
+                  post={post}
+                  replies={replies}
+                  disabled={repliesLoading}
+                />
+              </>
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/50">
@@ -702,7 +576,7 @@ export function ForumDetailPage({ postId }: { postId: string }) {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0">
-          <PostBody
+          <ForumPostBody
             post={post}
             currentUsername={currentUsername}
             canEdit={canManageContent}
@@ -736,7 +610,7 @@ export function ForumDetailPage({ postId }: { postId: string }) {
             ) : replies.length > 0 ? (
               <>
                 {replies.map((reply) => (
-                  <PostBody
+                  <ForumPostBody
                     key={reply.id}
                     post={reply}
                     currentUsername={currentUsername}

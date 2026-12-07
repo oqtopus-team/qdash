@@ -12,7 +12,7 @@ Key features:
 
 import logging
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import SortDirection
@@ -22,42 +22,14 @@ from qdash.dbmodel.provenance import (
     ProvenanceRelationDocument,
     ProvenanceRelationType,
 )
+from qdash.repository.provenance_types import (
+    LineageEdge,
+    LineageGraph,
+    LineageNode,
+    ParameterDiff,
+)
 
 logger = logging.getLogger(__name__)
-
-
-class LineageNode(TypedDict):
-    """Node in a lineage graph."""
-
-    id: str
-    type: Literal["entity", "activity"]
-    name: str
-    metadata: dict[str, Any]
-
-
-class LineageEdge(TypedDict):
-    """Edge in a lineage graph."""
-
-    source: str
-    target: str
-    relation_type: str
-
-
-class LineageGraph(TypedDict):
-    """Complete lineage graph."""
-
-    nodes: list[LineageNode]
-    edges: list[LineageEdge]
-
-
-class ParameterDiff(TypedDict):
-    """Difference between two parameter versions."""
-
-    parameter_name: str
-    qid: str
-    before: dict[str, Any] | None
-    after: dict[str, Any] | None
-    change_type: Literal["added", "removed", "changed"]
 
 
 class MongoParameterVersionRepository:
@@ -1025,14 +997,19 @@ class MongoProvenanceRelationRepository:
             Counts by relation type
 
         """
-        counts: dict[str, int] = {}
-        for rel_type in ProvenanceRelationType:
-            count = ProvenanceRelationDocument.find(
-                {"project_id": project_id, "relation_type": rel_type.value}
-            ).count()
-            if count > 0:
-                counts[rel_type.value] = count
-        return counts
+        rows = ProvenanceRelationDocument.get_collection().aggregate(
+            [
+                {"$match": {"project_id": project_id}},
+                {"$group": {"_id": "$relation_type", "count": {"$sum": 1}}},
+            ]
+        )
+        stored = {row["_id"]: row["count"] for row in rows}
+        # Known types only, in declaration order, as when each type was counted separately.
+        return {
+            rel_type.value: stored[rel_type.value]
+            for rel_type in ProvenanceRelationType
+            if stored.get(rel_type.value, 0) > 0
+        }
 
 
 class MongoActivityRepository:

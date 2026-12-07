@@ -43,14 +43,11 @@ def plan_pipeline_resources(
     from qdash.workflow.service.steps import (
         BringUp,
         ConfigureAll,
-        CustomOneQubit,
-        CustomTwoQubit,
         FilterByMetric,
         FilterByStatus,
         GenerateCRSchedule,
-        OneQubitCheck,
-        OneQubitFineTune,
-        TwoQubitCalibration,
+        OneQubit,
+        TwoQubit,
     )
 
     try:
@@ -62,11 +59,8 @@ def plan_pipeline_resources(
         scope = merge_resource_scopes(scope, scope_of({"mux_ids": muxes}))
     target_scoped_steps = {
         BringUp,
-        CustomOneQubit,
-        CustomTwoQubit,
-        OneQubitCheck,
-        OneQubitFineTune,
-        TwoQubitCalibration,
+        OneQubit,
+        TwoQubit,
         FilterByMetric,
         FilterByStatus,
         GenerateCRSchedule,

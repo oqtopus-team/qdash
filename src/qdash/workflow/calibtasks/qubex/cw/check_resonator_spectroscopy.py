@@ -221,6 +221,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                 ys,
                 selected_local_boundaries,
                 minimum_usable_power,
+                fallback_low_power=boundary.low_power,
             )
             marked_fig = create_marked_figure(
                 analysis_fig,

@@ -100,7 +100,8 @@ def test_openapi_publishes_the_pipeline_spec_without_changing_routes(
 
     spec = schemas["CalibrationPipelineSpec"]
     assert spec["properties"]["steps"]["items"]["discriminator"]["propertyName"] == "type"
-    assert "CustomOneQubitStep" in schemas
+    assert {"OneQubitStep", "TwoQubitStep"} <= set(schemas)
+    assert "CustomOneQubitStep" not in schemas
     assert "PipelineTargets" in schemas
     # Requests keep a plain object, so the validate route still reports problems itself.
     assert schemas["ValidatePipelineRequest"]["properties"]["spec"]["type"] == "object"

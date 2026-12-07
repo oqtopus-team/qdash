@@ -453,10 +453,19 @@ tasks:
   build-docs:
     dir: docs
     # check-docs-links and check-docs-mermaid run in one invocation share one build
-    # instead of writing .vitepress/dist concurrently.
+    # instead of writing dist concurrently.
     run: once
     cmds:
       - bun run docs:build
+
+  check-docs:
+    desc: Build docs, then run the Nimbus checks, the authoring lint, and the Astro type check
+    deps: [build-docs]
+    dir: docs
+    cmds:
+      - bun run docs:check
+      - bun run docs:lint
+      - bun run docs:typecheck
 
   check-docs-mermaid:
     desc: Build docs and render every Mermaid diagram in headless Chromium
@@ -474,17 +483,19 @@ tasks:
         LYCHEE_ROOT_DIR="$(mktemp -d)"
         trap 'rm -rf "${LYCHEE_ROOT_DIR}"' EXIT
         mkdir "${LYCHEE_ROOT_DIR}/source" "${LYCHEE_ROOT_DIR}/site"
-        ln -s "$(pwd)/docs/index.md" "${LYCHEE_ROOT_DIR}/source/index.md"
-        for asset in docs/public/*; do
-          ln -s "$(pwd)/${asset}" "${LYCHEE_ROOT_DIR}/source/$(basename "${asset}")"
+        # Pages link to site paths without the base (/user-guide/...) and embed assets with it
+        # (/qdash/images/...); resolve both against the built site.
+        for entry in docs/dist/*; do
+          ln -s "$(pwd)/${entry}" "${LYCHEE_ROOT_DIR}/source/$(basename "${entry}")"
         done
-        for section in developer-guide user-guide reference; do
-          ln -s "$(pwd)/docs/${section}" "${LYCHEE_ROOT_DIR}/source/${section}"
-        done
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/source/qdash"
+        # Matches isDocsMarkdown in .github/scripts/docs-link-inputs.mjs.
         git ls-files --cached --others --exclude-standard docs |
           while IFS= read -r file; do
             case "${file}" in
-              *.md)
+              docs/src/content/docs/*.md | docs/src/content/docs/*.mdx | \
+                docs/src/content/docs-*/*.md | docs/src/content/docs-*/*.mdx | docs/demos/*.md | \
+                docs/CONTRIBUTING.md | docs/CODE_OF_CONDUCT.md | docs/SECURITY.md)
                 if [ -f "${file}" ]; then
                   printf '%s\n' "${file}"
                 fi
@@ -493,9 +504,9 @@ tasks:
           done > "${LYCHEE_ROOT_DIR}/inputs"
         lychee --config lychee.toml --root-dir "${LYCHEE_ROOT_DIR}/source" \
           --files-from "${LYCHEE_ROOT_DIR}/inputs"
-        ln -s "$(pwd)/docs/.vitepress/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
         lychee --config lychee.toml --offline --scheme file --include-fragments=full \
-          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/.vitepress/dist/**/*.html'
+          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/dist/**/*.html'
 
   # =============================================================================
   # Linting & Formatting (local development - auto-fix)
@@ -794,11 +805,6 @@ tasks:
     dir: ui
     cmds:
       - bun run build
-
-  tbls-docs:
-    cmds:
-      - tbls doc -c .tbls.yml -f
-    desc: Generate DB Schema Docs
 
   check-lock-api:
     cmds:
