@@ -39,7 +39,7 @@ import { ChipPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useProject } from "@/contexts/ProjectContext";
 import { useDateNavigation } from "@/hooks/useDateNavigation";
 import { useTopologyConfig } from "@/hooks/useTopologyConfig";
-import { useChipUrlState } from "@/hooks/useUrlState";
+import { useChipUrlState } from "@/hooks/url-state";
 
 interface SelectedTaskInfo {
   qid: string;

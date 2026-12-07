@@ -13,15 +13,15 @@ import {
   planBindingProblem,
   resolvePipelinePlanPreview,
   runPipelineArgumentProblem,
-} from "../.test-dist/lib/pipeline-plan-preview.js";
-import { preApprovalProblems } from "../.test-dist/lib/agent-session-policy.js";
-import { canonicalArgs, hasGateApproval, HOST_WRITE_APPROVAL_KEY, recordGateApproval } from "../.test-dist/lib/write-approval.js";
-import { installQDashWriteGate } from "../.test-dist/lib/write-gate.js";
+} from "../.test-dist/lib/approval/pipeline-plan-preview.js";
+import { preApprovalProblems } from "../.test-dist/lib/policy/agent-session-policy.js";
+import { canonicalArgs, hasGateApproval, HOST_WRITE_APPROVAL_KEY, recordGateApproval } from "../.test-dist/lib/approval/write-approval.js";
+import { installQDashWriteGate } from "../.test-dist/lib/approval/write-gate.js";
 import { sdkOver } from "./helpers/sdk-session.mjs";
 
 const DIGEST = `sha256:v1:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:v1:${"b".repeat(64)}`;
-const SPEC = { spec_version: 2, name: "nightly", targets: { mux_ids: [0] }, steps: [{ type: "OneQubitCheck" }] };
+const SPEC = { spec_version: 3, name: "nightly", targets: { mux_ids: [0] }, steps: [{ type: "OneQubit", step_id: "one_qubit_check", tasks: [{ name: "CheckRabi" }] }] };
 const PLAN = {
   plan_id: "cpp-1",
   chip_id: "64Qv3",
@@ -38,7 +38,7 @@ const PLAN = {
   steps: [
     {
       index: 1,
-      type: "OneQubitCheck",
+      type: "OneQubit",
       name: "one_qubit_check",
       step_id: "one_qubit_check",
       kind: "calibration",
@@ -140,12 +140,12 @@ test("the preview refuses an expired plan and one for another chip or backend", 
 
 test("the review shows every setting the digest binds: manual rounds and filter thresholds", async () => {
   const spec = {
-    spec_version: 2,
+    spec_version: 3,
     name: "manual",
     targets: { qids: ["0", "1"] },
     steps: [
       {
-        type: "OneQubitCheck",
+        type: "OneQubit",
         step_id: "check",
         execution_mode: "manual",
         rounds: [["0"], ["1"]],

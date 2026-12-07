@@ -43,9 +43,9 @@ import {
   THINKING_CHOICES,
   type ChatThinkingChoice,
   type ChatThinkingLevel,
-} from "@/lib/chatThinking";
+} from "@/lib/agentChat/chatThinking";
 import { matchSkills, skillInvocation, skillQuery, type ChatSkill } from "@/lib/chatSkills";
-import type { ModelOption } from "@/lib/agentModels";
+import type { ModelOption } from "@/lib/agentChat/agentModels";
 import type { ChatModelListStatus } from "@/hooks/useChatModelSelection";
 
 const MAX_HEIGHT_PX = 240;

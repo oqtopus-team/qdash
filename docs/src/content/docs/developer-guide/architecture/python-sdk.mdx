@@ -45,9 +45,9 @@ Python dispatch requires an explicit project; the server validates again before 
 ### Definitions and Step Results
 
 `qdash.calibration.ExecutionStep` is the common base of built-in step definitions;
-`CalibrationStepDefinition` is an alias. Concrete names such as `CustomOneQubit` and
-`FilterByStatus` stay unchanged. Every reached step records an Execution, including transforms
-that perform no measurements. The SDK keys step progress by its plan occurrence key so repeated
+`CalibrationStepDefinition` is an alias. Concrete names such as `OneQubit`, `TwoQubit`, and
+`FilterByStatus` match the spec's step types. Every reached step records an Execution,
+including transforms that perform no measurements. The SDK keys step progress by its plan occurrence key so repeated
 filters remain distinct. Transform progress carries the copied outcome in `transform`.
 Workflow results retain typed calibration steps in `steps` and transform snapshots under
 `details["transforms"]`. Unrecorded historical transforms are not inferred or backfilled.
@@ -177,8 +177,8 @@ Docker Compose mounts the shared sources for API, deployment, and workflow servi
 `docs/oas/openapi.json` remains the source for generated API resources and wire authoring
 models. Fern generates `_generated/`; `types.py` exposes response types.
 `_generated/_authoring.py` preserves request-schema constraints for the compatibility pipeline
-API. Shared authoring definitions serialize to spec version 2; the server validates that wire
-spec. Tests compare shared definitions against server validation and verify isolated SDK wheels.
+API. Shared authoring definitions serialize to spec version 3; the server validates that wire
+spec and rejects older versions. Tests compare shared definitions against server validation and verify isolated SDK wheels.
 Response models tolerate extra fields for compatibility with server additions.
 
 To extend the API, update the server schemas and run `task generate`. For SDK-only generation,

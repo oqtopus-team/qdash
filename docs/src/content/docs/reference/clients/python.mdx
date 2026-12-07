@@ -158,7 +158,7 @@ settings appropriate for your hardware. Validation checks the spec, not physical
 ```python
 import math
 from qdash.sdk import CalibrationSession, QDash
-from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall, sweep
+from qdash.calibration import OneQubit, QubitTargets, TaskCall, sweep
 
 client = QDash.from_profile("local")
 session = CalibrationSession.create(client, chip_id="64Qv3", name="Coherence check")
@@ -167,8 +167,8 @@ print(session.session_id)  # Keep this ID to continue the same objective later.
 time_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
 targets = QubitTargets(["0", "1"])
 steps = [
-    CustomOneQubit(
-        step_name="coherence",
+    OneQubit(
+        step_id="coherence",
         tasks=[
             TaskCall(name="Configure"),
             TaskCall(name="CheckT1", run={"time_range": time_range}),
@@ -242,14 +242,14 @@ the individual execution. See [Pipeline specs](/developer-guide/workflow/calibra
 ### Run a Stored Plan
 
 With the `qdash` connection above, store a proposal without starting a measurement.
-Creation validates the expanded default task list, so it can reject a spec that ordinary
-validation accepts with omitted tasks. Review any reported problems before retrying:
+Creation validates `BringUp`'s expanded default task list, so it can reject a spec that
+ordinary validation accepts with omitted `BringUp` tasks. Review any reported problems before retrying:
 
 ```python
 spec = {
-    "spec_version": 2,
+    "spec_version": 3,
     "targets": {"qids": ["0"]},
-    "steps": [{"type": "CustomOneQubit", "step_name": "t1", "tasks": [{"name": "CheckT1"}]}],
+    "steps": [{"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]}],
 }
 plan = qdash.pipelines.create_plan(
     spec, chip_id="64Qv3", idempotency_key="t1-proposal-001"
@@ -435,7 +435,7 @@ for task in run.results():
 ```
 
 Use a chip, target, and measurement settings appropriate for your hardware. `TaskCall` is
-the same definition accepted by `CustomOneQubit(tasks=[call])`: `run` supplies measurement
+the same definition accepted by `OneQubit(tasks=[call])`: `run` supplies measurement
 settings and `input` overrides calibration inputs. Single-task execution rejects `call_id`
 and `on_failure`, which apply within pipeline steps. Set call parameters on `TaskCall`, not
 as duplicate arguments to `tasks.run()`.

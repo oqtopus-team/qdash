@@ -108,7 +108,6 @@ extend-immutable-calls = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/qdash/workflow/service/calib_service.py" = ["E402"]  # Circular import avoidance
-"src/qdash/workflow/paths.py" = ["F401"]  # Re-exports for backward compatibility
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports
 "src/qdash/api/routers/auth.py" = ["S106"]  # "bearer" is standard token type
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type
@@ -215,6 +214,23 @@ include = [
 incompatible-mutable-override = "ignore"
 incompatible-method-override = "ignore"
 
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: marks tests as integration tests that require running services",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pydantic_core.*",
+    "ignore:.*model_fields.*:DeprecationWarning",
+    'ignore:setDaemon\(\) is deprecated:DeprecationWarning:kaleido\..*',
+]
+
 [tool.coverage.run]
 source = ["src/qdash", "clients/python/src/qdash/client", "sdks/python/src/qdash/sdk"]
 omit = [
@@ -225,7 +241,7 @@ omit = [
     # API schemas - request/response models
     "src/qdash/api/schemas/*",
     # Repository protocols - interface declarations only
-    "src/qdash/repository/protocols.py",
+    "src/qdash/repository/protocols/*",
     # Auto-generated client code
     "clients/python/src/qdash/client/*",
     "sdks/python/src/qdash/sdk/_generated/*",

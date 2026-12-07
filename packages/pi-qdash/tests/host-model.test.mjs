@@ -10,10 +10,10 @@ import { after, before, test } from "node:test";
 
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
-import { DEFAULT_HOST_NAME, HOST_NAME_KEY, hostModelIdentity } from "../.test-dist/lib/host-model.js";
-import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/write-approval.js";
+import { DEFAULT_HOST_NAME, HOST_NAME_KEY, hostModelIdentity } from "../.test-dist/lib/connection/host-model.js";
+import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/approval/write-approval.js";
 import qdashExtension from "../.test-dist/qdash.js";
 import { registerAgentLoopTools } from "../.test-dist/tools/agent-loop.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";

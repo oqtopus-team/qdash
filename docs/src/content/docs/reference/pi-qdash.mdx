@@ -192,7 +192,7 @@ reported reasoning; they do not establish the current hardware state.
 | Tool | Purpose |
 | --- | --- |
 | `qdash_get_pipeline_catalog` | Get step types, task documentation, and spec schema |
-| `qdash_plan_pipeline` | Validate a version 2 spec without running it |
+| `qdash_plan_pipeline` | Validate a version 3 spec without running it |
 | `qdash_create_pipeline_plan` | Validate and persist an expiring proposal; available in scripts, starts nothing |
 | `qdash_run_pipeline` | Start a spec or stored `planId` after confirmation; supply exactly one |
 | `qdash_save_flow` | Validate, save, and register a workflow after confirmation |
@@ -255,7 +255,7 @@ Scripts can build calibration specs with `qdash.calibration`, the same pure buil
 ```js
 const c = qdash.calibration;
 const spec = c.calibrationSpec(c.qubitTargets(["0", "1"]), [
-  c.customOneQubit({ step_name: "t1", tasks: [c.taskCall("CheckT1")] }),
+  c.oneQubit({ step_id: "t1", tasks: [c.taskCall("CheckT1")] }),
   c.filterByStatus({ step: "t1" }),
 ]);
 const plan = await tools.qdash_create_pipeline_plan({ chipId: "64Qv3", spec });

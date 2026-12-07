@@ -34,14 +34,11 @@ from tests.qdash.workflow.calibration_session_fake import install_fake_session
 SERVER_STEPS: dict[str, type[BaseModel]] = {
     "ConfigureAll": server.ConfigureAllStep,
     "BringUp": server.BringUpStep,
-    "OneQubitCheck": server.OneQubitCheckStep,
-    "OneQubitFineTune": server.OneQubitFineTuneStep,
-    "CustomOneQubit": server.CustomOneQubitStep,
+    "OneQubit": server.OneQubitStep,
     "FilterByStatus": server.FilterByStatusStep,
     "FilterByMetric": server.FilterByMetricStep,
     "GenerateCRSchedule": server.GenerateCRScheduleStep,
-    "TwoQubitCalibration": server.TwoQubitCalibrationStep,
-    "CustomTwoQubit": server.CustomTwoQubitStep,
+    "TwoQubit": server.TwoQubitStep,
 }
 
 
@@ -89,11 +86,20 @@ def test_sweeps_are_one_implementation() -> None:
 EXAMPLES: list[ExecutionStep] = [
     shared.ConfigureAll(call=TaskCall(name="ConfigureAll", run={"configuration_mode": "ge-ef-cr"})),
     shared.BringUp(execution_mode="sequential"),
-    shared.OneQubitCheck(),
-    shared.OneQubitFineTune(execution_mode="manual", rounds=[["0"], ["1"]], step_id="fine"),
+    shared.OneQubit(tasks=[TaskCall(name="Configure"), TaskCall(name="CheckRabi")]),
+    shared.FilterByStatus(call_id="CheckRabi"),
+    shared.OneQubit(
+        step_id="fine",
+        execution_mode="manual",
+        rounds=[["0"], ["1"]],
+        tasks=[TaskCall(name="X90InterleavedRandomizedBenchmarking")],
+    ),
+    shared.FilterByMetric(
+        call_id="X90InterleavedRandomizedBenchmarking", metric="x90_gate_fidelity", threshold=0.9
+    ),
     shared.FilterByStatus(step="fine"),
-    shared.CustomOneQubit(
-        step_name="ramsey",
+    shared.OneQubit(
+        step_id="ramsey",
         tasks=[
             TaskCall(name="CheckRamsey", call_id="coarse", run={"detuning": 0.001}),
             TaskCall(name="CheckRamsey", call_id="fine", on_failure="continue"),
@@ -102,8 +108,9 @@ EXAMPLES: list[ExecutionStep] = [
     ),
     shared.FilterByMetric(step="ramsey", call_id="fine", metric="t2_star", threshold=10.0),
     shared.GenerateCRSchedule(max_parallel_ops=4, inverse=True),
-    shared.TwoQubitCalibration(),
-    shared.CustomTwoQubit(
+    shared.TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], max_parallel_ops=2),
+    shared.TwoQubit(
+        step_id="cr_manual",
         execution_mode="manual",
         rounds=[[("0", "1")]],
         tasks=[TaskCall(name="CheckCrossResonance")],
@@ -115,7 +122,10 @@ def test_the_sdk_json_and_the_worker_conversion_agree() -> None:
     spec = pipeline_spec(QubitTargets(["0", "1"]), EXAMPLES, name="example", tags=["t"])
     parsed = server.CalibrationPipelineSpec.model_validate(spec)
     # Only what was set is sent; the server's defaults fill in the rest.
-    assert spec["steps"][2] == {"type": "OneQubitCheck"}
+    assert spec["steps"][2] == {
+        "type": "OneQubit",
+        "tasks": [{"name": "Configure"}, {"name": "CheckRabi"}],
+    }
     adapter: TypeAdapter[Any] = TypeAdapter(server.PipelineStep)
     worker = runtime_steps(EXAMPLES)
     from qdash.workflow.service.pipeline_flow import build_step
@@ -176,7 +186,7 @@ def test_every_template_writes_a_spec_the_server_accepts(
 def test_every_step_is_an_execution_step_and_the_old_name_stays() -> None:
     """Measurement and transform definitions share one public base, which is pure to build."""
     steps: list[ExecutionStep] = [
-        shared.OneQubitCheck(step_id="check"),
+        shared.OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
         shared.FilterByStatus(step="check"),
         shared.GenerateCRSchedule(max_parallel_ops=4),
     ]
@@ -186,7 +196,7 @@ def test_every_step_is_an_execution_step_and_the_old_name_stays() -> None:
     assert CalibrationStepDefinition is ExecutionStep
     assert shared.ExecutionStep is ExecutionStep
     assert [step.to_spec()["type"] for step in steps] == [
-        "OneQubitCheck",
+        "OneQubit",
         "FilterByStatus",
         "GenerateCRSchedule",
     ]

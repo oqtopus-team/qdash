@@ -63,3 +63,9 @@ COPY --from=builder /app/.venv /app/.venv
 
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
+
+# Compose bind-mounts ./src/qdash at /app/qdash and the SDK's qdash/calibration at
+# /app/sdk/qdash/calibration, where the qdash namespace package picks it up. The
+# deployment service and the worker both start from the workflow directory.
+WORKDIR /app/qdash/workflow
+ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel

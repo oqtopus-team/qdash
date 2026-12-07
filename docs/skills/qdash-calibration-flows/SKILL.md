@@ -20,7 +20,7 @@ Try changes on a Fake backend deployment first; it needs no hardware.
 ## Shape of a flow
 
 ```python
-from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -31,8 +31,8 @@ def coherence(username: str, chip_id: str, qids: list[str],
     session = CalibrationSession.from_context(context)
     return session.run(
         targets=QubitTargets(qids),
-        steps=[CustomOneQubit(
-            step_name="coherence",
+        steps=[OneQubit(
+            step_id="coherence",
             tasks=[TaskCall(name="Configure"), TaskCall(name="CheckT1")],
         )],
     )

@@ -5,15 +5,15 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/abort.js";
-import { agentSessionApprovalText, pausedSessionConflict } from "../lib/agent-loop.js";
-import { agentSessionPolicyProblems, agentSessionPolicySchema, type AgentSessionPolicyInput } from "../lib/agent-session-policy.js";
-import { hostModelIdentity } from "../lib/host-model.js";
-import { defaultChipId, makeClient } from "../lib/qdash-client.js";
-import { toToolResult } from "../lib/results.js";
-import { chipScopedParams, connectionParams } from "../lib/tool-params.js";
-import { WAIT_AGENT_ACTION } from "../lib/waits.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
+import { withAbort } from "../lib/connection/abort.js";
+import { agentSessionApprovalText, pausedSessionConflict } from "../lib/session/agent-loop.js";
+import { agentSessionPolicyProblems, agentSessionPolicySchema, type AgentSessionPolicyInput } from "../lib/policy/agent-session-policy.js";
+import { hostModelIdentity } from "../lib/connection/host-model.js";
+import { defaultChipId, makeClient } from "../lib/connection/qdash-client.js";
+import { toToolResult } from "../lib/query/results.js";
+import { chipScopedParams, connectionParams } from "../lib/query/tool-params.js";
+import { WAIT_AGENT_ACTION } from "../lib/session/waits.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
 
 export function registerAgentSessionTools(pi: ExtensionAPI): void {
   pi.registerTool({

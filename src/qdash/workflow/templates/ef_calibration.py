@@ -15,7 +15,7 @@ Example:
 
 from typing import Any, Literal
 
-from qdash.calibration import CalibrationTargets, CustomOneQubit, MuxTargets, QubitTargets, TaskCall
+from qdash.calibration import CalibrationTargets, MuxTargets, OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 ConfigurationMode = Literal["ge-ef-cr", "ge-ef-fh"]
@@ -77,8 +77,8 @@ def ef_calibration(
         raise ValueError("mux_ids or qids is required; select targets before running this flow")
 
     steps = [
-        CustomOneQubit(
-            step_name="ef_calibration",
+        OneQubit(
+            step_id="ef_calibration",
             tasks=ef_calibration_tasks(configuration_mode),
             execution_mode="parallel_by_round",
         )

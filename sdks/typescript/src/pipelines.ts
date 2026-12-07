@@ -15,8 +15,8 @@ import { Run, type Executions, type WaitOptions } from "./runs.js";
 import { QDashPreflightError } from "./errors.js";
 
 /**
- * A spec the pipeline routes accept: a typed version 2 spec, or any JSON object
- * (for example a stored version 1 spec), sent unchanged.
+ * A spec the pipeline routes accept: a typed version 3 spec, or any JSON object sent
+ * unchanged. The server rejects an older spec version with the changes it needs.
  */
 export type PipelineSpecInput = CalibrationPipelineSpec | Record<string, unknown>;
 

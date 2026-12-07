@@ -263,9 +263,8 @@ def build_execution_plan(
             generated = False
             steps: list[ExecutionPlanStep] = []
             for index, step in enumerate(run.steps, start=1):
-                # OneQubitCheck always runs on the run's targets; other steps read
-                # the candidates, which a filter replaces at run time.
-                known = step.type == "OneQubitCheck" or not selection_changed
+                # Steps read the candidates, which a filter replaces at run time.
+                known = not selection_changed
                 steps.append(
                     _plan_step(
                         index,

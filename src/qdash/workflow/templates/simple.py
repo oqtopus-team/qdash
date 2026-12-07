@@ -1,7 +1,7 @@
 """Simple calibration flow template.
 
 The simplest template for learning and basic calibration tasks.
-Uses the step-based API with CustomOneQubit.
+Uses the step-based API with OneQubit.
 
 Example:
     # MUX-based execution (recommended)
@@ -37,8 +37,8 @@ Manual rounds:
 
         targets = QubitTargets(qids=["0", "8", "1", "9"])
         steps = [
-            CustomOneQubit(
-                step_name="simple_tasks",
+            OneQubit(
+                step_id="simple_tasks",
                 execution_mode="manual",
                 rounds=[["0", "8"], ["1", "9"]],
                 tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1")],
@@ -58,8 +58,8 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
     MuxTargets,
+    OneQubit,
     OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
@@ -129,8 +129,8 @@ def simple_calibration(
     # For manual rounds, edit this step as shown in the module docstring
     # ("Manual rounds"); the execution_mode parameter cannot enable them.
     steps = [
-        CustomOneQubit(
-            step_name="simple_tasks",
+        OneQubit(
+            step_id="simple_tasks",
             tasks=tasks
             if tasks is not None
             else [

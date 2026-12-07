@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DateSelector } from "@/components/selectors/DateSelector";
 import { ParameterSelector } from "@/components/selectors/ParameterSelector";
 import { TaskSelector } from "@/components/selectors/TaskSelector";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({
@@ -47,9 +48,13 @@ function renderWithClearButton(
   render(<Harness />);
 }
 
+function selectorInput() {
+  return screen.getByRole<HTMLInputElement>("combobox");
+}
+
 function pickOption(label: string) {
-  fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
-  fireEvent.click(screen.getByText(label));
+  fireEvent.keyDown(selectorInput(), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name: label }));
 }
 
 function clearSelection() {
@@ -98,7 +103,7 @@ describe.each([
     renderWithClearButton(renderSelector);
     pickOption(optionLabel);
 
-    expect(screen.queryByText(optionLabel)).toBeTruthy();
+    expect(selectorInput().value).toBe(optionLabel);
   });
 
   it("falls back to the placeholder once the parent clears the selection", () => {
@@ -106,9 +111,25 @@ describe.each([
     pickOption(optionLabel);
     clearSelection();
 
-    // Passing `undefined` here would flip react-select into uncontrolled mode
-    // and keep the stale selection on screen.
-    expect(screen.queryByText(optionLabel)).toBeNull();
-    expect(screen.queryByText(placeholder)).toBeTruthy();
+    // An empty string from the parent must map to "no selection", not keep the
+    // stale label in the input.
+    expect(selectorInput().value).toBe("");
+    expect(selectorInput().placeholder).toBe(placeholder);
+  });
+
+  it("has no blocking accessibility violations with a selection and with the popup open", async () => {
+    renderWithClearButton(renderSelector);
+    pickOption(optionLabel);
+    // A closing popup keeps its listbox, no longer tied to the input, until its exit animation ends.
+    await waitFor(() => expect(screen.queryByRole("listbox", { hidden: true })).toBeNull());
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
+
+    fireEvent.keyDown(selectorInput(), { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: optionLabel })).toBeTruthy();
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
   });
 });

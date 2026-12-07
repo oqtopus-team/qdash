@@ -21,16 +21,34 @@ function wrap(ui: ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+const CHECK_TASKS = [
+  "CheckRabi",
+  "CheckRabi",
+  "CreateHPIPulse",
+  "CheckHPIPulse",
+  "CheckRabi",
+  "CreateHPIPulse",
+  "CheckHPIPulse",
+  "CheckT1",
+  "CheckT2Echo",
+  "CheckRamsey",
+];
+
 const SPEC = {
-  spec_version: 2,
+  spec_version: 3,
   name: "coarse-then-coherence",
   targets: { qids: ["0", "1"] },
   steps: [
-    { type: "OneQubitCheck", execution_mode: "parallel_by_mux" },
+    {
+      type: "OneQubit",
+      step_id: "one_qubit_check",
+      execution_mode: "parallel_by_mux",
+      tasks: CHECK_TASKS.map((name, i) => ({ name, call_id: `${name}_${i}` })),
+    },
     { type: "FilterByStatus" },
     {
-      type: "CustomOneQubit",
-      step_name: "coherence",
+      type: "OneQubit",
+      step_id: "coherence",
       tasks: [{ name: "CheckT1" }, { name: "CheckT2Echo" }],
     },
   ],
@@ -51,26 +69,15 @@ const RESOLVED = {
   steps: [
     {
       index: 1,
-      type: "OneQubitCheck",
+      type: "OneQubit",
       name: "one_qubit_check",
       kind: "calibration",
-      tasks: [
-        "CheckRabi",
-        "CheckRabi",
-        "CreateHPIPulse",
-        "CheckHPIPulse",
-        "CheckRabi",
-        "CreateHPIPulse",
-        "CheckHPIPulse",
-        "CheckT1",
-        "CheckT2Echo",
-        "CheckRamsey",
-      ],
+      tasks: CHECK_TASKS,
     },
     { index: 2, type: "FilterByStatus", name: "filter_by_status", kind: "transform", tasks: [] },
     {
       index: 3,
-      type: "CustomOneQubit",
+      type: "OneQubit",
       name: "coherence",
       kind: "calibration",
       tasks: ["CheckT1", "CheckT2Echo"],
@@ -85,7 +92,7 @@ const REPEATED = {
   steps: [
     {
       index: 1,
-      type: "CustomOneQubit",
+      type: "OneQubit",
       name: "ramsey",
       step_id: "ramsey",
       kind: "calibration",
@@ -123,15 +130,16 @@ describe("PipelinePreview", () => {
     expect(screen.getByText(/Pipeline · coarse-then-coherence/)).toBeTruthy();
     expect(screen.getByText(/Qubits 0, 1/)).toBeTruthy();
     expect(screen.getByText("Checking…")).toBeTruthy();
-    // Before validation the default list is only named, not expanded.
-    expect(screen.getByText("default task list")).toBeTruthy();
+    expect(screen.getByText("one_qubit_check")).toBeTruthy();
     expect(screen.getByText("coherence")).toBeTruthy();
+    // Before validation each call shows the call id it was written with.
+    expect(screen.getByText(/· CheckRabi_0/)).toBeTruthy();
     expect(validate).toHaveBeenCalledWith({ chip_id: "64Qv3", spec: SPEC });
 
     resolve({ data: RESOLVED });
     await waitFor(() => expect(screen.getByText(/Ready · 12 task calls/)).toBeTruthy());
     expect(screen.getByText("one_qubit_check")).toBeTruthy();
-    expect(screen.queryByText("default task list")).toBeNull();
+    expect(screen.queryByText(/· CheckRabi_0/)).toBeNull();
     // Ten tasks: eight shown, the rest behind "+2 more".
     expect(screen.getAllByText("CheckRabi")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "+2 more" }));
@@ -158,8 +166,8 @@ describe("PipelinePreview", () => {
           ...SPEC,
           steps: [
             {
-              type: "CustomOneQubit",
-              step_name: "ramsey",
+              type: "OneQubit",
+              step_id: "ramsey",
               tasks: [
                 { name: "CheckRamsey", call_id: "ramsey_coarse" },
                 { name: "CheckRamsey", call_id: "ramsey_fine" },
@@ -186,20 +194,35 @@ describe("PipelinePreview", () => {
     expect(screen.getByText(/has no step reference/)).toBeTruthy();
   });
 
-  it("says when QDash converted a version 1 spec", async () => {
+  it("names a step that relies on its default task list until QDash resolves it", () => {
+    validate.mockReturnValue(new Promise(() => {}));
+    wrap(<PipelinePreview chipId="64Qv3" spec={{ ...SPEC, steps: [{ type: "ConfigureAll" }] }} />);
+    expect(screen.getByText("default task list")).toBeTruthy();
+  });
+
+  it("lists QDash's rejection of a legacy spec as problems", async () => {
     validate.mockResolvedValue({
       data: {
         valid: false,
         backend_name: "qubex",
-        problems: [{ path: "spec_version", message: "this is a version 1 spec" }],
-        migrated_spec: { spec_version: 2, steps: [] },
+        problems: [
+          { path: "spec_version", message: "spec_version 2 is no longer accepted" },
+          { path: "steps[0]", message: "step type 'OneQubitCheck' was removed in spec_version 3" },
+        ],
         steps: [],
       },
     });
-    wrap(<PipelinePreview chipId="64Qv3" spec={{ steps: [{ type: "OneQubitCheck" }] }} />);
+    // A removed step type on purpose: the card must show it as written and list the problems.
+    wrap(
+      <PipelinePreview
+        chipId="64Qv3"
+        spec={{ spec_version: 2, steps: [{ type: "OneQubitCheck" }] }}
+      />,
+    );
 
-    await waitFor(() => expect(screen.getByText("1 problem")).toBeTruthy());
-    expect(screen.getByText(/converted version 2 spec/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("2 problems")).toBeTruthy());
+    expect(screen.getByText(/spec_version 2 is no longer accepted/)).toBeTruthy();
+    expect(screen.getByText(/'OneQubitCheck' was removed/)).toBeTruthy();
   });
 
   it("lists problems with their paths", async () => {
@@ -288,7 +311,7 @@ const STORED = {
     steps: [
       {
         index: 1,
-        type: "CustomOneQubit",
+        type: "OneQubit",
         name: "coherence",
         kind: "calibration",
         tasks: ["CheckT1", "CheckT1"],
@@ -351,12 +374,12 @@ describe("ApprovalCard with a stored plan", () => {
 
   it("shows manual rounds, filter thresholds, and the full approved spec", () => {
     const spec = {
-      spec_version: 2,
+      spec_version: 3,
       name: "manual",
       targets: { qids: ["0", "1"] },
       steps: [
         {
-          type: "OneQubitCheck",
+          type: "OneQubit",
           step_id: "check",
           execution_mode: "manual",
           rounds: [["0"], ["1"]],
@@ -374,7 +397,7 @@ describe("ApprovalCard with a stored plan", () => {
         steps: [
           {
             index: 1,
-            type: "OneQubitCheck",
+            type: "OneQubit",
             name: "check",
             kind: "calibration",
             tasks: ["CheckRabi"],

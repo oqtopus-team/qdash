@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { calibrationSessionHref } from "@/lib/chatCalibrationSession";
+import { calibrationSessionHref } from "@/lib/agentChat/chatCalibrationSession";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";

@@ -13,7 +13,7 @@ from qdash.common.utils.datetime import ensure_timezone, now
 if TYPE_CHECKING:
     from qdash.api.services.provenance.types import ParameterVersionRecord
     from qdash.dbmodel.provenance import ParameterVersionDocument
-    from qdash.repository.provenance import LineageNode
+    from qdash.repository.provenance_types import LineageNode
 
 
 def sanitize_value(value: Any) -> float | int | str:

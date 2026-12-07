@@ -40,9 +40,9 @@ vi.mock("@/contexts/ChatDockContext", () => ({
   ChatDockProvider: ({ children }: { children: ReactNode }) => children,
 }));
 const mockAgentTabShown = vi.hoisted(() => vi.fn(() => true));
-vi.mock("@/components/layout/ChatSidebar", () => ({
+vi.mock("@/components/layout/AgentDockSidebar", () => ({
   AGENT_TAB_WIDTH: "2rem",
-  ChatSidebar: () => null,
+  AgentDockSidebar: () => null,
   useAgentTabShown: () => mockAgentTabShown(),
 }));
 vi.mock("@/components/layout/MiniChatWindow", () => ({ MiniChatWindow: () => null }));

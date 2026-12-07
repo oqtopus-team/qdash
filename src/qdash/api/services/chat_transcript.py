@@ -2,7 +2,7 @@
 
 The server records every turn itself, whoever watches it, so the transcript a
 chat shows after a reload is the one the server saved. This is the server's
-copy of the fold the chat page does (``ui/src/lib/agentChatStream.ts`` and
+copy of the fold the chat page does (``ui/src/lib/agentChat/agentChatStream.ts`` and
 ``runTurn`` in ``AgentChatSessionContext.tsx``): the same trace steps, the
 same limits on what is stored, and the same message shapes, so the page renders
 a saved answer exactly like one it folded itself. Kept free of I/O.
@@ -63,7 +63,7 @@ def to_json(value: object) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Transcript digest (``transcriptDigest`` in ui/src/lib/agentObservedTurn.ts)
+# Transcript digest (``transcriptDigest`` in ui/src/lib/agentChat/agentObservedTurn.ts)
 # ---------------------------------------------------------------------------
 
 

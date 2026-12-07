@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import random
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,13 +13,11 @@ from qdash.common.fake_device import (
     FAKE_QUBIT_FREQUENCIES,
     FAKE_READOUT_AMPLITUDE,
     FAKE_READOUT_FREQUENCIES,
-    fake_device_value,
 )
 
 from .benchmarking import _BenchmarkingMixin
 from .calibration import _PulseCalibrationMixin
 from .characterization import _CharacterizationMixin
-from .labels import _label_to_qid, _qid_to_label
 from .measurement import _MeasurementMixin
 from .qxsim import (
     build_qxsimulator_system,
@@ -30,6 +25,8 @@ from .qxsim import (
     materialize_pulse_schedule_for_simulation,
 )
 from .results import _FakeCalibNote, _FakeControlParams, _FallbackExperimentResult, _FallbackResult
+from .session import _SessionMixin
+from .topology import _TopologyMixin
 from .two_qubit import _TwoQubitMixin
 
 if TYPE_CHECKING:
@@ -38,6 +35,8 @@ if TYPE_CHECKING:
 
 @dataclass
 class FakeExperiment(
+    _SessionMixin,
+    _TopologyMixin,
     _PulseCalibrationMixin,
     _TwoQubitMixin,
     _MeasurementMixin,
@@ -225,219 +224,6 @@ class FakeExperiment(
         return method
 
     @property
-    def ctx(self) -> FakeExperiment:
-        """Return a context-like object for facade compatibility."""
-        return self
-
-    def run(self, task: Any) -> Any:
-        """Run an ExperimentTask-like object against this fake experiment."""
-        if callable(task):
-            return task(self)
-        run = getattr(task, "run", None)
-        if callable(run):
-            return run(self)
-        raise TypeError("task must be callable or expose run(experiment).")
-
-    def print_environment(self, verbose: bool | None = None) -> None:
-        """Print a compact fake environment summary."""
-        print(f"FakeExperiment(name={self.name!r}, qubits={list(self.qubit_labels)!r})")  # noqa: T201  # mirrors the qubex print_* console API
-        if verbose:
-            print(f"model={self.model()!r}")  # noqa: T201  # mirrors the qubex print_* console API
-
-    def print_boxes(self) -> None:
-        """Print the fake box inventory."""
-        print("FakeExperiment has no hardware boxes.")  # noqa: T201  # mirrors the qubex print_* console API
-
-    def get_control_box_for_qubit(self, qubit_label: str) -> Any:
-        del qubit_label
-        return SimpleNamespace(traits=SimpleNamespace(ctrl_ssb="U"))
-
-    def get_readout_box_for_qubit(self, qubit_label: str) -> Any:
-        del qubit_label
-        return SimpleNamespace(traits=SimpleNamespace(readout_ssb="U", readout_cnco_center=7.0e9))
-
-    @contextmanager
-    def modified_backend_settings(self, *args: Any, **kwargs: Any) -> Any:
-        del args, kwargs
-        yield self
-
-    @contextmanager
-    def no_output(self, *args: Any, **kwargs: Any) -> Any:
-        """qubex's ``exp.ctx.util.no_output()``; the simulator prints nothing to silence."""
-        del args, kwargs
-        yield
-
-    @property
-    def session_service(self) -> FakeExperiment:
-        return self
-
-    @property
-    def measurement_service(self) -> FakeExperiment:
-        return self
-
-    @property
-    def calibration_service(self) -> FakeExperiment:
-        return self
-
-    @property
-    def characterization_service(self) -> FakeExperiment:
-        return self
-
-    @property
-    def benchmarking_service(self) -> FakeExperiment:
-        return self
-
-    @property
-    def optimization_service(self) -> FakeExperiment:
-        return self
-
-    @property
-    def tool(self) -> FakeExperiment:
-        return self
-
-    @property
-    def util(self) -> FakeExperiment:
-        return self
-
-    def discretize_time_range(self, values: Any, sampling_period: float | None = None) -> Any:
-        import numpy as np
-
-        array = np.asarray(values, dtype=float)
-        if sampling_period is None or sampling_period <= 0:
-            return array
-        return np.unique(np.round(array / sampling_period) * sampling_period)
-
-    def resolve_sampling_period(self, sampling_period: float | None = None) -> float:
-        return float(sampling_period or self.dt * 1e9)
-
-    def split_frequency_range(self, values: Any, chunk_size: int | None = None) -> list[Any]:
-        import numpy as np
-
-        array = np.asarray(values, dtype=float)
-        if chunk_size is None or chunk_size <= 0:
-            return [array]
-        return [array[index : index + chunk_size] for index in range(0, len(array), chunk_size)]
-
-    @property
-    def measurement(self) -> FakeExperiment:
-        return self
-
-    @property
-    def system_manager(self) -> FakeExperiment:
-        return self
-
-    @property
-    def config_loader(self) -> FakeExperiment:
-        return self
-
-    @property
-    def experiment_system(self) -> FakeExperiment:
-        return self
-
-    @property
-    def quantum_system(self) -> Any:
-        return self
-
-    @property
-    def control_params(self) -> _FakeControlParams:
-        return self._control_params
-
-    @property
-    def control_system(self) -> FakeExperiment:
-        return self
-
-    @property
-    def device_controller(self) -> FakeExperiment:
-        return self
-
-    @property
-    def backend_controller(self) -> FakeExperiment:
-        return self
-
-    @property
-    def params(self) -> Any:
-        return self._params
-
-    @property
-    def chip(self) -> Any:
-        return SimpleNamespace(id=self.device_id, label=self.device_id)
-
-    @property
-    def chip_id(self) -> str:
-        return self.device_id
-
-    @property
-    def resonator_labels(self) -> list[str]:
-        return [self.resolve_read_label(label) for label in self.qubit_labels]
-
-    @property
-    def mux_labels(self) -> list[str]:
-        return list(self._mux_labels)
-
-    @property
-    def qubits(self) -> dict[str, Any]:
-        return {label: self.get_target(label) for label in self.qubit_labels}
-
-    @property
-    def resonators(self) -> dict[str, Any]:
-        return {label: self.get_target(label) for label in self.resonator_labels}
-
-    @property
-    def targets(self) -> dict[str, Any]:
-        return self.available_targets
-
-    @property
-    def available_targets(self) -> dict[str, Any]:
-        labels = list(self.qubit_labels) + self.resonator_labels + self.cr_labels
-        return {label: self.get_target(label) for label in labels}
-
-    @property
-    def ge_targets(self) -> dict[str, Any]:
-        return self.qubits
-
-    @property
-    def ef_targets(self) -> dict[str, Any]:
-        return {}
-
-    @property
-    def cr_targets(self) -> dict[str, Any]:
-        return {label: self.get_target(label) for label in self.cr_labels}
-
-    @property
-    def cr_labels(self) -> list[str]:
-        return [f"{control}-{target}" for control, target in self.cr_pairs]
-
-    @property
-    def cr_pairs(self) -> list[tuple[str, str]]:
-        if len(self.qubit_labels) < 2:
-            return []
-        return [(self.qubit_labels[0], self.qubit_labels[1])]
-
-    @property
-    def edge_pairs(self) -> list[tuple[str, str]]:
-        return self.cr_pairs
-
-    @property
-    def edge_labels(self) -> list[str]:
-        return self.cr_labels
-
-    @property
-    def boxes(self) -> dict[str, Any]:
-        return {}
-
-    @property
-    def box_ids(self) -> list[str]:
-        return []
-
-    @property
-    def calib_note(self) -> _FakeCalibNote:
-        return self._calib_note
-
-    @property
-    def note(self) -> dict[str, Any]:
-        return {}
-
-    @property
     def state_centers(self) -> dict[str, dict[int, complex]]:
         return {label: {0: complex(-1.0, 0.0), 1: complex(1.0, 0.0)} for label in self.qubit_labels}
 
@@ -499,128 +285,6 @@ class FakeExperiment(
     def ef_rabi_params(self) -> dict[str, Any]:
         return {key: value for key, value in self._rabi_params.items() if self._is_ef_label(key)}
 
-    def model(self) -> dict[str, Any]:
-        """Build the internal emulator model used by qxsimulator adapters."""
-        qubits = [
-            self._qubit_topology(index, label) for index, label in enumerate(self.qubit_labels)
-        ]
-        topology: dict[str, Any] = {
-            "name": self.name,
-            "device_id": self.device_id,
-            "qubits": qubits,
-            "couplings": [self._coupling_topology()] if len(self.qubit_labels) >= 2 else [],
-        }
-        if self.calibrated_at is not None:
-            topology["calibrated_at"] = self.calibrated_at
-        if self.metadata:
-            topology["metadata"] = dict(self.metadata)
-        return topology
-
-    def write_model(
-        self,
-        path: str | Path,
-    ) -> Path:
-        """Write the internal emulator model as JSON."""
-        output_path = Path(path)
-        topology = self.model()
-        output_path.write_text(
-            json.dumps(topology, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        return output_path
-
-    def load_property(self, property_name: str) -> dict[str, Any]:
-        """Load an in-memory fake property table."""
-        return dict(self.properties.get(property_name, {}))
-
-    def save_property(
-        self,
-        property_name: str,
-        data: Mapping[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> None:
-        """Save an in-memory fake property table."""
-        self.properties[property_name] = dict(data or kwargs)
-
-    def load_calib_note(self, path: Path | str | None = None) -> None:
-        """Accept calib-note reload calls for facade compatibility."""
-        if path is not None:
-            self.metadata["calib_note_path"] = str(path)
-
-    def get_qubit_label(self, index: int) -> str:
-        physical_label = _qid_to_label(index, 10)
-        if physical_label in self.qubit_labels:
-            return physical_label
-        if 0 <= index < len(self.qubit_labels):
-            return self.qubit_labels[index]
-        return physical_label
-
-    def get_qubit(self, target: str) -> Any:
-        label = self._ge_label(target)
-        index = self.qubit_labels.index(label)
-        return SimpleNamespace(
-            label=label,
-            frequency=self.qubit_frequencies[index],
-            anharmonicity=self.qubit_anharmonicities[index],
-        )
-
-    def get_resonator_label(self, index: int) -> str:
-        return self.resolve_read_label(self.get_qubit_label(index))
-
-    def get_cr_label(
-        self,
-        control_qubit: str | int,
-        target_qubit: str | int,
-    ) -> str:
-        control = (
-            self.get_qubit_label(control_qubit)
-            if isinstance(control_qubit, int)
-            else str(control_qubit)
-        )
-        target = (
-            self.get_qubit_label(target_qubit)
-            if isinstance(target_qubit, int)
-            else str(target_qubit)
-        )
-        return f"{control}-{target}"
-
-    def get_cr_pairs(
-        self,
-        qubits: Collection[str] | str | None = None,
-        *,
-        directed: bool | None = True,
-    ) -> list[tuple[str, str]]:
-        pairs = list(self.cr_pairs)
-        if not directed:
-            pairs = pairs + [(target, control) for control, target in pairs]
-        if qubits is None:
-            return pairs
-        selected = set(self._target_labels(qubits))
-        return [pair for pair in pairs if pair[0] in selected or pair[1] in selected]
-
-    def get_cr_labels(
-        self,
-        qubits: Collection[str] | str | None = None,
-        *,
-        directed: bool | None = True,
-    ) -> list[str]:
-        return [
-            self.get_cr_label(control, target)
-            for control, target in self.get_cr_pairs(qubits, directed=directed)
-        ]
-
-    def get_edge_pairs(self, qubits: Collection[str] | str | None = None) -> list[tuple[str, str]]:
-        return self.get_cr_pairs(qubits, directed=False)
-
-    def get_edge_labels(self, qubits: Collection[str] | str | None = None) -> list[str]:
-        return [
-            self.get_cr_label(control, target) for control, target in self.get_edge_pairs(qubits)
-        ]
-
-    def cr_pair(self, cr_label: str) -> tuple[str, str]:
-        control, target = cr_label.split("-", 1)
-        return control, target
-
     def get_rabi_param(self, target: str, transition: str | None = None) -> Any:
         label = self._resolve_rabi_label(target, transition=transition)
         return self._rabi_params.get(label)
@@ -629,10 +293,6 @@ class FakeExperiment(
         values = dict(params or kwargs)
         self._rabi_params.update(values)
         self.properties["rabi_params"] = dict(self._rabi_params)
-
-    def get_spectators(self, targets: Collection[str] | str | None = None) -> list[str]:
-        selected = set(self._target_labels(targets)) if targets is not None else set()
-        return [label for label in self.qubit_labels if label not in selected]
 
     def get_confusion_matrix(self, target: str) -> Any:
         import numpy as np
@@ -645,59 +305,6 @@ class FakeExperiment(
         import numpy as np
 
         return np.linalg.inv(self.get_confusion_matrix(target))
-
-    def is_connected(self) -> bool:
-        return self._connected
-
-    def connect(self, *args: Any, **kwargs: Any) -> FakeExperiment:
-        self._connected = True
-        return self
-
-    def disconnect(self) -> None:
-        self._connected = False
-
-    def check_status(self) -> None:
-        return None
-
-    def linkup(self, *args: Any, **kwargs: Any) -> None:
-        self._connected = True
-
-    def resync_clocks(self, *args: Any, **kwargs: Any) -> bool:
-        return True
-
-    def configure(self, *args: Any, **kwargs: Any) -> None:
-        self._connected = True
-
-    def reload(self) -> None:
-        return None
-
-    def reset_awg_and_capunits(self, *args: Any, **kwargs: Any) -> None:
-        return None
-
-    def register_custom_target(self, label: str, target: Any | None = None, **kwargs: Any) -> Any:
-        resolved = target or SimpleNamespace(label=label, **kwargs)
-        self.properties.setdefault("custom_targets", {})[label] = resolved
-        return resolved
-
-    @contextmanager
-    def modified_frequencies(self, *args: Any, **kwargs: Any) -> Any:
-        yield self
-
-    def save_calib_note(self, path: Path | str | None = None) -> None:
-        if path is not None:
-            Path(path).write_text(json.dumps(self.model(), indent=2) + "\n", encoding="utf-8")
-
-    def save_defaults(self) -> None:
-        return None
-
-    def clear_defaults(self) -> None:
-        self.properties.clear()
-
-    def delete_defaults(self) -> None:
-        self.clear_defaults()
-
-    def load_record(self, path: Path | str) -> Any:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
 
     def validate_rabi_params(self, *args: Any, **kwargs: Any) -> bool:
         return True
@@ -794,204 +401,6 @@ class FakeExperiment(
             for target in self._target_labels(targets)
         }
 
-    def resolve_read_label(self, target: str, allow_legacy: bool = False) -> str:
-        return f"R{target}"
-
-    def resolve_ef_label(self, target: str, allow_legacy: bool = False) -> str:
-        """Return the EF-transition label of a qubit, as qubex's ``ctx.resolve_ef_label`` does."""
-        del allow_legacy
-        return f"{self._ge_label(target)}/ef"
-
-    def get_target(self, label: str) -> Any:
-        from types import SimpleNamespace
-
-        if label in self.qubit_labels:
-            index = self.qubit_labels.index(label)
-            return SimpleNamespace(
-                label=label,
-                frequency=self.qubit_frequencies[index],
-                object=SimpleNamespace(label=label),
-            )
-        if "-" in label:
-            control, target = label.split("-", 1)
-            target_index = self.qubit_labels.index(target)
-            return SimpleNamespace(
-                label=label,
-                frequency=self.qubit_frequencies[target_index],
-                object=SimpleNamespace(label=control),
-            )
-        if label.startswith("R") and label[1:] in self.qubit_labels:
-            index = self.qubit_labels.index(label[1:])
-            return SimpleNamespace(
-                label=label,
-                frequency=self.readout_frequencies[index],
-                object=SimpleNamespace(label=label),
-            )
-        raise ValueError(label)
-
-    def _qubit_topology(self, index: int, label: str) -> dict[str, Any]:
-        t1, t2 = self._qubit_lifetime(index)
-        x, y = self.positions[index]
-        qubit = {
-            "id": index,
-            "physical_id": _label_to_qid(label),
-            "label": label,
-            "position": {"x": x, "y": y},
-            "frequency": self.qubit_frequencies[index],
-            "anharmonicity": self.qubit_anharmonicities[index],
-            "readout_frequency": self.readout_frequencies[index],
-            "mux": self._qubit_muxes.get(label),
-            "qubit_lifetime": {"t1": t1, "t2": t2},
-            "gate_duration": {
-                "rz": 0,
-                "sx": self.hpi_duration,
-                "sxdg": self.hpi_duration,
-                "x": self.pi_duration,
-                "y": self.pi_duration,
-                "measure": self.readout_duration,
-            },
-        }
-        if self.single_qubit_fidelity is not None:
-            qubit["fidelity"] = self.single_qubit_fidelity
-        readout_assignment_error = self.readout_assignment_errors.get(
-            label,
-            self.readout_assignment_error,
-        )
-        if readout_assignment_error is not None:
-            qubit["meas_error"] = {
-                "prob_meas1_prep0": readout_assignment_error / 2,
-                "prob_meas0_prep1": readout_assignment_error / 2,
-                "readout_assignment_error": readout_assignment_error,
-            }
-        return qubit
-
-    def _coupling_topology(self) -> dict[str, Any]:
-        gate_duration = {}
-        if self.rzx90_duration is not None:
-            gate_duration["rzx90"] = self.rzx90_duration
-        if self.cx_duration is not None:
-            gate_duration["cx"] = self.cx_duration
-        coupling = {
-            "control": 0,
-            "target": 1,
-            "coupling_strength_mhz": self.coupling_strength * 1000.0,
-        }
-        if self.two_qubit_fidelity is not None:
-            coupling["fidelity"] = self.two_qubit_fidelity
-        if gate_duration:
-            coupling["gate_duration"] = gate_duration
-        return coupling
-
-    def _target_labels(self, targets: Collection[str | int] | str | int | None) -> list[str]:
-        if targets is None:
-            return list(self.qubit_labels)
-        if isinstance(targets, int):
-            return [_qid_to_label(targets, 10)]
-        if isinstance(targets, str):
-            return list(self._normalize_qubit_labels([targets]) or (targets,))
-        return list(self._normalize_qubit_labels(targets) or ())
-
-    @staticmethod
-    def _normalize_qubit_labels(
-        values: Collection[str | int] | None,
-    ) -> tuple[str, ...] | None:
-        if values is None:
-            return None
-        labels = []
-        for value in values:
-            if isinstance(value, int):
-                labels.append(_qid_to_label(value, 10))
-            else:
-                text = str(value)
-                labels.append(_qid_to_label(int(text), 10) if text.isdigit() else text)
-        return tuple(labels)
-
-    @staticmethod
-    def _normalize_mux_labels(
-        values: Collection[str | int] | None,
-    ) -> tuple[str, ...]:
-        if values is None:
-            return ()
-        labels = []
-        for value in values:
-            if isinstance(value, int):
-                labels.append(f"M{value:02}")
-                continue
-            text = str(value)
-            labels.append(f"M{int(text):02}" if text.isdigit() else text)
-        return tuple(labels)
-
-    @classmethod
-    def _qubit_labels_from_muxes(
-        cls,
-        muxes: Collection[str | int] | None,
-    ) -> tuple[str, ...] | None:
-        mux_labels = cls._normalize_mux_labels(muxes)
-        if not mux_labels:
-            return None
-        labels = []
-        for mux_label in mux_labels:
-            digits = "".join(character for character in mux_label if character.isdigit())
-            if not digits:
-                continue
-            mux_index = int(digits)
-            labels.extend([_qid_to_label(2 * mux_index, 10), _qid_to_label(2 * mux_index + 1, 10)])
-        return tuple(dict.fromkeys(labels)) or None
-
-    @classmethod
-    def _infer_mux_labels(cls, qubits: Collection[str]) -> tuple[str, ...]:
-        mux_indices = []
-        for qubit in qubits:
-            digits = "".join(character for character in str(qubit) if character.isdigit())
-            if digits:
-                mux_indices.append(int(digits) // 2)
-        return tuple(f"M{index:02}" for index in dict.fromkeys(mux_indices))
-
-    @classmethod
-    def _assign_qubit_muxes(
-        cls,
-        qubits: Collection[str],
-        muxes: Collection[str],
-    ) -> dict[str, str]:
-        inferred = cls._infer_mux_labels(qubits)
-        mux_labels = tuple(muxes) or inferred
-        return {
-            qubit: (
-                mux_labels[index // 2] if index // 2 < len(mux_labels) else inferred[index // 2]
-            )
-            for index, qubit in enumerate(qubits)
-            if inferred
-        }
-
-    @classmethod
-    def _device_float_tuple(
-        cls,
-        values: Collection[float] | None,
-        device: tuple[float, ...],
-        labels: Collection[str],
-    ) -> tuple[float, ...]:
-        """Explicit ``values`` padded to ``labels``, or the device's value of each label."""
-        if values:
-            return cls._pad_float_tuple(values, device, len(labels))
-        physical = []
-        for position, label in enumerate(labels):
-            try:
-                physical.append(_label_to_qid(label))
-            except ValueError:
-                physical.append(position)
-        return tuple(fake_device_value(device, qubit) for qubit in physical)
-
-    @staticmethod
-    def _pad_float_tuple(
-        values: Collection[float] | None,
-        defaults: tuple[float, ...],
-        size: int,
-    ) -> tuple[float, ...]:
-        source = tuple(float(value) for value in (values or defaults))
-        if len(source) >= size:
-            return source[:size]
-        return source + tuple(source[-1] for _ in range(size - len(source)))
-
     def _result(
         self,
         *,
@@ -1023,44 +432,6 @@ class FakeExperiment(
         except ImportError:
             return _FallbackExperimentResult(data=data, **kwargs)
         return ExperimentResult(data=dict(data), **kwargs)
-
-    def _resolve_rabi_label(self, label: str, transition: str | None = None) -> str:
-        text = str(label)
-        if transition == "ef" and not self._is_ef_label(text):
-            return f"{text}/ef"
-        if transition == "ge" and self._is_ef_label(text):
-            return self._ge_label(text)
-        return text
-
-    @staticmethod
-    def _is_ef_label(label: str) -> bool:
-        return label.endswith(("/ef", ".ef")) or label.startswith("EF")
-
-    @staticmethod
-    def _ge_label(label: str) -> str:
-        if label.endswith("/ef"):
-            return label[:-3]
-        if label.endswith(".ef"):
-            return label[:-3]
-        if label.startswith("EF"):
-            return "Q" + label[2:]
-        return label
-
-    def _qubit_lifetime(self, index: int) -> tuple[float, float]:
-        if self.qubit_lifetimes is not None:
-            return self.qubit_lifetimes[index]
-        t1_base, t2_base = self.qubit_lifetime
-        qid_jitter = ((index % 5) - 2) * 0.03
-        t1 = float(t1_base) * (1.0 + qid_jitter + random.uniform(-0.04, 0.04))  # noqa: S311
-        t2 = float(t2_base) * (0.88 - qid_jitter * 0.5 + random.uniform(-0.04, 0.04))  # noqa: S311
-        return (t1, t2)
-
-    def _qx_system(self, *, include_decoherence: bool = True) -> Any:
-        return build_qxsimulator_system(
-            self.model(),
-            qubit_dimension=3,
-            include_decoherence=include_decoherence,
-        )
 
 
 _UNSUPPORTED_EXPERIMENT_METHODS = {

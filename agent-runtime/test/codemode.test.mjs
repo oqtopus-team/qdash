@@ -24,7 +24,7 @@ import {
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   isNestedReadTool,
-} from "../src/allowed-tools.ts";
+} from "../src/tools/allowed-tools.ts";
 import {
   buildCodemodeExtensions,
   CODEMODE_TOOL_NAME,
@@ -37,12 +37,12 @@ import {
   toolPolicyExtension,
   prepareScript,
   withScriptDeadline,
-} from "../src/codemode.ts";
-import { buildQDashExtension, QDASH_DATA_SCHEMA } from "../src/durable-tools.ts";
-import { QDASH_TOOL_NAMESPACE, SCRIPT_DATA_DESCRIPTION } from "@oqtopus-team/pi-qdash/extensions/lib/tool-policy.ts";
-import { TASK_RESULT_PAGE_SCHEMA } from "@oqtopus-team/pi-qdash/extensions/lib/query-contracts.ts";
-import { buildPresentationTools, PRESENT_TOOL, PRESENTATION_INTERNAL_CALLS } from "../src/presentation-tool.ts";
-import { nestedCallSummary, toNdjsonEvents } from "../src/events.ts";
+} from "../src/tools/codemode.ts";
+import { buildQDashExtension, QDASH_DATA_SCHEMA } from "../src/durable/durable-tools.ts";
+import { QDASH_TOOL_NAMESPACE, SCRIPT_DATA_DESCRIPTION } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { TASK_RESULT_PAGE_SCHEMA } from "@oqtopus-team/pi-qdash/extensions/lib/query/query-contracts.ts";
+import { buildPresentationTools, PRESENT_TOOL, PRESENTATION_INTERNAL_CALLS } from "../src/tools/presentation-tool.ts";
+import { nestedCallSummary, toNdjsonEvents } from "../src/presentation/events.ts";
 import { pendingApproval } from "../src/runtime.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -576,7 +576,7 @@ test("a script that names qdash gets qdash.calibration; the model's call and eve
   const code = [
     '// @options: {"timeout_ms": 30000}',
     "const c = qdash.calibration;",
-    "const spec = c.calibrationSpec(c.qubitTargets(['0']), [c.oneQubitCheck({ step_id: 'check' }), c.filterByStatus({ step: 'check' })]);",
+    "const spec = c.calibrationSpec(c.qubitTargets(['0']), [c.oneQubit({ step_id: 'check', tasks: [c.taskCall('CheckRabi')] }), c.filterByStatus({ step: 'check' })]);",
     "const result = await tools.qdash_plan_pipeline({ spec });",
     "text('valid ' + result.valid + ' ' + ('qdash_run_pipeline' in tools));",
   ].join("\n");
@@ -594,7 +594,7 @@ test("a script that names qdash gets qdash.calibration; the model's call and eve
     // The write tool is not even in a script's tools.
     assert.match(resultText(script), /valid true false/);
     assert.deepEqual(plan.calls.map((call) => call.spec), [
-      { spec_version: 2, targets: { qids: ["0"] }, steps: [{ type: "OneQubitCheck", step_id: "check" }, { type: "FilterByStatus", step: "check" }] },
+      { spec_version: 3, targets: { qids: ["0"] }, steps: [{ type: "OneQubit", step_id: "check", tasks: [{ name: "CheckRabi" }] }, { type: "FilterByStatus", step: "check" }] },
     ]);
     // The conversation keeps the code the model wrote; the helpers exist only in the run.
     const recorded = JSON.stringify((await chat.conversation.context(context)).entries);
@@ -627,7 +627,7 @@ test("a script's use strict still applies in the sandbox when it gets qdash.cali
     assert.equal(strictRun.isError, true, resultText(strictRun));
     assert.match(resultText(strictRun), /undeclaredProbe/);
     assert.equal(sloppyRun.isError, false, resultText(sloppyRun));
-    assert.match(resultText(sloppyRun), /sloppy 2/);
+    assert.match(resultText(sloppyRun), /sloppy 3/);
   } finally {
     await chat.close();
   }
