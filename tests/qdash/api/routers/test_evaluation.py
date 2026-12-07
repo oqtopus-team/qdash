@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,6 +14,7 @@ import pytest
 
 from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_store
 from qdash.api.main import app
+from qdash.api.services import pi_chat
 from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.pi_chat import QDashAuth
@@ -195,6 +197,29 @@ def _task_result(
     ).insert()
 
 
+@dataclass
+class _Availability:
+    """What the faked runtime answers for evaluation model availability, and how often asked."""
+
+    available: set[tuple[str, str]] | Exception | None = None
+    calls: int = 0
+
+
+@pytest.fixture(autouse=True)
+def evaluation_availability(monkeypatch) -> _Availability:
+    """The runtime's evaluation model availability; ``None`` (unknown) unless a test sets it."""
+    state = _Availability()
+
+    async def answer() -> set[tuple[str, str]] | None:
+        state.calls += 1
+        if isinstance(state.available, Exception):
+            raise state.available
+        return state.available
+
+    monkeypatch.setattr(pi_chat, "available_evaluation_models", answer)
+    return state
+
+
 @pytest.fixture
 def service(project):
     """The app's evaluation service, with the runtime replaced and launches recorded."""
@@ -245,9 +270,8 @@ def test_run_queues_the_latest_evaluable_result_per_qubit(test_client, service):
     assert run["question"] is None
     assert (run["knowledge_draft_id"], run["knowledge_draft_name"]) == (None, None)
     assert (run["trigger"], run["mode"], run["planner_model"]) == ("bulk", "direct", None)
-    assert run["evaluation_model"] == (
-        "openai-compatible-evaluation/nvidia/Ising-Calibration-1.5-31B-NVFP4"
-    )
+    # Availability unknown: the first configured evaluation model judges the run.
+    assert run["evaluation_model"] == "openai/gpt-6-astra"
     assert run["requested_by"] == "eval_user"
     assert service.launched == [run["run_id"]]
 
@@ -322,6 +346,92 @@ def test_a_configured_evaluation_model_is_selected_and_an_unknown_one_is_rejecte
     )
     assert rejected.status_code == 400
     assert rejected.json()["detail"] == "evaluation model unknown/model is not configured"
+
+
+def _availability_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.agent.config.settings import AgentConfig, ModelConfig
+
+    config = AgentConfig(
+        evaluation_models=[
+            ModelConfig(
+                provider="openai-compatible-evaluation",
+                name="nvidia/Ising-Calibration-1.5-31B-NVFP4",
+            ),
+            ModelConfig(provider="anthropic", name="claude-opus-5-5"),
+            ModelConfig(provider="openai", name="gpt-6-astra"),
+        ]
+    )
+    monkeypatch.setattr("qdash.api.services.evaluation.models.load_agent_config", lambda: config)
+    _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
+
+
+def _request_run(test_client, **extra: Any):
+    return test_client.post(
+        "/evaluations/runs",
+        headers=HEADERS,
+        json={"chip_id": "chip-1", "task": "CheckRabi", **extra},
+    )
+
+
+def test_a_run_without_a_model_uses_the_first_available_evaluation_model(
+    test_client, service, monkeypatch, evaluation_availability
+):
+    _availability_config(monkeypatch)
+    # A commercial-only deployment: only OPENAI_API_KEY is set.
+    evaluation_availability.available = {("openai", "gpt-6-astra")}
+
+    response = _request_run(test_client)
+
+    assert response.status_code == 202, response.text
+    assert response.json()["run"]["evaluation_model"] == "openai/gpt-6-astra"
+
+
+def test_a_run_without_a_model_is_refused_when_no_evaluation_model_has_a_key(
+    test_client, service, monkeypatch, evaluation_availability
+):
+    _availability_config(monkeypatch)
+    evaluation_availability.available = set()
+
+    response = _request_run(test_client)
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("No evaluation model is available")
+    assert service.launched == []
+
+
+@pytest.mark.parametrize(
+    "available",
+    [None, RuntimeError("runtime down")],
+    ids=["older-runtime", "runtime-down"],
+)
+def test_a_run_without_a_model_keeps_the_first_configured_one_when_availability_is_unknown(
+    test_client, service, monkeypatch, evaluation_availability, available
+):
+    _availability_config(monkeypatch)
+    evaluation_availability.available = available
+
+    response = _request_run(test_client)
+
+    assert response.status_code == 202, response.text
+    assert response.json()["run"]["evaluation_model"] == (
+        "openai-compatible-evaluation/nvidia/Ising-Calibration-1.5-31B-NVFP4"
+    )
+
+
+def test_an_explicit_model_is_kept_without_asking_the_runtime(
+    test_client, service, monkeypatch, evaluation_availability
+):
+    _availability_config(monkeypatch)
+    # Availability that would refuse a default must not touch an explicit choice.
+    evaluation_availability.available = set()
+
+    response = _request_run(
+        test_client, evaluation_model={"provider": "anthropic", "name": "claude-opus-5-5"}
+    )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["run"]["evaluation_model"] == "anthropic/claude-opus-5-5"
+    assert evaluation_availability.calls == 0
 
 
 def test_execution_records_what_the_model_saw_and_answered(test_client, service):
@@ -894,10 +1004,7 @@ def test_a_single_planner_run_records_the_planner_turn(test_client, service):
     mode, model, evaluation_model = service.modes[-1]
     assert mode == "planner"
     assert set(model) == {"provider", "name"}
-    assert evaluation_model == {
-        "provider": "openai-compatible-evaluation",
-        "name": "nvidia/Ising-Calibration-1.5-31B-NVFP4",
-    }
+    assert evaluation_model == {"provider": "openai", "name": "gpt-6-astra"}
     detail = test_client.get(f"/evaluations/runs/{run['run_id']}", headers=HEADERS).json()
     planner = detail["evaluations"][0]["planner"]
     assert planner["model"] == "openai-compatible/qwen"

@@ -71,7 +71,13 @@ import {
 } from "./context/evaluation-runner.ts";
 import { createBoundedImageProcessor } from "./context/image-fit.ts";
 import { resolveAgentConfigPaths, resolveAgentModelFiles } from "./config/agent-profile.ts";
-import { chatCompactionOverrides, chatModelAvailability, writeModelsConfig, type ChatModelAvailability } from "./config/models-config.ts";
+import {
+  chatCompactionOverrides,
+  chatModelAvailability,
+  evaluationModelAvailability,
+  writeModelsConfig,
+  type ChatModelAvailability,
+} from "./config/models-config.ts";
 import type { PageContext } from "./context/page-context.ts";
 import { buildSystemPrompt } from "./context/prompt.ts";
 import {
@@ -151,6 +157,8 @@ export class SharedRuntime {
     private readonly chatYaml: string = "",
     /** Shared pi-images processor for tool outputs and user-attached images. */
     imageProcessor?: ImageProcessor,
+    /** The evaluation.yaml the models were built from, for the evaluation model menus. */
+    private readonly evaluationYaml: string | undefined = undefined,
   ) {
     this.stores = new SessionStores(
       modelRuntime,
@@ -167,11 +175,17 @@ export class SharedRuntime {
 
   /** chat.yaml's chat models in order, each marked by whether its credential is set. */
   async chatModels(): Promise<ChatModelAvailability[]> {
+    return chatModelAvailability(this.chatYaml, await this.availableModelIds());
+  }
+
+  /** evaluation.yaml's evaluation models in order, each marked by whether its credential is set. */
+  async evaluationModels(): Promise<ChatModelAvailability[]> {
+    return evaluationModelAvailability(this.evaluationYaml, await this.availableModelIds());
+  }
+
+  private async availableModelIds(): Promise<Set<string>> {
     const available = await this.modelRuntime.getAvailable();
-    return chatModelAvailability(
-      this.chatYaml,
-      new Set(available.map((model) => `${model.provider}/${model.id}`)),
-    );
+    return new Set(available.map((model) => `${model.provider}/${model.id}`));
   }
 
   /** The skills the chat composer offers after `/`, with their descriptions. */
@@ -359,6 +373,7 @@ export class SharedRuntime {
       skills,
       modelYaml.chatYaml,
       imageProcessor,
+      modelYaml.evaluationYaml,
     );
   }
 

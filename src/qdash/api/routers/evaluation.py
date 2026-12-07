@@ -41,6 +41,7 @@ from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
 from qdash.api.services.evaluation import (
     EvaluationService,
     RunSelection,
+    runtime_evaluation_availability,
 )
 from qdash.api.services.knowledge_draft_service import (
     MAX_ZIP_BYTES,
@@ -79,6 +80,9 @@ async def create_evaluation_run(
     the database and draft reads before it run in a worker thread.
     """
 
+    # Only a request without a model needs availability: an explicit choice is never switched.
+    available = await runtime_evaluation_availability() if body.evaluation_model is None else None
+
     def request() -> RunSelection:
         draft = (
             drafts.get(ctx.project_id, body.knowledge_draft_id)
@@ -101,6 +105,7 @@ async def create_evaluation_run(
             ),
             with_examples=body.with_examples,
             requested_by=ctx.user.username,
+            available_evaluation_models=available,
         )
 
     selection = await asyncio.to_thread(request)

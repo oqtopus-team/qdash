@@ -6639,7 +6639,7 @@
           "agent"
         ],
         "summary": "Get Agent configuration",
-        "description": "Get Agent configuration for the metrics assistant.\n\nRetrieves the Agent configuration from YAML, including:\n- enabled: Whether Agent is enabled\n- chat_models: The planner models the UI offers\n- evaluation_models: The calibration evaluation model\n\nReturns\n-------\ndict[str, Any]\n    Agent configuration dictionary",
+        "description": "Get Agent configuration for the metrics assistant.\n\nRetrieves the Agent configuration from YAML, including:\n- enabled: Whether Agent is enabled\n- chat_models: The planner models the UI offers\n- evaluation_models: The calibration evaluation models the UI offers\n\nReturns\n-------\ndict[str, Any]\n    Agent configuration dictionary",
         "operationId": "getAgentConfig",
         "responses": {
           "200": {
@@ -26523,9 +26523,9 @@
         "properties": {
           "file": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "format": "binary"
+            "title": "File"
           }
         },
         "type": "object",
@@ -26538,9 +26538,9 @@
         "properties": {
           "file": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "format": "binary"
+            "title": "File"
           }
         },
         "type": "object",
@@ -26633,9 +26633,9 @@
         "properties": {
           "file": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "format": "binary"
+            "title": "File"
           }
         },
         "type": "object",
@@ -30778,7 +30778,7 @@
                 "type": "null"
               }
             ],
-            "description": "Configured evaluation model to use; defaults to evaluation_models[0]"
+            "description": "Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown)"
           }
         },
         "type": "object",

@@ -24,11 +24,14 @@ export interface ModelOption {
   reasoningEffort?: string | null;
 }
 
-const DEFAULT_CHAT_MODEL_KEY = "default";
+const DEFAULT_MODEL_KEY = "default";
+const UNLOADED_DEFAULT_LABEL = "Configured default";
 const NO_CHAT_MODEL_LABEL = "No chat model available";
-const CHAT_MODEL_KEY_PREFIX = "model:";
+const NO_EVALUATION_MODEL_LABEL = "No evaluation model available";
+const MODEL_KEY_PREFIX = "model:";
 
 const CHAT_MODEL_STORAGE_KEY = "qdash_chat_model_key";
+const EVALUATION_MODEL_STORAGE_KEY = "qdash_evaluation_model_key";
 
 function readModel(value: unknown): ModelOverride | null {
   if (!value || typeof value !== "object") return null;
@@ -59,14 +62,61 @@ export function modelIdentity(model: ModelOverride): string {
   return `${model.provider}:${model.name}`;
 }
 
-/** The stored key of a chat model: its identity, so a reordered config keeps the choice. */
-function chatModelKey(model: ModelOverride): string {
-  return `${CHAT_MODEL_KEY_PREFIX}${modelIdentity(model)}`;
+/** The stored key of a model: its identity, so a reordered config keeps the choice. */
+function modelKey(model: ModelOverride): string {
+  return `${MODEL_KEY_PREFIX}${modelIdentity(model)}`;
 }
 
 /** The `provider:name` a stored model key names, or null for the default and legacy keys. */
-export function chatModelIdentityOfKey(key: string): string | null {
-  return key.startsWith(CHAT_MODEL_KEY_PREFIX) ? key.slice(CHAT_MODEL_KEY_PREFIX.length) : null;
+function identityOfKey(key: string): string | null {
+  return key.startsWith(MODEL_KEY_PREFIX) ? key.slice(MODEL_KEY_PREFIX.length) : null;
+}
+
+/** The `provider:name` a stored chat model key names, or null for the default and legacy keys. */
+export const chatModelIdentityOfKey = identityOfKey;
+
+/** The `provider:name` a stored evaluation model key names, or null for the default. */
+export const evaluationModelIdentityOfKey = identityOfKey;
+
+/**
+ * A default option labelled with the model it resolves to, then one option per
+ * further model, keyed by identity and without duplicates. The default option
+ * sends no override; `resolvedModel` names the model it runs.
+ */
+function defaultFirstOptions(
+  configuredModel: ModelOverride | null,
+  defaultLabel: string,
+  values: unknown[],
+): ModelOption[] {
+  const options: ModelOption[] = [
+    {
+      key: DEFAULT_MODEL_KEY,
+      label: configuredModel?.name ?? defaultLabel,
+      model: null,
+      isConfiguredDefault: true,
+      resolvedModel: configuredModel,
+      reasoningEffort: configuredModel?.reasoning_effort ?? null,
+    },
+  ];
+  const seen = new Set<string>();
+  if (configuredModel) {
+    seen.add(modelIdentity(configuredModel));
+  }
+  for (const value of values) {
+    const model = readModel(value);
+    if (!model) continue;
+    const identity = modelIdentity(model);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    options.push({
+      key: modelKey(model),
+      label: model.name,
+      model,
+      resolvedModel: model,
+      reasoningEffort: model.reasoning_effort ?? null,
+    });
+  }
+  return options;
 }
 
 /**
@@ -79,70 +129,42 @@ export function chatModelIdentityOfKey(key: string): string | null {
 export function buildChatModelOptions(config: Record<string, unknown> | null): ModelOption[] {
   const chatModels = config && Array.isArray(config.chat_models) ? config.chat_models : [];
   const configuredModel = config ? (readModel(chatModels[0]) ?? readModel(config.model)) : null;
-  const options: ModelOption[] = [
-    {
-      key: DEFAULT_CHAT_MODEL_KEY,
-      label: configuredModel?.name ?? (config ? NO_CHAT_MODEL_LABEL : "Configured default"),
-      model: null,
-      isConfiguredDefault: true,
-      resolvedModel: configuredModel,
-      reasoningEffort: configuredModel?.reasoning_effort ?? null,
-    },
-  ];
-  const seen = new Set<string>();
-  if (configuredModel) {
-    seen.add(modelIdentity(configuredModel));
-  }
-
-  const addOption = (value: unknown) => {
-    const model = readModel(value);
-    if (!model) return;
-    const identity = modelIdentity(model);
-    if (seen.has(identity)) return;
-    seen.add(identity);
-    options.push({
-      key: chatModelKey(model),
-      label: model.name,
-      model,
-      resolvedModel: model,
-      reasoningEffort: model.reasoning_effort ?? null,
-    });
-  };
-
-  chatModels.forEach(addOption);
-  if (config) addOption(config.model);
-
-  return options;
+  return defaultFirstOptions(
+    configuredModel,
+    config ? NO_CHAT_MODEL_LABEL : UNLOADED_DEFAULT_LABEL,
+    config ? [...chatModels, config.model] : [],
+  );
 }
 
-/** Configured models that can judge calibration figures, in configuration order. */
+/**
+ * The evaluation models a user can pick, default first, as `buildChatModelOptions`
+ * builds the chat models. The server lists only models whose API key the agent
+ * runtime has, so the default resolves to the first available evaluation model;
+ * a config with none left yields a lone default option without a model (see
+ * `hasNoEvaluationModel`).
+ */
 export function buildEvaluationModelOptions(config: Record<string, unknown> | null): ModelOption[] {
   const values = config && Array.isArray(config.evaluation_models) ? config.evaluation_models : [];
-  const seen = new Set<string>();
-  const options: ModelOption[] = [];
-  for (const value of values) {
-    const model = readModel(value);
-    if (!model) continue;
-    const identity = modelIdentity(model);
-    if (seen.has(identity)) continue;
-    seen.add(identity);
-    options.push({
-      key: `evaluation-${identity}`,
-      label: model.name,
-      model,
-      reasoningEffort: model.reasoning_effort ?? null,
-    });
-  }
-  return options;
+  return defaultFirstOptions(
+    config ? readModel(values[0]) : null,
+    config ? NO_EVALUATION_MODEL_LABEL : UNLOADED_DEFAULT_LABEL,
+    values,
+  );
 }
 
 /** The remembered chat model, shared by Settings and every chat surface. */
 export const chatModelChoice = createStoredChoice<string>(
   CHAT_MODEL_STORAGE_KEY,
-  (raw) => raw || DEFAULT_CHAT_MODEL_KEY,
+  (raw) => raw || DEFAULT_MODEL_KEY,
 );
 
-export function resolveChatModelOption(options: ModelOption[], key: string): ModelOption {
+/** The remembered evaluation model, chosen in Settings and preselected for every request. */
+export const evaluationModelChoice = createStoredChoice<string>(
+  EVALUATION_MODEL_STORAGE_KEY,
+  (raw) => raw || DEFAULT_MODEL_KEY,
+);
+
+function resolveModelOption(options: ModelOption[], key: string): ModelOption {
   return (
     options.find((option) => option.key === key) ??
     options.find((option) => option.isConfiguredDefault) ??
@@ -150,9 +172,17 @@ export function resolveChatModelOption(options: ModelOption[], key: string): Mod
   );
 }
 
-/** Whether a loaded config offers no chat model at all: none has its API key set. */
-export function hasNoChatModel(options: ModelOption[]): boolean {
+export const resolveChatModelOption = resolveModelOption;
+export const resolveEvaluationModelOption = resolveModelOption;
+
+function hasNoModel(options: ModelOption[]): boolean {
   return (
     options.length === 1 && options[0].isConfiguredDefault === true && !options[0].resolvedModel
   );
 }
+
+/** Whether a loaded config offers no chat model at all: none has its API key set. */
+export const hasNoChatModel = hasNoModel;
+
+/** Whether a loaded config offers no evaluation model at all: none has its API key set. */
+export const hasNoEvaluationModel = hasNoModel;

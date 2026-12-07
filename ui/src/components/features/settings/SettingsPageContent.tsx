@@ -29,6 +29,7 @@ import { copyText } from "@/lib/utils/clipboard";
 
 import { AgentInstructionsSettings } from "./AgentInstructionsSettings";
 import { AgentSystemPromptView } from "./AgentSystemPromptView";
+import { EvaluationModelSettings } from "./EvaluationModelSettings";
 import { ProjectInviteForm, type ProjectInviteFormData } from "./ProjectInviteForm";
 
 const TABS = ["appearance", "project", "agent", "account", "api"] as const;
@@ -43,7 +44,7 @@ function roleBadgeClass(role: ProjectRole) {
   return "badge-ghost";
 }
 
-/** Agent settings for the chat model, custom instructions and system prompt. */
+/** Agent settings for the chat and evaluation models, custom instructions and system prompt. */
 function AgentSettingsPanel() {
   const { options, selected, select, status, unavailableModel } = useChatModelSelection();
   const effective = selected.resolvedModel;
@@ -112,6 +113,8 @@ function AgentSettingsPanel() {
               {effective ? `${effective.provider}:${effective.name}` : selected.label}
             </div>
           </div>
+
+          <EvaluationModelSettings />
 
           <div className="divider my-0" />
 

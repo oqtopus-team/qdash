@@ -12,15 +12,18 @@ Set the credentials needed by your models in `.env`. Endpoint base URLs end with
 
 | Variables | Default use |
 | --- | --- |
-| `OPENAI_API_KEY` | OpenAI chat |
-| `ANTHROPIC_API_KEY` | Anthropic chat |
+| `OPENAI_API_KEY` | OpenAI chat and figure evaluation |
+| `ANTHROPIC_API_KEY` | Anthropic chat and figure evaluation |
+| `GEMINI_API_KEY` | Google Gemini chat and figure evaluation |
 | `OPENAI_COMPATIBLE_BASE_URL_DEEPSEEK`, `OPENAI_COMPATIBLE_API_KEY_DEEPSEEK` | DeepSeek chat |
 | `OPENAI_COMPATIBLE_BASE_URL_CHAT`, `OPENAI_COMPATIBLE_API_KEY_CHAT` | OpenAI-compatible chat |
 | `OPENAI_COMPATIBLE_BASE_URL_EVALUATION`, `OPENAI_COMPATIBLE_API_KEY_EVALUATION` | Figure evaluation |
 
 Models are configured in `config/agent/chat.yaml` and `config/agent/evaluation.yaml`.
-Chat menus hide models whose credentials are missing. The first available model in configuration
-order is the default. If none are available, configure a key before sending a message. An explicitly
+Chat and evaluation model menus hide models whose credentials are missing. The first available model
+in configuration order is the default. Each user can pick another **Default chat model** and
+**Default evaluation model** in **Settings → Agent**, and an evaluation request can override its model
+for that run only. If none are available, configure a key before sending a message. An explicitly
 selected model that fails does not switch providers. Apply changes as below. Writes still need
 user approval and project permission.
 

@@ -84,6 +84,18 @@ chat_models:
     name: claude-opus-5-5
     # Claude Opus 5.5's own default effort; "Auto" in the chat's Thinking menu.
     reasoning_effort: medium
+  # GPT-6 Astra through OpenAI's own API, from pi's bundled catalog. Uses
+  # OPENAI_API_KEY like GPT-6 Sol.
+  - provider: openai
+    name: gpt-6-astra
+    api_style: responses
+    reasoning_effort: medium
+  # Gemini 4 Neon through Google's Gemini API, from pi's bundled catalog. It
+  # authenticates with GEMINI_API_KEY from .env, read by the agent runtime only;
+  # without it this model is hidden from chat menus.
+  - provider: google
+    name: gemini-4-neon
+    reasoning_effort: medium
   # DeepSeek V4.1 Flash (preview) through an OpenAI Chat Completions API,
   # selectable in the chat's model menu. Set OPENAI_COMPATIBLE_BASE_URL_DEEPSEEK
   # to your provider's base URL ending with /v1 and

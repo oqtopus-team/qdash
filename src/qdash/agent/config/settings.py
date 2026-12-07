@@ -92,6 +92,20 @@ def available_chat_models(
     return [model for model in config.chat_models if (model.provider, model.name) in available]
 
 
+def available_evaluation_models(
+    config: AgentConfig, available: Collection[tuple[str, str]] | None
+) -> list[ModelConfig]:
+    """The evaluation models whose ``(provider, name)`` is in ``available``, in declared order.
+
+    ``None`` means the agent runtime could not be asked, and every configured model is kept.
+    """
+    if available is None:
+        return list(config.evaluation_models)
+    return [
+        model for model in config.evaluation_models if (model.provider, model.name) in available
+    ]
+
+
 def select_chat_model(
     config: AgentConfig,
     override: ModelConfig | None = None,

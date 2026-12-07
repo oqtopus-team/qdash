@@ -12,7 +12,7 @@ For deployment steps, see [AI Setup](/user-guide/setup/ai/).
 | --- | --- |
 | `config.yaml` | Shared Agent settings |
 | `chat.yaml` | Chat models; first available entry is the chat default |
-| `evaluation.yaml` | Figure-evaluation models |
+| `evaluation.yaml` | Figure-evaluation models; first available entry is the evaluation default |
 | `classifier.yaml` | Optional classifier models |
 
 The API and runtime read the same model declarations. The runtime builds its registry at startup;
@@ -54,6 +54,13 @@ credentials hide a model; if none are available, the UI disables sending. Explic
 still fail on that model rather than switching providers. If the runtime availability request fails,
 the API preserves the configured list so a chat can report the runtime error.
 
+The same response lists `evaluation_models` with the same availability flags, and `GET /agent/config`
+filters the evaluation list the same way. A runtime whose response omits `evaluation_models` leaves
+the configured list unfiltered. An evaluation run request without `evaluation_model` uses the first
+available entry and is refused with 503 when none is available; if availability is unknown, it uses
+`evaluation_models[0]`. An explicitly requested model is never switched. The evaluation dialog sends
+the user's **Default evaluation model** from **Settings** or the model picked for that request.
+
 ## Gateway Compatibility Keys
 
 Set compatibility flags only for a custom endpoint that needs them.
@@ -90,7 +97,7 @@ Generated configuration stores environment references, never secret values.
 | `AGENT_CONFIG_PATH` | Shared config path; defaults to `/app/config/agent/config.yaml` |
 | `CHAT_CONFIG_PATH`, `EVALUATION_CONFIG_PATH` | Override default model paths; conflict with profiles |
 | `CLASSIFIER_CONFIG_PATH` | Classifier file; defaults to `/app/config/agent/classifier.yaml` |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Catalog provider credentials |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Catalog provider credentials (OpenAI, Anthropic, Google) |
 | `OPENAI_COMPATIBLE_BASE_URL_<SUFFIX>`, `OPENAI_COMPATIBLE_API_KEY_<SUFFIX>` | Custom endpoint and key |
 | `CLASSIFIER_BASE_URL`, `CLASSIFIER_API_KEY` | Supplied classifier endpoint and key; suffixed variants supported |
 

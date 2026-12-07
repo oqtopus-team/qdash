@@ -178,7 +178,7 @@ class RawEvaluationClient:
             "direct" runs the evaluation tools; "planner" lets the chat planner call them
 
         evaluation_model : typing.Optional[EvaluationModelSelection]
-            Configured evaluation model to use; defaults to evaluation_models[0]
+            Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown)
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -969,7 +969,7 @@ class AsyncRawEvaluationClient:
             "direct" runs the evaluation tools; "planner" lets the chat planner call them
 
         evaluation_model : typing.Optional[EvaluationModelSelection]
-            Configured evaluation model to use; defaults to evaluation_models[0]
+            Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown)
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.

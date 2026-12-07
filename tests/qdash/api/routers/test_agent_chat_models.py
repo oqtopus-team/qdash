@@ -19,6 +19,7 @@ from qdash.agent.config import (
     ModelConfig,
     NoChatModelAvailableError,
     available_chat_models,
+    available_evaluation_models,
     select_chat_model,
 )
 from qdash.agent.contracts import ChatRequest
@@ -202,3 +203,102 @@ async def test_runtime_availability_is_read_as_names_and_flags_only(
     assert available == {("anthropic", "claude-opus-5-5"), _pair(DEEPSEEK)}
     assert [(r.method, r.url.path) for r in seen] == [("GET", "/chat-models")]
     assert seen[0].headers["authorization"] == "Bearer runtime-token"
+
+
+VLM = ModelConfig(
+    provider="openai-compatible-evaluation",
+    name="nvidia/Ising-Calibration-1.5-31B-NVFP4",
+    api_style="completion",
+    base_url="env:OPENAI_COMPATIBLE_BASE_URL_EVALUATION",
+    api_key_env="OPENAI_COMPATIBLE_API_KEY_EVALUATION",
+)
+GEMINI = ModelConfig(provider="google", name="gemini-4-neon", reasoning_effort="medium")
+EVALUATION_MODELS = [VLM, OPENAI, ANTHROPIC, GEMINI]
+
+
+def _serve_evaluation(
+    monkeypatch: pytest.MonkeyPatch,
+    available: list[ModelConfig] | Exception | None,
+) -> None:
+    """Fake both availability answers for a config with chat and evaluation models."""
+    _serve(monkeypatch, MODELS)
+
+    async def answer() -> set[tuple[str, str]] | None:
+        if isinstance(available, Exception):
+            raise available
+        return None if available is None else {_pair(model) for model in available}
+
+    monkeypatch.setattr(pi_chat, "available_evaluation_models", answer)
+    monkeypatch.setattr(
+        agent_chat_routes,
+        "load_agent_config",
+        lambda: AgentConfig(enabled=True, chat_models=MODELS, evaluation_models=EVALUATION_MODELS),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("available", "offered"),
+    [
+        ([GEMINI, VLM], [VLM, GEMINI]),
+        ([ANTHROPIC], [ANTHROPIC]),
+        ([], []),
+        (None, EVALUATION_MODELS),
+        (httpx.ConnectError("runtime down"), EVALUATION_MODELS),
+    ],
+    ids=["declared-order", "one-key", "none", "older-runtime", "runtime-down"],
+)
+async def test_config_offers_available_evaluation_models_in_declared_order(
+    monkeypatch: pytest.MonkeyPatch,
+    available: list[ModelConfig] | Exception | None,
+    offered: list[ModelConfig],
+) -> None:
+    _serve_evaluation(monkeypatch, available)
+    config = await _get_config()
+
+    assert _names(config["evaluation_models"]) == [model.name for model in offered]
+    # Chat models are filtered on their own answer.
+    assert _names(config["chat_models"]) == [model.name for model in MODELS]
+
+
+def test_evaluation_selection_without_availability_keeps_every_model() -> None:
+    config = AgentConfig(enabled=True, evaluation_models=EVALUATION_MODELS)
+    assert available_evaluation_models(config, None) == EVALUATION_MODELS
+    assert available_evaluation_models(config, {_pair(GEMINI), ("other", "x")}) == [GEMINI]
+
+
+def _mock_runtime(monkeypatch: pytest.MonkeyPatch, body: dict[str, Any]) -> None:
+    real_client = httpx.AsyncClient
+
+    def client(**kwargs: Any) -> httpx.AsyncClient:
+        transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=body))
+        return real_client(transport=transport, **kwargs)
+
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "runtime-token")
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+
+
+@pytest.mark.asyncio
+async def test_runtime_evaluation_availability_is_read_as_names_and_flags_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_runtime(
+        monkeypatch,
+        {
+            "chat_models": [],
+            "evaluation_models": [
+                {"provider": VLM.provider, "name": VLM.name, "available": False},
+                {"provider": "google", "name": "gemini-4-neon", "available": True},
+                {"provider": "openai", "name": "truthy", "available": "yes"},
+            ],
+        },
+    )
+    assert await pi_chat.available_evaluation_models() == {_pair(GEMINI)}
+
+
+@pytest.mark.asyncio
+async def test_an_older_runtime_without_evaluation_models_reports_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_runtime(monkeypatch, {"chat_models": []})
+    assert await pi_chat.available_evaluation_models() is None

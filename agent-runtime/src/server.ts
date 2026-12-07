@@ -74,7 +74,9 @@ function handleSkills(res: ServerResponse): void {
 }
 
 function handleChatModels(res: ServerResponse): Promise<void> {
-  return runtime.chatModels().then((chatModels) => sendJson(res, 200, { chat_models: chatModels }));
+  return Promise.all([runtime.chatModels(), runtime.evaluationModels()]).then(([chatModels, evaluationModels]) =>
+    sendJson(res, 200, { chat_models: chatModels, evaluation_models: evaluationModels }),
+  );
 }
 
 /**

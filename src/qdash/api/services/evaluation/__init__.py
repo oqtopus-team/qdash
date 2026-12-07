@@ -9,6 +9,7 @@ from qdash.api.services.evaluation.models import (
     RunsPage,
     evaluation_model_config,
     planner_model_config,
+    runtime_evaluation_availability,
 )
 from qdash.api.services.evaluation.service import EvaluationService
 
@@ -22,4 +23,5 @@ __all__ = [
     "RunsPage",
     "evaluation_model_config",
     "planner_model_config",
+    "runtime_evaluation_availability",
 ]

@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+import logging
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
-from qdash.agent.config import load_agent_config
+from qdash.agent.config import available_evaluation_models, load_agent_config
+from qdash.api.services import pi_chat
 from qdash.api.services.pi_chat import thinking_level
 
 if TYPE_CHECKING:
     from qdash.api.schemas.evaluation import EvaluationRunSummary
     from qdash.dbmodel.evaluation import EvaluationDocument
     from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+
+logger = logging.getLogger(__name__)
 
 EvaluationRecord = Mapping[str, Any]
 """One record the runtime's `/evaluate` route returns.
@@ -35,9 +39,41 @@ def planner_model_config() -> tuple[dict[str, str], str | None]:
     )
 
 
-def evaluation_model_config(requested: dict[str, str] | None) -> dict[str, str] | None:
-    """Resolve a requested evaluator against the configured evaluation model list."""
-    candidates = load_agent_config().evaluation_models
+async def runtime_evaluation_availability() -> set[tuple[str, str]] | None:
+    """The evaluation models the runtime has credentials for, or ``None`` when it cannot say.
+
+    ``None`` (no models configured, runtime unreachable, or a runtime that predates
+    evaluation model availability) keeps the configured first model as the default.
+    """
+    if not load_agent_config().evaluation_models:
+        return None
+    try:
+        return await pi_chat.available_evaluation_models()
+    except Exception as exc:
+        logger.warning("evaluation model availability unavailable: %s", exc)
+        return None
+
+
+def evaluation_model_config(
+    requested: dict[str, str] | None,
+    available: Collection[tuple[str, str]] | None = None,
+) -> dict[str, str] | None:
+    """Resolve a requested evaluator against the configured evaluation model list.
+
+    An explicit request is kept as asked, never switched to another model. Without one,
+    the default is the first configured model the runtime has a credential for
+    (``available``); ``None`` means availability is unknown and keeps the first
+    configured model.
+
+    Raises
+    ------
+    HTTPException
+        400 when the requested model is not configured; 503 when no model is requested
+        and none of the configured evaluation models has its credential set.
+
+    """
+    config = load_agent_config()
+    candidates = config.evaluation_models
     if not candidates:
         if requested is not None:
             raise HTTPException(
@@ -46,7 +82,17 @@ def evaluation_model_config(requested: dict[str, str] | None) -> dict[str, str] 
             )
         return None
     if requested is None:
-        default = candidates[0]
+        usable = available_evaluation_models(config, available)
+        if not usable:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "No evaluation model is available: none of the models in evaluation_models "
+                    "has its API key set in the agent runtime. Set one in .env and recreate the "
+                    "agent-runtime container."
+                ),
+            )
+        default = usable[0]
         return {"provider": default.provider, "name": default.name}
     selected = next(
         (

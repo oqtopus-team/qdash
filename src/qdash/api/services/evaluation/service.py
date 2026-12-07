@@ -48,7 +48,7 @@ from qdash.dbmodel.evaluation_run import EvaluationRunDocument
 from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Generator
+    from collections.abc import Awaitable, Callable, Collection, Generator
 
     from qdash.api.schemas.evaluation import EvaluationItem, EvaluationRunSummary
     from qdash.api.services.chat_types import JsonObject
@@ -109,12 +109,15 @@ class EvaluationService:
         evaluation_model: dict[str, str] | None = None,
         with_examples: bool = False,
         requested_by: str,
+        available_evaluation_models: Collection[tuple[str, str]] | None = None,
     ) -> RunSelection:
         """Create a run over the latest evaluable result of `task` per entity.
 
         `task_ids` or `qids` narrow the run to named results or entities; the
         rest are out of scope rather than skipped. A `knowledge_draft` replaces
-        the shared knowledge of `task` for this run only.
+        the shared knowledge of `task` for this run only. Without an
+        `evaluation_model`, the first of `available_evaluation_models` (from the
+        runtime; ``None`` when unknown) judges the run.
         """
         return self._selector.select(
             project_id=project_id,
@@ -130,6 +133,7 @@ class EvaluationService:
             evaluation_model=evaluation_model,
             with_examples=with_examples,
             requested_by=requested_by,
+            available_evaluation_models=available_evaluation_models,
         )
 
     # --- execution -----------------------------------------------------------------------
