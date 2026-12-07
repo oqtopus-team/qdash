@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from qdash.api.services.runtime_presentation import evaluation_for_chat
 from qdash.api.services.triage_tool_trace import (
     MAX_FIGURE_PATH_CHARS,
     MAX_FIGURES_PER_STEP,
@@ -83,20 +84,52 @@ def test_only_the_first_successful_triage_context_is_kept():
     assert trace.triage_context == {"qubits": [1]}
 
 
-def test_evaluation_records_are_read_in_order_and_store_nothing():
+def _evaluate(
+    trace: ToolTrace,
+    call_id: str,
+    record: dict[str, Any],
+    call: str | None = None,
+    **shown: Any,
+) -> None:
+    """One qcal_evaluate result as both adapters deliver it: the record goes to the recorder,
+    and what it returns is merged into the evaluation the tool_end shows
+    (``runtime_presentation.evaluation_for_chat``).
+    """
+    evaluation = evaluation_for_chat({"prompt": "p", **shown}, record, trace, call=call)
+    _end(trace, "qcal_evaluate", call_id, evaluation=evaluation)
+
+
+def test_each_evaluation_reads_its_own_record_and_stores_nothing():
     trace = ToolTrace(_Clock())
-    assert trace.record({"task_id": "t-1", "evaluation": {"model": "m/one"}}) is None
-    trace.record({"task_id": "t-2", "evaluation": {"diagnosis": {"success": True}}})
     _start(trace, "qcal_evaluate", "e1")
     _start(trace, "qcal_evaluate", "e2")
-    _end(trace, "qcal_evaluate", "e1", evaluation={"prompt": "p", "fallback": True})
-    _end(trace, "qcal_evaluate", "e2", evaluation={"prompt": "p", "model": "m/two"})
+    # They end in the other order than they started; each still reads its own record.
+    _evaluate(
+        trace,
+        "e2",
+        {"task_id": "t-2", "evaluation": {"diagnosis": {"success": True}}},
+        model="m/two",
+    )
+    _evaluate(trace, "e1", {"task_id": "t-1", "evaluation": {"model": "m/one"}}, fallback=True)
 
     first, second = (step.evaluation for step in trace.steps)
     assert first is not None
     assert second is not None
     assert (first.task_id, first.model, first.fallback) == ("t-1", "m/one", True)
     assert (second.task_id, second.model, second.success) == ("t-2", "m/two", True)
+    # The record key is the trace's own; it is not part of the stored summary.
+    assert "trace_record" not in first.model_dump()
+
+
+def test_an_evaluation_whose_tool_end_names_no_record_gets_no_verdict():
+    trace = ToolTrace(_Clock())
+    trace.record({"task_id": "t-1"})
+    _start(trace, "qcal_evaluate", "e1")
+    _end(trace, "qcal_evaluate", "e1", evaluation={"prompt": "p"})
+
+    evaluation = trace.steps[0].evaluation
+    assert evaluation is not None
+    assert evaluation.task_id is None
 
 
 def test_a_turn_keeps_its_first_steps_only():
@@ -306,3 +339,90 @@ def test_cookies_and_quoted_passwords_never_reach_a_stored_tool_trace():
     kept = bounded_tool_trace(steps)
     assert len(kept) == len(QUOTED_PASSWORDS)
     assert _leaks([step.model_dump() for step in kept]) == []
+
+
+def test_compound_credential_names_in_a_code_mode_argument_are_redacted():
+    # Assembled at run time so the source holds no literal credential field for leak scanners.
+    fields = ["auth" + "Token", "access" + "Token", "api" + "Key", "client" + "Secret"]
+    fields += ["user" + "Password", "aws_access" + "_key", "private" + "Key", "db" + "Credential"]
+    body = ", ".join(f'"{field}":"SYNTHETIC_{index}"' for index, field in enumerate(fields))
+    code = f"const response = await fetch(url, {{ body: JSON.stringify({{{body}}}) }});"
+
+    trace = ToolTrace(_Clock())
+    _start(trace, "codemode", "1", args={"code": code})
+    [kept] = bounded_tool_trace([ExecutionTriageToolStep(tool="codemode", args={"code": code})])
+
+    for args in (trace.steps[0].args, kept.args):
+        assert args is not None
+        shown = str(args["code"])
+        assert "SYNTHETIC_" not in shown, shown
+        assert f'"{fields[0]}":{REDACTED}' in shown
+    # A count such as total_tokens is not a credential.
+    assert sanitize("total_tokens: 30") == "total_tokens: 30"
+
+
+def test_a_restart_replays_the_turn_into_a_fresh_trace():
+    trace = ToolTrace(_Clock())
+    _start(trace, TRIAGE_CONTEXT_TOOL, "a")
+    _end(trace, TRIAGE_CONTEXT_TOOL, "a", triage_context={"run": 1})
+    _start(trace, "qcal_evaluate", "b")
+    _evaluate(trace, "b", {"task_id": "t-1"}, call="entry:5")
+    _start(trace, "qdash_query", "c")  # still open when the stream restarts
+
+    trace.apply("restart", {})
+    # The replay reports the same evaluation again under the same durable call.
+    _start(trace, TRIAGE_CONTEXT_TOOL, "a")
+    _end(trace, TRIAGE_CONTEXT_TOOL, "a", triage_context={"run": 2})
+    _start(trace, "qcal_evaluate", "b")
+    _evaluate(trace, "b", {"task_id": "t-1"}, call="entry:5")
+    _start(trace, "qdash_query", "c")
+    _end(trace, "qdash_query", "c")
+
+    assert [step.tool for step in trace.steps] == [
+        TRIAGE_CONTEXT_TOOL,
+        "qcal_evaluate",
+        "qdash_query",
+    ]
+    assert trace.call_count == 3
+    assert trace.triage_context == {"run": 2}
+    evaluation = trace.steps[1].evaluation
+    assert evaluation is not None
+    assert evaluation.task_id == "t-1"
+    assert all(step.duration_ms is not None for step in trace.steps)
+
+
+def _task_ids(trace: ToolTrace) -> list[str | None]:
+    return [step.evaluation.task_id for step in trace.steps if step.evaluation is not None]
+
+
+def test_a_replay_without_durable_calls_never_hands_a_record_to_a_later_evaluation():
+    trace = ToolTrace(_Clock())
+    _start(trace, "qcal_evaluate", "a")
+    _evaluate(trace, "a", {"task_id": "task-a"})
+
+    trace.apply("restart", {})
+    _start(trace, "qcal_evaluate", "a")
+    _evaluate(trace, "a", {"task_id": "task-a"})
+    _start(trace, "qcal_evaluate", "b")
+    _evaluate(trace, "b", {"task_id": "task-b"})
+
+    assert _task_ids(trace) == ["task-a", "task-b"]
+
+
+def test_a_replay_with_durable_calls_reads_each_record_by_its_call():
+    trace = ToolTrace(_Clock())
+    _start(trace, "qcal_evaluate", "a")
+    _evaluate(trace, "a", {"task_id": "task-a"}, call="entry:1")
+    # A replay reports the record again, possibly before the restart reaches the trace.
+    replayed = trace.record({"task_id": "task-a"}, "entry:1")
+
+    trace.apply("restart", {})
+    _start(trace, "qcal_evaluate", "a")
+    _end(trace, "qcal_evaluate", "a", evaluation={"prompt": "p", **(replayed or {})})
+    _start(trace, "qcal_evaluate", "b")
+    _evaluate(trace, "b", {"task_id": "task-b"}, call="entry:2")
+    # Mixed: a later evaluation without a durable call still reads only its own record.
+    _start(trace, "qcal_evaluate", "c")
+    _evaluate(trace, "c", {"task_id": "task-c"})
+
+    assert _task_ids(trace) == ["task-a", "task-b", "task-c"]

@@ -25,6 +25,7 @@ import {
   executionDiagnosisHref,
   executionTriageActive,
   executionTriageScopeLabel,
+  executionTriageStatus,
   formatCostUsd,
   formatDiagnosisDuration,
   qubitPageHref,
@@ -303,6 +304,7 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
       <DiagnosisEvidenceBundle
         evaluationId={triage.evaluation_id}
         toolCallCount={triage.tool_call_count ?? null}
+        version={`${executionTriageStatus(triage)}:${triage.completed_at ?? ""}:${triage.tool_call_count ?? ""}`}
       />
 
       <ExecutionDiagnosisRequestModal

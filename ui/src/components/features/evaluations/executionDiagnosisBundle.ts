@@ -23,6 +23,8 @@ interface ParameterHistorySummary {
   versions?: number;
   latest?: unknown;
   previous?: unknown;
+  /** The previous value's own unit, when it differs from the newest's. */
+  previousUnit?: string;
   delta?: number;
   unit?: string;
   error?: string;
@@ -67,6 +69,7 @@ function parameterSummary(entry: Json): ParameterHistorySummary | null {
     versions: typeof entry.total_versions === "number" ? entry.total_versions : versions.length,
     ...(entry.latest_value !== undefined ? { latest: entry.latest_value } : {}),
     ...(entry.previous_value !== undefined ? { previous: entry.previous_value } : {}),
+    ...(typeof entry.previous_unit === "string" ? { previousUnit: entry.previous_unit } : {}),
     ...(typeof entry.delta_from_previous === "number" ? { delta: entry.delta_from_previous } : {}),
     ...(text(newest?.unit) ? { unit: text(newest?.unit) } : {}),
   };

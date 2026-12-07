@@ -265,6 +265,42 @@ test("delta_from_previous is emitted only for a finite difference of two numbers
   assert.doesNotMatch(text, /Infinity|NaN/);
 });
 
+test("history values are compared only in one unit, converting Hz and seconds", async () => {
+  const cases = {
+    resonator_frequency: [{ value: 5.2, unit: "GHz", version: 2 }, { value: 5200, unit: "MHz", version: 1 }],
+    qubit_frequency: [{ value: 7.9, unit: "GHz", version: 2 }, { value: 7.8, unit: "GHz", version: 1 }],
+    t1: [{ value: 30, unit: "us", version: 2 }, { value: 25000, unit: "ns", version: 1 }],
+    optimal_power: [{ value: -26, unit: "dB", version: 2 }, { value: 0.05, unit: "V", version: 1 }],
+    readout_amplitude: [{ value: 0.05, unit: "a.u.", version: 2 }, { value: 0.04, unit: undefined, version: 1 }],
+  };
+  const { tool } = toolWith({ historyVersions: cases });
+  const result = await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: Object.keys(cases) });
+  const history = Object.fromEntries(result.details.data.qubits[0].provenance.parameter_history.map((entry) => [entry.parameter_name, entry]));
+  const text = result.content[0].text;
+
+  // Convertible: the previous value keeps its unit, the delta is in the newest's.
+  assert.equal(history.resonator_frequency.previous_value, 5200);
+  assert.equal(history.resonator_frequency.previous_unit, "MHz");
+  assert.ok(Math.abs(history.resonator_frequency.delta_from_previous) < 1e-12);
+  assert.match(text, /history resonator_frequency: .*newest 5\.2 GHz .*; previous 5200 MHz, delta /);
+  assert.doesNotMatch(text, /5200 GHz/);
+  assert.equal(history.t1.previous_unit, "ns");
+  assert.ok(Math.abs(history.t1.delta_from_previous - 5) < 1e-9);
+
+  // Same unit: no previous_unit, a plain difference.
+  assert.equal("previous_unit" in history.qubit_frequency, false);
+  assert.ok(Math.abs(history.qubit_frequency.delta_from_previous - 0.1) < 1e-9);
+  assert.match(text, /history qubit_frequency: .*; previous 7\.8 GHz, delta \+0\.1 GHz/);
+
+  // Not convertible, or one side without a unit: no delta, each value in its own unit.
+  assert.equal("delta_from_previous" in history.optimal_power, false);
+  assert.equal(history.optimal_power.previous_unit, "V");
+  assert.match(text, /history optimal_power: .*newest -26 dB .*; previous 0\.05 V$/m);
+  assert.equal("delta_from_previous" in history.readout_amplitude, false);
+  assert.equal(history.readout_amplitude.previous_unit, "");
+  assert.match(text, /history readout_amplitude: .*; previous 0\.04$/m);
+});
+
 test("missing_parameters is omitted when every parameter has history", async () => {
   const { tool } = toolWith();
   const data = (await tool.execute("call", { executionId: "e-1", qid: "46", historyParameters: ["resonator_frequency"] })).details.data;

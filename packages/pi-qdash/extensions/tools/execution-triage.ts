@@ -93,7 +93,12 @@ type ParameterHistory = { status: "failed"; parameter_name: string; error: strin
   latest_value?: QDashApi.ParameterVersionResponseValue;
   /** The second-newest version's value, when there are at least two. */
   previous_value?: QDashApi.ParameterVersionResponseValue;
-  /** latest_value - previous_value, when both are finite numbers. */
+  /** The second-newest version's own unit, set only when it differs from the newest's. */
+  previous_unit?: string;
+  /**
+   * latest_value - previous_value in the newest version's unit, when both are finite numbers
+   * and their units match or convert (Hz to GHz, ns to s, ...).
+   */
   delta_from_previous?: number;
 }>;
 
@@ -186,19 +191,41 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-/** The newest value, the one before it, and their difference, so a reader sees a drift without scanning versions. */
+/** Each convertible unit's factor to its base unit (Hz or s); units outside a table never convert. */
+const UNIT_FACTORS: ReadonlyArray<Readonly<Record<string, number>>> = [
+  { Hz: 1, kHz: 1e3, MHz: 1e6, GHz: 1e9 },
+  { s: 1, ms: 1e-3, us: 1e-6, "µs": 1e-6, "μs": 1e-6, ns: 1e-9 },
+];
+
+/** How many `to` units one `from` unit is, when both are in one table; 1 for the same unit. */
+function unitRatio(from: string | undefined, to: string | undefined): number | undefined {
+  if ((from ?? "") === (to ?? "")) return 1;
+  if (!from || !to) return undefined;
+  const table = UNIT_FACTORS.find((factors) => from in factors && to in factors);
+  return table ? table[from] / table[to] : undefined;
+}
+
+/**
+ * The newest value, the one before it, and their difference, so a reader sees a drift without
+ * scanning versions. Values in different units keep their own unit (`previous_unit`), and are
+ * subtracted only after converting the previous one to the newest's unit.
+ */
 function historySummary(versions: readonly VersionSummary[]): Pick<
   Extract<ParameterHistory, { status: "ok" }>,
-  "latest_value" | "previous_value" | "delta_from_previous"
+  "latest_value" | "previous_value" | "previous_unit" | "delta_from_previous"
 > {
   const [latest, previous] = versions;
   if (!latest) return {};
   if (!previous) return { latest_value: latest.value };
+  const ratio = unitRatio(previous.unit, latest.unit);
   // Two finite numbers can still overflow (1e308 - -1e308), so the difference is checked too.
-  const delta = isFiniteNumber(latest.value) && isFiniteNumber(previous.value) ? latest.value - previous.value : Number.NaN;
+  const delta = ratio !== undefined && isFiniteNumber(latest.value) && isFiniteNumber(previous.value)
+    ? latest.value - previous.value * ratio
+    : Number.NaN;
   return {
     latest_value: latest.value,
     previous_value: previous.value,
+    ...((previous.unit ?? "") !== (latest.unit ?? "") ? { previous_unit: previous.unit ?? "" } : {}),
     ...(Number.isFinite(delta) ? { delta_from_previous: delta } : {}),
   };
 }
@@ -415,8 +442,10 @@ function historyLine(history: ParameterHistory): string | undefined {
   const latest = history.versions[0];
   if (!latest) return `  history ${history.parameter_name}: no versions on this chip`;
   const unit = latest.unit ? ` ${latest.unit}` : "";
+  // The previous value is shown in its own unit; the delta is in the newest's.
+  const previousUnit = history.previous_unit !== undefined ? (history.previous_unit ? ` ${history.previous_unit}` : "") : unit;
   const previous = history.previous_value !== undefined
-    ? `; previous ${JSON.stringify(history.previous_value)}${unit}${history.delta_from_previous !== undefined ? `, delta ${formatDelta(history.delta_from_previous)}${unit}` : ""}`
+    ? `; previous ${JSON.stringify(history.previous_value)}${previousUnit}${history.delta_from_previous !== undefined ? `, delta ${formatDelta(history.delta_from_previous)}${unit}` : ""}`
     : "";
   return `  history ${history.parameter_name}: ${history.total_versions} shown, newest ${JSON.stringify(latest.value)}${unit} (v${latest.version}, ${latest.task_name ?? "?"}, execution ${latest.execution_id})${previous}`;
 }

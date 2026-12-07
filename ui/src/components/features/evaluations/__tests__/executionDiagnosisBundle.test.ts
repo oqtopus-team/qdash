@@ -58,6 +58,40 @@ describe("summarizeTriageContext", () => {
     expect(q45.provenanceNote).toBe("Disabled");
   });
 
+  it("keeps the previous value's own unit when it differs", () => {
+    const summary = summarizeTriageContext({
+      qubits: [
+        {
+          qid: "3",
+          provenance: {
+            status: "ok",
+            parameter_history: [
+              {
+                status: "ok",
+                parameter_name: "qubit_frequency",
+                total_versions: 2,
+                versions: [
+                  { value: 5.2, unit: "GHz" },
+                  { value: 5200, unit: "MHz" },
+                ],
+                latest_value: 5.2,
+                previous_value: 5200,
+                previous_unit: "MHz",
+                delta_from_previous: 0,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(summary?.qubits[0].parameters[0]).toMatchObject({
+      unit: "GHz",
+      previous: 5200,
+      previousUnit: "MHz",
+      delta: 0,
+    });
+  });
+
   it("is null without a context object", () => {
     expect(summarizeTriageContext(null)).toBeNull();
     expect(summarizeTriageContext([1])).toBeNull();

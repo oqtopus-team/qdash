@@ -775,6 +775,7 @@ async def test_the_turns_tool_trace_and_triage_context_come_back_with_its_answer
     from qdash.api.lib.sse import sse_event
     from qdash.api.services import pi_chat
     from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.runtime_presentation import evaluation_for_chat
 
     context = {"execution": {"execution_id": "ex-1"}, "flagged_qids": ["46"], "qubits": []}
     record = {
@@ -803,15 +804,13 @@ async def test_the_turns_tool_trace_and_triage_context_come_back_with_its_answer
         )
         # The runtime hands the record to the recorder before the chat sees the summary.
         assert recorder is not None
-        recorder.record(record, "entry:5")
+        # As the adapters do: what the recorder returns is merged into the shown evaluation.
+        shown = evaluation_for_chat(
+            {"prompt": "p", "model": "vllm/ising"}, record, recorder, call="entry:5"
+        )
         yield sse_event(
             "tool_end",
-            {
-                "id": "c2",
-                "tool": "qcal_evaluate",
-                "is_error": False,
-                "evaluation": {"prompt": "p", "model": "vllm/ising"},
-            },
+            {"id": "c2", "tool": "qcal_evaluate", "is_error": False, "evaluation": shown},
         )
         yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}]})
 

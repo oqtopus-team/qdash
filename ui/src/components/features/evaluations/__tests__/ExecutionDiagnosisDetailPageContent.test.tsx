@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   openMiniChatForSession: vi.fn(),
   bundle: undefined as ExecutionDiagnosisBundleResponse | undefined,
   bundleReads: [] as string[],
+  bundleKeys: [] as (readonly unknown[])[],
+  bundleFor: undefined as ((version: string) => ExecutionDiagnosisBundleResponse) | undefined,
   getBundle: vi.fn(),
   saveBlob: vi.fn(),
   copyText: vi.fn(),
@@ -44,10 +46,20 @@ vi.mock("@/client/evaluation/evaluation", () => ({
       isError: mocks.isError,
     };
   },
-  useGetExecutionDiagnosisBundle: (evaluationId: string) => {
+  getGetExecutionDiagnosisBundleQueryKey: (evaluationId: string) => [
+    `/evaluations/executions/${evaluationId}/bundle`,
+  ],
+  useGetExecutionDiagnosisBundle: (
+    evaluationId: string,
+    options: { query: { queryKey: readonly unknown[] } },
+  ) => {
     mocks.bundleReads.push(evaluationId);
+    mocks.bundleKeys.push(options.query.queryKey);
+    // A real query reads again under a new key; the mock answers for the key's version.
+    const version = String(options.query.queryKey[options.query.queryKey.length - 1]);
+    const answer = mocks.bundleFor ? mocks.bundleFor(version) : mocks.bundle;
     return {
-      data: mocks.bundle ? { data: mocks.bundle } : undefined,
+      data: answer ? { data: answer } : undefined,
       isLoading: false,
       isError: false,
     };
@@ -240,6 +252,8 @@ beforeEach(() => {
   mocks.triage = triage();
   mocks.bundle = bundle();
   mocks.bundleReads = [];
+  mocks.bundleKeys = [];
+  mocks.bundleFor = undefined;
   mocks.isError = false;
   mocks.isLoading = false;
   mocks.agentEnabled = true;
@@ -451,6 +465,45 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
     await waitFor(() => expect(mocks.copyText).toHaveBeenCalledTimes(1));
     expect(JSON.parse(mocks.copyText.mock.calls[0][0] as string)).toEqual(TRIAGE_CONTEXT);
     await expectNoA11yViolations();
+  });
+
+  it("reads an open section's bundle again once a running diagnosis completes", async () => {
+    const running = triage({
+      status: "running",
+      summary: null,
+      completed_at: null,
+      tool_call_count: null,
+    });
+    const completed = triage({ tool_call_count: 2, has_evidence_bundle: true });
+    // While the Agent runs the stored bundle is empty; once it settles it holds the evidence.
+    mocks.bundleFor = (version) =>
+      version.startsWith("running")
+        ? bundle({ ...running, triage_context: null, tool_trace: [] })
+        : bundle();
+    mocks.triage = running;
+    const { container, rerender } = renderPage();
+
+    const details = container.querySelector("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(await screen.findByText("No tool calls were recorded.")).toBeTruthy();
+
+    mocks.triage = completed;
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ExecutionDiagnosisDetailPageContent evaluationId="etr_1" />
+      </QueryClientProvider>,
+    );
+
+    const trace = await screen.findByRole("list", { name: "Tool trace" });
+    expect(within(trace).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText(/No triage context was recorded/)).toBeNull();
+    const versions = mocks.bundleKeys.map((key) => String(key[key.length - 1]));
+    expect(versions[0]).toBe("running::");
+    expect(versions[versions.length - 1]).toBe("completed:2026-12-07T09:04:00Z:2");
+    expect(mocks.bundleKeys[mocks.bundleKeys.length - 1]?.[0]).toBe(
+      "/evaluations/executions/etr_1/bundle",
+    );
   });
 
   it("says when a diagnosis recorded no trace or context", async () => {

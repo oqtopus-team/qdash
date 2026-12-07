@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import {
   getExecutionDiagnosisBundle,
+  getGetExecutionDiagnosisBundleQueryKey,
   useGetExecutionDiagnosisBundle,
 } from "@/client/evaluation/evaluation";
 import { formatDiagnosisDuration } from "@/components/features/execution/executionTriageDisplay";
@@ -120,6 +121,13 @@ function QubitContext({ qubit }: { qubit: QubitContextSummary }) {
         <ul className="mt-1 space-y-0.5 font-mono">
           {qubit.parameters.map((parameter) => {
             const unit = parameter.unit ? ` ${parameter.unit}` : "";
+            // The previous value keeps its own unit; the delta is in the newest's.
+            const previousUnit =
+              parameter.previousUnit === undefined
+                ? unit
+                : parameter.previousUnit
+                  ? ` ${parameter.previousUnit}`
+                  : "";
             if (parameter.status !== "ok") {
               return (
                 <li key={parameter.name}>
@@ -132,7 +140,7 @@ function QubitContext({ qubit }: { qubit: QubitContextSummary }) {
                 {parameter.name}: {formatEvidenceValue(parameter.latest)}
                 {unit}
                 {parameter.previous !== undefined
-                  ? ` (previous ${formatEvidenceValue(parameter.previous)}${unit}${
+                  ? ` (previous ${formatEvidenceValue(parameter.previous)}${previousUnit}${
                       parameter.delta !== undefined
                         ? `, ${formatDelta(parameter.delta)}${unit}`
                         : ""
@@ -208,8 +216,12 @@ function TriageContext({
   );
 }
 
-function BundleBody({ evaluationId }: { evaluationId: string }) {
-  const { data, isLoading, isError } = useGetExecutionDiagnosisBundle(evaluationId);
+function BundleBody({ evaluationId, version }: { evaluationId: string; version: string }) {
+  // The diagnosis's state is part of the key, so a section opened while the Agent still ran
+  // reads the bundle again once it settles.
+  const { data, isLoading, isError } = useGetExecutionDiagnosisBundle(evaluationId, {
+    query: { queryKey: [...getGetExecutionDiagnosisBundleQueryKey(evaluationId), version] },
+  });
   if (isLoading) return <span className="loading loading-spinner loading-sm" />;
   if (isError || !data) {
     return (
@@ -239,14 +251,18 @@ function BundleBody({ evaluationId }: { evaluationId: string }) {
 
 /**
  * What the diagnosis's Agent turn worked from: its tool calls in order and the triage context
- * it was given. The bundle is read only once the section is opened.
+ * it was given. The bundle is read only once the section is opened, and again when `version`
+ * changes while it is open.
  */
 export function DiagnosisEvidenceBundle({
   evaluationId,
   toolCallCount,
+  version,
 }: {
   evaluationId: string;
   toolCallCount: number | null;
+  /** Changes whenever the diagnosis does (its status and completion), to read the bundle again. */
+  version: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -264,7 +280,7 @@ export function DiagnosisEvidenceBundle({
       </summary>
       {open ? (
         <div className="mt-3">
-          <BundleBody evaluationId={evaluationId} />
+          <BundleBody evaluationId={evaluationId} version={version} />
         </div>
       ) : null}
     </details>

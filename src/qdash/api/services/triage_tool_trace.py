@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +44,8 @@ MAX_TOOL_TRACE_BYTES = 1_000_000
 MAX_FIGURES_PER_STEP = 50
 MAX_FIGURE_PATH_CHARS = 1_000
 MAX_SHORT_TEXT_CHARS = 200
+# The field of a tool_end's evaluation that names its record in the trace (see ToolTrace.record).
+RECORD_KEY_FIELD = "trace_record"
 REDACTED = "[redacted]"
 
 _SECRET_KEY = re.compile(
@@ -74,8 +75,9 @@ _SECRET_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"""(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|"""
-        rf"""secret|client[_-]?secret){_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+        # A compound or camelCase name counts too: authToken, clientSecret, userPassword.
+        r"""(\b[A-Za-z0-9_]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|"""
+        rf"""private[_-]?key|credential){_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
         re.IGNORECASE,
     ),
 )
@@ -267,22 +269,54 @@ class ToolTrace:
         self.call_count = 0
         self.triage_context: dict[str, Any] | None = None
         self._running: list[_Running] = []
-        # Evaluation records in the order the runtime reported them, each read by the next
-        # tool_end that shows an evaluation.
-        self._records: deque[dict[str, Any]] = deque()
+        # Evaluation records by the key ``record`` returned for them. The adapters merge that
+        # return value into the evaluation the call's ``tool_end`` shows (as they do a stored
+        # evaluation's ids), so each tool_end names its own record: nothing is paired by order.
+        self._records: dict[str, dict[str, Any]] = {}
+        self._unkeyed = 0
 
     # The turn's evaluation recorder (``pi_chat.EvaluationRecorder``): it reads, never stores.
     def record(self, record: dict[str, Any], call: str | None = None) -> dict[str, str] | None:
-        del call
-        self._records.append(record)
-        return None
+        """Keep ``record`` and return the key its call's ``tool_end`` will show.
+
+        A durable ``call`` (the result's entry) names the call the same way in every replay,
+        so a replay finds the record again under it. A record without one gets a key of its
+        own, read once: a replayed or later call can never take it.
+        """
+        if call is not None and call != "":
+            key = f"call:{call}"
+        else:
+            self._unkeyed += 1
+            key = f"unkeyed:{self._unkeyed}"
+        self._records[key] = record
+        return {RECORD_KEY_FIELD: key}
+
+    def _record_for(self, shown: dict[str, Any]) -> dict[str, Any] | None:
+        key = shown.get(RECORD_KEY_FIELD)
+        if not isinstance(key, str):
+            return None
+        # A durable record stays for a replay of its call; any other is read once.
+        return self._records.get(key) if key.startswith("call:") else self._records.pop(key, None)
+
+    def _restart(self) -> None:
+        """The stream replays the turn from its start: forget what it folded so far."""
+        self.steps = []
+        self.call_count = 0
+        self.triage_context = None
+        self._running = []
 
     def finish(self, answer: str) -> None:
         del answer
 
     def apply(self, event: str, data: dict[str, Any]) -> None:
-        """Fold one SSE event of the turn; events other than tool calls are ignored."""
-        if event == "tool_start":
+        """Fold one SSE event of the turn; events other than tool calls are ignored.
+
+        ``restart`` (``chat_turn_runs`` reconnected and replays the turn) starts the trace
+        over, so a replayed call is recorded and counted once.
+        """
+        if event == "restart":
+            self._restart()
+        elif event == "tool_start":
             self._start(data)
         elif event == "tool_end":
             self._end(data)
@@ -315,8 +349,8 @@ class ToolTrace:
     def _end(self, data: dict[str, Any]) -> None:
         tool = data.get("tool")
         shown = data.get("evaluation")
-        # Read even when the call is not traced, so later calls get their own record.
-        record = self._records.popleft() if isinstance(shown, dict) and self._records else None
+        # Read even when the call is not traced, so an unkeyed record does not linger.
+        record = self._record_for(shown) if isinstance(shown, dict) else None
         if tool == TRIAGE_CONTEXT_TOOL and not data.get("is_error") and self.triage_context is None:
             self.triage_context = bounded_triage_context(data.get("triage_context"), self._secrets)
         running = self._match(data.get("id"), tool)
