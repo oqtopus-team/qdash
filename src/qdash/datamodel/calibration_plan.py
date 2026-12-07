@@ -29,9 +29,6 @@ from qdash.datamodel.calibration_pipeline import (
     BringUpStep,
     CalibrationPipelineSpec,
     ConfigureAllStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
-    TwoQubitCalibrationStep,
     step_calls,
     step_continue_on_failure,
     step_id,
@@ -59,12 +56,7 @@ APPROVED_PLAN_CONTRACT_KEY = "x-qdash-approved-plan-contract"
 APPROVED_PLAN_CONTRACT = 1
 
 # Steps whose omitted ``tasks`` mean the catalog's default list.
-_DEFAULT_TASK_STEPS = (
-    BringUpStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
-    TwoQubitCalibrationStep,
-)
+_DEFAULT_TASK_STEPS = (BringUpStep,)
 # Transform settings that decide what a transform keeps or schedules.
 _TRANSFORM_FIELDS = ("step", "call_id", "metric", "threshold", "max_parallel_ops", "inverse")
 
@@ -117,9 +109,7 @@ def materialize_default_tasks(spec: CalibrationPipelineSpec) -> CalibrationPipel
     """The same spec with every omitted default task list written out.
 
     A stored plan then names the calls it runs, so a worker whose default lists differ from
-    the API's runs the approved calls or refuses, never its own defaults. A Configure call
-    that ``configure=True`` prepends stays implicit: the flag is kept and the listed tasks are
-    the default list without it.
+    the API's runs the approved calls or refuses, never its own defaults.
     """
     data = spec.model_dump(mode="json", exclude_none=True)
     for index, step in enumerate(spec.steps):
@@ -171,7 +161,7 @@ def review_step(
     }
     if execution_mode is not None:
         entry["execution_mode"] = execution_mode
-    if type_name in ("TwoQubitCalibration", "CustomTwoQubit"):
+    if type_name == "TwoQubit":
         entry["max_parallel_ops"] = _two_qubit_cap(execution_mode, fields.get("max_parallel_ops"))
     if type_name == "ConfigureAll":
         mux_ids = fields.get("mux_ids")

@@ -955,11 +955,11 @@ def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     )
     spec = CalibrationPipelineSpec.model_validate(
         {
-            "spec_version": 2,
+            "spec_version": 3,
             "targets": {"mux_ids": [0]},
             "steps": [
                 {
-                    "type": "CustomOneQubit",
+                    "type": "OneQubit",
                     "tasks": [
                         {
                             "name": "CheckResonatorQubitMapping",

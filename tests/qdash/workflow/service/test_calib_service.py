@@ -11,7 +11,7 @@ import pytest
 
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.calib_service import LEGACY_OPTION_MIGRATIONS, CalibService
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import QubitTargets
 from tests.qdash.workflow.context_helpers import grant_all_contexts, granted_context
 
@@ -151,7 +151,7 @@ def test_run_hands_typed_settings_to_qdash_owned_execution(monkeypatch, recorded
         note={"why": "test"},
         default_run_parameters={"readout_duration": 1024},
     )
-    steps = [CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])]
+    steps = [OneQubit(tasks=[TaskCall(name="CheckRabi")])]
 
     result = cal.run(QubitTargets(["0"]), steps=steps)
 

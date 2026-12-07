@@ -168,8 +168,8 @@ class CalibService:
         results = cal.run(
             QubitTargets(["0", "1"]),
             steps=[
-                CustomOneQubit(
-                    step_name="rabi_and_hpi",
+                OneQubit(
+                    step_id="rabi_and_hpi",
                     tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CreateHPIPulse")],
                 )
             ],

@@ -35,7 +35,7 @@ assert.doesNotMatch(bundle, /from "@oqtopus-team\/qdash-client"|class QDashClien
 const probe = join(consumer, "sdk-probe.mjs");
 writeFileSync(probe, 'export * as sdk from "@oqtopus-team/qdash-sdk";\n');
 const { sdk: sdkModule } = await import(pathToFileURL(probe).href);
-for (const name of ["QDash", "QDashConfig", "QDashApiClient", "QDashApi", "Chip", "Workflows", "sweep", "qubitTargets", "customOneQubit", "ApiError"]) {
+for (const name of ["QDash", "QDashConfig", "QDashApiClient", "QDashApi", "Chip", "Workflows", "sweep", "qubitTargets", "oneQubit", "ApiError"]) {
   assert.ok(name in sdkModule, `${name} must be exported`);
 }
 assert.ok(new sdkModule.QDashNotFoundError("x") instanceof sdkModule.ApiError);

@@ -47,7 +47,7 @@ from prefect import flow
 
 from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import CustomOneQubit, CustomTwoQubit
+from qdash.workflow.service.steps import OneQubit, TwoQubit
 from qdash.workflow.service.targets import QubitTargets
 
 ONE_QUBIT_ROUNDS = QUBITS
@@ -57,14 +57,14 @@ ONE_QUBIT_ROUNDS = QUBITS
 def manual_rounds(username, chip_id, project_id=None, flow_name=None):
     cal = CalibService(username, chip_id, project_id=project_id, flow_name=flow_name)
     steps = [
-        CustomOneQubit(
-            step_name="rabi_rounds",
+        OneQubit(
+            step_id="rabi_rounds",
             execution_mode="manual",
             rounds=ONE_QUBIT_ROUNDS,
             tasks=[TaskCall(name="CheckRabi")],
         ),
-        CustomTwoQubit(
-            step_name="cr_rounds",
+        TwoQubit(
+            step_id="cr_rounds",
             execution_mode="manual",
             rounds=PAIRS,
             tasks=[TaskCall(name="CheckCrossResonance")],

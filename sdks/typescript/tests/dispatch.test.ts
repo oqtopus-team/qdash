@@ -32,7 +32,7 @@ const json = (body: unknown, status = 200) =>
 const session = (fetch: typeof globalThis.fetch) =>
   new QDash({ baseUrl: "https://qdash.example/api", apiToken: "token" }, { fetch, sleep: async () => {} });
 
-const spec = { spec_version: 2, targets: { kind: "qubits", qids: ["0"] }, steps: [] };
+const spec = { spec_version: 3, targets: { kind: "qubits", qids: ["0"] }, steps: [] };
 const dispatched = { execution_id: "exec-1", flow_run_id: "run-1", flow_run_url: "", qdash_ui_url: "", message: "started" };
 const sessionList = () => json({ items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3" }], has_more: false });
 

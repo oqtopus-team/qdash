@@ -3,15 +3,19 @@
 import type * as QDashApi from "../index.js";
 
 /**
- * Any sequence of coupling task calls on the candidate couplings.
+ * The listed coupling task calls, in order, on the candidate couplings.
+ *
+ * ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit step, so a
+ * client that serializes every field can send ``null`` for a manual step. Dumps leave a
+ * manual step's cap out and write the cap an automatic step runs with.
  */
-export interface CustomTwoQubitStep {
-    /** Name and step_id of this step; unique within the pipeline. */
-    step_name?: string | undefined;
+export interface TwoQubitStep {
+    /** Identifier of this step, unique within the pipeline; filters reference it. Defaults to "two_qubit". Set it when a pipeline runs the same step type twice. */
+    step_id?: (string | null) | undefined;
     /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. */
     tasks: QDashApi.TaskCall[];
     /** automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written. */
-    execution_mode?: QDashApi.CustomTwoQubitStepExecutionMode | undefined;
+    execution_mode?: QDashApi.TwoQubitStepExecutionMode | undefined;
     /** Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split. */
     rounds?: (string[][][] | null) | undefined;
     /** Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null. */

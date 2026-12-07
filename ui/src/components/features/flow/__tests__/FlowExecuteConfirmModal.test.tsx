@@ -343,7 +343,7 @@ const manualPlan = (status: "resolved" | "invalid" | "unresolved" = "resolved") 
               steps: [
                 {
                   index: 1,
-                  type: "CustomOneQubit",
+                  type: "OneQubit",
                   name: "rabi",
                   scope: "qubit" as const,
                   execution_mode: "manual",

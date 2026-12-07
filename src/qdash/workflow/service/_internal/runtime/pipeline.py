@@ -139,12 +139,6 @@ def _pipeline_results(
         "candidate_qids": ctx.candidate_qids,
         "candidate_couplings": ctx.candidate_couplings,
     }
-    if ctx.one_qubit_check is not None:
-        results["one_qubit_check"] = ctx.one_qubit_check
-    if ctx.one_qubit_fine_tune is not None:
-        results["one_qubit_fine_tune"] = ctx.one_qubit_fine_tune
-    if ctx.two_qubit is not None:
-        results["two_qubit"] = ctx.two_qubit
     if ctx.filters:
         results["filters"] = ctx.filters
     if ctx.metadata:

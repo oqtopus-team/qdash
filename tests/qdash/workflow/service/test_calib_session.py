@@ -990,7 +990,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
 def test_pipeline_owns_one_execution_per_calibration_step(
     pipeline_execution_env, monkeypatch, mode
 ):
-    from qdash.workflow.service.steps import FilterByStatus, OneQubitCheck, OneQubitFineTune
+    from qdash.workflow.service.steps import FilterByStatus, OneQubit
 
     env = pipeline_execution_env
     worker_ids = []
@@ -1034,9 +1034,17 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     session.run_pipeline(
         QubitTargets(["0", "1"]),
         steps=[
-            OneQubitCheck(execution_mode=mode, tasks=[TaskCall(name=check_task)]),
+            OneQubit(
+                step_id="one_qubit_check",
+                execution_mode=mode,
+                tasks=[TaskCall(name=check_task)],
+            ),
             FilterByStatus(),
-            OneQubitFineTune(execution_mode=mode, tasks=[TaskCall(name=fine_task)]),
+            OneQubit(
+                step_id="one_qubit_fine_tune",
+                execution_mode=mode,
+                tasks=[TaskCall(name=fine_task)],
+            ),
         ],
     )
 
@@ -1120,7 +1128,7 @@ def test_pipeline_failure_preserves_completed_steps(
 def test_single_step_without_api_reservation_creates_one_execution(
     pipeline_execution_env, monkeypatch
 ):
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
     env = pipeline_execution_env
     env.lock.unlock("project-1")
@@ -1137,9 +1145,7 @@ def test_single_step_without_api_reservation_creates_one_execution(
         lock_repo=env.lock,
         counter_repo=FakeExecutionCounterRepository(2),
     )
-    session.run_pipeline(
-        QubitTargets(["0"]), steps=[CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])]
-    )
+    session.run_pipeline(QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
     assert len(env.records) == 1
     assert env.records[0].status == "completed"
@@ -1151,7 +1157,8 @@ def test_single_step_without_api_reservation_creates_one_execution(
 
 
 def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, monkeypatch):
-    from qdash.workflow.service.steps import CustomTwoQubit, TwoQubitCalibration
+    from qdash.workflow.service.steps import TwoQubit
+    from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
     env = pipeline_execution_env
     scheduler = MagicMock()
@@ -1175,8 +1182,8 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
     session.run_pipeline(
         QubitTargets(["0", "1"]),
         steps=[
-            CustomTwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
-            TwoQubitCalibration(),
+            TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
+            TwoQubit(step_id="two_qubit_calibration", tasks=FULL_2Q_TASKS),
         ],
     )
     assert len(env.records) == 2
@@ -1211,13 +1218,18 @@ def pipeline_wiring(tmp_path, monkeypatch):
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wiring):
     from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.steps import ConfigureAll, OneQubitCheck, TwoQubitCalibration
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
+    from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
 
     scope = plan_pipeline_resources(
         "chip-1",
         CouplingTargets([("0", "1"), ("8", "12")]),
-        [OneQubitCheck(), ConfigureAll(mux_ids=[1]), TwoQubitCalibration()],
+        [
+            OneQubit(tasks=CHECK_1Q_TASKS),
+            ConfigureAll(mux_ids=[1]),
+            TwoQubit(tasks=FULL_2Q_TASKS),
+        ],
     )
     assert not scope.exclusive
     assert {r for r in scope.resources if r.startswith("mux:")} == {
@@ -1233,12 +1245,13 @@ def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
     from qdash.datamodel.flow_targets import FlowTargetOverride
     from qdash.workflow.service.flow_targets import override_pipeline
     from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.steps import TwoQubitCalibration
+    from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
+    from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
     targets, steps = override_pipeline(
         CouplingTargets([("8", "12")]),
-        [TwoQubitCalibration()],
+        [TwoQubit(tasks=FULL_2Q_TASKS)],
         FlowTargetOverride(coupling_pairs=[["1", "0"]]),
     )
     scope = plan_pipeline_resources("chip-1", targets, steps)
@@ -1259,15 +1272,18 @@ def test_pipeline_blocks_on_later_step_resources_before_running_any_step(
     monkeypatch,
 ):
     from qdash.repository.inmemory.execution_lock import InMemoryExecutionLockRepository
-    from qdash.workflow.service.steps import ConfigureAll, CustomOneQubit
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
 
     repo = InMemoryExecutionLockRepository()
     assert repo.try_lock("project-1", "other-run", "chip-1", ("mux:1",), False)
     run_step = MagicMock()
-    monkeypatch.setattr(CustomOneQubit, "execute", run_step)
+    monkeypatch.setattr(OneQubit, "execute", run_step)
     session = _session(username="alice", chip_id="chip-1", project_id="project-1", lock_repo=repo)
     with pytest.raises(RuntimeError, match="already running"):
-        session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit(), ConfigureAll(mux_ids=[1])])
+        session.run_pipeline(
+            QubitTargets(["0"]),
+            [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
+        )
     run_step.assert_not_called()
     assert repo.is_locked("project-1")
     assert not repo.try_lock("project-1", "third", "chip-1", ("mux:1",), False)
@@ -1281,7 +1297,7 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
     fail,
 ):
     from qdash.repository.inmemory.execution_lock import InMemoryExecutionLockRepository
-    from qdash.workflow.service.steps import ConfigureAll, CustomOneQubit
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
 
     repo = InMemoryExecutionLockRepository()
     assert repo.try_lock("project-1", "exec-reserved", "chip-1", ("mux:0",), False)
@@ -1301,7 +1317,7 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
             raise RuntimeError("second step failed")
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", first)
+    monkeypatch.setattr(OneQubit, "execute", first)
     monkeypatch.setattr(ConfigureAll, "execute", second)
     session = _session(
         username="alice",
@@ -1312,9 +1328,15 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
     )
     if fail:
         with pytest.raises(RuntimeError, match="second step failed"):
-            session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit(), ConfigureAll(mux_ids=[1])])
+            session.run_pipeline(
+                QubitTargets(["0"]),
+                [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
+            )
     else:
-        session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit(), ConfigureAll(mux_ids=[1])])
+        session.run_pipeline(
+            QubitTargets(["0"]),
+            [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
+        )
     assert seen[0] == "exec-reserved"
     assert seen[1] != seen[0]
     assert [record.config.connect_backend for record in pipeline_execution_env.records] == [
@@ -1330,7 +1352,7 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
     pipeline_wiring,
     monkeypatch,
 ):
-    from qdash.workflow.service.steps import CustomOneQubit, GenerateCRSchedule
+    from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit
 
     def change_targets(self, session, targets, ctx):
         ctx.candidate_qids = ["12"]  # The declared targets only reserved MUX 0.
@@ -1338,7 +1360,7 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
 
     run_step = MagicMock()
     monkeypatch.setattr(GenerateCRSchedule, "execute", change_targets)
-    monkeypatch.setattr(CustomOneQubit, "execute", run_step)
+    monkeypatch.setattr(OneQubit, "execute", run_step)
     session = _session(
         username="alice",
         chip_id="chip-1",
@@ -1346,7 +1368,10 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
         lock_repo=pipeline_execution_env.lock,
     )
     with pytest.raises(RuntimeError, match="outside the workflow"):
-        session.run_pipeline(QubitTargets(["0", "1"]), [GenerateCRSchedule(), CustomOneQubit()])
+        session.run_pipeline(
+            QubitTargets(["0", "1"]),
+            [GenerateCRSchedule(), OneQubit(tasks=[TaskCall(name="CheckRabi")])],
+        )
     run_step.assert_not_called()
     assert not pipeline_execution_env.lock.locked
 
@@ -1427,9 +1452,9 @@ def test_configure_all_scope_uses_session_task_defaults(pipeline_wiring):
 
 
 def test_pipeline_keeps_supplied_reservation_owner(pipeline_execution_env, monkeypatch):
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
-    monkeypatch.setattr(CustomOneQubit, "execute", lambda self, session, targets, ctx: ctx)
+    monkeypatch.setattr(OneQubit, "execute", lambda self, session, targets, ctx: ctx)
     session = _session(
         username="alice",
         chip_id="chip-1",
@@ -1437,7 +1462,7 @@ def test_pipeline_keeps_supplied_reservation_owner(pipeline_execution_env, monke
         execution_id="exec-reserved",
         lock_repo=pipeline_execution_env.lock,
     )
-    session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit()])
+    session.run_pipeline(QubitTargets(["0"]), [OneQubit(tasks=[TaskCall(name="CheckRabi")])])
     assert pipeline_execution_env.lock.try_lock_calls == ["exec-reserved"]
     assert pipeline_execution_env.lock.unlock_calls == ["exec-reserved"]
     with pytest.raises(RuntimeError, match="No hardware reservation"):
@@ -1733,7 +1758,7 @@ def test_without_a_snapshot_no_loader_is_created(mock_flow_session_deps, monkeyp
 
 def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_env, monkeypatch):
     """Every step session and its workers see the run's settings, step by step."""
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
     seen: list[tuple[RuntimeSettings, WorkerSpec]] = []
 
@@ -1741,7 +1766,7 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
         seen.append((session.settings, session.worker_spec()))
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", capture)
+    monkeypatch.setattr(OneQubit, "execute", capture)
     base = _rerun_settings(github=GitHubPolicy.disabled())
     session = ExecutionRuntime(
         base,
@@ -1753,7 +1778,10 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
 
     session.run_pipeline(
         QubitTargets(["0"]),
-        [CustomOneQubit(step_name="first"), CustomOneQubit(step_name="second")],
+        [
+            OneQubit(step_id="first", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="second", tasks=[TaskCall(name="CheckRabi")]),
+        ],
     )
 
     assert len(seen) == 2
@@ -1769,7 +1797,7 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
 def test_configure_all_layout_reaches_later_steps_and_their_workers(
     pipeline_execution_env, monkeypatch
 ):
-    from qdash.workflow.service.steps import ConfigureAll, CustomOneQubit
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
 
     modes: list[tuple[str | None, str | None]] = []
     monkeypatch.setattr(ConfigureAll, "execute", lambda self, session, targets, ctx: ctx)
@@ -1784,7 +1812,7 @@ def test_configure_all_layout_reaches_later_steps_and_their_workers(
         )
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", capture)
+    monkeypatch.setattr(OneQubit, "execute", capture)
     session = _session(
         lock_repo=pipeline_execution_env.lock, counter_repo=FakeExecutionCounterRepository(2)
     )
@@ -1796,7 +1824,7 @@ def test_configure_all_layout_reaches_later_steps_and_their_workers(
                 mux_ids=[0],
                 call=TaskCall(name="ConfigureAll", run={"configuration_mode": "ge-ef-fh"}),
             ),
-            CustomOneQubit(),
+            OneQubit(tasks=[TaskCall(name="CheckRabi")]),
         ],
     )
 
@@ -1833,10 +1861,10 @@ def public_run_env(pipeline_execution_env, monkeypatch):
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
 def test_public_run_closes_every_execution_without_a_finish_call(public_run_env, outcome):
     from qdash.workflow.service import CalibService
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
     from tests.qdash.workflow.context_helpers import granted_context
 
-    class Last(CustomOneQubit):
+    class Last(OneQubit):
         @override
         def execute(self, session, targets, ctx):
             if outcome == "failed":
@@ -1845,13 +1873,16 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
                 raise CancelledRun("cancelled")
             return ctx
 
-    class First(CustomOneQubit):
+    class First(OneQubit):
         @override
         def execute(self, session, targets, ctx):
             return ctx
 
     cal = CalibService.from_context(granted_context(project_id="project-1"), flow_name="run")
-    steps = [First(step_name="first"), Last(step_name="last")]
+    steps = [
+        First(step_id="first", tasks=[TaskCall(name="CheckRabi")]),
+        Last(step_id="last", tasks=[TaskCall(name="CheckRabi")]),
+    ]
     if outcome == "completed":
         cal.run(QubitTargets(["0"]), steps=steps)
     else:
@@ -1867,17 +1898,17 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
 
 def test_public_run_leaves_a_terminated_execution_to_the_flow_hooks(public_run_env, monkeypatch):
     from qdash.workflow.service import CalibService
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
     from tests.qdash.workflow.context_helpers import granted_context
 
     def terminated(self, session, targets, ctx):
         raise TerminationSignal("SIGTERM")
 
-    monkeypatch.setattr(CustomOneQubit, "execute", terminated)
+    monkeypatch.setattr(OneQubit, "execute", terminated)
     cal = CalibService.from_context(granted_context(project_id="project-1"))
 
     with pytest.raises(TerminationSignal):
-        cal.run(QubitTargets(["0"]), steps=[CustomOneQubit()])
+        cal.run(QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
     # Prefect's on_cancellation/on_crashed hooks record the outcome; the run
     # only releases its backend and reservation.
