@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { FolderLock, Settings, ShieldCheck } from "lucide-react";
 
+import { GlobalKeyboardShortcuts } from "./GlobalKeyboardShortcuts";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 import { AGENT_TAB_WIDTH, AgentDockSidebar, useAgentTabShown } from "./AgentDockSidebar";
@@ -112,6 +113,7 @@ export function AppLayout({ children }: AppLayoutProps) {
       <AgentChatSessionProvider owner={username ?? null} project={projectId ?? null}>
         <ChatDockProvider>
           <ChatNotifier owner={username ?? null} project={projectId ?? null} />
+          <GlobalKeyboardShortcuts />
           {/* `h-dvh` tracks the visible viewport on mobile browsers, so the tab bar at the
               bottom of the column stays on screen; the side and top padding keep the
               chrome clear of display cutouts once the viewport extends under them. */}

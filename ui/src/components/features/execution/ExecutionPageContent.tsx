@@ -685,6 +685,8 @@ export function ExecutionPageContent() {
                 <ExecutionRunSummary
                   status={executionDetailData.data.status}
                   tasks={executionDetailData.data.task ?? []}
+                  startAt={executionDetailData.data.start_at}
+                  elapsedTime={executionDetailData.data.elapsed_time}
                   className="mt-3"
                 />
               )}

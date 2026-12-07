@@ -13,12 +13,12 @@ class FilterByStatusStep(UniversalBaseModel):
 
     step: typing.Optional[str] = pydantic.Field(default=None)
     """
-    step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1.
+    step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter.
     """
 
     call_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    call_id within `step` to read; requires `step`.
+    call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

@@ -58,6 +58,7 @@ describe("TaskKnowledgeDetailPage", () => {
     expect(screen.queryByRole("button", { name: /edit/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /create pr/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /files/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 
   it("downloads the task's directory as a zip to start a draft from", async () => {

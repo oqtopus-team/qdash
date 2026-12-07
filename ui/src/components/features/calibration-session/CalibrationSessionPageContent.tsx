@@ -27,6 +27,7 @@ import { ReportedOriginBadge } from "@/components/features/execution/ExecutionCa
 import { getStatusBadgeClass } from "@/components/features/execution/ExecutionListCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { useAuth } from "@/contexts/AuthContext";
@@ -410,7 +411,12 @@ export function CalibrationSessionPageContent({
           {isAutomatic ? "Automatic calibration session" : "Calibration session"}
         </p>
         {/* The objective names the session; for an automatic one it is the run's recorded name. */}
-        <h1 className="line-clamp-3 text-xl font-medium wrap-anywhere">{data.objective}</h1>
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <h1 className="line-clamp-3 min-w-0 text-xl font-medium wrap-anywhere">
+            {data.objective}
+          </h1>
+          <CopyLinkButton className="btn btn-ghost btn-sm shrink-0" />
+        </div>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-base-content/60">
           <span>Chip {data.chip_id}</span>
           <ExecutionActor actor={{ username: data.created_by }} />

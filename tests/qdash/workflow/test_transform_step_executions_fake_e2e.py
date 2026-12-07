@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 FLOW_NAME = "bringup_then_filter"
 FLOW_SOURCE = f"""
 from qdash.calibration import (
-    CustomOneQubit,
+    OneQubit,
     ExecutionStep,
     FilterByStatus,
     QubitTargets,
@@ -66,8 +66,8 @@ def {FLOW_NAME}(
     session = CalibrationSession.from_context(context)
     targets = QubitTargets(qids or ["0"])
     steps: list[ExecutionStep] = [
-        CustomOneQubit(
-            step_name="bringup",
+        OneQubit(
+            step_id="bringup",
             tasks=[TaskCall(name="FakeBringUp")],
             execution_mode="sequential",
         ),
@@ -78,8 +78,8 @@ def {FLOW_NAME}(
     second = session.run(
         targets=QubitTargets(list(first.candidate_qids)),
         steps=[
-            CustomOneQubit(
-                step_name="rabi", tasks=[TaskCall(name="CheckRabi")], execution_mode="sequential"
+            OneQubit(
+                step_id="rabi", tasks=[TaskCall(name="CheckRabi")], execution_mode="sequential"
             )
         ],
         name=flow_name,

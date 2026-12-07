@@ -15,8 +15,8 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
     MuxTargets,
+    OneQubit,
     QubitTargets,
     TaskCall,
     sweep,
@@ -60,8 +60,8 @@ def qubit_health_check(
         raise ValueError("mux_ids or qids is required; select targets before running this flow")
 
     steps = [
-        CustomOneQubit(
-            step_name="qubit_health_check",
+        OneQubit(
+            step_id="qubit_health_check",
             tasks=[
                 TaskCall(name="Configure", call_id="configure_initial"),
                 TaskCall(

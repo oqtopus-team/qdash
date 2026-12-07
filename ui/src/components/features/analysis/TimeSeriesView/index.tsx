@@ -27,16 +27,10 @@ import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
-import {
-  type RawTimeSeriesPoint,
-  plotSeries,
-  summarizeUnitMismatch,
-  tableFields,
-  toDisplayPoint,
-} from "./displayPoint";
+import type { RawTimeSeriesPoint } from "./displayPoint";
+import { plotSeries, summarizeUnitMismatch, tableFields, toDisplayPoint } from "./displayPoint";
 import { UnitMismatchNotice } from "./UnitMismatchNotice";
 
-/** A point as the time-series API returns it, before unit conversion for display. */
 interface TimeSeriesApiPoint extends RawTimeSeriesPoint {
   calibrated_at: string;
   description?: string;

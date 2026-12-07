@@ -302,6 +302,12 @@ describe("WorkflowEditorPageContent run callbacks", () => {
     }
   });
 
+  it("offers a link to the open workflow in its header", async () => {
+    renderEditor();
+    await screen.findByTitle("Execute Flow");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+  });
+
   it("marks Execute ready for the guide only while it can start a run", async () => {
     mocks.disabledReason = "Checking hardware availability…";
     const view = renderEditor();

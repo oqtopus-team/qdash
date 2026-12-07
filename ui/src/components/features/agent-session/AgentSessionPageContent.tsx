@@ -11,6 +11,7 @@ import {
 } from "@/client/agent-session/agent-session";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { calibrationSessionHref } from "@/lib/agentChat/chatCalibrationSession";
 import { QubitTile } from "@/components/ui/QubitTile";
@@ -114,6 +115,7 @@ export function AgentSessionPageContent({ sessionId }: { sessionId: string }) {
       <PageHeader
         title="Agent session"
         description={`${data.chip_id} · created by ${data.created_by} ${formatDateTime(data.created_at)}`}
+        actions={<CopyLinkButton />}
       />
       <div className="flex flex-col gap-4">
         <section className="card card-border bg-base-100">

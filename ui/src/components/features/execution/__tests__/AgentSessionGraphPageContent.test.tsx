@@ -243,6 +243,7 @@ describe("AgentSessionGraphPageContent", () => {
     expect(
       screen.getByRole("link", { name: "Answer the expert request" }).getAttribute("href"),
     ).toBe("/agent-sessions/session-1/interventions/int-1?project=project-1");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
   it("attributes the session to the agent and its creator, apart from the expert who answered", () => {

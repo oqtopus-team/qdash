@@ -99,9 +99,6 @@ def test_push_files_returns_push_results_dict() -> None:
             PipelineResultsDict,
             {"candidate_qids", "candidate_couplings"},
             {
-                "one_qubit_check",
-                "one_qubit_fine_tune",
-                "two_qubit",
                 "filters",
                 "metadata",
                 "steps",
