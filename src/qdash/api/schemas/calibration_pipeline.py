@@ -21,15 +21,20 @@ from qdash.datamodel.task_call import (  # noqa: TC001 - pydantic field types
 )
 
 _SPEC_EXAMPLE: dict[str, Any] = {
-    "spec_version": 2,
+    "spec_version": 3,
     "name": "coarse-then-two-pass-ramsey",
     "targets": {"qids": ["0", "1"]},
     "steps": [
-        {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"},
+        {
+            "type": "OneQubit",
+            "step_id": "coarse",
+            "execution_mode": "parallel_by_mux",
+            "tasks": [{"name": "CheckRabi"}, {"name": "CreateHPIPulse"}, {"name": "CreatePIPulse"}],
+        },
         {"type": "FilterByStatus"},
         {
-            "type": "CustomOneQubit",
-            "step_name": "coherence",
+            "type": "OneQubit",
+            "step_id": "coherence",
             "execution_mode": "parallel_by_mux",
             "continue_on_failure": True,
             "tasks": [
@@ -213,14 +218,6 @@ class ValidatePipelineResponse(BaseModel):
     )
     spec: dict[str, Any] | None = Field(
         default=None, description="The normalized spec, when it parsed; defaults filled in."
-    )
-    migrated_spec: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            "For a convertible version 1 spec: the same pipeline converted to version 2. "
-            "Absent when a one-qubit step uses a removed mode setting or name. Review it, "
-            "rename generated call_ids if you like, and submit it instead."
-        ),
     )
     plan_digest: str | None = Field(
         default=None,
@@ -422,13 +419,15 @@ class PipelineStepTypeInfo(BaseModel):
     type: str
     kind: PipelineStepKind
     description: str
-    requires: list[str] = Field(description="Any one of these must come from an earlier step.")
+    requires: list[str] = Field(description="Context keys earlier steps must provide.")
     provides: list[str]
     task_scope: str | None = Field(description='"qubit" or "coupling" for steps that run tasks.')
     default_step_id: str | None = Field(
         default=None, description="step_id of a calibration step that sets none."
     )
-    default_tasks: list[TaskCall] = Field(description="Calls the step runs without tasks.")
+    default_tasks: list[TaskCall] = Field(
+        description="Calls the step runs without tasks; empty for steps that require tasks."
+    )
     step_metrics: list[str] = Field(
         default_factory=list, description="Metrics FilterByMetric can read from the step itself."
     )
@@ -440,16 +439,10 @@ class PipelineCatalogResponse(BaseModel):
     backend_name: str
     step_types: list[PipelineStepTypeInfo]
     one_qubit_execution_modes: list[str] = Field(
-        description=(
-            "Values OneQubitCheck, OneQubitFineTune and CustomOneQubit accept for "
-            "execution_mode; manual requires rounds."
-        )
+        description=("Values OneQubit accepts for execution_mode; manual requires rounds.")
     )
     two_qubit_execution_modes: list[str] = Field(
-        description=(
-            "Values TwoQubitCalibration and CustomTwoQubit accept for execution_mode; "
-            "manual requires rounds."
-        )
+        description=("Values TwoQubit accepts for execution_mode; manual requires rounds.")
     )
     tasks: dict[str, list[str]] = Field(
         description='Available task names by task_type ("qubit", "coupling", ...).'

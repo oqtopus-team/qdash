@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -674,6 +675,125 @@ def test_cancelled_run_can_retry_failed_items(test_client, service):
     assert retried.json()["retried"] == 1
     assert retried.json()["run"]["status"] == "running"
     assert service.launched[-1] == run_id
+
+
+@pytest.mark.asyncio
+async def test_cancel_from_a_worker_thread_stops_the_background_task(service):
+    EvaluationRunDocument(
+        run_id="run-bg",
+        project_id="eval_project",
+        chip_id="chip-1",
+        task_name="CheckRabi",
+        entity_type="qubit",
+        requested_by="eval_user",
+        requested_at=datetime(2026, 1, 2, tzinfo=UTC),
+        status="running",
+    ).insert()
+    started = asyncio.Event()
+
+    async def run_forever() -> None:
+        started.set()
+        await asyncio.sleep(3600)
+
+    task = asyncio.create_task(run_forever())
+    service._background["run-bg"] = task
+    await started.wait()
+
+    # The cancel route runs the service in a worker thread, off the task's loop.
+    summary = await asyncio.to_thread(
+        service.cancel_run, project_id="eval_project", run_id="run-bg"
+    )
+
+    assert summary.status == "cancelled"
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+
+
+class _CompletesBeforeFirstWrite:
+    """A collection on which an evaluation finishes just before cancel's first write lands."""
+
+    def __init__(self, collection: Any, task_id: str) -> None:
+        self._collection = collection
+        self._task_id = task_id
+        self._pending_completion = True
+
+    def _complete(self) -> None:
+        if self._pending_completion:
+            self._pending_completion = False
+            self._collection.update_one(
+                {"task_id": self._task_id}, {"$set": {"status": "completed"}}
+            )
+
+    def update_many(self, *args: Any, **kwargs: Any) -> Any:
+        self._complete()
+        return self._collection.update_many(*args, **kwargs)
+
+    def update_one(self, *args: Any, **kwargs: Any) -> Any:
+        self._complete()
+        return self._collection.update_one(*args, **kwargs)
+
+    def find_one_and_update(self, *args: Any, **kwargs: Any) -> Any:
+        self._complete()
+        return self._collection.find_one_and_update(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._collection, name)
+
+
+def test_cancel_keeps_an_evaluation_that_completes_during_the_cancel(
+    test_client, service, monkeypatch
+):
+    _task_result(task_id="task-q0", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
+    _task_result(task_id="task-q2", qid="2", end_at=datetime(2026, 1, 2, tzinfo=UTC))
+    run_id = test_client.post(
+        "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
+    ).json()["run"]["run_id"]
+    racing = _CompletesBeforeFirstWrite(EvaluationDocument.get_collection(), "task-q0")
+    monkeypatch.setattr(EvaluationDocument, "get_collection", classmethod(lambda cls: racing))
+
+    cancelled = test_client.post(f"/evaluations/runs/{run_id}/cancel", headers=HEADERS)
+
+    assert cancelled.status_code == 200
+    statuses = {doc.task_id: doc.status for doc in EvaluationDocument.find({"run_id": run_id})}
+    assert statuses == {"task-q0": "completed", "task-q2": "cancelled"}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_retries_of_a_run_launch_it_once(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from qdash.api.routers.evaluation import retry_evaluation_run
+
+    summary = object()
+
+    def slow_retry(*, project_id: str, run_id: str) -> tuple[Any, int]:
+        # Holds the worker thread so the second request arrives mid-retry.
+        time.sleep(0.2)
+        return summary, 1
+
+    monkeypatch.setattr(service, "retry_run", slow_retry)
+    monkeypatch.setattr(
+        "qdash.api.routers.evaluation.RetryEvaluationRunResponse",
+        lambda **fields: fields,
+    )
+    # Only project_id is read before the reservation and the patched retry.
+    ctx: Any = SimpleNamespace(project_id="eval_project")
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="eval_token")
+
+    results = await asyncio.gather(
+        retry_evaluation_run("run-1", ctx, credentials, service),
+        retry_evaluation_run("run-1", ctx, credentials, service),
+        return_exceptions=True,
+    )
+
+    assert service.launched == ["run-1"]
+    rejected = [r for r in results if isinstance(r, HTTPException)]
+    assert [r.status_code for r in rejected] == [409]
+    # The reservation ends with the launch, so a later retry is not refused by it.
+    assert service._launching == set()
 
 
 def test_stale_run_is_marked_interrupted_and_can_retry(test_client, service):

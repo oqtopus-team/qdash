@@ -12,16 +12,17 @@ cannot be sent from the SDK, and the execution preview cannot read it, but it
 runs. Saved flows that build these runtime classes directly keep running.
 
 Example:
-    from qdash.calibration import FilterByMetric, MuxTargets, OneQubitCheck
+    from qdash.calibration import FilterByStatus, MuxTargets, OneQubit
     from qdash.workflow import CalibrationSession
     from qdash.workflow.service.steps import CalibrationStep
+    from qdash.workflow.service.tasks import CHECK_1Q_TASKS
 
     class MyStep(CalibrationStep):
         ...
 
     session.run(
         targets=MuxTargets([0, 1]),
-        steps=[OneQubitCheck(), MyStep(), FilterByMetric(metric="t1_average", threshold=30.0)],
+        steps=[OneQubit(tasks=CHECK_1Q_TASKS), MyStep(), FilterByStatus(step="one_qubit")],
     )
 """
 
@@ -49,11 +50,7 @@ from qdash.workflow.service.steps.filters import (
 )
 
 # 1-Qubit steps
-from qdash.workflow.service.steps.one_qubit import (
-    CustomOneQubit,
-    OneQubitCheck,
-    OneQubitFineTune,
-)
+from qdash.workflow.service.steps.one_qubit import OneQubit
 
 # Context and the internal step sequence validator
 from qdash.workflow.service.steps.pipeline import Pipeline as Pipeline  # deprecated name
@@ -64,9 +61,8 @@ from qdash.workflow.service.steps.pipeline import (
 
 # 2-Qubit and system steps
 from qdash.workflow.service.steps.two_qubit import (
-    CustomTwoQubit,
     GenerateCRSchedule,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 
 __all__ = [
@@ -75,21 +71,18 @@ __all__ = [
     "CalibrationStep",
     # Box setup steps
     "ConfigureAll",
-    # 1-Qubit steps
-    "CustomOneQubit",
-    # 2-Qubit steps
-    "CustomTwoQubit",
     # Filter steps
     "FilterByMetric",
     "FilterByStatus",
+    # 2-Qubit steps
     "GenerateCRSchedule",
-    "OneQubitCheck",
-    "OneQubitFineTune",
+    # 1-Qubit steps
+    "OneQubit",
     # Base classes
     "Step",
     # Context and Pipeline
     "StepContext",
     "StepSequence",
     "TransformStep",
-    "TwoQubitCalibration",
+    "TwoQubit",
 ]

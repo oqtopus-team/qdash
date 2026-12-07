@@ -50,15 +50,15 @@ from qdash.common.mux_mapping import (
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_pipeline import (
+    SPEC_V3_CHANGES,
     SPEC_VERSION,
     STEP_CATALOG,
     CalibrationPipelineSpec,
     ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
-    LegacyExecutionModeError,
     PipelineStep,
-    migrate_pipeline_spec,
+    legacy_spec_problems,
     pipeline_spec_json_schema,
     pipeline_warnings,
     step_calls,
@@ -257,9 +257,10 @@ class CalibrationPipelineService:
         backend, backend_problem = self.resolve_backend(backend_name)
         problems: list[PipelineProblem] = [backend_problem] if backend_problem else []
 
-        version = spec.get("spec_version", 1)
-        if version != SPEC_VERSION:
-            return self._reject_old_version(spec, version, backend, problems)
+        legacy = legacy_spec_problems(spec)
+        if legacy:
+            version = spec.get("spec_version", 1)
+            return self._reject_legacy_spec(version, legacy, backend, problems)
 
         try:
             parsed = CalibrationPipelineSpec.model_validate(spec)
@@ -417,53 +418,24 @@ class CalibrationPipelineService:
         return warnings
 
     @staticmethod
-    def _reject_old_version(
-        spec: Any,
+    def _reject_legacy_spec(
         version: Any,
+        legacy: list[tuple[str, str]],
         backend: str,
         problems: list[PipelineProblem],
     ) -> ValidatePipelineResponse:
-        """A version 1 spec is rejected with the same pipeline converted to version 2.
+        """An older spec, or one with removed step types, is rejected without conversion.
 
-        A version 1 spec whose one-qubit step uses the removed ``mode`` gets no
-        converted spec, only a problem at that step naming its ``execution_mode``
-        replacement, so callers are never told to submit a spec that is invalid.
+        Each problem names the change one part of the spec needs; a last problem at
+        ``spec_version`` describes every change version 3 made.
         """
-        try:
-            migration = migrate_pipeline_spec(spec)
-        except LegacyExecutionModeError as exc:
-            problems.extend(_problem(path, message) for path, message in exc.problems)
-            return ValidatePipelineResponse(
-                valid=False,
-                problems=problems,
-                backend_name=backend,
-                spec_version=version if isinstance(version, int) else None,
-            )
-        except (ValueError, TypeError, AttributeError) as exc:
-            problems.append(
-                _problem(
-                    "spec_version",
-                    f"spec_version must be {SPEC_VERSION}: {exc}",
-                )
-            )
-            return ValidatePipelineResponse(valid=False, problems=problems, backend_name=backend)
-        notes = "; ".join(migration.notes)
-        problems.append(
-            _problem(
-                "spec_version",
-                f"this is a version {version} spec; QDash accepts spec_version "
-                f"{SPEC_VERSION}, where tasks are TaskCall objects "
-                '({"name": ..., "call_id": ..., "run": ...}) and task_run_parameters '
-                "became task_parameters.<task>.run. Submit migrated_spec, which runs the "
-                "same tasks with the same settings" + (f" ({notes})" if notes else ""),
-            )
-        )
+        problems.extend(_problem(path, message) for path, message in legacy)
+        problems.append(_problem("spec_version", SPEC_V3_CHANGES))
         return ValidatePipelineResponse(
             valid=False,
             problems=problems,
             backend_name=backend,
             spec_version=version if isinstance(version, int) else None,
-            migrated_spec=migration.spec,
         )
 
     @staticmethod
