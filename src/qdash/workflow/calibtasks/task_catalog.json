@@ -6,6 +6,7 @@
         "description": "Sweeps drive detuning and pulse duration on a fixed grid around control_frequency, then estimates the qubit frequency with Qubex's matched-transform chevron analysis and the control amplitude for a 12.5 MHz Rabi frequency.",
         "documentation": {
           "description": "Sweeps drive detuning and pulse duration on a fixed grid around control_frequency, then estimates the qubit frequency with Qubex's matched-transform chevron analysis and the control amplitude for a 12.5 MHz Rabi frequency.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit; control_amplitude uses the stored value or 0.0625 otherwise.",
             "The true qubit frequency lies inside the detuning_range sweep, which spans ±50 MHz by default."
@@ -115,6 +116,7 @@
         "description": "Applies the stored half-pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored half-pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -301,6 +303,7 @@
         "description": "Applies the stored pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "pi_amplitude and pi_duration stored by CreatePIPulse.",
@@ -490,6 +493,7 @@
         "description": "Measures a Rabi oscillation at a fixed control amplitude and fits it to record the Rabi parameters, the maximum Rabi frequency per unit amplitude, and the control amplitude estimated for a 12.5 MHz Rabi frequency.",
         "documentation": {
           "description": "Measures a Rabi oscillation at a fixed control amplitude and fits it to record the Rabi parameters, the maximum Rabi frequency per unit amplitude, and the control amplitude estimated for a 12.5 MHz Rabi frequency.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or qubit_frequency) and readout_frequency (or resonator_frequency) are stored for the qubit.",
             "control_amplitude and readout_amplitude use stored values when present and task defaults otherwise."
@@ -586,6 +590,7 @@
         "description": "Runs Ramsey interference at a fixed detuning with X and Y second rotations, fits the axis with the better R², and writes the Ramsey frequency, the qubit frequency, and T2*.",
         "documentation": {
           "description": "Runs Ramsey interference at a fixed detuning with X and Y second rotations, fits the axis with the better R², and writes the Ramsey frequency, the qubit frequency, and T2*.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters stored by CheckRabi, used to normalize the measured IQ data.",
             "hpi_amplitude and hpi_duration stored by a half-pi pulse calibration such as CreateHPIPulse.",
@@ -786,6 +791,7 @@
         "description": "Measures the energy relaxation time T1 by exciting the qubit with two half-pi pulses and fitting the decay over a logarithmic delay sweep, then writes t1 in microseconds.",
         "documentation": {
           "description": "Measures the energy relaxation time T1 by exciting the qubit with two half-pi pulses and fitting the decay over a logarithmic delay sweep, then writes t1 in microseconds.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -978,6 +984,7 @@
         "description": "Measures the Hahn echo coherence time with a half-pi pulse, a Y pi pulse at mid delay, and a final half-pi pulse over a logarithmic delay sweep, then writes t2_echo in microseconds.",
         "documentation": {
           "description": "Measures the Hahn echo coherence time with a half-pi pulse, a Y pi pulse at mid delay, and a final half-pi pulse over a logarithmic delay sweep, then writes t2_echo in microseconds.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -1188,6 +1195,7 @@
         "description": "Calibrates the amplitude of a 32 ns flat-top half-pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes hpi_amplitude and hpi_duration.",
         "documentation": {
           "description": "Calibrates the amplitude of a 32 ns flat-top half-pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes hpi_amplitude and hpi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -1362,6 +1370,7 @@
         "description": "Calibrates the amplitude of a 32 ns flat-top pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes pi_amplitude and pi_duration.",
         "documentation": {
           "description": "Calibrates the amplitude of a 32 ns flat-top pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes pi_amplitude and pi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -1536,6 +1545,7 @@
         "description": "Fake-backend utility that copies the simulator's qubit frequency, resonator frequency, and readout and control amplitudes into calibration storage. It is not a hardware measurement.",
         "documentation": {
           "description": "Fake-backend utility that copies the simulator's qubit frequency, resonator frequency, and readout and control amplitudes into calibration storage. It is not a hardware measurement.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Only runs on the fake backend."
           ],
@@ -1561,6 +1571,7 @@
         "description": "Computes the coherence-limited single-qubit gate fidelity from stored t1_average and t2_echo_average and a gate time (drag_hpi_duration run parameter, 16 ns by default). It measures nothing.",
         "documentation": {
           "description": "Computes the coherence-limited single-qubit gate fidelity from stored t1_average and t2_echo_average and a gate time (drag_hpi_duration run parameter, 16 ns by default). It measures nothing.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "t1_average and t2_echo_average stored by CheckT1Average and CheckT2EchoAverage."
           ],
@@ -1602,6 +1613,7 @@
         "description": "Computes the coherence-limited two-qubit gate fidelity from both qubits' t1_average and t2_echo_average and the pair's zx90_gate_time. It measures nothing.",
         "documentation": {
           "description": "Computes the coherence-limited two-qubit gate fidelity from both qubits' t1_average and t2_echo_average and the pair's zx90_gate_time. It measures nothing.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "zx90_gate_time stored by CreateZX90; the task fails when it is missing.",
             "t1_average and t2_echo_average stored for both qubits; missing values default to 0 and give no meaningful limit."
@@ -1667,6 +1679,7 @@
         "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
           "description": "Measures a coarse chevron (drive detuning versus pulse duration) over a wide window, extends the search to the side bands when the peak is weak, then remeasures a regular chevron with a rescaled amplitude. Qubex's matched-transform analysis gives qubit_frequency (also published as control_frequency) and control_amplitude. When a result fails validation (weak peak or a spurious low-amplitude arc), the measurement is repeated at higher drive powers (retry_power_offsets_db), stopping at the first pass. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy and CheckControlAmplitude."
           ],
@@ -1776,6 +1789,7 @@
         "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, stored in MHz.",
         "documentation": {
           "description": "Prepares the first excited state with the session's GE pulse and runs an adaptive chevron on the e-to-f transition. It writes ef_frequency (also published as control_frequency_ef) and qubit_anharmonicity = ef_frequency - control_frequency, stored in MHz.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency, control_amplitude, readout_frequency, and readout_amplitude are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse."
@@ -1891,6 +1905,7 @@
         "description": "Prepares the second excited state with the session's GE and EF pulses and runs an adaptive chevron on the f-to-h transition. It writes fh_frequency (also published as control_frequency_fh) and estimates EC, EJ1, and EJ2 from the GE, EF, and FH frequencies when the fit meets the residual limit. It skips the energy outputs when different energies reproduce the same transition spectrum.",
         "documentation": {
           "description": "Prepares the second excited state with the session's GE and EF pulses and runs an adaptive chevron on the f-to-h transition. It writes fh_frequency (also published as control_frequency_fh) and estimates EC, EJ1, and EJ2 from the GE, EF, and FH frequencies when the fit meets the residual limit. It skips the energy outputs when different energies reproduce the same transition spectrum.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE, EF, and FH drive targets in the current session: configuration_mode ge-ef-fh.",
             "control_frequency, control_amplitude, readout_frequency, and readout_amplitude are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -2054,6 +2069,7 @@
         "description": "Prepares a Bell state with a control Y90 and the stored ZX90 gate and plots the Z-basis outcome probabilities, raw and readout-mitigated. It writes no calibration values.",
         "documentation": {
           "description": "Prepares a Bell state with a control Y90 and the stored ZX90 gate and plots the Z-basis outcome probabilities, raw and readout-mitigated. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) on both qubits and a DRAG pi pulse (CreateDRAGPIPulse) on the control qubit.",
@@ -2337,6 +2353,7 @@
         "description": "Prepares a Bell state with the stored ZX90 gate, measures it in all nine Pauli basis pairs with readout mitigation, reconstructs the density matrix by linear inversion, and writes bell_state_fidelity.",
         "documentation": {
           "description": "Prepares a Bell state with the stored ZX90 gate, measures it in all nine Pauli basis pairs with readout mitigation, reconstructs the density matrix by linear inversion, and writes bell_state_fidelity.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) on both qubits and a DRAG pi pulse (CreateDRAGPIPulse) on the control qubit.",
@@ -2622,6 +2639,7 @@
         "description": "Filtered CKP (chi-kappa-power): drives the readout resonator at a range of detunings, measures the qubit ac Stark shift with the qubit in 0 and 1, and fits a resonator plus Purcell-filter model. It writes resonator_frequency, a photon-limited readout_frequency, Purcell filter frequency, coupling and linewidth, dispersive_shift, and critical_photon_number.",
         "documentation": {
           "description": "Filtered CKP (chi-kappa-power): drives the readout resonator at a range of detunings, measures the qubit ac Stark shift with the qubit in 0 and 1, and fits a resonator plus Purcell-filter model. It writes resonator_frequency, a photon-limited readout_frequency, Purcell filter frequency, coupling and linewidth, dispersive_shift, and critical_photon_number.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -2831,6 +2849,7 @@
         "description": "Measures CPMG coherence decays for a sweep of effective filter frequencies (0.5 to 4 MHz by default) and selectable pi-pulse sign patterns. It stores the T2 and Gamma2 matrices as a data artifact and figures but no calibration values.",
         "documentation": {
           "description": "Measures CPMG coherence decays for a sweep of effective filter frequencies (0.5 to 4 MHz by default) and selectable pi-pulse sign patterns. It stores the T2 and Gamma2 matrices as a data artifact and figures but no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -3082,6 +3101,7 @@
         "description": "Sweeps drive detuning and pulse duration on a fixed grid around control_frequency, then estimates the qubit frequency with Qubex's matched-transform chevron analysis and the control amplitude for a 12.5 MHz Rabi frequency.",
         "documentation": {
           "description": "Sweeps drive detuning and pulse duration on a fixed grid around control_frequency, then estimates the qubit frequency with Qubex's matched-transform chevron analysis and the control amplitude for a 12.5 MHz Rabi frequency.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit; control_amplitude uses the stored value or 0.0625 otherwise.",
             "The true qubit frequency lies inside the detuning_range sweep, which spans ±50 MHz by default."
@@ -3191,6 +3211,7 @@
         "description": "Runs a short Rabi sweep at each point of a readout frequency and amplitude grid around the stored values and writes the readout_frequency and readout_amplitude with the largest Rabi response range. This is a Qubex contrast heuristic, not a single-shot fidelity optimization.",
         "documentation": {
           "description": "Runs a short Rabi sweep at each point of a readout frequency and amplitude grid around the stored values and writes the readout_frequency and readout_amplitude with the largest Rabi response range. This is a Qubex contrast heuristic, not a single-shot fidelity optimization.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or qubit_frequency), control_amplitude, readout_frequency (or resonator_frequency), and readout_amplitude are stored."
           ],
@@ -3300,6 +3321,7 @@
         "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time, and retries rerun only the qubits not yet accepted.",
         "documentation": {
           "description": "Sweeps the drive frequency over ±150 MHz around control_frequency and fits the phase response to a square-root Lorentzian whose width gives the Rabi rate. It rescales the drive amplitude to the target Rabi rate (12.5 MHz by default) and refines coarse_qubit_frequency and coarse_control_amplitude. A fit is accepted when its R² reaches min_r2 and f0 is clear of the sweep edges; otherwise the sweep is repeated at higher drive powers (retry_power_offsets_db). When no attempt is accepted, the input control_frequency and seed amplitude are kept with a low_fit_r2 warning. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time, and retries rerun only the qubits not yet accepted.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or coarse_qubit_frequency), readout_frequency (or resonator_frequency), readout_amplitude, and coarse_control_amplitude are stored, normally by CheckQubitSpectroscopy."
           ],
@@ -3425,6 +3447,7 @@
         "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
         "documentation": {
           "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the control with simultaneous pi pulses on both qubits) and writes static_zz_interaction in kHz. When both anharmonicities are stored it also writes qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The first qid is the measured qubit and the second the spectator.",
             "Both qubits have Rabi parameters, control_frequency, hpi_amplitude, hpi_duration, readout_frequency, and readout_amplitude stored.",
@@ -3817,6 +3840,7 @@
         "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the control qubit has a measured anharmonicity in the database.",
         "documentation": {
           "description": "Calibrates the cross-resonance drive of a fixed-frequency control-target pair by iterative CR Hamiltonian tomography, adjusting a target cancel tone until the IX and IY terms vanish. It writes CR amplitude, phase, and beta, cancel tone, rotary amplitude, zx_rotation_rate, ramp time, and classical crosstalk in dB when the control qubit has a measured anharmonicity in the database.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) and Rabi parameters on both qubits."
@@ -4231,6 +4255,7 @@
         "description": "Applies the stored DRAG half-pi pulse repeatedly (20 times by default) and plots the normalized signal. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored DRAG half-pi pulse repeatedly (20 times by default) and plots the normalized signal. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "drag_hpi_amplitude, drag_hpi_duration, and drag_hpi_beta stored by CreateDRAGHPIPulse.",
@@ -4427,6 +4452,7 @@
         "description": "Applies the stored DRAG pi pulse repeatedly (20 times by default) and plots the normalized signal. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored DRAG pi pulse repeatedly (20 times by default) and plots the normalized signal. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "drag_pi_amplitude, drag_pi_duration, and drag_pi_beta stored by CreateDRAGPIPulse.",
@@ -4623,6 +4649,7 @@
         "description": "Measures the EF resonance with one fixed chevron sweep and estimates anharmonicity from the GE drive frequency.",
         "documentation": {
           "description": "Measures the EF resonance with one fixed chevron sweep and estimates anharmonicity from the GE drive frequency.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Configure GE and EF targets in the current session using ge-ef-cr or ge-ef-fh.",
             "CreateHPIPulse has stored the GE preparation pulse calibration.",
@@ -4751,6 +4778,7 @@
         "description": "Prepares the excited state and measures a Rabi oscillation on the e-to-f transition, storing EF Rabi parameters (ef_rabi_*) that EF pulse calibration uses for normalization.",
         "documentation": {
           "description": "Prepares the excited state and measures a Rabi oscillation on the e-to-f transition, storing EF Rabi parameters (ef_rabi_*) that EF pulse calibration uses for normalization.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
@@ -4963,6 +4991,7 @@
         "description": "Measures the FH resonance with one fixed chevron sweep and estimates EC, EJ1, and EJ2 when the fit meets the residual limit.",
         "documentation": {
           "description": "Measures the FH resonance with one fixed chevron sweep and estimates EC, EJ1, and EJ2 when the fit meets the residual limit.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Configure GE, EF, and FH targets in the current session using ge-ef-fh.",
             "CreateHPIPulse and CreateEFPIPulse have stored the preparation pulse calibrations.",
@@ -5138,6 +5167,7 @@
         "description": "Prepares g, e, and f, measures their population trajectories over a delay sweep, and fits a six-rate continuous-time Markov model. It writes t1 (e to g), t1_fe, and t1_fg in microseconds as inverse transition rates.",
         "documentation": {
           "description": "Prepares g, e, and f, measures their population trajectories over a delay sweep, and fits a six-rate continuous-time Markov model. It writes t1 (e to g), t1_fe, and t1_fg in microseconds as inverse transition rates.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
@@ -5276,6 +5306,7 @@
         "description": "Applies the stored half-pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored half-pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -5818,6 +5849,7 @@
         "description": "Sweeps readout amplitude (0.01 to 0.25 by default), measures single-shot IQ data for prepared 0 and 1 states, and writes the smallest readout_amplitude whose GMM assignment fidelity reaches 99% of the peak.",
         "documentation": {
           "description": "Sweeps readout amplitude (0.01 to 0.25 by default), measures single-shot IQ data for prepared 0 and 1 states, and writes the smallest readout_amplitude whose GMM assignment fidelity reaches 99% of the peak.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "No declared inputs: it uses the frequencies and pi pulse already in the Qubex session, so run it after Configure and the pulse calibrations in the same flow."
           ],
@@ -5866,6 +5898,7 @@
         "description": "Sweeps the readout frequency around the resonator, measures single-shot IQ data for prepared 0 and 1 states, and writes the lowest readout_frequency whose GMM assignment fidelity reaches 99% of the peak.",
         "documentation": {
           "description": "Sweeps the readout frequency around the resonator, measures single-shot IQ data for prepared 0 and 1 states, and writes the lowest readout_frequency whose GMM assignment fidelity reaches 99% of the peak.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "No declared inputs: it uses the frequencies, readout amplitude, and pi pulse already in the Qubex session."
           ],
@@ -5904,6 +5937,7 @@
         "description": "Applies the stored pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored pi pulse repeatedly (20 times by default) and plots the normalized signal after each repetition. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "pi_amplitude and pi_duration stored by CreatePIPulse.",
@@ -6093,6 +6127,7 @@
         "description": "Sweeps readout amplitude and measures both the readout signal-to-noise ratio and the measurement-induced dephasing of a Ramsey superposition, then writes the quantum_efficiency from the fitted scalings.",
         "documentation": {
           "description": "Sweeps readout amplitude and measures both the readout signal-to-noise ratio and the measurement-induced dephasing of a Ramsey superposition, then writes the quantum_efficiency from the fitted scalings.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -6287,6 +6322,7 @@
         "description": "Fast coarse few-power qubit spectroscopy that locates the qubit response and publishes a narrowed [qubit_frequency_window_min, qubit_frequency_window_max] search range for downstream 2D CheckQubitSpectroscopy.",
         "documentation": {
           "description": "Fast coarse few-power qubit spectroscopy that locates the qubit response and publishes a narrowed [qubit_frequency_window_min, qubit_frequency_window_max] search range for downstream 2D CheckQubitSpectroscopy.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored."
           ],
@@ -6373,6 +6409,7 @@
         "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
           "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
+          "evaluation_guidance": "The marked plot's overlays can hide the f01 line. When the result lists two figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate with its task_id and figure_indices: [1, 0], so the raw plot is read first, unobstructed, and the marker placement on the marked plot second. When it lists only one figure (the analysis failed before marking, so index 0 is the raw plot), evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0]. Judge the marker alignment on the f01 transition, not on f12 or a spur.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored."
           ],
@@ -6480,6 +6517,7 @@
         "description": "Measures a Rabi oscillation at a fixed control amplitude and fits it to record the Rabi parameters, the maximum Rabi frequency per unit amplitude, and the control amplitude estimated for a 12.5 MHz Rabi frequency.",
         "documentation": {
           "description": "Measures a Rabi oscillation at a fixed control amplitude and fits it to record the Rabi parameters, the maximum Rabi frequency per unit amplitude, and the control amplitude estimated for a 12.5 MHz Rabi frequency.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "control_frequency (or qubit_frequency) and readout_frequency (or resonator_frequency) are stored for the qubit.",
             "control_amplitude and readout_amplitude use stored values when present and task defaults otherwise."
@@ -6576,6 +6614,7 @@
         "description": "Runs Ramsey interference at a fixed detuning with X and Y second rotations, fits the axis with the better R², and writes the Ramsey frequency, the qubit frequency, and T2*.",
         "documentation": {
           "description": "Runs Ramsey interference at a fixed detuning with X and Y second rotations, fits the axis with the better R², and writes the Ramsey frequency, the qubit frequency, and T2*.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters stored by CheckRabi, used to normalize the measured IQ data.",
             "hpi_amplitude and hpi_duration stored by a half-pi pulse calibration such as CreateHPIPulse.",
@@ -6776,6 +6815,7 @@
         "description": "Prepares g, e, and f, applies repeated readout cycles, and fits an effective GEF transition matrix per readout cycle, optionally against a blank reference. It stores a data artifact and figures but no calibration values.",
         "documentation": {
           "description": "Prepares g, e, and f, applies repeated readout cycles, and fits an effective GEF transition matrix per readout cycle, optionally against a blank reference. It stores a data artifact and figures but no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
@@ -6906,6 +6946,7 @@
         "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time.",
         "documentation": {
           "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. When a qubit wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time.",
+          "evaluation_guidance": "Broadband noise across every qubit row on one candidate column, which leaves the mapping ambiguous or its margin_ratio low, is often caused by a readout_amplitude (optimal_power) set too high by the upstream CheckResonatorSpectroscopy. When provenance is enabled and available, compare that candidate's readout_amplitude and optimal_power in the provenance with prior runs of this chip. Consider lowering the readout power by 5 dB before calling the qubit dead. When you evaluate the upstream CheckResonatorSpectroscopy figures and it lists two, call qcal_evaluate with figure_indices: [1, 0] (raw first); with only one, use figure_index: 0.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
@@ -7039,6 +7080,7 @@
         "description": "MUX-level 2D readout frequency and power sweep that locates each resonator of the MUX and the power at which it shifts to its bare (punched-out) frequency. It writes resonator_frequency (also published as readout_frequency) and a readout_amplitude derived from an optimal power set a margin below that power boundary.",
         "documentation": {
           "description": "MUX-level 2D readout frequency and power sweep that locates each resonator of the MUX and the power at which it shifts to its bare (punched-out) frequency. It writes resonator_frequency (also published as readout_frequency) and a readout_amplitude derived from an optimal power set a margin below that power boundary.",
+          "evaluation_guidance": "The marked plot's overlays can hide a punch-out. When the result lists two figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate with its task_id and figure_indices: [1, 0], so the raw plot is read first, unobstructed, and the marker placement on the marked plot second. When it lists only one figure (the analysis failed before marking, so index 0 is the raw plot), evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0].",
           "prerequisites": [
             "None from calibration storage; the frequency range defaults by readout band."
           ],
@@ -7100,6 +7142,7 @@
         "description": "Measures relaxation and dephasing in the rotating frame (T1rho, T2rho) while spin-locking over a sweep of drive Rabi frequencies (4 to 100 MHz by default), skipping points the Rabi model cannot reach. It stores a data artifact and figures but no calibration values.",
         "documentation": {
           "description": "Measures relaxation and dephasing in the rotating frame (T1rho, T2rho) while spin-locking over a sweep of drive Rabi frequencies (4 to 100 MHz by default), skipping points the Rabi model cannot reach. It stores a data artifact and figures but no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -7330,6 +7373,7 @@
         "description": "Measures the energy relaxation time T1 by exciting the qubit with two half-pi pulses and fitting the decay over a logarithmic delay sweep, then writes t1 in microseconds.",
         "documentation": {
           "description": "Measures the energy relaxation time T1 by exciting the qubit with two half-pi pulses and fitting the decay over a logarithmic delay sweep, then writes t1 in microseconds.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -7522,6 +7566,7 @@
         "description": "Repeats the CheckT1 measurement n_runs times (10 by default) and writes the mean t1_average and its standard deviation t1_std, with a fluctuation figure.",
         "documentation": {
           "description": "Repeats the CheckT1 measurement n_runs times (10 by default) and writes the mean t1_average and its standard deviation t1_std, with a fluctuation figure.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -7721,6 +7766,7 @@
         "description": "Measures the Hahn echo coherence time with a half-pi pulse, a Y pi pulse at mid delay, and a final half-pi pulse over a logarithmic delay sweep, then writes t2_echo in microseconds.",
         "documentation": {
           "description": "Measures the Hahn echo coherence time with a half-pi pulse, a Y pi pulse at mid delay, and a final half-pi pulse over a logarithmic delay sweep, then writes t2_echo in microseconds.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -7931,6 +7977,7 @@
         "description": "Repeats the CheckT2Echo measurement n_runs times (10 by default) and writes the mean t2_echo_average and its standard deviation t2_echo_std, with a fluctuation figure.",
         "documentation": {
           "description": "Repeats the CheckT2Echo measurement n_runs times (10 by default) and writes the mean t2_echo_average and its standard deviation t2_echo_std, with a fluctuation figure.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
@@ -8148,6 +8195,7 @@
         "description": "Estimates the residual excited-state population from two averaged sequences, with and without a preceding GE pi pulse, each comparing an EF pi pulse against no EF pulse. It writes thermal_excitation_probability as the ratio of the two signal differences.",
         "documentation": {
           "description": "Estimates the residual excited-state population from two averaged sequences, with and without a preceding GE pi pulse, each comparing an EF pi pulse against no EF pulse. It writes thermal_excitation_probability as the ratio of the two signal differences.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
@@ -8256,6 +8304,7 @@
         "description": "Captures and plots the averaged readout waveform for each target qubit with Qubex check_waveform. It writes no calibration values.",
         "documentation": {
           "description": "Captures and plots the averaged readout waveform for each target qubit with Qubex check_waveform. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "None from calibration storage."
           ],
@@ -8310,6 +8359,7 @@
         "description": "Applies the stored ZX90 gate repeatedly (20 times by default) and plots the target response. It writes no calibration values.",
         "documentation": {
           "description": "Applies the stored ZX90 gate repeatedly (20 times by default) and plots the target response. It writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) on both qubits and a DRAG pi pulse (CreateDRAGPIPulse) on the control qubit.",
@@ -8769,6 +8819,7 @@
         "description": "Reloads the Qubex system model from the chip's config and params files and pushes the control and readout settings of one qubit to its QuEL boxes. It measures nothing and writes no calibration values.",
         "documentation": {
           "description": "Reloads the Qubex system model from the chip's config and params files and pushes the control and readout settings of one qubit to its QuEL boxes. It measures nothing and writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The chip's Qubex config and params files exist. configuration_mode defaults to ge-cr-cr; ge-ef-cr and ge-ef-fh add EF and FH drive targets."
           ],
@@ -8792,6 +8843,7 @@
         "description": "System task that builds a Qubex experiment for the selected MUXes, reloads the system model, and pushes the settings of every target in those MUXes to the QuEL boxes. It measures nothing and writes no calibration values.",
         "documentation": {
           "description": "System task that builds a Qubex experiment for the selected MUXes, reloads the system model, and pushes the settings of every target in those MUXes to the QuEL boxes. It measures nothing and writes no calibration values.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "mux_ids name MUXes defined by the chip topology; standalone qubits without a MUX cannot be targeted."
           ],
@@ -8821,6 +8873,7 @@
         "description": "Same as Configure, but only accepts an EF-capable channel layout (ge-ef-cr by default, or ge-ef-fh) so the session gains GE and EF drive targets.",
         "documentation": {
           "description": "Same as Configure, but only accepts an EF-capable channel layout (ge-ef-cr by default, or ge-ef-fh) so the session gains GE and EF drive targets.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The chip's Qubex config and params files exist."
           ],
@@ -8844,6 +8897,7 @@
         "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. It writes capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and updates the Qubex params files.",
         "documentation": {
           "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. It writes capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and updates the Qubex params files.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "None from calibration storage. The default tone sits 0.25 GHz above the readout box's default resonator spectroscopy range, away from the resonators."
           ],
@@ -8925,6 +8979,7 @@
         "description": "Calibrates a 16 ns DRAG half-pi pulse: two iterations of amplitude calibration and a DRAG beta sweep whose zero crossing cancels the phase error amplified by repeated X90 and -X90 pairs. It writes drag_hpi_amplitude, drag_hpi_beta, and drag_hpi_duration.",
         "documentation": {
           "description": "Calibrates a 16 ns DRAG half-pi pulse: two iterations of amplitude calibration and a DRAG beta sweep whose zero crossing cancels the phase error amplified by repeated X90 and -X90 pairs. It writes drag_hpi_amplitude, drag_hpi_beta, and drag_hpi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -9100,6 +9155,7 @@
         "description": "Calibrates a 24 ns DRAG pi pulse: two iterations of amplitude calibration and a DRAG beta sweep over repeated X180 and -X180 pairs. It writes drag_pi_amplitude, drag_pi_beta, and drag_pi_duration.",
         "documentation": {
           "description": "Calibrates a 24 ns DRAG pi pulse: two iterations of amplitude calibration and a DRAG beta sweep over repeated X180 and -X180 pairs. It writes drag_pi_amplitude, drag_pi_beta, and drag_pi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -9275,6 +9331,7 @@
         "description": "Calibrates the amplitude of a flat-top half-pi pulse on the e-to-f transition and writes ef_hpi_amplitude and ef_hpi_duration.",
         "documentation": {
           "description": "Calibrates the amplitude of a flat-top half-pi pulse on the e-to-f transition and writes ef_hpi_amplitude and ef_hpi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "EF Rabi parameters (ef_rabi_*) stored by CheckEFRabi.",
@@ -9463,6 +9520,7 @@
         "description": "Calibrates the amplitude of a flat-top pi pulse on the e-to-f transition and writes ef_pi_amplitude and ef_pi_duration.",
         "documentation": {
           "description": "Calibrates the amplitude of a flat-top pi pulse on the e-to-f transition and writes ef_pi_amplitude and ef_pi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "EF Rabi parameters (ef_rabi_*) stored by CheckEFRabi.",
@@ -9651,6 +9709,7 @@
         "description": "Calibrates the amplitude of a 32 ns flat-top half-pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes hpi_amplitude and hpi_duration.",
         "documentation": {
           "description": "Calibrates the amplitude of a 32 ns flat-top half-pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes hpi_amplitude and hpi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -9825,6 +9884,7 @@
         "description": "Calibrates the amplitude of a 32 ns flat-top pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes pi_amplitude and pi_duration.",
         "documentation": {
           "description": "Calibrates the amplitude of a 32 ns flat-top pi pulse by sweeping amplitude around the Rabi-model estimate over a train of repeated pulses. It writes pi_amplitude and pi_duration.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "Rabi parameters from a CheckRabi run under the current readout_duration, with rabi_r2 at or above the R² threshold; they normalize the IQ data.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -9999,6 +10059,7 @@
         "description": "Builds an echoed CR ZX90 gate with a DRAG pi echo on the control qubit, calibrates its CR amplitude by sweeping and fitting the target response, and writes the CR parameters plus zx90_gate_time.",
         "documentation": {
           "description": "Builds an echoed CR ZX90 gate with a DRAG pi echo on the control qubit, calibrates its CR amplitude by sweeping and fitting the target response, and writes the CR parameters plus zx90_gate_time.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) on both qubits and a DRAG pi pulse (CreateDRAGPIPulse) on the control qubit.",
@@ -10525,6 +10586,7 @@
         "description": "Prepares g, e, and f states, trains a three-state Qubex classifier, saves it, and writes average_ef_readout_fidelity and per-state fidelities ef_readout_fidelity_g/e/f.",
         "documentation": {
           "description": "Prepares g, e, and f states, trains a three-state Qubex classifier, saves it, and writes average_ef_readout_fidelity and per-state fidelities ef_readout_fidelity_g/e/f.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "GE and EF drive targets configured in the current session: run ConfigureEF, or start with ConfigureAll, using configuration_mode ge-ef-cr or ge-ef-fh.",
             "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
@@ -10647,6 +10709,7 @@
         "description": "Runs single-qubit Clifford randomized benchmarking built from the DRAG half-pi pulse and writes the average_gate_fidelity and depolarizing_rate from the Qubex decay fit.",
         "documentation": {
           "description": "Runs single-qubit Clifford randomized benchmarking built from the DRAG half-pi pulse and writes the average_gate_fidelity and depolarizing_rate from the Qubex decay fit.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "drag_hpi_amplitude, drag_hpi_duration, and drag_hpi_beta stored by CreateDRAGHPIPulse.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -10845,6 +10908,7 @@
         "description": "Prepares 0 and 1 states, trains the Qubex state classifier (k-means or GMM, as the session configures), saves it for later measurements, and writes average_readout_fidelity, readout_fidelity_0, and readout_fidelity_1.",
         "documentation": {
           "description": "Prepares 0 and 1 states, trains the Qubex state classifier (k-means or GMM, as the session configures), saves it for later measurements, and writes average_readout_fidelity, readout_fidelity_0, and readout_fidelity_1.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "drag_hpi_amplitude, drag_hpi_duration, and drag_hpi_beta stored by CreateDRAGHPIPulse.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -11171,6 +11235,7 @@
         "description": "Measures paired reference and interleaved X180 decay on a fixed Clifford grid and stores x180_gate_fidelity_v2 with paired-bootstrap uncertainty.",
         "documentation": {
           "description": "Measures paired reference and interleaved X180 decay on a fixed Clifford grid and stores x180_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "DRAG half-pi and pi pulses from CreateDRAGHPIPulse and CreateDRAGPIPulse.",
             "Rabi IQ normalization calibrated for the benchmark readout settings."
@@ -11399,6 +11464,7 @@
         "description": "Interleaves the DRAG X90 gate between random single-qubit Cliffords and writes the x90_gate_fidelity and x90_depolarizing_rate relative to the reference decay.",
         "documentation": {
           "description": "Interleaves the DRAG X90 gate between random single-qubit Cliffords and writes the x90_gate_fidelity and x90_depolarizing_rate relative to the reference decay.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "drag_hpi_amplitude, drag_hpi_duration, and drag_hpi_beta stored by CreateDRAGHPIPulse.",
             "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
@@ -11597,6 +11663,7 @@
         "description": "Measures paired reference and interleaved X90 decay on a fixed Clifford grid and stores x90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
         "documentation": {
           "description": "Measures paired reference and interleaved X90 decay on a fixed Clifford grid and stores x90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "DRAG half-pi pulse from CreateDRAGHPIPulse.",
             "Rabi IQ normalization calibrated for the benchmark readout settings."
@@ -11801,6 +11868,7 @@
         "description": "Interleaves the calibrated echoed-CR ZX90 gate between random two-qubit Cliffords and writes zx90_gate_fidelity and zx90_depolarizing_rate for the pair.",
         "documentation": {
           "description": "Interleaves the calibrated echoed-CR ZX90 gate between random two-qubit Cliffords and writes zx90_gate_fidelity and zx90_depolarizing_rate for the pair.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "The coupling qid is control-target; control-qubit and target-qubit inputs are read from each qubit's stored calibration.",
             "DRAG half-pi pulses (CreateDRAGHPIPulse) on both qubits and a DRAG pi pulse (CreateDRAGPIPulse) on the control qubit.",
@@ -12293,6 +12361,7 @@
         "description": "Measures paired reference and interleaved ZX90 decay on a fixed Clifford grid and stores zx90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
         "documentation": {
           "description": "Measures paired reference and interleaved ZX90 decay on a fixed Clifford grid and stores zx90_gate_fidelity_v2 with paired-bootstrap uncertainty.",
+          "evaluation_guidance": "",
           "prerequisites": [
             "DRAG half-pi pulses on both qubits and a DRAG pi pulse on the control qubit.",
             "Calibrated CR and ZX90 parameters from CreateZX90 for the control-target pair.",

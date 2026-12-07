@@ -137,6 +137,16 @@ class CheckResonatorQubitMapping(QubexTask):
             "at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The "
             "representative qubit may have none.",
         ),
+        evaluation_guidance=(
+            "Broadband noise across every qubit row on one candidate column, which leaves the "
+            "mapping ambiguous or its margin_ratio low, is often caused by a readout_amplitude "
+            "(optimal_power) set too high by the upstream CheckResonatorSpectroscopy. When "
+            "provenance is enabled and available, compare that candidate's readout_amplitude "
+            "and optimal_power in the provenance with prior runs of this chip. Consider lowering "
+            "the readout power by 5 dB before calling the qubit dead. When you evaluate the upstream CheckResonatorSpectroscopy figures "
+            "and it lists two, call qcal_evaluate with figure_indices: [1, 0] (raw first); with "
+            "only one, use figure_index: 0."
+        ),
     )
     is_mux_level: bool = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
