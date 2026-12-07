@@ -174,6 +174,16 @@ export class QDashConnection extends QDashAgentSessionConnection {
     return this.read((o) => this.api.provenance.getProvenanceLineage({ entity_id: entityId }, o));
   }
 
+  /** The lineage of one task run from its activity: the parameters it used and the tasks that produced them. */
+  getProvenanceActivityLineage(options: { executionId: string; taskId: string; maxDepth?: number }): Promise<QDashApi.LineageResponse> {
+    return this.read((o) =>
+      this.api.provenance.getProvenanceActivityLineage(
+        defined({ execution_id: options.executionId, task_id: options.taskId, max_depth: options.maxDepth }),
+        o,
+      ),
+    );
+  }
+
   getProvenanceImpact(entityId: string): Promise<QDashApi.ImpactResponse> {
     return this.read((o) => this.api.provenance.getProvenanceImpact({ entity_id: entityId }, o));
   }

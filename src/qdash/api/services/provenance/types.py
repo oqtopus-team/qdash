@@ -27,6 +27,8 @@ class LineageNodeMetadata(TypedDict, total=False):
     task_name: str
     task_id: str
     status: str
+    execution_id: str
+    chip_id: str
 
 
 class ParameterHistoryVersion(TypedDict, total=False):

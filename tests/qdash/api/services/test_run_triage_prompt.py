@@ -185,6 +185,26 @@ def test_an_execution_diagnosis_reads_provenance_by_default():
     assert "## Provenance is off" not in opening
 
 
+def test_a_diagnosis_with_provenance_follows_the_failed_tasks_input_lineage():
+    opening = _execution_opening(None)
+
+    lineage = opening[
+        opening.index("## Follow the input lineage") : opening.index("## How to triage")
+    ]
+    assert "`provenance.input_lineage`" in lineage
+    assert "upstream producer `task_id`s" in lineage
+    assert "earlier executions" in lineage
+    assert "`[<task_name> (<task_id>)](/task-results/<task_id>)`" in lineage
+    assert "Do not dig into unrelated past executions outside the input lineage" in lineage
+
+
+def test_a_diagnosis_without_provenance_skips_the_input_lineage_section():
+    opening = _execution_opening(None, include_provenance=False)
+
+    assert "## Follow the input lineage" not in opening
+    assert "`provenance_activity_lineage`" in opening
+
+
 def test_a_diagnosis_without_provenance_reads_none_and_says_so_before_the_steps():
     opening = _execution_opening(None, include_provenance=False)
 

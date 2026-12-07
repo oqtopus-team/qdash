@@ -30,6 +30,35 @@ interface ParameterHistorySummary {
   error?: string;
 }
 
+/** One upstream parameter a flagged task consumed, with the task that produced it. */
+export interface InputLineageInput {
+  depth: number;
+  parameterName: string;
+  qid?: string;
+  value: unknown;
+  unit?: string;
+  version?: number;
+  /** The producing task; it links to its task result page. */
+  taskName?: string;
+  taskId?: string;
+  executionId?: string;
+  sameExecution: boolean;
+  producerStatus?: string;
+}
+
+/** The input lineage of one flagged task, as the provenance part reported it. */
+export interface InputLineageTaskSummary {
+  taskId?: string;
+  taskName: string;
+  taskStatus?: string;
+  status: string;
+  /** Why the lineage does not apply, or why its read failed. */
+  note?: string;
+  inputs: InputLineageInput[];
+  omitted?: number;
+  droppedOtherChip?: number;
+}
+
 /** What the triage context held for one flagged qubit. */
 export interface QubitContextSummary {
   qid: string;
@@ -40,10 +69,13 @@ export interface QubitContextSummary {
   parameters: ParameterHistorySummary[];
   missingParameters: string[];
   lineageCount: number;
+  inputLineage: InputLineageTaskSummary[];
   figureCount: number;
 }
 
 export interface TriageContextSummary {
+  /** The execution's chip, for links to the executions of upstream producers. */
+  chipId?: string;
   flaggedQids: string[];
   omittedQids: string[];
   cooldown: { status: string; label: string };
@@ -75,6 +107,48 @@ function parameterSummary(entry: Json): ParameterHistorySummary | null {
   };
 }
 
+const count = (value: unknown): number | undefined =>
+  typeof value === "number" && value > 0 ? value : undefined;
+
+function lineageInput(entry: Json): InputLineageInput | null {
+  const parameterName = text(entry.parameter_name);
+  if (!parameterName) return null;
+  return {
+    depth: typeof entry.depth === "number" ? entry.depth : 0,
+    parameterName,
+    value: entry.value,
+    sameExecution: entry.same_execution === true,
+    ...(text(entry.qid) ? { qid: text(entry.qid) } : {}),
+    ...(text(entry.unit) ? { unit: text(entry.unit) } : {}),
+    ...(typeof entry.version === "number" ? { version: entry.version } : {}),
+    ...(text(entry.task_name) ? { taskName: text(entry.task_name) } : {}),
+    ...(text(entry.task_id) ? { taskId: text(entry.task_id) } : {}),
+    ...(text(entry.execution_id) ? { executionId: text(entry.execution_id) } : {}),
+    ...(text(entry.producer_status) ? { producerStatus: text(entry.producer_status) } : {}),
+  };
+}
+
+function inputLineageSummary(entry: Json): InputLineageTaskSummary {
+  const status = text(entry.status) ?? "unknown";
+  return {
+    taskName: text(entry.task_name) ?? "task",
+    status,
+    inputs: list(entry.inputs)
+      .filter(isObject)
+      .flatMap((input) => {
+        const summary = lineageInput(input);
+        return summary ? [summary] : [];
+      }),
+    ...(text(entry.task_id) ? { taskId: text(entry.task_id) } : {}),
+    ...(text(entry.task_status) ? { taskStatus: text(entry.task_status) } : {}),
+    ...(status !== "ok" && partNote(entry) ? { note: partNote(entry) } : {}),
+    ...(count(entry.inputs_omitted) ? { omitted: count(entry.inputs_omitted) } : {}),
+    ...(count(entry.dropped_other_chip)
+      ? { droppedOtherChip: count(entry.dropped_other_chip) }
+      : {}),
+  };
+}
+
 function qubitSummary(qubit: Json): QubitContextSummary | null {
   const qid = text(qubit.qid);
   if (!qid) return null;
@@ -98,6 +172,7 @@ function qubitSummary(qubit: Json): QubitContextSummary | null {
       }),
     missingParameters: strings(provenance.missing_parameters),
     lineageCount: list(provenance.lineage).length,
+    inputLineage: list(provenance.input_lineage).filter(isObject).map(inputLineageSummary),
     figureCount: list(qubit.figure_handles).length,
   };
 }
@@ -120,7 +195,9 @@ function cooldownSummary(cooldown: unknown): { status: string; label: string } {
 /** The triage context as the report page shows it; null when there is none. */
 export function summarizeTriageContext(context: unknown): TriageContextSummary | null {
   if (!isObject(context)) return null;
+  const chipId = isObject(context.execution) ? text(context.execution.chip_id) : undefined;
   return {
+    ...(chipId ? { chipId } : {}),
     flaggedQids: strings(context.flagged_qids),
     omittedQids: strings(context.qids_omitted),
     cooldown: cooldownSummary(context.cooldown),

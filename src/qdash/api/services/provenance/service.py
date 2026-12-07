@@ -92,6 +92,35 @@ class ProvenanceService:
             max_depth=max_depth,
         )
 
+    def get_activity_lineage(
+        self,
+        project_id: str,
+        execution_id: str,
+        task_id: str,
+        max_depth: int = 5,
+    ) -> LineageResponse | None:
+        """The lineage of one task run, starting from its activity, or None if not recorded.
+
+        Follows the parameters the task used back to the tasks that produced them, so a task
+        that failed without generating any entity still has a traceable input history.
+        """
+        activity_id = f"{execution_id}:{task_id}"
+        if self.activity_repo.get_in_project(project_id, activity_id) is None:
+            return None
+        lineage_data = self.provenance_relation_repo.get_activity_lineage(
+            project_id=project_id, activity_id=activity_id, max_depth=max_depth
+        )
+        nodes, edges = graph.build_graph_responses(
+            lineage_data, origin_id=activity_id, reverse=False
+        )
+        graph.enrich_nodes_with_latest_version(self.parameter_version_repo, project_id, nodes)
+        return LineageResponse(
+            origin=graph.find_graph_origin(nodes, activity_id, node_type="activity"),
+            nodes=nodes,
+            edges=edges,
+            max_depth=max_depth,
+        )
+
     def get_impact(
         self,
         project_id: str,

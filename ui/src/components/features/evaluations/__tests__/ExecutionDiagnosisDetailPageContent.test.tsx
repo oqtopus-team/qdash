@@ -206,6 +206,41 @@ const TRIAGE_CONTEXT = {
         ],
         missing_parameters: ["t1", "qubit_frequency"],
         lineage: [{ status: "ok" }],
+        input_lineage: [
+          {
+            status: "ok",
+            task_id: "map-12",
+            task_name: "CheckResonatorQubitMapping",
+            task_status: "failed",
+            inputs: [
+              {
+                depth: 1,
+                parameter_name: "resonator_frequency",
+                qid: "12",
+                value: 10.3,
+                unit: "GHz",
+                version: 2,
+                task_name: "CheckResonatorSpectroscopy",
+                task_id: "crs-12",
+                execution_id: "exec-1",
+                same_execution: true,
+                producer_status: "completed",
+              },
+              {
+                depth: 3,
+                parameter_name: "readout_amplitude",
+                value: 0.04,
+                version: 1,
+                task_name: "CheckReadoutAmplitude",
+                task_id: "amp-12",
+                execution_id: "exec-0",
+                same_execution: false,
+                producer_status: "completed",
+              },
+            ],
+            dropped_other_chip: 1,
+          },
+        ],
       },
       figure_handles: [{ task_id: "map-12" }, { task_id: "crs-12" }],
     },
@@ -457,6 +492,23 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
     );
     expect(q12.textContent).toContain("optimal_power: read failed HTTP 500");
     expect(q12.textContent).toContain("No history on this chip: t1, qubit_frequency");
+    const lineage = within(q12).getByRole("list", { name: "Input lineage" });
+    expect(lineage.textContent).toContain("Inputs of CheckResonatorQubitMapping (map-12) · failed");
+    expect(lineage.textContent).toContain("1 node(s) from another chip dropped");
+    expect(
+      within(lineage)
+        .getByRole("link", { name: "CheckResonatorSpectroscopy (crs-12)" })
+        .getAttribute("href"),
+    ).toBe("/task-results/crs-12");
+    expect(
+      within(lineage)
+        .getByRole("link", { name: "CheckReadoutAmplitude (amp-12)" })
+        .getAttribute("href"),
+    ).toBe("/task-results/amp-12");
+    expect(within(lineage).getByRole("link", { name: "exec-0" }).getAttribute("href")).toBe(
+      "/execution/144Qv2/exec-0",
+    );
+    expect(lineage.textContent).toContain("this execution");
     expect(
       screen.getByText(/Cooldown: ok · cd-1 \(mackerel\); 1 anomalous of 2 wiring line/),
     ).toBeTruthy();

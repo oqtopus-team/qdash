@@ -112,12 +112,30 @@ This diagnosis is compared with one that reads provenance, so it must not read a
 - Pass `includeProvenance: false` to `qdash_build_execution_triage_context`; its provenance \
 part then reports `not_applicable`.
 - Do not call provenance, parameter-history, or lineage tools: no `qdash_query` action \
-`provenance_history`, `provenance_changes`, `provenance_lineage`, `provenance_impact`, \
-`provenance_stats`, `qubit_history`, or `coupling_history`, and no \
+`provenance_history`, `provenance_changes`, `provenance_lineage`, \
+`provenance_activity_lineage`, `provenance_impact`, `provenance_stats`, `qubit_history`, or `coupling_history`, and no \
 `qdash_get_provenance_stats`.
 - Diagnose solely from this execution's task results, its Execution Tree, the cooldown wiring, \
 and the figures. Skip the chip-scoped provenance history step below, and under **History** \
 in the report write that provenance was not consulted for this diagnosis."""
+
+
+_PROVENANCE_ON = """\
+## Follow the input lineage of each failed task
+
+Provenance is on, so each flagged qubit's `provenance.input_lineage` traces the exact input \
+parameters each flagged task consumed back to the upstream producer `task_id`s that generated \
+them, including producers of earlier executions (`same_execution: false`), with each \
+producer's status:
+
+- Start from those inputs: a value that drifted, or a producer that failed or ran in an \
+earlier execution, is the first suspect for the failure.
+- Inspect a suspect producer through its `task_id` (`qdash_query` action `task_result`, its \
+figures, or `provenance_activity_lineage` to go further upstream), and link it as \
+`[<task_name> (<task_id>)](/task-results/<task_id>)`.
+- Do not dig into unrelated past executions outside the input lineage.
+- An entry with status `not_applicable` has no recorded provenance (for example a task run \
+before provenance was recorded); report it as missing and do not fill it in."""
 
 
 _SHORTEST_PATH = """\
@@ -283,8 +301,7 @@ def build_execution_triage_opening(
         "",
     ]
     sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
-    if not include_provenance:
-        sections += [_PROVENANCE_OFF, ""]
+    sections += [_PROVENANCE_ON if include_provenance else _PROVENANCE_OFF, ""]
     sections += [
         _PRIORITY.format(
             retry=_RETRY_TRIAGE_ONLY, evaluation_model=_evaluation_model_line(evaluation_model)

@@ -55,7 +55,7 @@ saved-workflow tools do not report such responses as successfully started.
 | `qdash_list_task_results`, `qdash_get_task_result`, `qdash_get_task_knowledge` | Task results and full or summarized task knowledge. |
 | `qdash_summarize_task_results` | SDK-backed counts by stored status, task, and day, with completeness diagnostics. |
 | `qdash_get_task_result_evidence` | One result with execution, current target values, and optional named cooldown checks; accepts `taskId` and optional `cooldownId`. Deferred, read-only, and available in scripts. |
-| `qdash_build_execution_triage_context` | For each flagged qubit of one execution (a failed task, or a completed task with warnings): upstream tasks, MUX siblings with unclaimed resonator candidates, downstream skipped or failed tasks, chip-scoped provenance history and lineage, cooldown wiring, and figure handles. Accepts `executionId` and optional `qid`, `historyParameters`, `historyLimit`, `maxQids`, and `includeProvenance` (default `true`; `false` skips the provenance history and lineage reads and reports each qubit's provenance as `not_applicable`, for a diagnosis from the execution alone). Read-only and available in scripts. |
+| `qdash_build_execution_triage_context` | For each flagged qubit of one execution (a failed task, or a completed task with warnings): upstream tasks, MUX siblings with unclaimed resonator candidates, downstream skipped or failed tasks, chip-scoped provenance history and lineage, the input lineage of each flagged task, cooldown wiring, and figure handles. Accepts `executionId` and optional `qid`, `historyParameters`, `historyLimit`, `maxQids`, and `includeProvenance` (default `true`; `false` skips the provenance history, lineage, and input lineage reads and reports each qubit's provenance as `not_applicable`, for a diagnosis from the execution alone). Read-only and available in scripts. |
 | `qdash_list_flows`, `qdash_get_flow` | Saved flows. |
 | `qdash_list_executions`, `qdash_get_execution`, `qdash_wait_execution`, `qdash_compare_executions` | Execution history, status, and comparison. |
 | `qdash_get_provenance_stats` | Provenance statistics. |
@@ -104,7 +104,19 @@ tool assumes four consecutive qids (`qid // 4`) and `mux.source` is `legacy_qid_
 Tasks that never started, such as skipped ones, are ordered after the started tasks.
 An unclaimed candidate is a resonator that no member's completed mapping assigned. Cooldown and
 wiring context is `not_configured` when no cooldown of the chip covers the execution's start.
+Its `input_lineage` traces, for up to three flagged tasks per qubit, the parameter versions each
+task used back to the tasks that generated them and, recursively, their inputs, four hops deep
+from the task's activity. This works for a failed task that generated no parameter. Each entry
+names its task (`task_id`, `task_name`, `task_status`) and lists up to 12 `inputs` ordered by
+`depth`, each with `parameter_name`, `qid`, `value`, `unit`, `version`, the producing task's
+`task_name`, `task_id`, and `execution_id`, `same_execution` (`false` for a producer of an earlier
+execution), and `producer_status`. Nodes recorded on another chip are dropped and counted in
+`dropped_other_chip`. A task without a recorded provenance activity, such as one run before
+provenance was recorded, is `not_applicable` and leaves the rest of the context intact.
 `qdash_query` with `action: "provenance_history"` accepts `chipId` to read one chip's history.
+`action: "provenance_activity_lineage"` with `executionId` and `taskId` reads the same
+activity-origin lineage (`GET /provenance/activities/{execution_id}/{task_id}/lineage`) for any
+task run.
 
 The reanalysis tools call `POST /chips/{chip_id}/qubits/{qid}/reanalyze/resonator-spectroscopy`
 or `.../qubit-spectroscopy`. QDash reads the stored raw figure, or the request's `figure`, stores

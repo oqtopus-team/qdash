@@ -93,7 +93,7 @@ function versions(parameter, qid) {
 }
 
 /** The tool over a QDash client answering GETs from fixtures; `overrides` replaces a route's body by path. */
-function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: bringUpTasks(), note: {} }, cooldowns, historyFails = new Set(), historyVersions } = {}) {
+function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: bringUpTasks(), note: {} }, cooldowns, historyFails = new Set(), historyVersions, activityLineage } = {}) {
   const requests = [];
   const client = new QDashConnection(new QDash({ baseUrl: "http://qdash.test/api", apiToken: "token", readAttempts: 1 }, {
     fetch: async (input, init) => {
@@ -112,6 +112,12 @@ function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: 
           ? override.map((entry, index) => ({ entity_id: `${parameter}:${qid}:e-${index}:t-${index}`, parameter_name: parameter, qid, unit: "GHz", execution_id: `e-${index}`, task_id: `t-${index}`, project_id: "p", chip_id: CHIP, ...entry }))
           : parameter === "t1" ? [] : versions(parameter, qid);
         return reply(200, { parameter_name: parameter, qid, versions: found, total_versions: found.length });
+      }
+      const activityMatch = /^\/api\/provenance\/activities\/([^/]+)\/([^/]+)\/lineage$/.exec(path);
+      if (activityMatch) {
+        // Without a fixture the server has no activity, like a run recorded before provenance.
+        const answer = activityLineage?.(activityMatch[1], activityMatch[2]) ?? { status: 404, body: { detail: "Activity not found" } };
+        return reply(answer.status ?? 200, answer.body);
       }
       if (path.startsWith("/api/provenance/lineage/")) {
         const entityId = path.slice("/api/provenance/lineage/".length);
@@ -184,6 +190,9 @@ test("a qubit without a mapping response gets its Execution Tree, unclaimed cand
   assert.deepEqual(q46.provenance.lineage.map((entry) => entry.parameter_name), ["resonator_frequency", "readout_frequency"]);
   assert.deepEqual(q46.provenance.lineage[0].ancestors.map((node) => node.parameter_name), ["readout_amplitude"]);
   assert.equal(q46.provenance.lineage[0].activity_count, 1);
+  assert.equal(q46.provenance.lineage[0].ancestors[0].task_id, "t-0");
+  // No fixture for the activity lineage: a 404 is not applicable, not a failed triage.
+  assert.deepEqual(q46.provenance.input_lineage.map((entry) => [entry.task_id, entry.status]), [["CheckResonatorQubitMapping-46", "not_applicable"]]);
 
   assert.deepEqual(
     q46.figure_handles.map((figure) => `${figure.role}:${figure.task_id}`),
@@ -500,4 +509,136 @@ test("getParameterHistory sends chip_id only when a chip is given", async () => 
   await client.getParameterHistory({ parameterName: "t1", qid: "6", chipId: CHIP, limit: 3 });
   await client.getParameterHistory({ parameterName: "t1", qid: "6" });
   assert.deepEqual(queries, [{ parameter_name: "t1", qid: "6", chip_id: CHIP, limit: "3" }, { parameter_name: "t1", qid: "6" }]);
+});
+
+const lineageEntity = (parameter, qid, execution, taskId, taskName, value, fields = {}) => ({
+  entity_id: `${parameter}:${qid}:${execution}:${taskId}`,
+  parameter_name: parameter,
+  qid,
+  value,
+  unit: "GHz",
+  version: 1,
+  execution_id: execution,
+  task_id: taskId,
+  task_name: taskName,
+  project_id: "",
+  chip_id: CHIP,
+  ...fields,
+});
+const lineageActivity = (execution, taskId, taskName, status, fields = {}) => ({
+  activity_id: `${execution}:${taskId}`,
+  execution_id: execution,
+  task_id: taskId,
+  task_name: taskName,
+  qid: "46",
+  status,
+  project_id: "",
+  chip_id: CHIP,
+  ...fields,
+});
+
+/** The failed mapping of Q46 used a resonator frequency from this run, which used a readout amplitude from an older run. */
+function mappingInputLineage(executionId, taskId) {
+  const origin = { node_type: "activity", node_id: `${executionId}:${taskId}`, depth: 0, activity: lineageActivity(executionId, taskId, "CheckResonatorQubitMapping", "failed") };
+  const resonator = lineageEntity("resonator_frequency", "46", executionId, "CheckResonatorSpectroscopy-46", "CheckResonatorSpectroscopy", 10.3);
+  const amplitude = lineageEntity("readout_amplitude", "46", "e-old", "t-amp", "CheckReadoutAmplitude", 0.04, { unit: "" });
+  const foreign = lineageEntity("readout_amplitude", "46", "e-v1", "t-v1", "CheckReadoutAmplitude", 0.09, { chip_id: "144Qv1" });
+  return {
+    origin,
+    max_depth: 4,
+    nodes: [
+      origin,
+      { node_type: "entity", node_id: resonator.entity_id, depth: 1, entity: resonator },
+      { node_type: "activity", node_id: `${executionId}:CheckResonatorSpectroscopy-46`, depth: 2, activity: lineageActivity(executionId, "CheckResonatorSpectroscopy-46", "CheckResonatorSpectroscopy", "completed") },
+      { node_type: "entity", node_id: amplitude.entity_id, depth: 3, entity: amplitude },
+      { node_type: "activity", node_id: "e-old:t-amp", depth: 4, activity: lineageActivity("e-old", "t-amp", "CheckReadoutAmplitude", "completed") },
+      { node_type: "entity", node_id: foreign.entity_id, depth: 3, entity: foreign },
+      { node_type: "activity", node_id: "e-v1:t-v1", depth: 4, activity: lineageActivity("e-v1", "t-v1", "CheckReadoutAmplitude", "completed", { chip_id: "144Qv1" }) },
+    ],
+    edges: [
+      { relation_type: "used", source_id: origin.node_id, target_id: resonator.entity_id },
+      { relation_type: "wasGeneratedBy", source_id: resonator.entity_id, target_id: `${executionId}:CheckResonatorSpectroscopy-46` },
+      { relation_type: "used", source_id: `${executionId}:CheckResonatorSpectroscopy-46`, target_id: amplitude.entity_id },
+      { relation_type: "wasGeneratedBy", source_id: amplitude.entity_id, target_id: "e-old:t-amp" },
+    ],
+  };
+}
+
+test("a failed task without outputs traces its inputs to upstream producers across executions, on its own chip only", async () => {
+  const { tool, requests } = toolWith({ activityLineage: (executionId, taskId) => ({ body: mappingInputLineage(executionId, taskId) }) });
+  const result = await tool.execute("call", { executionId: "e-1", qid: "46" });
+  const [entry] = result.details.data.qubits[0].provenance.input_lineage;
+
+  const lineageRequests = requests.filter((request) => request.path.startsWith("/api/provenance/activities/"));
+  assert.deepEqual(lineageRequests.map((request) => [request.path, request.query.max_depth]), [["/api/provenance/activities/e-1/CheckResonatorQubitMapping-46/lineage", "4"]]);
+  assert.equal(entry.status, "ok");
+  assert.equal(entry.task_id, "CheckResonatorQubitMapping-46");
+  assert.equal(entry.task_name, "CheckResonatorQubitMapping");
+  assert.equal(entry.task_status, "failed");
+  assert.deepEqual(entry.inputs, [
+    { depth: 1, parameter_name: "resonator_frequency", qid: "46", value: 10.3, unit: "GHz", task_name: "CheckResonatorSpectroscopy", task_id: "CheckResonatorSpectroscopy-46", execution_id: "e-1", version: 1, same_execution: true, producer_status: "completed" },
+    { depth: 3, parameter_name: "readout_amplitude", qid: "46", value: 0.04, task_name: "CheckReadoutAmplitude", task_id: "t-amp", execution_id: "e-old", version: 1, same_execution: false, producer_status: "completed" },
+  ]);
+  // The 144Qv1 entity and its activity share qubit IDs but not the chip.
+  assert.equal(entry.dropped_other_chip, 2);
+  assert.match(
+    result.content[0].text,
+    /input lineage of CheckResonatorQubitMapping \(task CheckResonatorQubitMapping-46, failed\): d1 resonator_frequency=10\.3 GHz <- CheckResonatorSpectroscopy CheckResonatorSpectroscopy-46 \(this execution, completed\); d3 readout_amplitude=0\.04 <- CheckReadoutAmplitude t-amp \(execution e-old, completed\); 2 other-chip node\(s\) dropped/,
+  );
+});
+
+test("an input lineage read failure is reported per task and keeps the rest of the provenance", async () => {
+  const { tool } = toolWith({ activityLineage: () => ({ status: 500, body: { detail: "boom" } }) });
+  const data = (await tool.execute("call", { executionId: "e-1", qid: "46" })).details.data;
+  const [entry] = data.qubits[0].provenance.input_lineage;
+
+  assert.equal(data.qubits[0].provenance.status, "ok");
+  assert.equal(entry.status, "failed");
+  assert.equal(entry.task_id, "CheckResonatorQubitMapping-46");
+  assert.ok(entry.error.length > 0);
+  assert.ok(data.qubits[0].provenance.parameter_history.length > 0);
+});
+
+test("a legacy task without a provenance activity is not applicable, with its task named", async () => {
+  const { tool } = toolWith();
+  const result = await tool.execute("call", { executionId: "e-1", qid: "46" });
+  const [entry] = result.details.data.qubits[0].provenance.input_lineage;
+
+  assert.equal(entry.status, "not_applicable");
+  assert.equal(entry.task_name, "CheckResonatorQubitMapping");
+  assert.match(entry.reason, /No provenance activity is recorded/);
+  assert.match(result.content[0].text, /input lineage of CheckResonatorQubitMapping \(task CheckResonatorQubitMapping-46, failed\): not applicable: No provenance activity/);
+});
+
+test("input lineage is traced for at most three flagged tasks per qubit, and a task without an id is not looked up", async () => {
+  const tasks = [
+    task("CheckRabi", "7", 0, { status: "failed", message: "a" }),
+    task("CheckT1", "7", 1, { status: "failed", message: "b", task_id: null }),
+    task("CheckT2", "7", 2, { status: "failed", message: "c" }),
+    task("CheckRamsey", "7", 3, { status: "failed", message: "d" }),
+  ];
+  const { tool, requests } = toolWith({
+    execution: { name: "run", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: tasks, note: {} },
+    activityLineage: (executionId, taskId) => ({ body: { origin: { node_type: "activity", node_id: `${executionId}:${taskId}`, depth: 0 }, nodes: [], edges: [], max_depth: 4 } }),
+  });
+  const data = (await tool.execute("call", { executionId: "e-1" })).details.data;
+  const entries = data.qubits[0].provenance.input_lineage;
+
+  assert.deepEqual(entries.map((entry) => [entry.task_name, entry.status]), [["CheckRabi", "ok"], ["CheckT1", "not_applicable"], ["CheckT2", "ok"]]);
+  assert.deepEqual(entries[0].inputs, []);
+  assert.equal(requests.filter((request) => request.path.startsWith("/api/provenance/activities/")).length, 2);
+});
+
+test("getProvenanceActivityLineage sends the execution and task in the path and max_depth only when given", async () => {
+  const requests = [];
+  const client = new QDashConnection(new QDash({ baseUrl: "http://qdash.test/api", apiToken: "token", readAttempts: 1 }, {
+    fetch: async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      requests.push([url.pathname, Object.fromEntries(url.searchParams)]);
+      return new Response(JSON.stringify({ origin: { node_type: "activity", node_id: "e:t", depth: 0 }, nodes: [], edges: [], max_depth: 5 }), { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  }));
+  await client.getProvenanceActivityLineage({ executionId: "e-1", taskId: "t-1", maxDepth: 3 });
+  await client.getProvenanceActivityLineage({ executionId: "e-1", taskId: "t-1" });
+  assert.deepEqual(requests, [["/api/provenance/activities/e-1/t-1/lineage", { max_depth: "3" }], ["/api/provenance/activities/e-1/t-1/lineage", {}]]);
 });

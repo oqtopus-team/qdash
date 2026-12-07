@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, Download } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -15,7 +16,11 @@ import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { copyText } from "@/lib/utils/clipboard";
 import { saveBlob } from "@/lib/utils/download";
 
+import { executionDetailHref } from "@/lib/executionArea";
+
 import {
+  type InputLineageInput,
+  type InputLineageTaskSummary,
   type QubitContextSummary,
   diagnosisBundleFilename,
   evaluationVerdictLabel,
@@ -104,7 +109,106 @@ function ToolTrace({ steps }: { steps: ExecutionTriageToolStep[] }) {
   );
 }
 
-function QubitContext({ qubit }: { qubit: QubitContextSummary }) {
+const taskResultHref = (taskId: string) => `/task-results/${encodeURIComponent(taskId)}`;
+const linkClass = "link link-hover link-primary";
+
+function LineageInputRow({ input, chipId }: { input: InputLineageInput; chipId?: string }) {
+  const unit = input.unit ? ` ${input.unit}` : "";
+  const producer = input.taskName ?? input.taskId ?? "unknown task";
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <span className="font-mono text-base-content/50">d{input.depth}</span>
+      <span className="font-mono">
+        {input.parameterName}
+        {input.qid ? ` (${input.qid})` : ""}: {formatEvidenceValue(input.value)}
+        {unit}
+        {input.version !== undefined ? ` v${input.version}` : ""}
+      </span>
+      <span className="text-base-content/60">from</span>
+      {input.taskId ? (
+        <Link href={taskResultHref(input.taskId)} className={linkClass}>
+          {producer} ({input.taskId})
+        </Link>
+      ) : (
+        <span>{producer}</span>
+      )}
+      {input.producerStatus ? (
+        <span className="text-base-content/70">{input.producerStatus}</span>
+      ) : null}
+      {input.sameExecution ? (
+        <span className="text-base-content/60">this execution</span>
+      ) : input.executionId ? (
+        <span className="text-base-content/60">
+          earlier execution{" "}
+          {chipId ? (
+            <Link href={executionDetailHref(chipId, input.executionId)} className={linkClass}>
+              {input.executionId}
+            </Link>
+          ) : (
+            <span className="font-mono">{input.executionId}</span>
+          )}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+function InputLineage({
+  entries,
+  chipId,
+}: {
+  entries: InputLineageTaskSummary[];
+  chipId?: string;
+}) {
+  return (
+    <ul aria-label="Input lineage" className="mt-1 space-y-1">
+      {entries.map((entry, index) => (
+        // A flagged task without an id is still listed, so its position keys it.
+        <li key={entry.taskId ?? index}>
+          <p className="text-base-content/70">
+            Inputs of{" "}
+            {entry.taskId ? (
+              <Link href={taskResultHref(entry.taskId)} className={linkClass}>
+                {entry.taskName} ({entry.taskId})
+              </Link>
+            ) : (
+              entry.taskName
+            )}
+            {entry.taskStatus ? ` · ${entry.taskStatus}` : ""}
+            {entry.status !== "ok" ? ` · ${entry.status.replace("_", " ")}` : ""}
+            {entry.note ? ` (${entry.note})` : ""}
+            {entry.status === "ok" && entry.inputs.length === 0 ? " · no recorded inputs" : ""}
+          </p>
+          {entry.inputs.length > 0 ? (
+            <ul className="ml-3 space-y-0.5">
+              {entry.inputs.map((input, inputIndex) => (
+                <LineageInputRow
+                  key={`${input.parameterName}:${input.taskId ?? ""}:${inputIndex}`}
+                  input={input}
+                  chipId={chipId}
+                />
+              ))}
+            </ul>
+          ) : null}
+          {entry.omitted || entry.droppedOtherChip ? (
+            <p className="ml-3 text-base-content/60">
+              {[
+                entry.omitted ? `${entry.omitted} more input(s) omitted` : null,
+                entry.droppedOtherChip
+                  ? `${entry.droppedOtherChip} node(s) from another chip dropped`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function QubitContext({ qubit, chipId }: { qubit: QubitContextSummary; chipId?: string }) {
   return (
     <li className="rounded border border-base-300 p-2">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -157,6 +261,9 @@ function QubitContext({ qubit }: { qubit: QubitContextSummary }) {
           No history on this chip: {qubit.missingParameters.join(", ")}
         </p>
       ) : null}
+      {qubit.inputLineage.length > 0 ? (
+        <InputLineage entries={qubit.inputLineage} chipId={chipId} />
+      ) : null}
     </li>
   );
 }
@@ -196,7 +303,7 @@ function TriageContext({
       {summary.qubits.length > 0 ? (
         <ul aria-label="Triage context by qubit" className="space-y-2">
           {summary.qubits.map((qubit) => (
-            <QubitContext key={qubit.qid} qubit={qubit} />
+            <QubitContext key={qubit.qid} qubit={qubit} chipId={summary.chipId} />
           ))}
         </ul>
       ) : null}
