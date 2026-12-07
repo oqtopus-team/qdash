@@ -100,6 +100,57 @@ def parse_stored_readouts(text: str) -> list[StoredReadout]:
     return readouts
 
 
+def stored_number(data: Mapping[str, Any], *names: str) -> float | None:
+    """Return the first finite number stored under ``names``, or None.
+
+    Each entry is either the number itself or a ``{"value": ...}`` mapping.
+    """
+    for name in names:
+        entry = data.get(name)
+        value = entry.get("value") if isinstance(entry, Mapping) else entry
+        if value is None:
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            return number
+    return None
+
+
+def apply_readout_override(
+    representative: str,
+    stored: list[StoredReadout],
+    frequency: float | None,
+    amplitude: float | None,
+) -> list[StoredReadout]:
+    """Apply the representative's explicit input overrides to the stored settings.
+
+    A stored optimal power belongs to the stored frequency and amplitude, so it
+    is dropped when the override moves either of them.
+    """
+    if frequency is None and amplitude is None:
+        return list(stored)
+    base = next(
+        (readout for readout in stored if readout.qid == representative),
+        StoredReadout(representative, None, None, None),
+    )
+    new_frequency = base.readout_frequency if frequency is None else frequency
+    new_amplitude = base.readout_amplitude if amplitude is None else amplitude
+    moved_frequency = frequency is not None and (
+        base.readout_frequency is None
+        or abs(frequency - base.readout_frequency) >= DUPLICATE_CANDIDATE_TOLERANCE
+    )
+    moved_amplitude = amplitude is not None and (
+        base.readout_amplitude is None or not math.isclose(amplitude, base.readout_amplitude)
+    )
+    optimal_power = None if moved_frequency or moved_amplitude else base.optimal_power
+    effective = StoredReadout(representative, new_frequency, new_amplitude, optimal_power)
+    others = [readout for readout in stored if readout.qid != representative]
+    return [effective, *others]
+
+
 def candidates_from(readouts: list[StoredReadout]) -> list[ResonatorCandidate]:
     """Usable readout settings as candidates, sorted by frequency and deduplicated."""
     usable: list[StoredReadout] = []
