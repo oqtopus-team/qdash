@@ -47418,6 +47418,12 @@
             "title": "Prerequisites",
             "description": "Calibration state the task expects, explained for readers. Not enforced; input parameter metadata carries the enforced requirements.",
             "default": []
+          },
+          "evaluation_guidance": {
+            "type": "string",
+            "title": "Evaluation Guidance",
+            "description": "How an AI triage or diagnosis should evaluate the task's results and figures, for example which figure indices to pass to qcal_evaluate and in which order.",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -47426,7 +47432,7 @@
           "description"
         ],
         "title": "TaskDocumentation",
-        "description": "Human-readable guidance a task class declares about itself.\n\nA task class sets ``documentation: ClassVar[TaskDocumentation]`` to a literal\n``TaskDocumentation(...)`` call. The task catalog reads that call statically,\nso every field must be a string literal, or a list or tuple of string\nliterals for ``prerequisites``.\n\n``prerequisites`` explains to readers what the task expects; it is not\nenforced. The task's ``input_spec`` remains the only declaration that decides\nwhich calibration values must exist before the task runs."
+        "description": "Human-readable guidance a task class declares about itself.\n\nA task class sets ``documentation: ClassVar[TaskDocumentation]`` to a literal\n``TaskDocumentation(...)`` call. The task catalog reads that call statically,\nso every field must be a string literal, or a list or tuple of string\nliterals for ``prerequisites``.\n\n``prerequisites`` explains to readers what the task expects; it is not\nenforced. The task's ``input_spec`` remains the only declaration that decides\nwhich calibration values must exist before the task runs.\n\n``evaluation_guidance`` tells an AI triage or diagnosis how to judge the\ntask's results and figures; the triage opening lists it for each flagged\ntask that declares one."
       },
       "TaskFileBackend": {
         "properties": {

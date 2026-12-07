@@ -6446,6 +6446,10 @@ class TaskDocumentation(BaseModel):
     ``prerequisites`` explains to readers what the task expects; it is not
     enforced. The task's ``input_spec`` remains the only declaration that decides
     which calibration values must exist before the task runs.
+
+    ``evaluation_guidance`` tells an AI triage or diagnosis how to judge the
+    task's results and figures; the triage opening lists it for each flagged
+    task that declares one.
     """
 
     model_config = ConfigDict(
@@ -6462,6 +6466,10 @@ class TaskDocumentation(BaseModel):
     prerequisites: Annotated[list[str], Field(title="Prerequisites")] = []
     """
     Calibration state the task expects, explained for readers. Not enforced; input parameter metadata carries the enforced requirements.
+    """
+    evaluation_guidance: Annotated[str, Field(title="Evaluation Guidance")] = ""
+    """
+    How an AI triage or diagnosis should evaluate the task's results and figures, for example which figure indices to pass to qcal_evaluate and in which order.
     """
 
 

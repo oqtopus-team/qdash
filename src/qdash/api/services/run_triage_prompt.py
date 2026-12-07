@@ -7,15 +7,22 @@ handle them, and what the mode lets it do. It carries identifiers, never credent
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+from fastapi import HTTPException
 
 from qdash.datamodel.run_triage import RunTriageMode
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.api.services.run_triage_gate import TriageGateResult
     from qdash.datamodel.run_triage import RunTriageConfig
     from qdash.dbmodel.run import RunDocument
+
+logger = logging.getLogger(__name__)
 
 # Qubits listed in full; the rest are named so the model can look them up.
 MAX_LISTED_QIDS = 24
@@ -58,17 +65,10 @@ task (`qdash_build_qcal_evidence` or `qdash_get_task_figures`) and evaluate them
 `qcal_evaluate` using `use_examples: false` before spending hardware time.{evaluation_model} \
 Fetch each figure once: to evaluate a figure already in the conversation, pass its `task_id` \
 (and `figure_index`, for example `0` for the marked plot) to `qcal_evaluate` instead of calling \
-`qdash_get_task_figures` again. For a 2D spectroscopy task (`CheckResonatorSpectroscopy`, \
-`CheckQubitSpectroscopy`), the marked plot's overlays can hide a punch-out or the f01 line. \
-When the result lists two figures, fetch both (`qdash_build_qcal_evidence` with `maxFigures: 2`, \
-or `qdash_get_task_figures` with `index` 0 and 1) and call `qcal_evaluate` with its `task_id` and \
-`figure_indices: [1, 0]`, so the model reads the raw plot first, unobstructed, and checks the \
-marker placement on the marked plot second. When the result lists only one figure (the analysis \
-failed before marking it, so index 0 is the raw plot), evaluate that sole figure with its \
-`task_id` and `figure_index: 0`; do not ask for `figure_indices: [1, 0]`.
+`qdash_get_task_figures` again.{task_guidance}
 4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
 its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
-   1. Resonator punch-out: does the upstream `CheckResonatorSpectroscopy` figure show a \
+   1. Resonator punch-out: does the upstream resonator spectroscopy figure show a \
 resonator of this qubit shifting with power? Without a punch-out the readout basis is missing, \
 not the qubit.
    2. Mapping crosstalk or control line: is a resonator candidate left unclaimed, or does a \
@@ -89,6 +89,10 @@ costs no hardware time.
 6. {retry}
 7. **Classify** every flagged qubit as exactly one of `RECOVERED`, `REANALYZED`, `DEAD`, \
 `CODE_BUG`, or `NEEDS_HUMAN`."""
+
+_TASK_GUIDANCE_POINTER = (
+    " For a flagged task listed under **Task-specific evaluation guidance**, follow its guidance."
+)
 
 _RETRY_TRIAGE_ONLY = (
     "**No retries**: this triage is read-only. Do not run tasks, pipelines, or flows on "
@@ -207,8 +211,13 @@ def build_triage_opening(
     config: RunTriageConfig,
     agent_session_id: str | None,
     language_instruction: str,
+    task_guidance: Mapping[str, str] | None = None,
 ) -> str:
-    """The first message of the triage chat, from the gate's result and the run's record."""
+    """The first message of the triage chat, from the gate's result and the run's record.
+
+    ``task_guidance`` maps task names to their ``TaskDocumentation.evaluation_guidance``;
+    unset, it is read from the task catalog of the default backend.
+    """
     sections: list[str] = [
         "# Post-run triage",
         "",
@@ -226,6 +235,8 @@ def build_triage_opening(
         "",
     ]
     sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+    guidance = task_guidance_section(gate, task_guidance)
+    sections += guidance
 
     if config.mode == RunTriageMode.AUTO_RECOVER and agent_session_id is not None:
         retry = _RETRY_AUTO_RECOVER.format(
@@ -237,7 +248,13 @@ def build_triage_opening(
         retry = _RETRY_NO_SESSION
     else:
         retry = _RETRY_TRIAGE_ONLY
-    sections += [_PRIORITY.format(retry=retry, evaluation_model=""), "", _SUMMARY]
+    sections += [
+        _PRIORITY.format(
+            retry=retry, evaluation_model="", task_guidance=_guidance_pointer(guidance)
+        ),
+        "",
+        _SUMMARY,
+    ]
     return "\n".join(sections)
 
 
@@ -268,6 +285,54 @@ def flagged_sections(gate: TriageGateResult, *, recoverable: set[str]) -> list[s
     return sections
 
 
+def task_guidance_section(
+    gate: TriageGateResult, task_guidance: Mapping[str, str] | None = None
+) -> list[str]:
+    """The evaluation guidance of the flagged tasks, in the order the tasks are first flagged.
+
+    Tasks without guidance are left out, and nothing is rendered when none has any.
+    ``task_guidance`` defaults to the task catalog's ``evaluation_guidance`` values.
+    """
+    guidance = catalog_evaluation_guidance() if task_guidance is None else task_guidance
+    lines: list[str] = []
+    seen: set[str] = set()
+    for flag in gate.flags:
+        if flag.task_name in seen:
+            continue
+        seen.add(flag.task_name)
+        text = " ".join(guidance.get(flag.task_name, "").split())
+        if text:
+            lines.append(f"- `{flag.task_name}`: {text}")
+    if not lines:
+        return []
+    return ["## Task-specific evaluation guidance", "", *lines, ""]
+
+
+def catalog_evaluation_guidance() -> dict[str, str]:
+    """``TaskDocumentation.evaluation_guidance`` of each default-backend task that has one.
+
+    The catalog is read statically, so no task module is imported. A catalog that cannot
+    be read yields no guidance rather than blocking the triage.
+    """
+    from qdash.api.services.task_file_service import TaskFileService
+    from qdash.common.config.backend import get_default_backend
+
+    try:
+        tasks = TaskFileService().list_task_info(get_default_backend()).tasks
+    except (HTTPException, OSError, ValueError, KeyError) as exc:
+        logger.warning("Task evaluation guidance unavailable: %s", exc)
+        return {}
+    return {
+        task.name: task.documentation.evaluation_guidance
+        for task in tasks
+        if task.documentation is not None and task.documentation.evaluation_guidance
+    }
+
+
+def _guidance_pointer(guidance: list[str]) -> str:
+    return _TASK_GUIDANCE_POINTER if guidance else ""
+
+
 def execution_triage_chat_message(execution_name: str, execution_id: str) -> str:
     """The short message an execution diagnosis chat shows as the user's."""
     return EXECUTION_TRIAGE_CHAT_MESSAGE.format(execution=execution_name or execution_id)
@@ -280,6 +345,7 @@ def build_execution_triage_opening(
     language_instruction: str,
     evaluation_model: str | None = None,
     include_provenance: bool = True,
+    task_guidance: Mapping[str, str] | None = None,
 ) -> str:
     """The first message of a read-only diagnosis of one execution, from the gate's result.
 
@@ -288,6 +354,8 @@ def build_execution_triage_opening(
     ``provider/name``) is the model the visual check passes to ``qcal_evaluate``; unset, the
     tool falls back to its own default. ``include_provenance`` False has the Agent diagnose
     from the execution alone, reading no chip-scoped parameter history or lineage.
+    ``task_guidance`` maps task names to their evaluation guidance, as in
+    ``build_triage_opening``.
     """
     scope = []
     if execution.qid is not None:
@@ -311,10 +379,14 @@ def build_execution_triage_opening(
         "",
     ]
     sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+    guidance = task_guidance_section(gate, task_guidance)
+    sections += guidance
     sections += [_PROVENANCE_ON if include_provenance else _PROVENANCE_OFF, ""]
     sections += [
         _PRIORITY.format(
-            retry=_RETRY_TRIAGE_ONLY, evaluation_model=_evaluation_model_line(evaluation_model)
+            retry=_RETRY_TRIAGE_ONLY,
+            evaluation_model=_evaluation_model_line(evaluation_model),
+            task_guidance=_guidance_pointer(guidance),
         ),
         "",
         _SHORTEST_PATH,
@@ -358,7 +430,9 @@ __all__ = [
     "ExecutionTriageSubject",
     "build_execution_triage_opening",
     "build_triage_opening",
+    "catalog_evaluation_guidance",
     "execution_triage_chat_message",
     "flagged_sections",
+    "task_guidance_section",
     "triage_chat_message",
 ]

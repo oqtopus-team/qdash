@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
 
+import pytest
+
+from qdash.api.services import run_triage_prompt
 from qdash.api.services.run_triage_gate import GateTaskResult, evaluate_triage_gate
-from qdash.api.services.run_triage_prompt import build_triage_opening
+from qdash.api.services.run_triage_prompt import (
+    ExecutionTriageSubject,
+    build_execution_triage_opening,
+    build_triage_opening,
+    catalog_evaluation_guidance,
+)
 from qdash.datamodel.run import RunAdmission, RunDispatchStatus, RunKind
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageMode, RunTriageState
 from qdash.dbmodel.run import RunDocument
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, MUX_VALIDATION_TRACE
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 T0 = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 
@@ -32,13 +45,18 @@ def _run() -> RunDocument:
     )
 
 
-def _opening(*results: GateTaskResult, mode: RunTriageMode = RunTriageMode.TRIAGE_ONLY) -> str:
+def _opening(
+    *results: GateTaskResult,
+    mode: RunTriageMode = RunTriageMode.TRIAGE_ONLY,
+    task_guidance: Mapping[str, str] | None = None,
+) -> str:
     return build_triage_opening(
         run=_run(),
         gate=evaluate_triage_gate(list(results)),
         config=RunTriageConfig(enabled=True, mode=mode),
         agent_session_id=None,
         language_instruction="Answer in English.",
+        task_guidance={} if task_guidance is None else task_guidance,
     )
 
 
@@ -141,21 +159,41 @@ def test_an_execution_diagnosis_asks_for_detailed_findings_after_the_summary():
     assert "## Detailed Findings" not in _opening(_q46_mapping())
 
 
-def _execution_opening(evaluation_model: str | None, *, include_provenance: bool = True) -> str:
-    from qdash.api.services.run_triage_prompt import (
-        ExecutionTriageSubject,
-        build_execution_triage_opening,
-    )
-
+def _execution_opening(
+    evaluation_model: str | None,
+    *,
+    include_provenance: bool = True,
+    results: tuple[GateTaskResult, ...] = (),
+    task_guidance: Mapping[str, str] | None = None,
+    from_catalog: bool = False,
+) -> str:
     return build_execution_triage_opening(
         execution=ExecutionTriageSubject(
             execution_id="ex-7", execution_name="bringupv3", chip_id="144Qv2", status="failed"
         ),
-        gate=evaluate_triage_gate([_q46_mapping()]),
+        gate=evaluate_triage_gate(list(results) or [_q46_mapping()]),
         language_instruction="",
         evaluation_model=evaluation_model,
         include_provenance=include_provenance,
+        task_guidance=None if from_catalog else (task_guidance or {}),
     )
+
+
+def _failed(task_name: str, task_id: str, qid: str = "46", minutes: int = 0) -> GateTaskResult:
+    return GateTaskResult(
+        task_id=task_id,
+        task_name=task_name,
+        qid=qid,
+        status="failed",
+        message="fit failed",
+        start_at=T0 + timedelta(minutes=minutes),
+        execution_id="ex-7",
+    )
+
+
+def _guidance_section(opening: str) -> str:
+    start = opening.index("## Task-specific evaluation guidance")
+    return opening[start : opening.index("\n## ", start + 1)]
 
 
 def test_an_execution_diagnosis_passes_its_evaluation_model_in_the_visual_check():
@@ -176,23 +214,114 @@ def test_the_visual_check_targets_an_already_fetched_figure_instead_of_fetching_
     assert "instead of calling `qdash_get_task_figures` again" in visual_check
 
 
-def test_the_visual_check_sends_raw_then_marked_figures_for_2d_spectroscopy_when_both_exist():
-    visual_check = _execution_opening(None)
-    visual_check = visual_check[
-        visual_check.index("**Visual check**") : visual_check.index("4. **A qubit")
+@pytest.fixture
+def qubex_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+
+
+@pytest.mark.usefixtures("qubex_catalog")
+def test_the_catalog_reads_the_evaluation_guidance_the_task_classes_declare():
+    guidance = catalog_evaluation_guidance()
+
+    for name in ("CheckResonatorSpectroscopy", "CheckQubitSpectroscopy"):
+        assert "figure_indices: [1, 0]" in guidance[name]
+        assert "figure_index: 0" in guidance[name]
+    assert "f01" in guidance["CheckQubitSpectroscopy"]
+    assert "5 dB" in guidance["CheckResonatorQubitMapping"]
+    assert all(guidance.values())
+
+
+@pytest.mark.usefixtures("qubex_catalog")
+def test_flagged_2d_spectroscopy_pulls_its_figure_order_from_the_task_documentation():
+    opening = _execution_opening(
+        None,
+        results=(
+            _failed("CheckResonatorSpectroscopy", "rs-46"),
+            _failed("CheckQubitSpectroscopy", "qs-46", minutes=1),
+        ),
+        from_catalog=True,
+    )
+
+    section = _guidance_section(opening)
+    assert section.index("- `CheckResonatorSpectroscopy`:") < section.index(
+        "- `CheckQubitSpectroscopy`:"
+    )
+    for name in ("CheckResonatorSpectroscopy", "CheckQubitSpectroscopy"):
+        entry = section[section.index(f"- `{name}`:") :].split("\n", 1)[0]
+        assert "figure_indices: [1, 0]" in entry
+        assert entry.index("raw plot is read first") < entry.index("marked plot second")
+        sole_figure = entry[entry.index("only one figure") :]
+        assert "index 0 is the raw plot" in sole_figure
+        assert "figure_index: 0" in sole_figure
+        assert "do not ask for figure_indices: [1, 0]" in sole_figure
+    assert opening.index("## Task-specific evaluation guidance") < opening.index("## How to triage")
+    visual_check = opening[opening.index("**Visual check**") : opening.index("4. **A qubit")]
+    assert "**Task-specific evaluation guidance**" in visual_check
+
+
+@pytest.mark.usefixtures("qubex_catalog")
+def test_mapping_guidance_reads_provenance_only_when_it_is_enabled():
+    opening = _execution_opening(
+        None,
+        include_provenance=False,
+        results=(_failed("CheckResonatorQubitMapping", "map-46"),),
+        from_catalog=True,
+    )
+
+    entry = _guidance_section(opening)
+    entry = entry[entry.index("- `CheckResonatorQubitMapping`:") :]
+    assert "When provenance is enabled and available, compare" in entry
+    assert "5 dB" in entry
+    assert "## Provenance is off" in opening
+    assert opening.index("## Task-specific evaluation guidance") < opening.index(
+        "## Provenance is off"
+    )
+
+
+def test_guidance_is_listed_once_per_task_in_first_flagged_order_and_skips_empty_entries():
+    opening = _opening(
+        _failed("CheckQubitSpectroscopy", "qs-46"),
+        _failed("CheckRabi", "rabi-46", minutes=1),
+        _failed("CheckResonatorQubitMapping", "map-47", qid="47", minutes=2),
+        _failed("CheckQubitSpectroscopy", "qs-47", qid="47", minutes=3),
+        task_guidance={
+            "CheckQubitSpectroscopy": "Raw first.",
+            "CheckRabi": "",
+            "CheckResonatorQubitMapping": "Lower the power.",
+        },
+    )
+
+    assert _guidance_section(opening).splitlines()[2:] == [
+        "- `CheckQubitSpectroscopy`: Raw first.",
+        "- `CheckResonatorQubitMapping`: Lower the power.",
     ]
 
-    assert "`CheckResonatorSpectroscopy`" in visual_check
-    assert "`CheckQubitSpectroscopy`" in visual_check
-    assert "`maxFigures: 2`" in visual_check
-    assert "`figure_indices: [1, 0]`" in visual_check
-    assert visual_check.index("raw plot first") < visual_check.index("marked plot second")
-    assert "When the result lists two figures" in visual_check
-    assert "When the result lists only one figure" in visual_check
-    sole_figure = visual_check[visual_check.index("When the result lists only one figure") :]
-    assert "index 0 is the raw plot" in sole_figure
-    assert "`figure_index: 0`" in sole_figure
-    assert "do not ask for `figure_indices: [1, 0]`" in sole_figure
+
+def test_tasks_without_guidance_add_no_section_and_no_pointer():
+    for opening in (
+        _opening(_q46_mapping(), task_guidance={"CheckRabi": "Unrelated."}),
+        _execution_opening(None, task_guidance={"CheckResonatorQubitMapping": ""}),
+    ):
+        assert "Task-specific evaluation guidance" not in opening
+        assert "Fetch each figure once" in opening
+
+
+def test_an_unreadable_catalog_yields_no_guidance(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DEFAULT_BACKEND", "missing-backend")
+
+    assert catalog_evaluation_guidance() == {}
+
+
+def test_the_prompt_names_no_task_specific_figure_rule():
+    source = Path(run_triage_prompt.__file__).read_text(encoding="utf-8")
+
+    for name in (
+        "CheckResonatorSpectroscopy",
+        "CheckQubitSpectroscopy",
+        "figure_indices",
+        "maxFigures",
+    ):
+        assert name not in source
 
 
 def test_a_bedrock_evaluation_model_is_named_by_the_runtime_provider_id():

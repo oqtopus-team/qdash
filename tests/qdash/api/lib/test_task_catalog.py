@@ -912,3 +912,26 @@ def test_shared_modifiers_with_invalid_arguments_skip_the_input(
     tmp_path: Path, modifier: str
 ) -> None:
     assert _extract_registry_inputs(tmp_path, f"local=params.qubit_frequency{modifier}") == {}
+
+
+def test_extraction_reads_evaluation_guidance_statically() -> None:
+    source = (
+        "class Spectroscopy:\n"
+        "    name = 'Spectroscopy'\n"
+        "    documentation = TaskDocumentation(\n"
+        "        description='Sweeps frequency.',\n"
+        "        evaluation_guidance=('Read the raw plot ' 'first.'),\n"
+        "    )\n"
+        "class Plain:\n"
+        "    name = 'Plain'\n"
+        "    documentation = TaskDocumentation(description='No guidance.')\n"
+    )
+
+    result = extract_tasks_from_source(source, "spectroscopy.py", ConstantCollector(()))
+
+    documentation = {task.name: task.documentation for task in result.tasks}
+    assert result.documentation_errors == []
+    assert documentation["Spectroscopy"] is not None
+    assert documentation["Spectroscopy"].evaluation_guidance == "Read the raw plot first."
+    assert documentation["Plain"] is not None
+    assert documentation["Plain"].evaluation_guidance == ""
