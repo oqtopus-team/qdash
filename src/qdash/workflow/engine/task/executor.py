@@ -121,6 +121,7 @@ class TaskExecutor:
             history_recorder=self.history_recorder,
             backend_saver=self._backend_saver,
             mux_mapping=mux_mapping,
+            input_resolver=self._input_resolver,
         )
 
     def execute_task(
