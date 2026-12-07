@@ -9,6 +9,7 @@ import {
   ParametersTable,
   type ParameterOverride,
 } from "@/components/features/metrics/ParametersTable";
+import { TaskWarningsBadge } from "@/components/ui/TaskWarnings";
 import { formatDateTimeCompact } from "@/lib/utils/datetime";
 
 function hasEntries(parameters: object | null | undefined): boolean {
@@ -162,7 +163,7 @@ export function ExecutionTasksColumn({
               const isMatching = task.name?.toLowerCase().includes(matchName.toLowerCase());
               return (
                 <button
-                  key={task.task_id || `${task.name}-${idx}`}
+                  key={`${task.task_id ?? task.name}-${idx}`}
                   onClick={() => onSelect(idx)}
                   className={`w-full text-left p-3 rounded-lg transition-all border-2 ${
                     isSelected
@@ -189,17 +190,20 @@ export function ExecutionTasksColumn({
                       <div className="text-xs opacity-70 mt-1">
                         {task.start_at ? formatDateTimeCompact(String(task.start_at)) : ""}
                       </div>
-                      <span
-                        className={`badge badge-xs mt-1 ${
-                          task.status === "completed"
-                            ? "badge-success"
-                            : task.status === "failed"
-                              ? "badge-error"
-                              : "badge-warning"
-                        }`}
-                      >
-                        {task.status}
-                      </span>
+                      <div className="mt-1 flex items-center gap-1">
+                        <span
+                          className={`badge badge-xs ${
+                            task.status === "completed"
+                              ? "badge-success"
+                              : task.status === "failed"
+                                ? "badge-error"
+                                : "badge-warning"
+                          }`}
+                        >
+                          {task.status}
+                        </span>
+                        <TaskWarningsBadge warnings={task.warnings} />
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-xs opacity-60">#{idx + 1}</span>

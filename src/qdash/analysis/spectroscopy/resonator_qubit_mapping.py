@@ -6,8 +6,9 @@ candidate ``j`` produces a dispersive phase response only when candidate ``j`` i
 coupled to qubit ``i``. Measuring every (qubit, candidate) pair gives a score
 matrix whose best one-to-one assignment is the mapping.
 
-This module is pure analysis: it scores traces, solves the assignment and draws
-the review figure. It does not estimate qubit frequencies.
+This module is pure analysis: it scores traces and solves the assignment. The
+review figure lives in :mod:`resonator_qubit_mapping_figure` and is re-exported
+here. It does not estimate qubit frequencies.
 """
 
 from __future__ import annotations
@@ -15,11 +16,13 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
+
+from qdash.analysis.spectroscopy.resonator_qubit_mapping_figure import (
+    create_mapping_grid_figure,  # noqa: F401  # re-export for existing import paths
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -45,19 +48,14 @@ _MIN_TRACE_POINTS = 5
 PHASE_NOISE_FLOOR = 1e-3
 """Smallest noise scale in rad, used when the MAD is zero or below it."""
 
-# Qubex figure style (qxvisualizer.style), restated here so this module does not
-# import qubex. The selected cell also carries a text badge, so color never
-# carries the outcome alone.
-_FONT_FAMILY = "Times New Roman, Times, serif"
-_TITLE_FONT_SIZE = 18
-_SUBTITLE_FONT_SIZE = 13
-_AXIS_TICKFONT_SIZE = 11
-_AXIS_TITLEFONT_SIZE = 12
-_SUBPLOT_TITLE_FONT_SIZE = 11
-_SELECTED_COLOR = "#0C5DA5"  # Qubex blue
-_AMBIGUOUS_COLOR = "#FF9500"  # Qubex orange
-_IDLE_COLOR = "#9e9e9e"  # Qubex gray
-_BADGE_TEXT_COLORS = {_SELECTED_COLOR: "white", _AMBIGUOUS_COLOR: "black"}
+# A readout column whose phase telegraphs between two levels keeps most points
+# near the baseline (small MAD) while adjacent points jump by radians (large
+# adjacent-difference sigma). Gaussian noise and smooth qubit responses keep
+# diff_sigma / mad_sigma near or below 1, so a column with several rows above
+# both thresholds is a broken readout, not a response.
+_TELEGRAPH_MIN_DIFF_SIGMA = 0.20
+_TELEGRAPH_MIN_DIFF_MAD_RATIO = 2.0
+_TELEGRAPH_MIN_ROWS = 2
 
 
 @dataclass(frozen=True)
@@ -196,33 +194,44 @@ def score_1d_spectroscopy_trace(
     phase_values: ArrayLike,
     *,
     noise_floor_sigma: float = DEFAULT_NOISE_FLOOR_SIGMA,
+    noise_scale: float | None = None,
+    despike: bool = True,
 ) -> float:
     """Score how strongly a 1D phase trace departs from its noise floor.
 
     The baseline is the circular median of the phase, so a response of either
-    sign and phases wrapped near +/-pi are handled alike. The noise scale is the
-    median absolute deviation (MAD), floored at ``PHASE_NOISE_FLOOR``: when more
-    than half of the points sit exactly on the baseline the MAD is zero, and the
-    floor keeps a noiseless response scoring higher the wider it is, instead of
-    letting the response set its own noise scale. The score is the
-    area of the robust z-score above ``noise_floor_sigma``: a single point at
-    ``noise_floor_sigma + 5`` sigma scores 5, and a broad power-broadened line
-    scores more than an isolated spike of the same height. Pure noise scores
-    near zero.
+    sign and phases wrapped near +/-pi are handled alike. When ``noise_scale``
+    is not provided, the noise scale is the smaller of the trace MAD and the
+    adjacent-difference MAD (divided by ``sqrt(2)``), floored at
+    ``PHASE_NOISE_FLOOR``: this prevents a broad high-power qubit response
+    covering a large fraction of the sweep from inflating its own noise scale.
+    When ``despike`` is enabled, a 3-point median filter is applied to the
+    absolute circular phase deviation before scoring so isolated single-point
+    crosstalk spikes or glitches do not rival broad power-broadened responses.
+    The score is the area of the robust z-score above ``noise_floor_sigma``;
+    pure noise scores near zero.
 
     Args:
         frequencies: Drive frequencies in GHz, one per phase value.
         phase_values: Measured phases in rad.
         noise_floor_sigma: Robust z-score treated as the noise floor.
+        noise_scale: Optional pre-estimated phase noise standard deviation in
+            rad (e.g. a shared per-resonator noise floor from
+            :func:`score_mapping_grid`). Floored at ``PHASE_NOISE_FLOOR``.
+        despike: Whether to apply a 3-point median filter to ``|Δφ|`` before
+            scoring so isolated single-point spikes are suppressed.
 
     Returns:
         A non-negative score; ``0.0`` for traces too short, flat or non-finite.
 
     Raises:
-        ValueError: If the arrays differ in length or the floor is negative.
+        ValueError: If the arrays differ in length, the floor is negative, or
+            ``noise_scale`` is not finite and positive.
     """
     if not math.isfinite(noise_floor_sigma) or noise_floor_sigma < 0:
         raise ValueError("noise_floor_sigma must be finite and non-negative")
+    if noise_scale is not None and (not math.isfinite(noise_scale) or noise_scale <= 0):
+        raise ValueError("noise_scale must be finite and positive")
     x = np.asarray(frequencies, dtype=float).ravel()
     y = np.asarray(phase_values, dtype=float).ravel()
     if x.shape != y.shape:
@@ -235,15 +244,286 @@ def score_1d_spectroscopy_trace(
         return 0.0
 
     baseline = _circular_median(y)
-    deviation = _wrap_phase(y - baseline)
-    scale = _MAD_TO_SIGMA * float(np.median(np.abs(deviation - np.median(deviation))))
-    if not math.isfinite(scale) or scale < PHASE_NOISE_FLOOR:
-        scale = PHASE_NOISE_FLOOR
+    abs_deviation = np.abs(_wrap_phase(y - baseline))
+    if noise_scale is not None:
+        scale = max(float(noise_scale), PHASE_NOISE_FLOOR)
+    else:
+        scale = _estimate_trace_noise_scale(y, baseline=baseline)
 
-    z_scores = np.abs(deviation) / scale
+    signal = _median3(abs_deviation) if despike else abs_deviation
+    z_scores = signal / scale
     excess = np.clip(z_scores - noise_floor_sigma, 0.0, None)
     score = float(np.sum(excess))
     return score if math.isfinite(score) else 0.0
+
+
+def score_mapping_grid(
+    frequencies: ArrayLike,
+    traces_grid: Sequence[Sequence[ArrayLike | None]],
+    *,
+    noise_floor_sigma: float = DEFAULT_NOISE_FLOOR_SIGMA,
+    despike: bool = True,
+) -> np.ndarray:
+    """Score a full (qubit, candidate) grid using a shared per-candidate noise floor.
+
+    Every trace in a column reads out the same resonator candidate at the same
+    readout amplitude, and at most one qubit in the MUX is resonantly coupled to
+    it. Estimating each column's noise scale as the lower quartile (25th
+    percentile) of its per-trace noise scales adapts to each resonator's readout
+    SNR while preventing a broad high-power response from inflating its own
+    noise scale.
+
+    The column scale only sets the noise floor a trace must exceed. The excess
+    phase above that floor is normalized by one grid-wide scale (the median of
+    the column scales), so candidates read out at different amplitudes compare
+    by excess phase in rad: otherwise a quiet high-power column would weight a
+    narrow crosstalk spike far above a true response on a noisier low-power
+    column. With equal column scales the result matches per-column scoring.
+
+    A column with telegraph (bimodal) readout noise is suppressed: when at least
+    ``_TELEGRAPH_MIN_ROWS`` of its traces have an adjacent-difference sigma of at
+    least ``_TELEGRAPH_MIN_DIFF_SIGMA`` rad and at least
+    ``_TELEGRAPH_MIN_DIFF_MAD_RATIO`` times their MAD sigma, the MAD-based floor
+    underestimates the jumps and would score the column above true responses
+    elsewhere. Such a column scores ``0.0`` in every row and is left out of the
+    grid-wide scale.
+
+    Args:
+        frequencies: Drive frequencies in GHz shared by every trace.
+        traces_grid: Phase traces indexed ``[qubit_row][candidate_column]``;
+            ``None`` marks an unmeasured pair (scored as ``0.0``).
+        noise_floor_sigma: Robust z-score treated as the noise floor.
+        despike: Whether to suppress isolated 1-point spikes before scoring.
+
+    Returns:
+        Score matrix with shape ``(n_rows, n_cols)``.
+    """
+    n_rows, n_cols = _grid_shape(traces_grid)
+    scores = np.zeros((n_rows, n_cols), dtype=float)
+    if n_rows == 0 or n_cols == 0:
+        return scores
+
+    x = np.asarray(frequencies, dtype=float).ravel()
+    col_shared_scales, telegraph = _column_noise_scales(x, traces_grid)
+
+    valid_scales = [scale for scale in col_shared_scales if scale is not None]
+    grid_scale: float | None = (
+        max(float(np.median(valid_scales)), PHASE_NOISE_FLOOR) if valid_scales else None
+    )
+
+    for column, shared_scale in enumerate(col_shared_scales):
+        if telegraph[column]:
+            continue
+        weight = 1.0
+        if shared_scale is not None and grid_scale is not None:
+            weight = shared_scale / grid_scale
+        for row in range(n_rows):
+            trace = traces_grid[row][column]
+            if trace is None:
+                continue
+            scores[row, column] = weight * score_1d_spectroscopy_trace(
+                x,
+                trace,
+                noise_floor_sigma=noise_floor_sigma,
+                noise_scale=shared_scale,
+                despike=despike,
+            )
+    return scores
+
+
+def detect_telegraph_columns(
+    frequencies: ArrayLike,
+    traces_grid: Sequence[Sequence[ArrayLike | None]],
+) -> list[bool]:
+    """Return which candidate columns :func:`score_mapping_grid` suppresses as telegraph noise.
+
+    Args:
+        frequencies: Drive frequencies in GHz shared by every trace.
+        traces_grid: Phase traces indexed ``[qubit_row][candidate_column]``;
+            ``None`` marks an unmeasured pair.
+
+    Returns:
+        One flag per column, ``True`` when the column scores ``0.0`` in every row.
+    """
+    _grid_shape(traces_grid)
+    if len(traces_grid) == 0:
+        return []
+    x = np.asarray(frequencies, dtype=float).ravel()
+    return _column_noise_scales(x, traces_grid)[1]
+
+
+def _grid_shape(traces_grid: Sequence[Sequence[ArrayLike | None]]) -> tuple[int, int]:
+    n_rows = len(traces_grid)
+    n_cols = len(traces_grid[0]) if n_rows > 0 else 0
+    if any(len(row) != n_cols for row in traces_grid):
+        raise ValueError("traces_grid rows must all have the same length")
+    return n_rows, n_cols
+
+
+def _column_noise_scales(
+    x: np.ndarray,
+    traces_grid: Sequence[Sequence[ArrayLike | None]],
+) -> tuple[list[float | None], list[bool]]:
+    """Return each column's shared noise scale and whether it is telegraph noise.
+
+    A telegraph column, or one without a usable trace, has no shared scale.
+    """
+    shared_scales: list[float | None] = []
+    telegraph: list[bool] = []
+    for column in range(len(traces_grid[0])):
+        col_scales: list[float] = []
+        n_telegraph = 0
+        for row in traces_grid:
+            trace = row[column]
+            if trace is None:
+                continue
+            y = np.asarray(trace, dtype=float).ravel()
+            if y.shape != x.shape:
+                raise ValueError(
+                    f"frequencies and phase_values must have the same length, "
+                    f"got {x.size} and {y.size}"
+                )
+            valid = y[np.isfinite(x) & np.isfinite(y)]
+            if valid.size >= _MIN_TRACE_POINTS:
+                mad_sigma, diff_sigma = _trace_noise_scales(valid)
+                col_scales.append(min(mad_sigma, diff_sigma))
+                n_telegraph += _is_telegraph_trace(mad_sigma, diff_sigma)
+        is_telegraph = n_telegraph >= _TELEGRAPH_MIN_ROWS
+        telegraph.append(is_telegraph)
+        shared_scales.append(
+            max(float(np.percentile(col_scales, 25)), PHASE_NOISE_FLOOR)
+            if col_scales and not is_telegraph
+            else None
+        )
+    return shared_scales, telegraph
+
+
+def score_mapping_grid_multi_power(
+    frequencies: ArrayLike,
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]],
+    *,
+    noise_floor_sigma: float = DEFAULT_NOISE_FLOOR_SIGMA,
+    despike: bool = True,
+) -> np.ndarray:
+    """Score a (qubit, candidate) grid measured at several drive powers.
+
+    Each power grid is scored on its own with :func:`score_mapping_grid`, so the
+    shared per-candidate noise floor and the telegraph-column guard apply at
+    every power. The result is the elementwise mean over powers: a response that
+    persists across powers keeps its score, while a glitch at a single power is
+    diluted. With one power the result equals :func:`score_mapping_grid`.
+
+    Args:
+        frequencies: Drive frequencies in GHz shared by every trace.
+        traces_by_power: Phase traces indexed ``[power][qubit_row][candidate_column]``;
+            ``None`` marks an unmeasured pair.
+        noise_floor_sigma: Robust z-score treated as the noise floor.
+        despike: Whether to suppress isolated 1-point spikes before scoring.
+
+    Returns:
+        Score matrix with shape ``(n_rows, n_cols)``.
+
+    Raises:
+        ValueError: If no power grid is given or the power grids differ in shape.
+    """
+    per_power = _score_per_power(
+        frequencies, traces_by_power, noise_floor_sigma=noise_floor_sigma, despike=despike
+    )
+    return np.asarray(np.mean(per_power, axis=0), dtype=float)
+
+
+def _score_per_power(
+    frequencies: ArrayLike,
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]],
+    *,
+    noise_floor_sigma: float,
+    despike: bool,
+) -> list[np.ndarray]:
+    """Score each power grid with :func:`score_mapping_grid` after checking shapes."""
+    if len(traces_by_power) == 0:
+        raise ValueError("traces_by_power must contain at least one power grid")
+    first = traces_by_power[0]
+    n_rows = len(first)
+    n_cols = len(first[0]) if n_rows > 0 else 0
+    for grid in traces_by_power:
+        if len(grid) != n_rows or any(len(row) != n_cols for row in grid):
+            raise ValueError(
+                f"every power grid in traces_by_power must have shape ({n_rows}, {n_cols})"
+            )
+    return [
+        score_mapping_grid(frequencies, grid, noise_floor_sigma=noise_floor_sigma, despike=despike)
+        for grid in traces_by_power
+    ]
+
+
+def _trace_noise_scales(
+    phase_values: np.ndarray,
+    *,
+    baseline: float | None = None,
+) -> tuple[float, float]:
+    """Return ``(mad_sigma, diff_sigma)`` in rad for a finite phase trace.
+
+    ``mad_sigma`` is the MAD of the wrapped deviation from the circular median
+    (or ``baseline``); ``diff_sigma`` is the MAD of wrapped adjacent differences
+    divided by ``sqrt(2)``, and equals ``mad_sigma`` for fewer than 2 points.
+    Both are floored at ``PHASE_NOISE_FLOOR``.
+    """
+    center = _circular_median(phase_values) if baseline is None else baseline
+    deviation = _wrap_phase(phase_values - center)
+    mad_sigma = _floor_noise_scale(
+        _MAD_TO_SIGMA * float(np.median(np.abs(deviation - np.median(deviation))))
+    )
+    if phase_values.size < 2:
+        return mad_sigma, mad_sigma
+    diffs = _wrap_phase(np.diff(phase_values))
+    diff_sigma = _floor_noise_scale(
+        _MAD_TO_SIGMA * float(np.median(np.abs(diffs))) / math.sqrt(2.0)
+    )
+    return mad_sigma, diff_sigma
+
+
+def _floor_noise_scale(scale: float) -> float:
+    if not math.isfinite(scale) or scale < PHASE_NOISE_FLOOR:
+        return PHASE_NOISE_FLOOR
+    return scale
+
+
+def _is_telegraph_trace(mad_sigma: float, diff_sigma: float) -> bool:
+    return (
+        diff_sigma >= _TELEGRAPH_MIN_DIFF_SIGMA
+        and diff_sigma / mad_sigma >= _TELEGRAPH_MIN_DIFF_MAD_RATIO
+    )
+
+
+def _estimate_trace_noise_scale(
+    values: np.ndarray,
+    *,
+    baseline: float | None = None,
+) -> float:
+    """Estimate robust phase noise sigma in rad, resistant to broad responses."""
+    return min(_trace_noise_scales(values, baseline=baseline))
+
+
+def _median3(values: np.ndarray) -> np.ndarray:
+    """3-point median filter with reflected boundaries to suppress isolated 1-point spikes."""
+    if values.size < 3:
+        return values
+    padded = np.pad(values, 1, mode="reflect")
+    return np.asarray(
+        np.median(np.stack((padded[:-2], padded[1:-1], padded[2:]), axis=0), axis=0),
+        dtype=float,
+    )
+
+
+def _abs_phase_deviation(values: np.ndarray) -> np.ndarray:
+    """Return ``|Δφ|`` in ``[0, pi]`` relative to the circular median, keeping NaNs."""
+    finite = np.isfinite(values)
+    if not np.any(finite):
+        return np.full_like(values, np.nan, dtype=float)
+    baseline = _circular_median(values[finite])
+    result = np.full(values.shape, np.nan, dtype=float)
+    result[finite] = np.abs(_wrap_phase(values[finite] - baseline))
+    return result
 
 
 def _wrap_phase(values: np.ndarray) -> np.ndarray:
@@ -419,6 +699,127 @@ def solve_resonator_qubit_mapping(
     )
 
 
+@dataclass(frozen=True)
+class MultiPowerMappingResult:
+    """Mapping chosen among the power-averaged and single-power score matrices.
+
+    Attributes:
+        mapping: Selected mapping; its ``score_matrix`` is the matrix it was solved on.
+        mean_mapping: Mapping solved on the scores averaged over powers.
+        selected_power: Drive power in dB of the selected single-power mapping, or
+            ``None`` when the power-averaged mapping was kept.
+        selected_power_index: Index into the input powers of the selected
+            single-power mapping, or ``None`` when the power-averaged mapping was kept.
+    """
+
+    mapping: ResonatorQubitMappingResult
+    mean_mapping: ResonatorQubitMappingResult
+    selected_power: float | None
+    selected_power_index: int | None
+
+    @property
+    def used_single_power(self) -> bool:
+        """Whether a single-power mapping replaced the power-averaged one."""
+        return self.selected_power_index is not None
+
+
+def solve_resonator_qubit_mapping_multi_power(
+    frequencies: ArrayLike,
+    traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]],
+    qids: Sequence[str],
+    candidates: Sequence[ResonatorCandidate],
+    *,
+    powers: Sequence[float] | None = None,
+    noise_floor_sigma: float = DEFAULT_NOISE_FLOOR_SIGMA,
+    despike: bool = True,
+    min_response_score: float = DEFAULT_MIN_RESPONSE_SCORE,
+    min_margin_ratio: float = DEFAULT_MIN_MARGIN_RATIO,
+) -> MultiPowerMappingResult:
+    """Solve the mapping on power-averaged scores, falling back to a single power.
+
+    The power-averaged scores (as from :func:`score_mapping_grid_multi_power`)
+    dilute a glitch at one power, but a high drive power whose crosstalk saturates
+    every cell dominates the average and leaves the whole MUX ambiguous even when
+    a lower power alone separates the qubits. Each power's score matrix is
+    therefore also solved, and the mapping with the most ``"mapped"`` qubits wins.
+    On a tie the power-averaged mapping is kept when it reaches the best count;
+    otherwise the lowest power reaching it wins, as it carries the least crosstalk.
+    With one power the result equals :func:`solve_resonator_qubit_mapping`.
+
+    Args:
+        frequencies: Drive frequencies in GHz shared by every trace.
+        traces_by_power: Phase traces indexed ``[power][qubit_row][candidate_column]``;
+            ``None`` marks an unmeasured pair.
+        qids: Qubit IDs in row order.
+        candidates: Candidates in column order.
+        powers: Drive power in dB of each grid in ``traces_by_power``. Single
+            powers are tried from the lowest; without it, in input order.
+        noise_floor_sigma: Robust z-score treated as the noise floor.
+        despike: Whether to suppress isolated 1-point spikes before scoring.
+        min_response_score: Minimum score of a significant response.
+        min_margin_ratio: Minimum winning ratio for a mapped qubit, at least 1.
+
+    Returns:
+        The selected mapping together with the power-averaged one.
+
+    Raises:
+        ValueError: If no power grid is given, the grids differ in shape,
+            ``powers`` does not match the grids or is not finite, or the mapping
+            inputs are invalid.
+    """
+    if powers is not None and len(powers) != len(traces_by_power):
+        raise ValueError(
+            f"powers must have one entry per power grid, got {len(powers)} for "
+            f"{len(traces_by_power)} grids"
+        )
+    if powers is not None and not all(math.isfinite(float(power)) for power in powers):
+        raise ValueError(f"powers must be finite, got {list(powers)}")
+    per_power = _score_per_power(
+        frequencies, traces_by_power, noise_floor_sigma=noise_floor_sigma, despike=despike
+    )
+
+    def solve(scores: np.ndarray) -> ResonatorQubitMappingResult:
+        return solve_resonator_qubit_mapping(
+            scores,
+            qids,
+            candidates,
+            min_response_score=min_response_score,
+            min_margin_ratio=min_margin_ratio,
+        )
+
+    mean_mapping = solve(np.asarray(np.mean(per_power, axis=0), dtype=float))
+    if len(per_power) == 1:
+        return MultiPowerMappingResult(
+            mapping=mean_mapping,
+            mean_mapping=mean_mapping,
+            selected_power=None,
+            selected_power_index=None,
+        )
+
+    order = list(range(len(per_power)))
+    if powers is not None:
+        order.sort(key=lambda index: float(powers[index]))
+
+    best_mapping = mean_mapping
+    best_index: int | None = None
+    for index in order:
+        mapping = solve(per_power[index])
+        # Strictly more mapped qubits is required, so the mean and then the
+        # lowest power win ties.
+        if len(mapping.mapped_qids) > len(best_mapping.mapped_qids):
+            best_mapping = mapping
+            best_index = index
+
+    return MultiPowerMappingResult(
+        mapping=best_mapping,
+        mean_mapping=mean_mapping,
+        selected_power=(
+            float(powers[best_index]) if powers is not None and best_index is not None else None
+        ),
+        selected_power_index=best_index,
+    )
+
+
 def _enumerate_assignments(significant: np.ndarray) -> Iterator[tuple[int | None, ...]]:
     """Yield every one-to-one partial assignment over significant cells.
 
@@ -556,189 +957,3 @@ def withheld_mapped_qids(
                     changed = True
                     break
     return withheld
-
-
-# ---------------------------------------------------------------------------
-# Figure
-# ---------------------------------------------------------------------------
-
-
-def create_mapping_grid_figure(
-    frequencies: ArrayLike,
-    traces_grid: Sequence[Sequence[ArrayLike | None]],
-    result: ResonatorQubitMappingResult,
-    qubit_labels: Sequence[str],
-    candidates: Sequence[ResonatorCandidate] | None = None,
-    withheld: Mapping[str, str] | None = None,
-) -> go.Figure:
-    """Draw every (qubit, candidate) phase trace in one grid for review.
-
-    Rows are qubits and columns are candidates. Each subplot title carries the
-    candidate frequency and score. The selected cell of each qubit is drawn in
-    the status color with a ``SELECTED`` badge when mapped, or an ``AMBIGUOUS``
-    badge when it is the unverified best guess; other cells stay gray. A mapped
-    qubit listed in ``withheld`` gets a ``WITHHELD`` badge instead of
-    ``SELECTED``. The row axis title states each qubit's status.
-
-    Args:
-        frequencies: Drive frequencies in GHz shared by every trace.
-        traces_grid: Phase traces indexed ``[qubit_row][candidate_column]``;
-            ``None`` marks a pair that was not measured.
-        result: Solved mapping whose rows and columns match the grid.
-        qubit_labels: Display label of each qubit row.
-        candidates: Candidates in column order; defaults to ``result.candidates``.
-            They must match the result's candidates one for one.
-        withheld: Mapped qids whose result is not published, with the reason, as
-            returned by :func:`withheld_mapped_qids`.
-
-    Returns:
-        The grid figure.
-
-    Raises:
-        ValueError: If the candidates, labels or grid do not match the result.
-    """
-    candidate_tuple = tuple(candidates) if candidates is not None else result.candidates
-    withheld = withheld or {}
-    n_rows = len(result.qids)
-    n_cols = len(candidate_tuple)
-    if n_cols != len(result.candidates):
-        raise ValueError(
-            f"Expected {len(result.candidates)} candidates to match the result, got {n_cols}"
-        )
-    if result.score_matrix.shape != (n_rows, n_cols):
-        raise ValueError(
-            f"result.score_matrix must have shape ({n_rows}, {n_cols}), "
-            f"got {result.score_matrix.shape}"
-        )
-    if len(qubit_labels) != n_rows:
-        raise ValueError(f"Expected {n_rows} qubit labels, got {len(qubit_labels)}")
-    if len(traces_grid) != n_rows or any(len(row) != n_cols for row in traces_grid):
-        raise ValueError(f"traces_grid must be {n_rows} x {n_cols}")
-    if n_rows == 0 or n_cols == 0:
-        raise ValueError("The mapping grid needs at least one qubit and one candidate")
-    x = np.asarray(frequencies, dtype=float).ravel()
-
-    titles = [
-        f"C{candidate.candidate_index} {candidate.frequency:.4f} GHz | "
-        f"score {float(result.score_matrix[row, column]):.1f}"
-        for row in range(n_rows)
-        for column, candidate in enumerate(candidate_tuple)
-    ]
-    figure = make_subplots(
-        rows=n_rows,
-        cols=n_cols,
-        shared_xaxes=True,
-        subplot_titles=titles,
-        horizontal_spacing=0.05,
-        vertical_spacing=0.08,
-    )
-    figure.update_annotations(font_size=_SUBPLOT_TITLE_FONT_SIZE)
-
-    for row, qid in enumerate(result.qids):
-        outcome = result.outcomes[qid]
-        published = outcome.status == "mapped" and qid not in withheld
-        status_label = (
-            "withheld" if outcome.status == "mapped" and not published else outcome.status
-        )
-        badge = (
-            "SELECTED" if published else ("WITHHELD" if status_label == "withheld" else "AMBIGUOUS")
-        )
-        for column in range(n_cols):
-            trace = traces_grid[row][column]
-            selected = outcome.candidate_position == column
-            color = _IDLE_COLOR
-            if selected:
-                color = _SELECTED_COLOR if published else _AMBIGUOUS_COLOR
-            if trace is not None:
-                y = np.asarray(trace, dtype=float).ravel()
-                figure.add_trace(
-                    go.Scatter(
-                        x=x[: y.size],
-                        y=y,
-                        mode="lines",
-                        line={"color": color, "width": 2.5 if selected else 1.5},
-                        name=f"{qubit_labels[row]} / C{candidate_tuple[column].candidate_index}",
-                        showlegend=False,
-                        hovertemplate=(
-                            f"{qubit_labels[row]} @ C{candidate_tuple[column].candidate_index}"
-                            "<br>%{x:.4f} GHz<br>%{y:.3f} rad<extra></extra>"
-                        ),
-                    ),
-                    row=row + 1,
-                    col=column + 1,
-                )
-            if selected:
-                axis_suffix = _axis_suffix(row, column, n_cols)
-                figure.add_shape(
-                    type="rect",
-                    xref=f"x{axis_suffix} domain",
-                    yref=f"y{axis_suffix} domain",
-                    x0=0,
-                    x1=1,
-                    y0=0,
-                    y1=1,
-                    line={"color": color, "width": 3},
-                    layer="above",
-                )
-                figure.add_annotation(
-                    xref=f"x{axis_suffix} domain",
-                    yref=f"y{axis_suffix} domain",
-                    x=0.98,
-                    y=0.95,
-                    xanchor="right",
-                    yanchor="top",
-                    text=badge,
-                    showarrow=False,
-                    font={"size": 10, "color": _BADGE_TEXT_COLORS[color]},
-                    bgcolor=color,
-                    borderpad=2,
-                )
-        figure.update_yaxes(
-            title_text=f"{qubit_labels[row]}<br>{status_label}",
-            row=row + 1,
-            col=1,
-        )
-
-    for column in range(n_cols):
-        figure.update_xaxes(title_text="Drive frequency (GHz)", row=n_rows, col=column + 1)
-    figure.update_layout(
-        title={
-            "text": "Resonator-qubit mapping (1D high-power qubit spectroscopy)",
-            "subtitle": {
-                "text": (
-                    f"best={result.best_total_score:.1f} "
-                    f"runner-up={result.runner_up_total_score:.1f} "
-                    f"margin={_format_ratio(result.margin_ratio)} | "
-                    f"min_response_score={result.min_response_score:g} "
-                    f"min_margin_ratio={result.min_margin_ratio:g}"
-                ),
-                "font": {"size": _SUBTITLE_FONT_SIZE, "family": "monospace"},
-            },
-            "font": {"size": _TITLE_FONT_SIZE},
-        },
-        font={"family": _FONT_FAMILY},
-        paper_bgcolor="white",
-        plot_bgcolor="rgba(0,0,0,0)",
-        width=max(260 * n_cols, 600),
-        height=max(180 * n_rows, 300) + 100,
-        margin={"l": 70, "r": 30, "b": 60, "t": 100},
-    )
-    axis_style: dict[str, Any] = {
-        "showline": True,
-        "mirror": True,
-        "linecolor": "black",
-        "linewidth": 1,
-        "ticks": "inside",
-        "showgrid": False,
-        "zeroline": False,
-        "tickfont": {"size": _AXIS_TICKFONT_SIZE},
-        "title_font": {"size": _AXIS_TITLEFONT_SIZE},
-    }
-    figure.update_xaxes(**axis_style)
-    figure.update_yaxes(**axis_style)
-    return figure
-
-
-def _axis_suffix(row: int, column: int, n_cols: int) -> str:
-    index = row * n_cols + column + 1
-    return "" if index == 1 else str(index)

@@ -41,6 +41,8 @@ from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 - pydantic resolv
 from qdash.common.manual_rounds import (
     PairRounds,
     QubitRounds,
+    manual_pair_rounds,
+    manual_qubit_rounds,
     pair_rounds_for_mode,
     qubit_rounds_for_mode,
 )
@@ -60,7 +62,7 @@ from qdash.datamodel.task_call import (
     normalize_calls,
     plan_digest,
 )
-from qdash.datamodel.task_settings import task_parameters_from_run_parameters
+from qdash.datamodel.task_settings import TaskParametersDict, task_parameters_from_run_parameters
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,
     TwoQubitExecutionMode,
@@ -70,7 +72,6 @@ if TYPE_CHECKING:
     from pydantic.config import JsonDict
 
 SPEC_VERSION = 2
-
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 # ---------------------------------------------------------------------------
@@ -244,7 +245,7 @@ class PipelineTargets(BaseModel):
             raise ValueError(
                 "targets need exactly one of qids, mux_ids or pairs, and it must not be empty"
             )
-        if not self.mux_ids and self.exclude_qids:
+        if (self.mux_ids is None or len(self.mux_ids) == 0) and self.exclude_qids:
             raise ValueError("exclude_qids only applies to mux_ids targets")
         if self.qids is not None and len(set(self.qids)) != len(self.qids):
             raise ValueError("qids contains duplicates")
@@ -614,6 +615,8 @@ PipelineStep = Annotated[
 ]
 
 TaskScope = Literal["qubit", "coupling"]
+PipelineStepKind = Literal["calibration", "transform"]
+"""Whether a step runs hardware (calibration) or only filters its targets (transform)."""
 
 
 class StepCatalogEntry(BaseModel):
@@ -622,7 +625,7 @@ class StepCatalogEntry(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     type: str
-    kind: Literal["calibration", "transform"]
+    kind: PipelineStepKind
     description: str
     name: str = Field(description="Default step name, and step_id when none is set.")
     requires: frozenset[str] = frozenset()
@@ -793,7 +796,7 @@ def step_provides(step: PipelineStep) -> frozenset[str]:
     """Context keys the step makes available, including its own step_id."""
     provided = set(STEP_CATALOG[step.type].provides)
     own_id = step_id(step)
-    if own_id:
+    if own_id is not None and own_id != "":
         provided.add(own_id)
     return frozenset(provided)
 
@@ -806,12 +809,8 @@ def step_manual_rounds(
         return None
     name = step_name(step)
     if isinstance(step, CustomTwoQubitStep | TwoQubitCalibrationStep):
-        pairs = pair_rounds_for_mode("manual", step.rounds, None, step=name)
-        assert pairs is not None
-        return "coupling", pairs
-    qubits = qubit_rounds_for_mode("manual", getattr(step, "rounds", None), step=name)
-    assert qubits is not None
-    return "qubit", qubits
+        return "coupling", manual_pair_rounds(step.rounds, step=name)
+    return "qubit", manual_qubit_rounds(getattr(step, "rounds", None), step=name)
 
 
 def step_continue_on_failure(step: PipelineStep) -> bool:
@@ -892,7 +891,7 @@ class CalibrationPipelineSpec(BaseModel):
         """Every task name the pipeline runs, in order, with repeats."""
         return [call.name for _, call in self.all_calls()]
 
-    def canonical_task_parameters(self) -> dict[str, dict[str, Any]]:
+    def canonical_task_parameters(self) -> TaskParametersDict:
         """``task_parameters`` in the canonical entry form the worker merges."""
         return {name: settings.settings() for name, settings in self.task_parameters.items()}
 
@@ -978,7 +977,7 @@ def validate_step_chain(steps: Sequence[PipelineStep]) -> list[str]:
                 f"but only {', '.join(sorted(available))} are available"
             )
         own_id = step_id(step)
-        if own_id:
+        if own_id is not None and own_id != "":
             if own_id in seen_ids:
                 errors.append(
                     f"step {index} ({step.type}) reuses step_id {own_id!r} of step "
@@ -1021,16 +1020,17 @@ def pipeline_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, str]]:
             custom_since_builtin = []
         elif isinstance(step, CustomOneQubitStep | BringUpStep):
             custom_since_builtin.append(step_name(step))
-        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is None:
-            if custom_since_builtin:
-                found.append(
-                    (
-                        f"steps[{index}]",
-                        f"{step.type} has no step reference, so it reads the latest "
-                        "OneQubitFineTune/OneQubitCheck result and ignores "
-                        f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
-                    )
+        elif isinstance(step, FilterByStatusStep | FilterByMetricStep) and (
+            step.step is None and custom_since_builtin
+        ):
+            found.append(
+                (
+                    f"steps[{index}]",
+                    f"{step.type} has no step reference, so it reads the latest "
+                    "OneQubitFineTune/OneQubitCheck result and ignores "
+                    f"{', '.join(custom_since_builtin)}; set step to choose explicitly",
                 )
+            )
     return found
 
 
@@ -1045,11 +1045,11 @@ def _ignored_mux_ids_warnings(spec: CalibrationPipelineSpec) -> list[tuple[str, 
     has_configure_all = any(isinstance(step, ConfigureAllStep) for step in spec.steps)
     if has_configure_all and defaults is not None and "mux_ids" in (defaults.run or {}):
         found.append((f"task_parameters.{CONFIGURE_ALL_CALL.name}.run.mux_ids", message))
-    for index, step in enumerate(spec.steps):
-        if isinstance(step, ConfigureAllStep) and step.call is not None:
-            if "mux_ids" in (step.call.run or {}):
-                found.append((f"steps[{index}].call.run.mux_ids", message))
-    return found
+    return found + [
+        (f"steps[{index}].call.run.mux_ids", message)
+        for index, step in enumerate(spec.steps)
+        if isinstance(step, ConfigureAllStep) and "mux_ids" in ((step.call and step.call.run) or {})
+    ]
 
 
 def pipeline_spec_json_schema() -> dict[str, Any]:
@@ -1209,7 +1209,7 @@ def _legacy_execution_mode_problems(steps: Sequence[Any]) -> list[tuple[str, str
                 removed = f"{where}.mode={value!r} uses the removed mode setting"
             else:
                 removed = f"{where}.execution_mode={value!r} uses a removed mode name"
-            current = _FORMER_ONE_QUBIT_MODE_NAMES.get(former, former) if former else None
+            current = None if former is None else _FORMER_ONE_QUBIT_MODE_NAMES.get(former, former)
             replacement = (
                 f"set {where}.execution_mode={current!r} instead"
                 if current in ONE_QUBIT_STEP_EXECUTION_MODES

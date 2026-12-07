@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -39,7 +39,7 @@ from qdash.api.schemas.forum import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services import pi_chat_service
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -419,8 +419,10 @@ async def forum_ai_reply_stream(
         yield sse_event("status", {"step": "build_history", "message": "スレッド履歴を構築中..."})
         await asyncio.sleep(0)
 
-        conversation_history: list[dict[str, str]] = ai_context["conversation_history"]
-        actual_root_id: str = ai_context["actual_root_id"]
+        conversation_history: list[dict[str, str]] = cast(
+            "list[dict[str, str]]", ai_context["conversation_history"]
+        )
+        actual_root_id: str = cast("str", ai_context["actual_root_id"])
         conversation_history = ForumService.deduplicate_last_message(
             conversation_history,
             body.user_message,
@@ -454,7 +456,7 @@ async def forum_ai_reply_stream(
         await asyncio.sleep(0)
 
         markdown_content = ForumService.format_ai_response_as_markdown(result)
-        if not markdown_content:
+        if markdown_content is None or markdown_content == "":
             yield sse_event(
                 "error",
                 {"step": "save_reply", "detail": "AIが空の応答を返しました"},

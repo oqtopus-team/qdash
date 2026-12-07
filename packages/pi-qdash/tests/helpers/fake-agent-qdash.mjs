@@ -4,7 +4,7 @@
  * candidates, interventions that pause a session, and an expert who answers
  * them. It mirrors the server rules the tools rely on (see
  * src/qdash/api/services/agent_session_service.py,
- * agent_session_gate.py, and agent_intervention_service.py), including the
+ * agent_session_gate.py, and agent_intervention/service.py), including the
  * checks of `autonomous` requests against the signed-in user (`GET
  * /auth/me`, set with `setCurrentUser`), and the append-only decisions and
  * the audit timeline of agent_session_audit.py; it measures nothing.

@@ -122,6 +122,6 @@ def resume_blockers(
             blockers.append(f"Node {node_id} is not part of the approved plan")
         else:
             node_blocker = node_budget_blocker(checkpoint, plan.node_visits, node_id)
-            if node_blocker:
+            if node_blocker is not None:
                 blockers.append(node_blocker)
     return blockers

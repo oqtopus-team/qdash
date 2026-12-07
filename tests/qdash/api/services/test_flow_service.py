@@ -3,7 +3,7 @@
 import asyncio
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -11,23 +11,27 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
+from typing_extensions import override
 
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
-from qdash.api.services.flow_service import service as flow_service_module
-from qdash.api.services.flow_service.deployment_client import DeploymentRegistrationError
-from qdash.api.services.flow_service.execution import DispatchResult, FlowDispatchError
-from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
-from qdash.api.services.flow_service.service import FlowService
-from qdash.api.services.flow_service.source_store import FlowSourceStore
+from qdash.api.services.flow import library as flow_library_module
+from qdash.api.services.flow.deployment_client import DeploymentRegistrationError
+from qdash.api.services.flow.execution import DispatchResult, FlowDispatchError
+from qdash.api.services.flow.prefect_gateway import (
+    SystemDeployment,
+    SystemDeploymentUnavailable,
+)
+from qdash.api.services.flow.service import FlowService
+from qdash.api.services.flow.source_store import FlowSourceStore
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
-    from qdash.api.services.flow_service.execution import ExecutionCoordinator
+    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.repository import MongoFlowRepository
 
 FLOW_CODE = "from prefect import flow\n\n\n@flow\ndef my_flow():\n    pass\n"
-TIMESTAMP = datetime(2024, 1, 1, tzinfo=timezone.utc)
+TIMESTAMP = datetime(2024, 1, 1, tzinfo=UTC)
 
 
 class _FakeFlowRepository:
@@ -73,6 +77,9 @@ class _FakeFlowRepository:
         self.deleted.append((project_id, name))
 
 
+FENCED_APPLY_SCHEMA: dict[str, Any] = {"properties": {"commit_id": {}, "dispatch_token": {}}}
+
+
 class _StubCoordinator:
     """Execution coordinator stub with configurable results."""
 
@@ -85,7 +92,9 @@ class _StubCoordinator:
         background_failure: Exception | None = None,
         unavailable: bool = False,
         available: tuple[bool, str | None] = (True, None),
+        parameter_schema: dict[str, Any] | None = None,
     ) -> None:
+        self.parameter_schema = parameter_schema
         self.execution_id = execution_id
         self.flow_run_id = flow_run_id
         self.dispatch_failure = dispatch_failure
@@ -123,6 +132,14 @@ class _StubCoordinator:
             raise SystemDeploymentUnavailable(deployment_name)
         return "deployment-1"
 
+    async def read_deployment(self, deployment_name: str) -> SystemDeployment:
+        """Return a stub deployment with the configured schema, or report it unavailable."""
+        if self.unavailable:
+            raise SystemDeploymentUnavailable(deployment_name)
+        return SystemDeployment(
+            id=cast("Any", "deployment-1"), parameter_schema=self.parameter_schema
+        )
+
     async def delete_deployment(self, deployment_id: str) -> None:
         """Record the deleted deployment."""
         self.deleted_deployments.append(deployment_id)
@@ -157,9 +174,9 @@ class _StubDeploymentClient:
 def _ui_url(chip_id: str | None, execution_id: str | None) -> str:
     """Mirror the QDash UI URL the coordinator builds."""
     base = "http://localhost:3000/execution"
-    if not chip_id:
+    if chip_id is None or chip_id == "":
         return base
-    if not execution_id:
+    if execution_id is None or execution_id == "":
         return f"{base}/{chip_id}"
     return f"{base}/{chip_id}/{execution_id}"
 
@@ -213,7 +230,7 @@ async def test_save_flow_writes_the_source_and_registers_the_deployment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Saving writes the file, registers the deployment and records metadata."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
@@ -245,7 +262,7 @@ async def test_save_flow_keeps_the_stored_folder_when_the_request_omits_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An omitted folder leaves the existing folder and replaces the deployment."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     repo = _FakeFlowRepository(flow=_make_flow(file_path, folder="daily"))
     service = _service(tmp_path, repo=repo)
@@ -268,7 +285,7 @@ async def test_save_flow_removes_the_file_when_registration_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed registration does not leave the new source behind."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     service = _service(
         tmp_path,
         deployment=_StubDeploymentClient(
@@ -294,7 +311,7 @@ async def test_save_flow_removes_the_file_when_metadata_cannot_be_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed metadata write does not leave the new source behind."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     repo.create_failure = RuntimeError("mongo is down")
     service = _service(tmp_path, repo=repo)
@@ -833,6 +850,66 @@ async def test_execute_agent_candidate_apply_dispatches_in_the_background(
 
 
 @pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_fences_the_run_with_its_dispatch_token(
+    tmp_path: Path,
+) -> None:
+    coordinator = _StubCoordinator(parameter_schema=FENCED_APPLY_SCHEMA)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    await service.execute_agent_candidate_apply(
+        project_id="project-1",
+        session_id="session-1",
+        commit_id="commit-1",
+        push_to_github=False,
+        dispatch_token="token-1",
+    )
+
+    call = coordinator.background_calls[0]
+    assert call["parameters"].get("dispatch_token") == "token-1"
+    assert call["idempotency_key"] == "agent-candidate-apply:commit-1:token-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema", [{"properties": {"commit_id": {}}}, None])
+async def test_execute_agent_candidate_apply_refuses_a_deployment_that_cannot_fence_it(
+    tmp_path: Path, schema: dict[str, Any] | None
+) -> None:
+    """A deployment registered before the token existed would run the apply unfenced."""
+    coordinator = _StubCoordinator(parameter_schema=schema)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+            dispatch_token="token-1",
+        )
+
+    assert exc_info.value.status_code == 503
+    assert "restarted" in str(exc_info.value.detail)
+    assert coordinator.background_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_reports_an_unregistered_deployment(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path, coordinator=_StubCoordinator(unavailable=True))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+        )
+
+    assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
 async def test_execute_agent_candidate_apply_reports_a_dispatch_failure(
     tmp_path: Path,
 ) -> None:
@@ -930,7 +1007,7 @@ async def test_save_flow_restores_old_source_when_update_metadata_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """On update, a failed metadata write restores the previous source."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -958,7 +1035,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """On update, a failed registration restores the previous source."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -989,6 +1066,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
 class _StatefulFlowRepository(_FakeFlowRepository):
     """Flow repository stub whose lookups see the flows it created."""
 
+    @override
     def find_by_project_and_name(self, project_id: str, name: str) -> SimpleNamespace | None:
         """Return the flow created under this name, if any."""
         for created in self.created:
@@ -1000,6 +1078,7 @@ class _StatefulFlowRepository(_FakeFlowRepository):
 class _SlowDeploymentClient(_StubDeploymentClient):
     """Deployment client stub that yields to the event loop while registering."""
 
+    @override
     async def register(self, **kwargs: Any) -> str:
         """Pause, so a concurrent save can run while this one is in flight."""
         await asyncio.sleep(0.05)
@@ -1012,7 +1091,7 @@ async def test_create_only_save_creates_a_new_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A create-only save of a free name stores and registers the flow."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     service = _service(tmp_path, repo=repo)
 
@@ -1034,7 +1113,7 @@ async def test_create_only_save_rejects_an_existing_flow_without_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A create-only save of a taken name returns 409 and leaves the flow as it was."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1065,7 +1144,7 @@ async def test_create_only_save_never_replaces_a_source_without_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A flow file left without metadata still blocks a create-only save of its name."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text("# someone else's work\n", encoding="utf-8")
@@ -1092,7 +1171,7 @@ async def test_create_only_save_reports_a_concurrent_metadata_insert_as_conflict
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A unique-index violation on insert is a 409 and removes the file this save wrote."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     repo.create_failure = DuplicateKeyError("E11000 duplicate key")
     service = _service(tmp_path, repo=repo)
@@ -1114,7 +1193,7 @@ async def test_concurrent_create_only_saves_create_the_flow_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Of two concurrent create-only saves of one name, one wins and the other gets 409."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _StatefulFlowRepository()
     deployment = _SlowDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
@@ -1152,12 +1231,13 @@ async def test_create_only_save_waits_for_a_save_in_another_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A save holding the lock in another process finishes first; the create-only save then 409s."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     project_dir = tmp_path / "user_flows" / "project-1"
     project_dir.mkdir(parents=True)
     file_path = project_dir / "my_flow.py"
     ready = tmp_path / "ready"
-    holder = subprocess.Popen(  # noqa: S603
+    # Popen only spawns; the test needs a real second process holding the lock.
+    holder = subprocess.Popen(  # noqa: S603, ASYNC220
         [
             sys.executable,
             "-c",
@@ -1205,7 +1285,7 @@ async def test_save_without_create_only_still_overwrites_an_existing_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The default save keeps its overwrite behavior for the flow editor."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")

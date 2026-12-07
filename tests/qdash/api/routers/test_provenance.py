@@ -1,6 +1,6 @@
 """Tests for provenance router endpoints."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -79,8 +79,8 @@ def sample_parameter_versions(test_project):
             unit="GHz",
             error=0.01,
             version=i + 1,
-            valid_from=datetime(2025, 1, 1, 10 + i, 0, 0),
-            valid_until=datetime(2025, 1, 1, 11 + i, 0, 0) if i < 2 else None,
+            valid_from=datetime(2025, 1, 1, 10 + i, 0, 0, tzinfo=UTC),
+            valid_until=datetime(2025, 1, 1, 11 + i, 0, 0, tzinfo=UTC) if i < 2 else None,
             execution_id=f"exec-00{i}",
             task_id="task-001",
             task_name="CheckQubitFrequency",
@@ -100,7 +100,7 @@ def sample_parameter_versions(test_project):
         unit="MHz",
         error=0.5,
         version=1,
-        valid_from=datetime(2025, 1, 1, 12, 0, 0),
+        valid_from=datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC),
         valid_until=None,
         execution_id="exec-002",
         task_id="task-002",
@@ -127,8 +127,8 @@ def sample_activities(test_project):
             task_name="CheckQubitFrequency",
             task_type="qubit",
             qid="Q0",
-            started_at=datetime(2025, 1, 1, 10 + i, 0, 0),
-            ended_at=datetime(2025, 1, 1, 10 + i, 5, 0),
+            started_at=datetime(2025, 1, 1, 10 + i, 0, 0, tzinfo=UTC),
+            ended_at=datetime(2025, 1, 1, 10 + i, 5, 0, tzinfo=UTC),
             status="completed",
             project_id="test_project",
             chip_id="chip-001",

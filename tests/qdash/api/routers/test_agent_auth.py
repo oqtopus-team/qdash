@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import FastAPI
@@ -15,7 +16,10 @@ from qdash.api.lib import auth
 from qdash.api.routers import agent
 from qdash.api.schemas.auth import UserInDB
 from qdash.api.services import pi_chat_service
-from qdash.api.services.agent_chat_session_service import RuntimeTarget, store_generation
+from qdash.api.services.agent_chat import RuntimeTarget, store_generation
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeChatPayload
 
 
 @pytest.fixture(autouse=True)
@@ -109,7 +113,14 @@ async def test_bridge_sends_credentials_in_headers_only(monkeypatch):
     )
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "internal-token")
     credentials = pi_chat_service.QDashAuth("alice-token", "selected-project")
-    payload = {"owner_id": "alice", "conversation_id": "s1", "message": "hello"}
+    payload: RuntimeChatPayload = {
+        "owner_id": "alice",
+        "conversation_id": "s1",
+        "request_id": "r1",
+        "message": "hello",
+        "model": {"provider": "openai", "name": "gpt-test"},
+        "thinking_level": None,
+    }
     events = [
         event
         async for event in pi_chat_service.stream_payload(
@@ -337,7 +348,7 @@ def test_the_running_turn_is_looked_up_for_the_current_user_and_project(monkeypa
 
 @pytest.mark.parametrize(("status_code", "may_run"), [(404, False), (409, True), (503, True)])
 def test_a_chat_that_cannot_run_reports_no_running_turn(monkeypatch, status_code, may_run):
-    from qdash.api.services.agent_chat_session_service import ChatUnavailableError
+    from qdash.api.services.agent_chat import ChatUnavailableError
 
     user = UserInDB(
         user_id="alice-id",
@@ -456,7 +467,7 @@ def test_a_reattach_builds_no_context_and_records_under_the_turns_request(monkey
     """A reattach replays the turn: nothing is rebuilt or sent, and its evaluations are
     recorded under the turn's admission record, read by the turn's request ID."""
     from qdash.api.dependencies import get_agent_investigation_service, get_evaluation_service
-    from qdash.api.services.evaluation_service import ChatTurnRefusedError
+    from qdash.api.services.evaluation import ChatTurnRefusedError
 
     captured = []
     user = UserInDB(
@@ -547,7 +558,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
 
     from qdash.api.lib.project import get_project_context
     from qdash.api.schemas.agent_chat_session import CreateAgentChatSessionRequest
-    from qdash.api.services.agent_chat_session_service import (
+    from qdash.api.services.agent_chat import (
         AgentChatSessionService,
         ForkedBranch,
         ForkSettledError,
@@ -590,6 +601,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
         return True
 
     async def abort(username, session_id, target=None, *, stored_with=None):
+        assert target is not None
         assert target.generation == store_generation(username, target.store_session_id)
         stopped.append((username, session_id, replace(target, generation=None)))
         stopped_with.append(stored_with)
@@ -651,15 +663,18 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
         assert sent_auth == pi_chat_service.QDashAuth("alice-token", "p1")
         # Deleting the source stops only its own turn and keeps the store its branch uses;
         # deleting the branch then removes it.
-        assert client.delete("/chat/sessions/s1", headers=headers).status_code == 200
+        delete_response = client.delete("/chat/sessions/s1", headers=headers)
+        assert delete_response.status_code == 200
         assert deleted == []
         assert stopped == [("alice", "s1", RuntimeTarget("s1"))]
         # A deleted chat's stop also reaches work its store kept, with the user's credentials.
         assert stopped_with == [pi_chat_service.QDashAuth("alice-token", "default-project")]
-        assert client.delete("/chat/sessions/b1", headers=headers).status_code == 200
+        delete_response = client.delete("/chat/sessions/b1", headers=headers)
+        assert delete_response.status_code == 200
         assert deleted == [("alice", "s1")]
         assert stopped[-1] == ("alice", "b1", RuntimeTarget("s1", "7"))
-        assert client.delete("/chat/sessions/b1", headers=headers).status_code == 404
+        delete_response = client.delete("/chat/sessions/b1", headers=headers)
+        assert delete_response.status_code == 404
         # The runtime cannot remove a store yet: the deleted chat is kept, hidden, and the
         # next listing of the user's chats removes the store.
         AgentChatSessionService().create_session(
@@ -667,7 +682,8 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
             request=CreateAgentChatSessionRequest.model_validate({"session_id": "solo"}),
         )
         refusing["on"] = True
-        assert client.delete("/chat/sessions/solo", headers=headers).status_code == 200
+        delete_response = client.delete("/chat/sessions/solo", headers=headers)
+        assert delete_response.status_code == 200
         assert ("alice", "solo") not in deleted
         refusing["on"] = False
         assert client.get("/chat/sessions", headers=headers).json() == {"sessions": []}

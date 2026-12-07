@@ -90,11 +90,9 @@ function stepsFromSpec(
 
 /** The step (and call) a filter reads, when the spec names one. */
 function referenceLabel(step: ResolvedPipelineStep): string | null {
-  const reference = step.reference as { step?: unknown; call_id?: unknown } | null | undefined;
-  if (!reference || typeof reference.step !== "string") return null;
-  return typeof reference.call_id === "string"
-    ? `${reference.step}.${reference.call_id}`
-    : reference.step;
+  const reference = step.reference;
+  if (!reference) return null;
+  return reference.call_id ? `${reference.step}.${reference.call_id}` : reference.step;
 }
 
 function resolvedChips(step: ResolvedPipelineStep): CallChip[] {
@@ -110,9 +108,10 @@ function TaskChips({ calls }: { calls: CallChip[] }) {
   const hidden = calls.length - shown.length;
   return (
     <span className="flex flex-wrap gap-1">
-      {shown.map((call) => (
+      {shown.map((call, i) => (
         <span
-          key={call.callId}
+          // A default or version 1 task list names a task once per run, so a call id can repeat.
+          key={`${i}:${call.callId}`}
           className="chat-pipeline-task"
           title={call.callId === call.name ? undefined : `call ${call.callId}`}
         >

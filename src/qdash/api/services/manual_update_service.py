@@ -12,7 +12,7 @@ import uuid
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import plotly.graph_objects as go
 import plotly.io as pio
@@ -349,15 +349,17 @@ class ManualUpdateService:
                 output_parameters=parameters,
                 project_id=project_id,
             )
-        except Exception:
+        except Exception as exc:
             current = collection.find_one({"_id": before["_id"]})
             if current is None:
-                raise RuntimeError("Calibration rollback failed: target was removed")
+                raise RuntimeError("Calibration rollback failed: target was removed") from exc
             data = current.get("data", {})
             if all(data.get(key) == previous.get(key) for key in parameters):
                 raise
             if any(data.get(key) != expected.get(key) for key in parameters):
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
+                raise RuntimeError(
+                    "Calibration rollback failed: values changed concurrently"
+                ) from exc
             restored = deepcopy(data)
             for key in parameters:
                 if key in previous:
@@ -368,7 +370,9 @@ class ManualUpdateService:
                 {"_id": before["_id"], "data": data}, {"$set": {"data": restored}}
             )
             if result.matched_count != 1:
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
+                raise RuntimeError(
+                    "Calibration rollback failed: values changed concurrently"
+                ) from exc
             raise
 
     def _validate_source_task(
@@ -381,9 +385,12 @@ class ManualUpdateService:
         Only the operational parameters mapped for the source task may be written.
         Measured frequencies are owned by experiments and are never corrected by hand.
         """
-        source_doc = TaskResultHistoryDocument.find_one(
-            {"project_id": project_id, "task_id": request.source_task_id}
-        ).run()
+        source_doc = cast(
+            "TaskResultHistoryDocument | None",
+            TaskResultHistoryDocument.find_one(
+                {"project_id": project_id, "task_id": request.source_task_id}
+            ).run(),
+        )
         if source_doc is None:
             raise HTTPException(status_code=404, detail="Source task result not found")
         allowed_names = _MANUALLY_CORRECTABLE_PARAMETERS.get(source_doc.name)

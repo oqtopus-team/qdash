@@ -1,11 +1,16 @@
-"""Bring-up v2: MUX-level bring-up with resonator-to-qubit mapping.
+"""Bring-up v2 (Beta): MUX-level bring-up with resonator-to-qubit mapping.
 
-This template runs the Bring-up tasks with CheckResonatorQubitMapping after
-resonator spectroscopy. Resonator spectroscopy assigns resonators to qubits from
+Beta: do not use in production. Use the standard Bring-up template for
+production calibrations.
+
+This template runs ConfigureAll for the selected MUXes, then the Bring-up tasks
+with CheckResonatorQubitMapping after resonator spectroscopy. ConfigureAll
+deploys the target instruments the bring-up tasks drive. Resonator spectroscopy assigns resonators to qubits from
 an assumed frequency order; the mapping task then drives every qubit of the MUX
-at high power while reading out at every resonator candidate, one pair at a
-time, and writes only the readout settings it verifies. MUX-level tasks run once
-per MUX, not per qubit.
+at a few drive powers while reading out at every resonator candidate, one pair
+at a time, and writes only the readout settings it verifies, together with the
+qubit frequency window that narrows CheckQubitSpectroscopy. MUX-level tasks run
+once per MUX, not per qubit.
 
 Example:
     bringupv2(
@@ -19,10 +24,11 @@ from typing import Any
 
 from qdash.calibration import (
     BringUp,
+    ConfigureAll,
     MuxTargets,
     OneQubitExecutionMode,
     TaskCall,
-    sweep,  # noqa: F401  # used by commented range overrides below
+    sweep,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -49,14 +55,16 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # "frequency_range": sweep.arange(5.75, 6.75, 0.002),
         },
     ),
-    # MUX-level 1D high-power mapping: each qubit x resonator candidate pair is
+    # MUX-level few-power 1D mapping: each qubit x resonator candidate pair is
     # measured on its own, without multiplexing. A qubit whose response is
-    # missing or ambiguous fails and keeps its provisional readout settings.
+    # missing or ambiguous fails and keeps its provisional readout settings. A
+    # mapped qubit also gets qubit_frequency_window_min/max from the same traces,
+    # which narrows the CheckQubitSpectroscopy sweep.
     TaskCall(
         name="CheckResonatorQubitMapping",
         run={
-            # 0 dB is control amplitude 1.0.
-            "drive_power": 0.0,
+            # -15 and 0 dB (stop is exclusive); 0 dB is control amplitude 1.0.
+            "power_range": sweep.arange(-15, 5, 15),
             # Coarse step for the broad high-power response. The drive range
             # defaults to the connected control box's qubex default band with this
             # step; uncomment to override it.
@@ -67,6 +75,7 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # Decision thresholds; see the task's run parameter descriptions.
             # "min_response_score": 5.0,
             # "min_margin_ratio": 2.0,
+            # "window_width": 1.2,
         },
     ),
     TaskCall(
@@ -111,10 +120,14 @@ def bringupv2(
     flow_name: str | None = None,
     project_id: str | None = None,
 ) -> Any:
-    """Bring-up calibration with resonator-to-qubit mapping.
+    """Bring-up calibration with resonator-to-qubit mapping (Beta).
 
-    This flow runs MUX-level tasks (CheckResonatorSpectroscopy and
-    CheckResonatorQubitMapping) that characterize the entire MUX unit, then the
+    Beta: do not use in production. Use the standard Bring-up template for
+    production calibrations.
+
+    This flow first runs ConfigureAll for the selected MUXes, then MUX-level tasks
+    (CheckResonatorSpectroscopy and CheckResonatorQubitMapping) that characterize
+    the entire MUX unit, then the
     per-qubit spectroscopy and Chevron tasks. MUX-level tasks are executed only for
     the representative qubit (local slot 0) of each MUX.
 
@@ -133,7 +146,8 @@ def bringupv2(
             - "sequential": one MUX and one qubit at a time
             "simultaneous_spectroscopy" is accepted by the type but cannot run this
             task list: CheckResonatorQubitMapping and CheckControlAmplitude do not
-            support batch execution, so the step is rejected before any hardware work.
+            support batch execution, so the step is rejected before any hardware
+            work.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
@@ -153,10 +167,11 @@ def bringupv2(
         "interval": 150 * 1024,
     }
     steps = [
+        ConfigureAll(),
         BringUp(
             execution_mode=execution_mode,
             tasks=BRINGUPV2_TASKS,
-        )
+        ),
     ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)

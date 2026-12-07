@@ -57,12 +57,16 @@ The Python client's `AgentPlanRunner` executes an approved graph. It validates g
 targets, tasks, candidate parameters, and visit budgets before measuring. A dynamic planner may
 choose an approved node or complete after a passing gate, but cannot add work to the graph.
 
+<Diagram name="agentic-calibration-loop" caption="The plan, step runner, and evaluation planner run outside QDash. QDash authorizes each action, measures without writing, gates the candidate, evaluates the figure against task knowledge, and commits only the accepted set." />
+
 ### The evaluation planner
 
 `EvaluationPlanner` evaluates a node's task result and maps the recorded diagnosis and fit
 reliability to a plan decision. Invalid choices, failed evaluation, exhausted budgets, and
 completion after rollback escalate to a person. Finalization revalidates every candidate before
 writing the accepted set.
+
+<Diagram name="agentic-calibration-plan-states" caption="One node visit: budget, run, outcome, planner decision, and node rule. Red boxes escalate the plan to a person." />
 
 ## Human interventions
 
@@ -118,8 +122,8 @@ not mean the whole session succeeded.
 | `packages/pi-qdash/extensions/lib/agent-loop.ts` | Model-loop context and step checks |
 | `packages/pi-qdash/extensions/tools/agent-loop.ts` | Shared loop tools |
 | `src/qdash/api/services/agent_session_gate.py` | Atomic execution barrier |
-| `src/qdash/api/services/agent_intervention_service.py` | Expert responses and resume |
-| `src/qdash/api/services/agent_session_audit.py` | Audit projection |
+| `src/qdash/api/services/agent_intervention/` | Expert responses and resume |
+| `src/qdash/api/services/agent_session/audit.py` | Audit projection (records in `audit_records.py`, events in `audit_events.py` and `audit_commit_events.py`) |
 | `clients/python/src/qdash/client/services/agent_runner.py` | Fixed-plan runner |
 
 Run `task ci-pi-packages`, `task ci-agent-runtime`, and the affected agent-session API tests.

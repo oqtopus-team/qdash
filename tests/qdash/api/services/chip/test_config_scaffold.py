@@ -2,6 +2,7 @@
 
 import errno
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -227,7 +228,7 @@ def test_remove_rolls_back(scaffolder, tree):
 
 def _seeded(path: Path) -> tuple[float, dict[str, None]]:
     payload = _load(path)
-    return payload["meta"]["default"], payload["data"]
+    return cast("float", payload["meta"]["default"]), cast("dict[str, None]", payload["data"])
 
 
 def test_scaffold_lists_qubits_as_null_with_high_band_defaults(scaffolder, tree):
@@ -346,7 +347,7 @@ def test_skew_template_is_only_created_for_quel1(scaffolder, tree, backend):
     # Follow the template instructions to verify the commented example is usable YAML.
     example = skew.read_text().replace("box_setting: {}", "box_setting:")
     example = "\n".join(
-        line[2:] if line.startswith("# ") else line
+        line.removeprefix("# ")
         for line in example.splitlines()
         if not line.startswith("# ")
         or line.startswith(

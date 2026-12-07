@@ -1,6 +1,8 @@
 """Tests for resonator-to-qubit mapping analysis."""
 
 import math
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
@@ -8,11 +10,24 @@ import pytest
 
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_RESPONSE_SCORE,
+    MultiPowerMappingResult,
     ResonatorCandidate,
+    ResonatorQubitMappingResult,
     create_mapping_grid_figure,
+    detect_telegraph_columns,
     score_1d_spectroscopy_trace,
+    score_mapping_grid,
+    score_mapping_grid_multi_power,
     solve_resonator_qubit_mapping,
+    solve_resonator_qubit_mapping_multi_power,
     withheld_mapped_qids,
+)
+from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
+    _TELEGRAPH_MIN_DIFF_SIGMA,
+    PHASE_NOISE_FLOOR,
+    _estimate_trace_noise_scale,
+    _trace_noise_scales,
+    _wrap_phase,
 )
 
 FREQUENCIES = np.arange(3.0, 5.75, 0.02)
@@ -118,6 +133,406 @@ def test_deviation_below_noise_floor_scores_zero() -> None:
 def test_score_rejects_mismatched_lengths() -> None:
     with pytest.raises(ValueError, match="same length"):
         score_1d_spectroscopy_trace([1.0, 2.0, 3.0], [0.0, 1.0])
+
+
+def test_broad_response_covering_half_sweep_outscores_narrow_crosstalk_spike() -> None:
+    # A broad power-broadened response covering ~45% of the sweep used to inflate
+    # per-trace MAD and lose to a 3-point crosstalk spike on a quiet trace.
+    broad = _noise(10, sigma=0.025).copy()
+    broad[20:82] = (broad[20:82] + 3.0 + np.pi) % (2 * np.pi) - np.pi  # wraps near +/-pi
+
+    crosstalk = _noise(11, sigma=0.025).copy()
+    crosstalk[90:93] -= 2.8
+
+    assert score_1d_spectroscopy_trace(FREQUENCIES, broad) > 5.0 * score_1d_spectroscopy_trace(
+        FREQUENCIES, crosstalk
+    )
+
+
+@pytest.mark.parametrize("index", [0, 60, -1])
+def test_despike_suppresses_isolated_single_point_spike(index: int) -> None:
+    spike = _noise(12, sigma=0.02).copy()
+    spike[index] += 3.0
+
+    despiked = score_1d_spectroscopy_trace(FREQUENCIES, spike, despike=True)
+    raw = score_1d_spectroscopy_trace(FREQUENCIES, spike, despike=False)
+
+    assert despiked < DEFAULT_MIN_RESPONSE_SCORE
+    assert raw > 100.0
+
+
+def test_despike_preserves_multi_point_boundary_response() -> None:
+    trace = np.zeros_like(FREQUENCIES)
+    trace[:3] = 1.0
+
+    assert score_1d_spectroscopy_trace(FREQUENCIES, trace, despike=True) > 100.0
+
+
+def test_score_mapping_grid_uses_per_column_noise_floor() -> None:
+    # Candidate 0 is quiet (sigma=0.02), candidate 1 is noisier (sigma=0.08).
+    # Q0 has a broad wrapped response on C0; Q1 has a broad response on C1;
+    # Q0 also sees a narrow 2-point crosstalk dip on C1.
+    q0_c0 = _noise(20, sigma=0.02).copy()
+    q0_c0[25:85] = (q0_c0[25:85] + 2.9 + np.pi) % (2 * np.pi) - np.pi
+    q0_c1 = _noise(21, sigma=0.08).copy()
+    q0_c1[70:72] -= 2.0
+
+    q1_c0 = _noise(22, sigma=0.02).copy()
+    q1_c0[80] -= 2.8  # single-point crosstalk spike
+    q1_c1 = _noise(23, sigma=0.08).copy()
+    q1_c1[40:80] -= 2.4
+
+    scores = score_mapping_grid(FREQUENCIES, [[q0_c0, q0_c1], [q1_c0, q1_c1]])
+    result = solve_resonator_qubit_mapping(scores, ["0", "1"], _candidates(2))
+
+    assert result.mapped_qids == ("0", "1")
+    assert result.outcomes["0"].candidate_position == 0
+    assert result.outcomes["1"].candidate_position == 1
+    assert scores[1, 0] < DEFAULT_MIN_RESPONSE_SCORE
+    assert scores[0, 0] > 10.0 * scores[0, 1]
+    assert scores[1, 1] > 5.0 * scores[0, 1]
+
+
+def test_quiet_high_power_crosstalk_does_not_outweigh_broad_low_power_response() -> None:
+    # MUX09 Q39 failure mode: C0 is read out at low power (sigma=0.05) and shows a
+    # broad power-broadened response; C1 is read out at high power (sigma=0.01) and
+    # shows only two narrow multi-point crosstalk spikes. Normalizing each column
+    # by its own noise scale gave C1 a 5x per-point weight and an ambiguous mapping.
+    target_c0 = _noise(90, sigma=0.05).copy()
+    target_c0[40:95] += 2.0
+    target_c1 = _noise(91, sigma=0.01).copy()
+    target_c1[30:34] += 3.0
+    target_c1[100:103] -= 3.0
+    other_c0 = _noise(92, sigma=0.05)
+    other_c1 = _noise(93, sigma=0.01)
+
+    scores = score_mapping_grid(FREQUENCIES, [[target_c0, target_c1], [other_c0, other_c1]])
+    result = solve_resonator_qubit_mapping(scores, ["0", "1"], _candidates(2))
+
+    outcome = result.outcomes["0"]
+    assert outcome.status == "mapped"
+    assert outcome.candidate_position == 0
+    assert outcome.margin_ratio >= 4.0
+    assert scores[1, 0] < DEFAULT_MIN_RESPONSE_SCORE
+    assert result.outcomes["1"].status == "no_response"
+
+
+def test_score_mapping_grid_matches_per_column_scoring_for_equal_noise_scales() -> None:
+    # Identical traces per row give every column the same shared noise scale, so the
+    # grid-scale normalization must reduce to plain per-column scoring.
+    response = _noise(100) + _line(4.0, 1.5)
+    quiet = _noise(101)
+    grid = [[response, response, quiet], [quiet, quiet, response]]
+
+    scores = score_mapping_grid(FREQUENCIES, grid)
+
+    trace_scales = [_estimate_trace_noise_scale(response), _estimate_trace_noise_scale(quiet)]
+    column_scale = float(np.percentile(trace_scales, 25))
+    expected = [
+        [score_1d_spectroscopy_trace(FREQUENCIES, trace, noise_scale=column_scale) for trace in row]
+        for row in grid
+    ]
+    np.testing.assert_allclose(scores, expected)
+
+
+def _telegraph(seed: int, offset: float = 0.0) -> np.ndarray:
+    # 2 of every 5 bins sit 2-3 rad above the baseline: the baseline holds the
+    # majority (small MAD) while 4 of 5 adjacent pairs jump (large diff sigma).
+    rng = np.random.default_rng(seed)
+    high = np.resize([True, False, True, False, False], FREQUENCIES.size)
+    jumps = np.where(high, rng.uniform(2.0, 3.0, FREQUENCIES.size), 0.0)
+    return _wrap_phase(_noise(seed) + jumps + offset)
+
+
+def _mux_with_column3(column3: list[np.ndarray]) -> list[list[np.ndarray]]:
+    # Qubits 0-2 respond on candidates 0-2; column 3 is supplied per row.
+    return [
+        [
+            _noise(10 * row + column) + (_line(3.6 + 0.6 * row, 2.0) if row == column else 0.0)
+            for column in range(3)
+        ]
+        + [column3[row]]
+        for row in range(4)
+    ]
+
+
+@pytest.mark.parametrize("offset", [0.0, np.pi], ids=["baseline-0", "wrapped-pi"])
+def test_telegraph_column_is_suppressed_and_other_qubits_map(offset: float) -> None:
+    # a2-dev MUX03: a bimodal readout column scored 1000+ in several rows and
+    # made the whole MUX ambiguous.
+    column3 = [_telegraph(60 + row, offset) for row in range(3)]
+    column3.append(_wrap_phase(_noise(63) + offset))
+    if offset:
+        assert np.max(np.abs(column3[0])) > 3.0
+
+    scores = score_mapping_grid(FREQUENCIES, _mux_with_column3(column3))
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+    np.testing.assert_array_equal(scores[:, 3], 0.0)
+    assert result.mapped_qids == ("0", "1", "2")
+    assert [result.outcomes[qid].candidate_position for qid in QIDS[:3]] == [0, 1, 2]
+    assert result.outcomes["3"].status == "no_response"
+
+
+def test_low_snr_gaussian_column_is_not_suppressed() -> None:
+    column3 = [_noise(70 + row, sigma=0.45) for row in range(4)]
+    column3[3] = column3[3] + _line(4.8, 2.5, width=0.3)
+    for trace in column3[:3]:
+        mad_sigma, diff_sigma = _trace_noise_scales(trace)
+        assert diff_sigma > _TELEGRAPH_MIN_DIFF_SIGMA
+        assert diff_sigma / mad_sigma < 1.5
+
+    scores = score_mapping_grid(FREQUENCIES, _mux_with_column3(column3))
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+    assert result.mapped_qids == tuple(QIDS)
+    assert [result.outcomes[qid].candidate_position for qid in QIDS] == [0, 1, 2, 3]
+
+
+def test_single_telegraph_row_does_not_suppress_column() -> None:
+    column3 = [_telegraph(80), _noise(81), _noise(82), _noise(83) + _line(4.8, 2.0)]
+
+    scores = score_mapping_grid(FREQUENCIES, _mux_with_column3(column3))
+
+    assert scores[0, 3] > DEFAULT_MIN_RESPONSE_SCORE
+    assert scores[3, 3] > DEFAULT_MIN_RESPONSE_SCORE
+
+
+def test_single_row_grid_is_not_suppressed() -> None:
+    scores = score_mapping_grid(FREQUENCIES, [[_telegraph(90), _noise(91) + _line(4.0, 2.0)]])
+
+    assert scores[0, 0] > DEFAULT_MIN_RESPONSE_SCORE
+    assert scores[0, 1] > DEFAULT_MIN_RESPONSE_SCORE
+
+
+def test_flat_dead_column_is_not_treated_as_telegraph() -> None:
+    dead = np.zeros(FREQUENCIES.size)
+    assert _trace_noise_scales(dead) == (PHASE_NOISE_FLOOR, PHASE_NOISE_FLOOR)
+
+    scores = score_mapping_grid(FREQUENCIES, _mux_with_column3([dead] * 4))
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+    np.testing.assert_array_equal(scores[:, 3], 0.0)
+    assert result.mapped_qids == ("0", "1", "2")
+
+
+def test_detect_telegraph_columns_matches_suppressed_score_columns() -> None:
+    telegraph_grid = _mux_with_column3([_telegraph(170 + row) for row in range(4)])
+    low_snr_grid = _mux_with_column3([_noise(180 + row, sigma=0.45) for row in range(4)])
+
+    assert detect_telegraph_columns(FREQUENCIES, telegraph_grid) == [False, False, False, True]
+    np.testing.assert_array_equal(score_mapping_grid(FREQUENCIES, telegraph_grid)[:, 3], 0.0)
+    assert detect_telegraph_columns(FREQUENCIES, low_snr_grid) == [False] * 4
+    assert detect_telegraph_columns(FREQUENCIES, []) == []
+
+
+def test_trace_noise_scales_match_estimate_trace_noise_scale() -> None:
+    for trace in (_noise(95), _noise(96) + _line(4.0, 2.0, width=0.4), _telegraph(97)):
+        assert _estimate_trace_noise_scale(trace) == min(_trace_noise_scales(trace))
+
+
+def test_multi_power_with_one_power_matches_score_mapping_grid() -> None:
+    grid = _mux_with_column3([_telegraph(100), _noise(101), _noise(102), _noise(103)])
+
+    np.testing.assert_array_equal(
+        score_mapping_grid_multi_power(FREQUENCIES, [grid]), score_mapping_grid(FREQUENCIES, grid)
+    )
+
+
+def test_multi_power_prefers_persistent_response_over_single_power_glitch() -> None:
+    def grid(seed: int, glitch: bool) -> list[list[np.ndarray]]:
+        response = _noise(seed) + _line(4.0, 1.5)
+        other = _noise(seed + 1) + (_line(5.0, 1.5, width=0.06) if glitch else 0.0)
+        return [[response, other], [_noise(seed + 2), _noise(seed + 3)]]
+
+    glitched = grid(110, glitch=True)
+    single = score_mapping_grid(FREQUENCIES, glitched)
+    scores = score_mapping_grid_multi_power(FREQUENCIES, [grid(120, glitch=False), glitched])
+
+    assert single[0, 1] > single[0, 0]
+    assert scores[0, 0] > 1.5 * scores[0, 1]
+
+
+def test_multi_power_suppresses_telegraph_column_at_every_power() -> None:
+    grids = [
+        _mux_with_column3([_telegraph(130 + 10 * power + row) for row in range(4)])
+        for power in range(2)
+    ]
+
+    scores = score_mapping_grid_multi_power(FREQUENCIES, grids)
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+    np.testing.assert_array_equal(scores[:, 3], 0.0)
+    assert result.mapped_qids == ("0", "1", "2")
+
+
+def test_multi_power_keeps_weak_response_seen_only_at_high_power() -> None:
+    quiet = [_noise(150 + row) for row in range(4)]
+    responding = [*quiet[:3], quiet[3] + _line(5.0, 2.0)]
+    low_power = _mux_with_column3(quiet)
+    high_power = _mux_with_column3(responding)
+
+    scores = score_mapping_grid_multi_power(FREQUENCIES, [low_power, high_power])
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+    assert scores[3, 3] == pytest.approx(score_mapping_grid(FREQUENCIES, high_power)[3, 3] / 2)
+    assert result.mapped_qids == tuple(QIDS)
+    assert result.outcomes["3"].candidate_position == 3
+
+
+def test_multi_power_rejects_empty_or_mismatched_power_grids() -> None:
+    trace = _noise(160)
+    with pytest.raises(ValueError, match="at least one power grid"):
+        score_mapping_grid_multi_power(FREQUENCIES, [])
+    with pytest.raises(ValueError, match=r"shape \(1, 2\)"):
+        score_mapping_grid_multi_power(FREQUENCIES, [[[trace, trace]], [[trace]]])
+    with pytest.raises(ValueError, match=r"shape \(1, 2\)"):
+        score_mapping_grid_multi_power(FREQUENCIES, [[[trace, trace]], [[trace, trace]] * 2])
+
+
+PERMUTATION = [1, 0, 3, 2]
+QUBIT_CENTERS = [3.6, 4.0, 4.4, 4.8]
+
+
+def _power_grid(
+    seed: int,
+    permutation: list[int],
+    height: float,
+    crosstalk: float = 0.0,
+) -> list[list[np.ndarray | None]]:
+    """Each qubit responds at its own frequency on its candidate, plus optional crosstalk.
+
+    Crosstalk is a broad response of the same qubit on every other candidate, as
+    seen when a saturating drive power couples into every readout resonator.
+    """
+    return [
+        [
+            _noise(seed + 4 * row + column)
+            + _line(
+                QUBIT_CENTERS[row],
+                height if column == permutation[row] else crosstalk,
+                width=0.15,
+            )
+            for column in range(4)
+        ]
+        for row in range(4)
+    ]
+
+
+def _solve_multi_power(
+    traces_by_power: list[list[list[np.ndarray | None]]],
+    powers: list[float] | None,
+) -> MultiPowerMappingResult:
+    return solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, traces_by_power, QIDS, _candidates(), powers=powers
+    )
+
+
+def _positions(result: ResonatorQubitMappingResult) -> list[int | None]:
+    return [result.outcomes[qid].candidate_position for qid in QIDS]
+
+
+def test_multi_power_solver_keeps_mean_mapping_when_it_maps_every_qubit() -> None:
+    low = _power_grid(200, PERMUTATION, height=0.5)
+    high = _power_grid(300, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([low, high], [-15.0, 0.0])
+
+    assert selection.mapping is selection.mean_mapping
+    assert selection.selected_power is None
+    assert not selection.used_single_power
+    assert selection.mapping.mapped_qids == tuple(QIDS)
+    np.testing.assert_allclose(
+        selection.mapping.score_matrix,
+        score_mapping_grid_multi_power(FREQUENCIES, [low, high]),
+    )
+
+
+def test_multi_power_solver_falls_back_to_low_power_when_high_power_crosstalk_saturates() -> None:
+    low = _power_grid(400, PERMUTATION, height=0.5)
+    high = _power_grid(500, PERMUTATION, height=2.0, crosstalk=1.8)
+
+    selection = _solve_multi_power([low, high], [-15.0, 0.0])
+
+    high_only = solve_resonator_qubit_mapping(
+        score_mapping_grid(FREQUENCIES, high), QIDS, _candidates()
+    )
+    assert high_only.mapped_qids == ()
+    assert selection.mean_mapping.mapped_qids == ()
+    assert selection.used_single_power
+    assert selection.selected_power == -15.0
+    assert selection.selected_power_index == 0
+    assert selection.mapping.mapped_qids == tuple(QIDS)
+    assert _positions(selection.mapping) == PERMUTATION
+    np.testing.assert_allclose(selection.mapping.score_matrix, score_mapping_grid(FREQUENCIES, low))
+
+
+def test_multi_power_solver_keeps_mean_when_low_power_has_no_response() -> None:
+    low = _power_grid(600, PERMUTATION, height=0.0)
+    high = _power_grid(700, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([low, high], [-15.0, 0.0])
+
+    assert selection.selected_power is None
+    assert selection.mapping is selection.mean_mapping
+    assert _positions(selection.mapping) == PERMUTATION
+
+
+def test_multi_power_solver_breaks_single_power_ties_by_lowest_power() -> None:
+    # The two powers disagree completely, so the mean is ambiguous everywhere and
+    # each single power maps every qubit to a different candidate.
+    swapped = [2, 3, 0, 1]
+    high = _power_grid(800, swapped, height=1.0)
+    low = _power_grid(900, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([high, low], [0.0, -15.0])
+
+    assert len(selection.mean_mapping.mapped_qids) < len(QIDS)
+    assert selection.selected_power == -15.0
+    assert selection.selected_power_index == 1
+    assert _positions(selection.mapping) == PERMUTATION
+
+
+def test_multi_power_solver_without_powers_tries_grids_in_input_order() -> None:
+    swapped = [2, 3, 0, 1]
+    first = _power_grid(800, swapped, height=1.0)
+    second = _power_grid(900, PERMUTATION, height=1.0)
+
+    selection = _solve_multi_power([first, second], None)
+
+    assert selection.selected_power is None
+    assert selection.selected_power_index == 0
+    assert _positions(selection.mapping) == swapped
+
+
+def test_multi_power_solver_with_one_power_matches_single_solver() -> None:
+    grid = _power_grid(1000, PERMUTATION, height=1.0, crosstalk=0.6)
+
+    selection = _solve_multi_power([grid], [0.0])
+    direct = solve_resonator_qubit_mapping(
+        score_mapping_grid(FREQUENCIES, grid), QIDS, _candidates()
+    )
+
+    assert selection.mapping is selection.mean_mapping
+    assert selection.selected_power is None
+    assert selection.mapping.summary() == direct.summary()
+
+
+def test_multi_power_solver_rejects_mismatched_powers_and_grids() -> None:
+    grid = _power_grid(1100, PERMUTATION, height=1.0)
+    with pytest.raises(ValueError, match="one entry per power grid"):
+        _solve_multi_power([grid, grid], [0.0])
+    with pytest.raises(ValueError, match="at least one power grid"):
+        _solve_multi_power([], None)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_multi_power_solver_rejects_non_finite_powers(bad: float) -> None:
+    grid = _power_grid(1200, PERMUTATION, height=1.0)
+    with pytest.raises(ValueError, match="powers must be finite"):
+        _solve_multi_power([grid, grid], [-15.0, bad])
+    with pytest.raises(ValueError, match="powers must be finite"):
+        _solve_multi_power([grid], [bad])
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +688,9 @@ def test_summary_is_json_friendly() -> None:
     summary = solve_resonator_qubit_mapping(scores, ["0", "1"], _candidates(2)).summary()
 
     assert summary["margin_ratio"] is None  # inf is reported as None
-    assert summary["outcomes"]["0"]["status"] == "mapped"  # type: ignore[index]
+    outcomes = summary["outcomes"]
+    assert isinstance(outcomes, dict)
+    assert outcomes["0"]["status"] == "mapped"
 
 
 @pytest.mark.parametrize(
@@ -329,6 +746,139 @@ def test_grid_figure_draws_all_traces_and_marks_selection() -> None:
     assert figure.layout.yaxis.title.text == "Q00<br>mapped"
 
 
+def _permuted_mapping() -> tuple[list[list[np.ndarray | None]], ResonatorQubitMappingResult]:
+    permutation = [1, 0, 3, 2]
+    scores = np.zeros((4, 4))
+    traces: list[list[np.ndarray | None]] = []
+    for row, column_selected in enumerate(permutation):
+        scores[row, column_selected] = 50.0
+        traces.append(
+            [
+                _noise(row * 4 + column) + (_line(4.0, 0.5) if column == column_selected else 0.0)
+                for column in range(4)
+            ]
+        )
+    return traces, solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+
+LABELS = ["Q00", "Q01", "Q02", "Q03"]
+
+
+def test_grid_figure_with_one_power_keeps_single_trace_look() -> None:
+    traces, result = _permuted_mapping()
+
+    legacy = create_mapping_grid_figure(FREQUENCIES, traces, result, LABELS)
+    single = create_mapping_grid_figure(
+        FREQUENCIES, traces, result, LABELS, traces_by_power=[traces], powers=[0.0]
+    )
+
+    for figure in (legacy, single):
+        assert len(figure.data) == 16
+        assert all(trace.fill == "tozeroy" and trace.line.dash is None for trace in figure.data)
+        assert not any(trace.showlegend for trace in figure.data)
+        assert figure.layout.showlegend is None
+        assert "dB" not in figure.data[0].hovertemplate
+    assert legacy.layout.height == single.layout.height
+
+
+def test_grid_figure_overlays_lower_power_as_dashed_line() -> None:
+    low, result = _permuted_mapping()
+    high = [[None if trace is None else 2.0 * trace for trace in row] for row in low]
+
+    figure = create_mapping_grid_figure(
+        FREQUENCIES, high, result, LABELS, traces_by_power=[low, high], powers=[-15.0, 0.0]
+    )
+
+    cells = [trace for trace in figure.data if not trace.showlegend]
+    assert len(cells) == 32
+    selected_high, selected_low = cells[2], cells[3]  # row 0 selects candidate 1
+    assert selected_high.name == "Q00 / C1 (0 dB)"
+    assert selected_high.fill == "tozeroy"
+    assert selected_high.line.dash is None
+    assert selected_high.line.width == 2.2
+    assert selected_low.name == "Q00 / C1 (-15 dB)"
+    assert selected_low.fill is None
+    assert selected_low.line.dash == "dash"
+    assert selected_low.line.width == 1.5
+    assert selected_low.opacity == 0.8
+    assert selected_low.line.color == selected_high.line.color
+    assert "-15 dB" in selected_low.hovertemplate
+    assert "0 dB" in selected_high.hovertemplate
+    assert cells[0].line.width == 1.3 and cells[1].line.width == 1.0  # idle cell
+    legend = [trace for trace in figure.data if trace.showlegend]
+    assert [(trace.name, trace.line.dash) for trace in legend] == [
+        ("0 dB", None),
+        ("-15 dB", "dash"),
+    ]
+    assert figure.layout.showlegend is True
+    assert figure.layout.legend.orientation == "h"
+
+
+def test_grid_figure_distinguishes_several_lower_powers_by_dash() -> None:
+    traces, result = _permuted_mapping()
+
+    figure = create_mapping_grid_figure(
+        FREQUENCIES,
+        traces,
+        result,
+        LABELS,
+        traces_by_power=[traces, traces, traces],
+        powers=[-25.0, -12.5, 0.0],
+    )
+
+    legend = [trace for trace in figure.data if trace.showlegend]
+    assert [(trace.name, trace.line.dash) for trace in legend] == [
+        ("0 dB", None),
+        ("-12.5 dB", "dash"),
+        ("-25 dB", "dashdot"),
+    ]
+
+
+GridKwargs = Callable[[list[list[np.ndarray | None]]], dict[str, Any]]
+
+
+@pytest.mark.parametrize(
+    ("build", "match"),
+    [
+        (lambda _traces: {"traces_by_power": []}, "at least one power grid"),
+        (lambda traces: {"traces_by_power": [traces, traces[:3]]}, "must be 4 x 4"),
+        (lambda traces: {"traces_by_power": [traces, traces], "powers": [0.0]}, "Expected 2"),
+        (lambda _traces: {"powers": [-15.0, 0.0]}, "Expected 1 power"),
+    ],
+)
+def test_grid_figure_rejects_mismatched_power_grids(build: GridKwargs, match: str) -> None:
+    traces, result = _permuted_mapping()
+
+    with pytest.raises(ValueError, match=match):
+        create_mapping_grid_figure(FREQUENCIES, traces, result, LABELS, **build(traces))
+
+
+def test_grid_figure_shades_windows_of_published_qubits_only() -> None:
+    permutation = [1, 0, 3, 2]
+    scores = np.zeros((4, 4))
+    for row, column in enumerate(permutation):
+        scores[row, column] = 50.0
+    traces: list[list[np.ndarray | None]] = [
+        [_noise(row * 4 + column) for column in range(4)] for row in range(4)
+    ]
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates())
+
+    figure = create_mapping_grid_figure(
+        FREQUENCIES,
+        traces,
+        result,
+        ["Q00", "Q01", "Q02", "Q03"],
+        withheld={"1": "test"},
+        windows={"0": (3.5, 4.7), "1": (3.0, 4.2)},
+    )
+
+    shaded = [shape for shape in figure.layout.shapes if shape.fillcolor is not None]
+    assert len(figure.layout.shapes) == 5
+    assert len(shaded) == 1
+    assert (shaded[0].x0, shaded[0].x1) == (3.5, 4.7)
+    assert shaded[0].xref == "x2"  # row 0 selects candidate 1
+
+
 def test_grid_figure_marks_ambiguous_selection_and_missing_traces() -> None:
     scores = np.array([[20.0, 15.0], [0.0, 0.0]])
     result = solve_resonator_qubit_mapping(scores, ["0", "1"], _candidates(2))
@@ -376,6 +926,12 @@ def test_grid_figure_uses_qubex_figure_style() -> None:
         assert axis.zeroline is False
     colors = [trace.line.color for trace in figure.data]
     assert colors == ["#0C5DA5", "#9e9e9e", "#9e9e9e", "#9e9e9e", "#FF9500", "#9e9e9e"]
+    assert all(trace.fill == "tozeroy" for trace in figure.data)
+    y_axes = [layout[name] for name in layout if name.startswith("yaxis")]
+    assert all(axis.range[0] == pytest.approx(-0.1) and axis.range[1] > math.pi for axis in y_axes)
+    for trace in figure.data:
+        y_vals = np.asarray(trace.y, dtype=float)
+        assert np.all((y_vals >= 0.0) & (y_vals <= math.pi + 1e-9))
 
 
 # ---------------------------------------------------------------------------

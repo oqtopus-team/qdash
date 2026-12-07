@@ -12,7 +12,10 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -20,6 +23,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.validation import require_ef_configuration
 from qdash.workflow.engine.progress import ProgressPlan
@@ -91,94 +95,64 @@ class CheckGEFRelaxation(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated GE control frequency",
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
         ),
-        "control_frequency_ef": InputParameterSpec.required_database(
-            fallback_parameter_names=("ef_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated EF control frequency",
+        params.control_frequency_ef.required(
+            fallback_parameter_names=("ef_frequency",), greater_than=0
         ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated readout frequency",
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Calibrated readout frequency"),
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Calibrated readout amplitude"
         ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Calibrated readout amplitude",
+        params.pi_amplitude.required(greater_than=0).with_description(
+            "Calibrated GE pi-pulse amplitude"
         ),
-        "pi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            description="Calibrated GE pi-pulse amplitude",
+        params.pi_duration.required(
+            parameter_aliases=("pi_length",), greater_than=0
+        ).with_description("Calibrated GE pi-pulse duration"),
+        params.ef_pi_amplitude.required(greater_than=0).with_description(
+            "Calibrated EF pi-pulse amplitude"
         ),
-        "pi_duration": InputParameterSpec.required_database(
-            parameter_aliases=("pi_length",),
-            unit="ns",
-            greater_than=0,
-            description="Calibrated GE pi-pulse duration",
+        params.ef_pi_duration.required(greater_than=0).with_description(
+            "Calibrated EF pi-pulse duration"
         ),
-        "ef_pi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            description="Calibrated EF pi-pulse amplitude",
-        ),
-        "ef_pi_duration": InputParameterSpec.required_database(
-            unit="ns",
-            greater_than=0,
-            description="Calibrated EF pi-pulse duration",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(200.0), np.log10(200_000.0), 18),
             description="Positive GEF relaxation delays; zero is added automatically",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_MEASUREMENT_SHOTS,
             description="Shots for each GEF population measurement",
         ),
         "calibration_shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_CALIBRATION_SHOTS,
             description="Shots for each shared GEF calibration configuration",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t1": OutputParameterSpec(
-            unit="μs",
-            description="Directional e-to-g relaxation time from the GEF model",
-        ),
-        "t1_fe": OutputParameterSpec(
-            unit="μs",
-            description="Inverse direct f-to-e transition rate",
-        ),
-        "t1_fg": OutputParameterSpec(
-            unit="μs",
-            description="Inverse direct f-to-g transition rate",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.t1.with_description("Directional e-to-g relaxation time from the GEF model"),
+        params.t1_fe,
+        params.t1_fg,
+    )
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
@@ -222,6 +196,7 @@ class CheckGEFRelaxation(QubexTask):
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target continuous-time GEF relaxation characterization."""
         from qubex.contrib import characterize_gef_relaxation
@@ -269,6 +244,7 @@ class CheckGEFRelaxation(QubexTask):
             raise TypeError(f"GEF relaxation result field {name!r} must be a dataclass")
         return asdict(cast("Any", value))
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ."""
         payload = self._payload(run_result)
@@ -292,6 +268,7 @@ class CheckGEFRelaxation(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

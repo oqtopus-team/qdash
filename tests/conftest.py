@@ -53,10 +53,6 @@ from pymongo.database import Database
 # Configure pytest-asyncio
 pytest_plugins = ("pytest_asyncio",)
 
-# Set async fixture loop scope
-pytest.mark.asyncio_default_fixture_loop_scope = "function"  # type: ignore[attr-defined]
-
-
 # Force test environment - override any existing value
 # This must be set before importing any app modules
 os.environ["ENV"] = "test"
@@ -159,7 +155,7 @@ def init_db() -> Generator[Database[Any], None, None]:
     db_session._database = None
 
     # Create in-memory MongoDB client using mongomock
-    client: mongomock.MongoClient = mongomock.MongoClient()  # type: ignore[type-arg]
+    client: mongomock.MongoClient[dict[str, Any]] = mongomock.MongoClient()
     db_name = "qdash_test"
 
     # Patch mongomock's command method to support Bunnet

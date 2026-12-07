@@ -8,7 +8,7 @@ of streaming it again; a stale save cannot replace what the server recorded.
 import asyncio
 import json
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -19,11 +19,11 @@ from qdash.api.schemas.agent_chat_session import (
     CreateAgentChatSessionRequest,
     UpdateAgentChatSessionRequest,
 )
-from qdash.api.services import agent_chat_session_service as sessions
 from qdash.api.services import chat_turn_runs
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     AgentChatSessionService,
     request_turn_stop,
+    turns,
 )
 from qdash.api.services.chat_transcript import TurnTranscript, transcript_digest
 from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSessionDocument
@@ -79,7 +79,10 @@ def _request(
 
 
 def _stored() -> AgentChatSessionDocument:
-    doc = AgentChatSessionDocument.find_one({"username": USER, "session_id": SESSION}).run()
+    doc = cast(
+        "AgentChatSessionDocument | None",
+        AgentChatSessionDocument.find_one({"username": USER, "session_id": SESSION}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -537,7 +540,7 @@ async def test_a_turn_that_replaces_an_orphaned_one_marks_its_progress_interrupt
     first = _request()
     own = chat_turn_runs.user_message_of(first, "r1")
     assert first.turn_start is not None
-    claimed = sessions.claim_turn(
+    claimed = turns.claim_turn(
         USER,
         SESSION,
         request_id="r1",
@@ -550,7 +553,7 @@ async def test_a_turn_that_replaces_an_orphaned_one_marks_its_progress_interrupt
     fold = TurnTranscript("r1", own)
     fold.apply("tool_start", {"id": "c1", "tool": "qdash_wait_execution", "label": "Wait"})
     fold.apply("tool_draft", {"id": "c2", "tool": "qdash_get", "index": 0})
-    sessions.write_turn(USER, SESSION, "r1", fold.messages())
+    turns.write_turn(USER, SESSION, "r1", fold.messages())
     progress = [m.model_dump(mode="json") for m in _stored().messages]
     assert json.loads(progress[3]["content"])["in_progress"] is True
 
@@ -592,7 +595,7 @@ async def test_a_runtime_that_cannot_say_whether_a_turn_runs_never_replaces_it(
     own = chat_turn_runs.user_message_of(first, "r1")
     assert first.turn_start is not None
     assert (
-        sessions.claim_turn(
+        turns.claim_turn(
             USER,
             SESSION,
             request_id="r1",
@@ -605,7 +608,7 @@ async def test_a_runtime_that_cannot_say_whether_a_turn_runs_never_replaces_it(
     )
     fold = TurnTranscript("r1", own)
     fold.apply("tool_start", {"id": "c1", "tool": "qdash_wait_execution", "label": "Wait"})
-    sessions.write_turn(USER, SESSION, "r1", fold.messages())
+    turns.write_turn(USER, SESSION, "r1", fold.messages())
     before = _stored()
     progress = [m.model_dump(mode="json") for m in before.messages]
 
@@ -698,7 +701,7 @@ async def _refused_turn(
     def recorded_turn(*args: Any) -> None:
         read.append(args)
 
-    monkeypatch.setattr(sessions, "recorded_turn", recorded_turn)
+    monkeypatch.setattr(turns, "recorded_turn", recorded_turn)
     runtime = Runtime()
     chunks = await asyncio.wait_for(
         _collect(
@@ -749,7 +752,7 @@ async def test_a_claim_that_fails_reports_that_the_chat_was_not_saved(
     assert chat_turn_runs.running(USER, SESSION, "r1") is None
     [record] = [r for r in caplog.records if r.name == chat_turn_runs.logger.name]
     assert record.getMessage() == "Could not record the start of turn r1"
-    assert record.exc_info is not None
+    assert isinstance(record.exc_info, tuple)
     assert isinstance(record.exc_info[1], RuntimeError)
 
 
@@ -767,7 +770,7 @@ async def test_a_claim_that_is_not_refused_streams_the_turn(
         read.append(args)
 
     monkeypatch.setattr(chat_turn_runs, "_claim", claim)
-    monkeypatch.setattr(sessions, "recorded_turn", recorded_turn)
+    monkeypatch.setattr(turns, "recorded_turn", recorded_turn)
     runtime = Runtime()
     runtime.send("result", _answer())
     runtime.end()

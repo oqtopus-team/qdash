@@ -20,7 +20,9 @@ from qdash.api.schemas.calibration_pipeline import (
     PipelineStepTypeInfo,
     ResolvedPipelineStep,
     ResolvedPipelineTargets,
+    ResolvedStepReference,
     ResolvedTaskCall,
+    ResolvedTaskCallSettings,
     ValidatePipelineResponse,
 )
 from qdash.api.services.calibration_pipeline_preflight import (
@@ -97,8 +99,7 @@ def _pydantic_problems(error: ValidationError) -> list[PipelineProblem]:
         # Discriminated unions add the chosen tag as a location segment; drop it.
         path = ".".join(part for part in parts if part not in STEP_CATALOG) or "spec"
         message = item["msg"]
-        if message.startswith("Value error, "):
-            message = message[len("Value error, ") :]
+        message = message.removeprefix("Value error, ")
         problems.append(_problem(path, message))
     return problems
 
@@ -256,7 +257,7 @@ class CalibrationPipelineService:
         backend, backend_problem = self.resolve_backend(backend_name)
         problems: list[PipelineProblem] = [backend_problem] if backend_problem else []
 
-        version = spec.get("spec_version", 1) if isinstance(spec, dict) else None
+        version = spec.get("spec_version", 1)
         if version != SPEC_VERSION:
             return self._reject_old_version(spec, version, backend, problems)
 
@@ -317,9 +318,9 @@ class CalibrationPipelineService:
         dropping it would run fewer qubits than were reviewed.
         """
         targets = spec.targets
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             return list(targets.qids), None
-        if targets.pairs:
+        if targets.pairs is not None and len(targets.pairs) > 0:
             return targets.pair_qids(), None
         model = self._chip_round_model(project_id, chip_id)
         if model.mapping_error is not None:
@@ -388,9 +389,9 @@ class CalibrationPipelineService:
         model = self._chip_round_model(project_id, chip_id)
         targets = spec.targets
         initial: list[str] | None
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             initial = list(targets.qids)
-        elif targets.pairs:
+        elif targets.pairs is not None and len(targets.pairs) > 0:
             initial = targets.pair_qids()
         elif model.wiring is not None:
             initial = mux_target_qids(
@@ -473,7 +474,7 @@ class CalibrationPipelineService:
         continue_on_failure = step_continue_on_failure(step)
         reference = None
         if isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is not None:
-            reference = {"step": step.step, "call_id": step.call_id}
+            reference = ResolvedStepReference(step=step.step, call_id=step.call_id)
         return ResolvedPipelineStep(
             index=index,
             type=step.type,
@@ -486,7 +487,9 @@ class CalibrationPipelineService:
                     call_id=call.resolved_call_id,
                     name=call.name,
                     on_failure=call.on_failure or ("continue" if continue_on_failure else "stop"),
-                    settings=call.effective_settings(defaults),
+                    settings=ResolvedTaskCallSettings.model_validate(
+                        call.effective_settings(defaults)
+                    ),
                 )
                 for call in calls
             ],
@@ -565,9 +568,9 @@ class CalibrationPipelineService:
             for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
         }
         targets = spec.targets
-        if targets.pairs:
+        if targets.pairs is not None and len(targets.pairs) > 0:
             return self._validate_pair_targets(project_id, chip_id, chip, spec, known, problems)
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             try:
                 mapping = resolve_topology_mux_mapping(chip.topology_id)
             except MuxMappingError as exc:
@@ -806,11 +809,11 @@ class CalibrationPipelineService:
         spec: CalibrationPipelineSpec, problems: list[PipelineProblem]
     ) -> None:
         tasks_in_pipeline = set(spec.all_tasks())
-        for task in spec.task_parameters:
-            if task not in tasks_in_pipeline:
-                problems.append(
-                    _problem(
-                        f"task_parameters.{task}",
-                        f"task {task!r} does not run in this pipeline",
-                    )
-                )
+        problems.extend(
+            _problem(
+                f"task_parameters.{task}",
+                f"task {task!r} does not run in this pipeline",
+            )
+            for task in spec.task_parameters
+            if task not in tasks_in_pipeline
+        )

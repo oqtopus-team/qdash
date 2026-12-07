@@ -164,3 +164,65 @@ def test_check_control_amplitude_run_uses_coarse_control_amplitude_without_extra
     assert captured["simultaneous_drive"] is (
         True if simultaneous_drive is None else simultaneous_drive
     )
+
+
+def _postprocess_fit(
+    monkeypatch, *, estimated_amplitude: float | None, f0: float | None
+) -> tuple[CheckControlAmplitude, Any]:
+    task = CheckControlAmplitude()
+    task.input_parameters["control_frequency"] = ParameterModel(value=4.25, unit="GHz")
+    task.input_parameters["coarse_control_amplitude"] = ParameterModel(value=0.02, unit="a.u.")
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    result = task.postprocess(
+        backend=cast("QubexBackend", object()),
+        execution_id="exec-1",
+        run_result=RunResult(
+            raw_result={
+                "Q00": {
+                    "estimated_amplitude": estimated_amplitude,
+                    "rabi_rate": 0.012,
+                    "f0": f0,
+                    "r2": 0.98,
+                    "fig": go.Figure(),
+                }
+            }
+        ),
+        qid="0",
+    )
+    return task, result
+
+
+class TestQualityWarnings:
+    def test_a_saturated_amplitude_is_accepted_with_a_warning(self, monkeypatch) -> None:
+        _, result = _postprocess_fit(monkeypatch, estimated_amplitude=1.2, f0=4.25)
+
+        assert result.validation_error is None
+        assert result.output_parameters["coarse_control_amplitude"].value == 1.0
+        assert [(w.code, w.message) for w in result.warnings] == [
+            ("amplitude_saturated", "coarse_control_amplitude=1 (>= 0.99)")
+        ]
+
+    def test_a_fit_at_the_sweep_edge_is_accepted_with_a_warning(self, monkeypatch) -> None:
+        task = CheckControlAmplitude()
+        sweep = task._build_frequency_range(4.25)
+        low, high = float(sweep[0]), float(sweep[-1])
+
+        _, result = _postprocess_fit(monkeypatch, estimated_amplitude=0.035, f0=low + 0.002)
+
+        [warning] = result.warnings
+        assert warning.code == "frequency_near_window_edge"
+        assert warning.message == (
+            f"coarse_qubit_frequency={low + 0.002:.6g} GHz is 2.0 MHz from the sweep "
+            f"[{low:.6g}, {high:.6g}] GHz"
+        )
+
+    def test_a_clean_fit_has_no_warnings(self, monkeypatch) -> None:
+        _, result = _postprocess_fit(monkeypatch, estimated_amplitude=0.035, f0=4.251)
+
+        assert result.warnings == []
+
+    def test_a_missing_fit_checks_only_the_propagated_amplitude(self, monkeypatch) -> None:
+        _, result = _postprocess_fit(monkeypatch, estimated_amplitude=None, f0=None)
+
+        assert result.output_parameters["coarse_control_amplitude"].value == 0.02
+        assert result.warnings == []

@@ -41,7 +41,7 @@ class MongoTaskDefinitionRepository:
 
         """
         query: dict[str, Any] = {"project_id": project_id}
-        if backend:
+        if backend is not None and backend != "":
             query["backend"] = backend
 
         tasks = TaskDocument.find(query).run()

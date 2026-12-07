@@ -1,7 +1,7 @@
 """Schema definitions for calibration router."""
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -17,7 +17,7 @@ class CalibrationNoteResponse(BaseModel):
     timestamp: datetime | None = None
 
 
-class SeedImportSource(str, Enum):
+class SeedImportSource(StrEnum):
     """Source of seed parameters."""
 
     QUBEX_PARAMS = "qubex_params"

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from typing_extensions import override
 
 from qdash.api.schemas.agent_session import (
     AgentActionResponse,
@@ -17,9 +18,11 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -48,7 +51,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.failures = 0
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         self.calls.append(kwargs)
         if self.failures > 0:
@@ -233,7 +236,7 @@ def _request(action_id: str | None = None, key: str = "int-1", **overrides: Any)
                     "task_id": "task-a-1",
                 }
             ]
-            if action_id
+            if action_id is not None and action_id != ""
             else []
         ),
         "checkpoint": _checkpoint(),
@@ -242,7 +245,11 @@ def _request(action_id: str | None = None, key: str = "int-1", **overrides: Any)
     return CreateAgentInterventionRequest.model_validate(body)
 
 
-def _create(interventions: AgentInterventionService, session_id: str, body=None):
+def _create(
+    interventions: AgentInterventionService,
+    session_id: str,
+    body: CreateAgentInterventionRequest,
+):
     response = interventions.create_intervention(
         project_id=PROJECT, session_id=session_id, username="tester", body=body
     )
@@ -570,8 +577,10 @@ def test_resume_blockers_keep_policy_order_before_in_flight_operations(
     assert opened.can_resume is False
     assert opened.resume_blockers == [
         "The plan may still run 2 nodes but the session has 1 actions left",
-        "Node rabi already ran 2 times, the plan's limit; "
-        "choose another node or start a newly authorized session",
+        (
+            "Node rabi already ran 2 times, the plan's limit; "
+            "choose another node or start a newly authorized session"
+        ),
         f"A measurement is still running (action {action.action_id}); wait for it to finish",
     ]
     assert [
@@ -1117,6 +1126,7 @@ class LeakySlack(FakeSlack):
         super().__init__()
         self.exc = exc
 
+    @override
     def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
         self.calls.append({"channel": channel, **kwargs})
         raise self.exc

@@ -414,7 +414,7 @@ describe("unresolved steers across a reload", () => {
 
   it("still sends a steer when the tab's storage refuses it", async () => {
     const setItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    const refused = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
       this: Storage,
       key: string,
       value: string,
@@ -430,6 +430,11 @@ describe("unresolved steers across a reload", () => {
     });
     await waitFor(() => expect(r.result.current.chat.steers[0]?.status).toBe("queued"));
     expect(steerCalls()).toHaveLength(1);
+    expect(refused).toHaveBeenCalledWith(
+      expect.stringMatching(`^${STORE_PREFIX}`),
+      expect.anything(),
+    );
+    expect(sessionStorage.getItem(STORE_PREFIX + "alice")).toBeNull();
   });
 });
 

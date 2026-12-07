@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from qdash.datamodel.calibration_pipeline import PipelineStep
+    from qdash.datamodel.task_settings import TaskParametersDict
 
 # Version of the review content and its digest; a change of shape gets a new version.
 PLAN_REVIEW_VERSION = 1
@@ -66,6 +67,50 @@ _DEFAULT_TASK_STEPS = (
 )
 # Transform settings that decide what a transform keeps or schedules.
 _TRANSFORM_FIELDS = ("step", "call_id", "metric", "threshold", "max_parallel_ops", "inverse")
+
+
+class ReviewCalibrationStepDict(TypedDict):
+    """A calibration step of the review content: its identity, mode, and resolved calls.
+
+    ``execution_mode`` is present when the step sets one, ``max_parallel_ops`` only for a
+    two-qubit step, and ``mux_ids`` only for a ConfigureAll step.
+    """
+
+    index: int
+    type: str
+    kind: Literal["calibration"]
+    step_id: str | None
+    continue_on_failure: bool
+    calls: list[dict[str, Any]]
+    execution_mode: NotRequired[str]
+    max_parallel_ops: NotRequired[int | None]
+    mux_ids: NotRequired[list[int] | None]
+
+
+class ReviewTransformStepDict(TypedDict):
+    """A transform step of the review content, with the settings that decide what it keeps."""
+
+    index: int
+    type: str
+    kind: Literal["transform"]
+    settings: dict[str, Any]
+
+
+ReviewStepDict = ReviewCalibrationStepDict | ReviewTransformStepDict
+
+
+class ReviewContentDict(TypedDict):
+    """Everything an approval of a plan covers; ``review_digest`` hashes it."""
+
+    version: int
+    chip_id: str
+    backend_name: str
+    spec: dict[str, Any]
+    target_qids: list[str]
+    target_pairs: list[list[str]]
+    steps: list[ReviewStepDict]
+    default_run_parameters: dict[str, Any]
+    task_parameters: TaskParametersDict
 
 
 def materialize_default_tasks(spec: CalibrationPipelineSpec) -> CalibrationPipelineSpec:
@@ -99,38 +144,44 @@ def review_step(
     *,
     index: int,
     type_name: str,
-    kind: str,
+    kind: Literal["calibration", "transform"],
     resolved_step_id: str | None,
     continue_on_failure: bool,
     calls: list[dict[str, Any]],
     execution_mode: str | None,
     fields: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> ReviewStepDict:
     """One step of the review content, built the same way on both sides."""
-    entry: dict[str, Any] = {"index": index, "type": type_name, "kind": kind}
-    if kind == "calibration":
-        entry["step_id"] = resolved_step_id
-        entry["continue_on_failure"] = continue_on_failure
-        entry["calls"] = calls
-        if execution_mode is not None:
-            entry["execution_mode"] = execution_mode
-        if type_name in ("TwoQubitCalibration", "CustomTwoQubit"):
-            entry["max_parallel_ops"] = _two_qubit_cap(
-                execution_mode, fields.get("max_parallel_ops")
-            )
-        if type_name == "ConfigureAll":
-            mux_ids = fields.get("mux_ids")
-            entry["mux_ids"] = list(mux_ids) if mux_ids is not None else None
-    else:
-        entry["settings"] = {
-            key: fields[key] for key in _TRANSFORM_FIELDS if fields.get(key) is not None
+    if kind == "transform":
+        return {
+            "index": index,
+            "type": type_name,
+            "kind": kind,
+            "settings": {
+                key: fields[key] for key in _TRANSFORM_FIELDS if fields.get(key) is not None
+            },
         }
+    entry: ReviewCalibrationStepDict = {
+        "index": index,
+        "type": type_name,
+        "kind": kind,
+        "step_id": resolved_step_id,
+        "continue_on_failure": continue_on_failure,
+        "calls": calls,
+    }
+    if execution_mode is not None:
+        entry["execution_mode"] = execution_mode
+    if type_name in ("TwoQubitCalibration", "CustomTwoQubit"):
+        entry["max_parallel_ops"] = _two_qubit_cap(execution_mode, fields.get("max_parallel_ops"))
+    if type_name == "ConfigureAll":
+        mux_ids = fields.get("mux_ids")
+        entry["mux_ids"] = list(mux_ids) if mux_ids is not None else None
     return entry
 
 
-def review_steps(spec: CalibrationPipelineSpec) -> list[dict[str, Any]]:
+def review_steps(spec: CalibrationPipelineSpec) -> list[ReviewStepDict]:
     """The review entries of a spec's steps: identity, mode, and the calls each target runs."""
-    entries: list[dict[str, Any]] = []
+    entries: list[ReviewStepDict] = []
     for index, step in enumerate(spec.steps, start=1):
         kind = STEP_CATALOG[step.type].kind
         entries.append(
@@ -166,7 +217,7 @@ def review_content(
     backend_name: str,
     spec: CalibrationPipelineSpec,
     target_qids: Sequence[str],
-) -> dict[str, Any]:
+) -> ReviewContentDict:
     """Everything an approval of the plan covers, as JSON data.
 
     ``target_qids`` are the qubits the spec's targets resolve to when the run starts, as the

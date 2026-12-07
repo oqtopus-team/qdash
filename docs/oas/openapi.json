@@ -6146,6 +6146,126 @@
         }
       }
     },
+    "/calibration-sessions/{calibration_session_id}/runs/{run_id}/triage": {
+      "post": {
+        "tags": [
+          "calibration-session"
+        ],
+        "summary": "Start a post-run Agent triage of an ended run",
+        "description": "Triage the run's failed and borderline tasks with the Agent, as the signed-in user.\n\nThe run's flow run must have ended (read from Prefect now). The deterministic gate runs\nfirst, and the Agent chat only for flagged tasks; both run in the background, so the\nresponse is the triage as started (``evaluating_gate``). Without a body the triage is\n``triage_only``. A run triaged before is triaged again.",
+        "operationId": "triageCalibrationSessionRun",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "calibration_session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Calibration Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunTriageConfig"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTriageState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The Agent is disabled or triage is not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not in the calibration session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run cannot be triaged now: its flow run has not ended (Prefect does not report a terminal state), it ended cancelled or crashed (a stopped run is not triaged), the triage it was launched with is still pending, or a triage of it is already evaluating or running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/calibration-sessions/{calibration_session_id}/close": {
       "post": {
         "tags": [
@@ -9060,7 +9180,7 @@
           "chip"
         ],
         "summary": "Get heatmap data for a single metric",
-        "description": "Get heatmap data for a single metric.\n\nReturns only the values needed for heatmap visualization (~5KB).\nMuch more efficient than fetching full chip data (~300KB+).\n\nSupported metrics:\n- Qubit: t1, t2_echo, t2_star, qubit_frequency, qubit_anharmonicity,\n         average_readout_fidelity, x90_gate_fidelity, x180_gate_fidelity\n- Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,\n            qubit_qubit_coupling_strength\n\nCoupling strength is stored, returned, and displayed in MHz.\n\nParameters\n----------\nchip_id : str\n    ID of the chip\nmetric : str\n    Name of the metric to retrieve\nctx : ProjectContext\n    Project context with user and project information\nchip_service : ChipService\n    Service for chip operations\n\nReturns\n-------\nMetricHeatmapResponse\n    Metric values keyed by qubit/coupling ID",
+        "description": "Get heatmap data for a single metric.\n\nReturns only the values needed for heatmap visualization (~5KB).\nMuch more efficient than fetching full chip data (~300KB+).\n\nSupported metrics:\n- Qubit: t1, t2_echo, t2_star, qubit_frequency, qubit_anharmonicity,\n         average_readout_fidelity, x90_gate_fidelity, x180_gate_fidelity\n- Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,\n            qubit_qubit_coupling_strength\n\nCoupling strength is stored and returned in GHz, and scaled to MHz for display.\n\nParameters\n----------\nchip_id : str\n    ID of the chip\nmetric : str\n    Name of the metric to retrieve\nctx : ProjectContext\n    Project context with user and project information\nchip_service : ChipService\n    Service for chip operations\n\nReturns\n-------\nMetricHeatmapResponse\n    Metric values keyed by qubit/coupling ID",
         "operationId": "getChipMetricHeatmap",
         "security": [
           {
@@ -14312,7 +14432,7 @@
           "flow"
         ],
         "summary": "Execute a flow",
-        "description": "Execute a Flow via Prefect deployment, as one run of a calibration session.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id`` when given\n(refused before launch if that session cannot take it); otherwise an automatic session\ncreated for it. Every step execution of the run\ncarries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry\nreturn the recorded run instead of starting another.",
+        "description": "Execute a Flow via Prefect deployment, as one run of a calibration session.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id`` when given\n(refused before launch if that session cannot take it); otherwise an automatic session\ncreated for it. Every step execution of the run\ncarries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry\nreturn the recorded run instead of starting another. ``triage`` opts the run into a\npost-run Agent triage of its failed and borderline tasks.",
         "operationId": "executeFlow",
         "security": [
           {
@@ -14363,6 +14483,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExecuteFlowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The run cannot be recorded as requested, or its triage cannot run (the Agent is disabled or the run names no chip)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -22524,6 +22654,153 @@
         "title": "AgentChatBranchSchema",
         "description": "Where a branched chat came from."
       },
+      "AgentChatContext": {
+        "properties": {
+          "taskName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskname",
+            "description": "Task of the calibration result"
+          },
+          "chipId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chipid",
+            "description": "Chip of the calibration result"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Qubit or coupling of the calibration result"
+          },
+          "executionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionid",
+            "description": "Execution of the result"
+          },
+          "taskId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskid",
+            "description": "Task result ID"
+          },
+          "investigation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatInvestigationContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set instead of the task fields when the chat investigates a failure"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "AgentChatContext",
+        "description": "What a chat is about: one calibration result, or an investigated failure.\n\nA task chat sets ``taskName``, ``chipId``, ``qid``, ``executionId`` and ``taskId``; an\ninvestigation chat sets only ``investigation``. Unset fields are left out of responses,\nso a task chat context never carries an ``investigation`` key."
+      },
+      "AgentChatInvestigationContext": {
+        "properties": {
+          "executionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionid",
+            "description": "Execution that failed"
+          },
+          "taskId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskid",
+            "description": "Failed task, when one is named"
+          },
+          "taskName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taskname",
+            "description": "Name of that task"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Qubit or coupling of that task"
+          },
+          "chipId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chipid",
+            "description": "Chip of the execution"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "AgentChatInvestigationContext",
+        "description": "The failed execution, or one task of it, that a chat investigates."
+      },
       "AgentChatMessageSchema": {
         "properties": {
           "role": {
@@ -22618,14 +22895,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "messages": {
             "items": {
@@ -22689,14 +22964,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "message_count": {
             "type": "integer",
@@ -25675,6 +25948,38 @@
             "description": "How many times an autonomous plan may run the same node on one target",
             "default": 3
           },
+          "allowed_tasks_by_qubit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Tasks By Qubit",
+            "description": "Qubit -> the tasks a run_task may run on it. Null (the default) allows every allowed task on every qubit; when set, a run_task is allowed only for a task listed for each of its qubits. Each qubit must be in qids and each task in allowed_tasks"
+          },
+          "max_rounds_per_qubit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rounds Per Qubit",
+            "description": "How many authorized run_task actions may target one qubit, across all tasks; null (the default) sets no per-qubit cap beyond max_actions and max_rounds_per_target"
+          },
           "parameter_updates": {
             "anyOf": [
               {
@@ -27875,6 +28180,17 @@
             "type": "array",
             "title": "Executions",
             "description": "Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one"
           }
         },
         "type": "object",
@@ -28132,6 +28448,17 @@
             "type": "array",
             "title": "Executions",
             "description": "Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one"
           },
           "flow_status": {
             "$ref": "#/components/schemas/RunFlowStatus",
@@ -29983,14 +30310,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "messages": {
             "items": {
@@ -32816,6 +33141,17 @@
             ],
             "title": "Idempotency Key",
             "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip."
           }
         },
         "type": "object",
@@ -40074,6 +40410,14 @@
               }
             ],
             "title": "Task Type"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Borderline quality warnings the task reported; empty for clean or older results."
           }
         },
         "type": "object",
@@ -41429,6 +41773,10 @@
           },
           "kind": {
             "type": "string",
+            "enum": [
+              "calibration",
+              "transform"
+            ],
             "title": "Kind"
           },
           "description": {
@@ -43161,6 +43509,10 @@
           },
           "kind": {
             "type": "string",
+            "enum": [
+              "calibration",
+              "transform"
+            ],
             "title": "Kind",
             "description": "\"calibration\" runs hardware; \"transform\" only filters."
           },
@@ -43183,14 +43535,12 @@
           "reference": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/ResolvedStepReference"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Reference",
             "description": "For filters: the step and call they read, or null for the default."
           }
         },
@@ -43248,6 +43598,33 @@
         "title": "ResolvedPipelineTargets",
         "description": "The starting targets after chip lookup."
       },
+      "ResolvedStepReference": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "title": "Step",
+            "description": "step_id of the calibration step the filter reads."
+          },
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id",
+            "description": "Call within that step, or null for its default call."
+          }
+        },
+        "type": "object",
+        "required": [
+          "step"
+        ],
+        "title": "ResolvedStepReference",
+        "description": "The step, and optionally the call, whose results a filter reads."
+      },
       "ResolvedTaskCall": {
         "properties": {
           "call_id": {
@@ -43262,13 +43639,15 @@
           },
           "on_failure": {
             "type": "string",
+            "enum": [
+              "continue",
+              "stop"
+            ],
             "title": "On Failure",
             "description": "\"stop\" or \"continue\": what the target's later calls do if this one fails."
           },
           "settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Settings",
+            "$ref": "#/components/schemas/ResolvedTaskCallSettings",
             "description": "Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs."
           }
         },
@@ -43281,6 +43660,40 @@
         ],
         "title": "ResolvedTaskCall",
         "description": "One call as it will run: identity and settings after per-task defaults."
+      },
+      "ResolvedTaskCallSettings": {
+        "properties": {
+          "run": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Run",
+            "description": "Run parameters by name, each as {value, value_type?, unit?, description?}."
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input",
+            "description": "Calibration input overrides, as plain values."
+          },
+          "update_calibration_parameters": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Update Calibration Parameters",
+            "description": "Whether the call writes its results back; omitted when not set."
+          }
+        },
+        "type": "object",
+        "title": "ResolvedTaskCallSettings",
+        "description": "A call's effective settings in canonical form."
       },
       "RespondAgentInterventionRequest": {
         "properties": {
@@ -43372,6 +43785,194 @@
         ],
         "title": "RunFlowStatus",
         "description": "The state of a run's whole flow run, as one read of the run found it.\n\nNever stored: each read decides it from the run's record and, for a launched run, from\nPrefect at that moment. ``dispatching``: the launch has not reported back.\n``not_launched``: QDash refused the launch; no flow run was created. ``running``: Prefect\nreports a state the flow run may still leave (scheduled, awaiting retry, late, pending,\nrunning, paused, or cancelling). ``completed``, ``failed``, ``cancelled``, and ``crashed``:\nPrefect reports that terminal state now. ``unknown``: the launch outcome is unknown, no flow\nrun was recorded, or Prefect does not report the flow run. ``unavailable``: Prefect could\nnot be read. A step execution's status never decides it."
+      },
+      "RunTriageConfig": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Triage the run once its flow run ends",
+            "default": false
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RunTriageMode",
+            "description": "triage_only reads, evaluates, and reanalyzes offline without measuring; auto_recover may also retry recoverable qubits in a bounded agent session",
+            "default": "triage_only"
+          },
+          "max_retries_per_qubit": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Max Retries Per Qubit",
+            "description": "Retries auto_recover may spend on one qubit",
+            "default": 1
+          },
+          "max_total_retries": {
+            "type": "integer",
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Total Retries",
+            "description": "Retries auto_recover may spend on the whole run",
+            "default": 4
+          }
+        },
+        "type": "object",
+        "title": "RunTriageConfig",
+        "description": "The triage a run was launched with."
+      },
+      "RunTriageMode": {
+        "type": "string",
+        "enum": [
+          "triage_only",
+          "auto_recover"
+        ],
+        "title": "RunTriageMode",
+        "description": "What a triage may do.\n\n``triage_only``: read results, evaluate figures, and reanalyze offline; never measure.\n``auto_recover``: also retry the recoverable qubits, inside a bounded agent session."
+      },
+      "RunTriageState": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RunTriageConfig"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunTriageStatus",
+            "default": "pending"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id",
+            "description": "The claim that runs the triage now, set when it is claimed; every later write of that attempt requires it, so a stale attempt never overwrites a newer one"
+          },
+          "flagged_count": {
+            "type": "integer",
+            "title": "Flagged Count",
+            "description": "Task results the gate flagged",
+            "default": 0
+          },
+          "flagged_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Qids"
+          },
+          "flagged_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Task Ids"
+          },
+          "triggered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered By",
+            "description": "The user the triage runs as and whose Agent chat holds it"
+          },
+          "chat_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Session Id",
+            "description": "The Agent chat session the triage ran in"
+          },
+          "agent_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Session Id",
+            "description": "The bounded agent session of an auto_recover triage"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The Agent's final triage summary"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config"
+        ],
+        "title": "RunTriageState",
+        "description": "A run's triage: its configuration, where it is, and what it found."
+      },
+      "RunTriageStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "evaluating_gate",
+          "skipped_clean",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "title": "RunTriageStatus",
+        "description": "Where a run's triage is.\n\n``pending``: waiting for the run's flow run to end. ``evaluating_gate``: claimed by one API\nprocess, which evaluates the gate. ``skipped_clean``: nothing was flagged, or the run was\ncancelled or crashed, so no Agent turn ran. ``running``: the Agent chat is working.\n``completed``: the chat ended and its summary is recorded. ``failed``: the triage could not\nrun or ended with an error."
       },
       "SaveFileRequest": {
         "properties": {
@@ -44377,7 +44978,7 @@
           "autonomous": {
             "type": "boolean",
             "title": "Autonomous",
-            "description": "The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.",
+            "description": "The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.",
             "default": false
           },
           "repeat_of_action_id": {
@@ -44965,6 +45566,14 @@
               }
             ],
             "description": "Planned step and call this result executed; null for older results."
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Borderline quality warnings the task reported; empty for clean or older results."
           },
           "default_view": {
             "type": "boolean",
@@ -46013,6 +46622,14 @@
             ],
             "description": "Planned step and call this result executed; null for older results."
           },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Borderline quality warnings the task reported; empty for clean or older results."
+          },
           "default_view": {
             "type": "boolean",
             "title": "Default View",
@@ -46175,6 +46792,14 @@
               }
             ],
             "description": "Planned step and call this result executed; null for older results."
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Borderline quality warnings the task reported; empty for clean or older results."
           },
           "start_at": {
             "anyOf": [
@@ -46637,6 +47262,14 @@
             "title": "Stack Trace",
             "default": ""
           },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Borderline quality warnings the task reported; empty for clean or older results."
+          },
           "source_task_id": {
             "anyOf": [
               {
@@ -46708,6 +47341,30 @@
         ],
         "title": "TaskResultResponse",
         "description": "Response model for task result by task_id.\n\nAttributes\n----------\n    task_id (str): The task ID.\n    task_name (str): The name of the task.\n    qid (str): The qubit or coupling ID.\n    status (str): The task status.\n    execution_id (str): The execution ID.\n    user_id (str | None): Internal ID of the user who executed the task.\n    username (str): Username snapshot of the user who executed the task.\n    figure_path (list[str]): List of figure paths.\n    json_figure_path (list[str]): List of JSON figure paths.\n    raw_data_path (list[str]): List of raw data artifact paths.\n    input_parameters (dict): Input parameters.\n    output_parameters (dict): Output parameters.\n    start_at (datetime | None): Start time.\n    end_at (datetime | None): End time.\n    elapsed_time (timedelta | None): Elapsed time.\n    source_task_id (str | None): Parent task ID this was re-executed from.\n    re_executions (list[ReExecutionEntry]): Child task results from re-executions."
+      },
+      "TaskWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Code",
+            "description": "Short snake_case identifier the task owns, e.g. low_quality_level"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Message",
+            "description": "Concise human-readable explanation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "TaskWarning",
+        "description": "A borderline quality signal a task reports on a result it still accepts.\n\nA task rejects a result with a validation error, which fails it. A warning leaves the\ntask completed and records why its result deserves a closer look, for example a weak\npeak or a fit pinned at the edge of its search range."
       },
       "TemplatePreviewPanel": {
         "properties": {
@@ -47143,14 +47800,12 @@
           "context": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AgentChatContext"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Context"
+            ]
           },
           "messages": {
             "anyOf": [

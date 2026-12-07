@@ -107,12 +107,13 @@ class QubitFrequencyResult:
 
     @property
     def anharmonicity(self) -> float | None:
-        """Calculate anharmonicity alpha = f12 - f01 = (f02 - f01) - f01.
+        """Calculate alpha = 2 * (f02/2 - f01) from the detected two-photon peak ``self.f12``.
 
-        The anharmonicity is defined as:
-            alpha = f02 - 2*f01
-        Since f12 = f02 - f01, we have:
-            alpha = (f01 + f12) - 2*f01 = f12 - f01
+        In CW two-tone spectroscopy from |0>, the second line is not the
+        one-photon f12 transition but the two-photon |0> -> |2> transition at
+        ``f02/2``. ``self.f12`` holds that detected line. With
+        ``f02 = 2*f01 + alpha``:
+            f02/2 = f01 + alpha/2  =>  alpha = 2 * (f02/2 - f01)
 
         Returns:
             Anharmonicity in GHz, or None if f01 or f12 is not detected.
@@ -120,10 +121,83 @@ class QubitFrequencyResult:
         """
         if self.f01 is None or self.f12 is None:
             return None
-        return self.f12.frequency - self.f01.frequency
+        return 2.0 * (self.f12.frequency - self.f01.frequency)
 
 
 RETRY_TRIM_MAX_ROWS = 2
+
+PHASE_LIKE_TOLERANCE = 1e-6
+"""Slack above pi (rad) still treated as wrapped phase data."""
+
+ROBUST_SIGMA_PER_MAD = 1.4826
+"""Scale from the median absolute deviation to sigma for Gaussian noise."""
+
+ROW_MEDIAN_JUMP_FACTOR = 1.5
+"""Robust sigmas (of the row or the reference, whichever is larger) a row median may sit
+from the low-power reference before it counts as having jumped onto a power-broadened peak."""
+
+MIN_ROW_MEDIAN_JUMP_REF_SIGMAS = 6.0
+"""Reference robust sigmas a row-median jump must also exceed. Re-centering can offset a
+quiet row by a few sigma; re-standardizing such a row on the reference center would push
+its whole background past the binarization threshold."""
+
+MIN_DETACHED_ROWS_WITH_WIDTH = 3
+"""Rows a component detached from the top row needs at ``MIN_DETACHED_ROW_WIDTH`` or
+wider, so one-pixel-wide noise snakes and two-row blobs cannot pass as spectral lines."""
+
+MIN_DETACHED_ROW_WIDTH = 2
+"""Pixels a row of a detached component needs to count toward its horizontal support."""
+
+MIN_F01_PIXELS = 10
+"""Total pixels an f01 region needs, even when it touches the top row. Narrow
+top-touching specks of pure noise stay below this; f12 regions are not held to it."""
+
+MIN_DETACHED_PIXELS = 18
+"""Total pixels a component detached from the top row needs to be kept. Detached noise
+blobs in real scans stay well below this; real faded lines carry several times more."""
+
+MARKED_FIGURE_COLORBAR_TITLE = "Abs. phase shift (rad)"
+
+
+def is_wrapped_phase(zs: npt.NDArray[np.float64]) -> bool:
+    """Return whether ``zs`` looks like phase data wrapped into ``[-pi, pi]``."""
+    return zs.size > 0 and float(np.max(np.abs(zs))) <= np.pi + PHASE_LIKE_TOLERANCE
+
+
+def recenter_phase_rows(
+    zs: npt.NDArray[np.float64], bg_col_fraction: float = 0.25
+) -> npt.NDArray[np.float64]:
+    """Circularly shift each power row so its off-resonant background sits at 0 rad.
+
+    qubex subtracts each row's median phase. When a narrow frequency window is
+    mostly covered by power-broadened peaks, that median lands on the peak and
+    inverts the row's background. The quietest columns of the lower-power rows
+    are a better background reference, so each row is re-centered on the
+    circular mean of those columns instead.
+
+    Data that is not wrapped phase, or has fewer than four columns, is returned
+    as an unchanged copy.
+
+    Args:
+        zs: 2D phase image of shape ``(n_powers, n_freqs)`` in rad.
+        bg_col_fraction: Fraction of frequency columns used as background.
+
+    Returns:
+        A new array with each row re-centered and wrapped into ``[-pi, pi]``.
+    """
+    zs = np.asarray(zs, dtype=np.float64)
+    n_rows, n_cols = zs.shape
+    if n_cols < 4 or not is_wrapped_phase(zs):
+        return zs.copy()
+
+    ref_rows = max(1, (3 * n_rows) // 4)
+    col_activity = np.median(np.abs(zs[:ref_rows]), axis=0)
+    k = min(n_cols, max(3, round(n_cols * bg_col_fraction)))
+    bg_cols = np.argsort(col_activity, kind="stable")[:k]
+
+    offsets = np.angle(np.mean(np.exp(1j * zs[:, bg_cols]), axis=1))
+    aligned: npt.NDArray[np.float64] = np.angle(np.exp(1j * (zs - offsets[:, np.newaxis])))
+    return aligned
 
 
 class QubitResponse:
@@ -131,11 +205,14 @@ class QubitResponse:
 
     This class processes 2D power-frequency spectroscopy data to identify
     the qubit transition frequencies (f01 and f12) by:
-    1. Standardizing and binarizing the data
-    2. Labeling connected regions
-    3. Finding peaks that extend from the bottom (high power)
-    4. Identifying f01 as the tallest peak
-    5. Identifying f12 based on distance constraints from f01
+    1. Re-centering wrapped phase rows, then standardizing and binarizing the data
+    2. Labeling connected regions, keeping those that reach the top (high power)
+       row and persistent lines that fade before it
+    3. Finding peaks by how far each column's signal reaches toward low power
+    4. Identifying f01 as the peak reaching the lowest power whose region spans
+       at least ``f01_height_min``
+    5. Identifying f12 (the two-photon ``f02/2`` line) based on distance
+       constraints from f01
     """
 
     def __init__(
@@ -145,7 +222,7 @@ class QubitResponse:
         zs: Sequence[Sequence[float]],
         config: EstimateQubitFrequencyConfig,
         peak_repr_y_strategy: PeakRepresentativeYStrategy | None = None,
-    ):
+    ) -> None:
         self.xs = np.asarray(xs, dtype=np.float64)
         self.ys = np.asarray(ys, dtype=np.float64)
         self.zs = np.asarray(zs, dtype=np.float64)
@@ -155,12 +232,22 @@ class QubitResponse:
         )
 
         self._validate_input()
+        # Peak selection and moments read self.zs, so they see the re-centered phase too.
+        self.zs = recenter_phase_rows(self.zs)
 
-    def compute_representative_y(self, target_label: int) -> int:
-        """Find the y-row that represents the labelled peak (used for repr_db)."""
+    def compute_representative_y(
+        self, target_label: int, peaks: Sequence[Peak] | None = None
+    ) -> int:
+        """Find the y-row that represents the labelled peak (used for repr_db).
+
+        ``peaks`` defaults to the peaks of every surviving region; pass the peaks
+        the label was selected from when shorter regions may cover its tips.
+        """
         repr_y_min = int(self.zs.shape[0])
+        if peaks is None:
+            peaks = self.peaks
 
-        for peak in sorted(self.peaks, key=operator.attrgetter("height"), reverse=True):
+        for peak in sorted(peaks, key=operator.attrgetter("height"), reverse=True):
             idx_x = peak.x_start
             idx_y = self.zs.shape[0] - peak.height
 
@@ -191,28 +278,83 @@ class QubitResponse:
             self.config.binarize_threshold_sigma_plus,
             self.config.binarize_threshold_sigma_minus,
         )
-        return self.remove_noise(zs_binarized)
+        return self.remove_noise(
+            zs_binarized,
+            ys=self.ys,
+            top_power=self.config.top_power,
+            min_span_db=min(self.config.f01_height_min, self.config.f12_height_min),
+        )
+
+    @functools.cached_property
+    def label_spans_db(self) -> dict[int, float]:
+        """Map each surviving label to the power range (dB) its region covers.
+
+        For regions touching the top row this equals ``heights_db`` at their tip.
+        """
+        y_edges = np.append(self.ys, self.config.top_power)
+        objects = scipy.ndimage.find_objects(self.zs_labeled)
+        return {
+            i + 1: float(y_edges[obj[0].stop] - y_edges[obj[0].start])
+            for i, obj in enumerate(objects)
+            if obj is not None
+        }
+
+    @functools.cached_property
+    def label_row_widths(self) -> dict[int, npt.NDArray[np.int64]]:
+        """Map each surviving label to its pixel count in each row of its bounding box."""
+        objects = scipy.ndimage.find_objects(self.zs_labeled)
+        return {
+            i + 1: np.count_nonzero(self.zs_labeled[obj] == i + 1, axis=1)
+            for i, obj in enumerate(objects)
+            if obj is not None
+        }
+
+    def heights_spanning(
+        self, min_span_db: float, min_pixels: int | None = None
+    ) -> npt.NDArray[np.int64]:
+        """Compute per-column heights over the regions spanning at least ``min_span_db``.
+
+        Shorter regions are dropped first, so one sitting at lower power in the
+        same columns cannot hide the tip of a region that qualifies. With
+        ``min_pixels``, regions must also have line-like support of at least
+        that many pixels.
+        """
+        labels = [
+            label
+            for label, span in self.label_spans_db.items()
+            if span >= min_span_db
+            and (min_pixels is None or _has_line_support(self.label_row_widths[label], min_pixels))
+        ]
+        return self._heights_of(np.isin(self.zs_labeled, labels))
+
+    @functools.cached_property
+    def f01_heights(self) -> npt.NDArray[np.int64]:
+        """Per-column heights over line-like regions spanning at least ``f01_height_min``."""
+        return self.heights_spanning(self.config.f01_height_min, min_pixels=MIN_F01_PIXELS)
+
+    @functools.cached_property
+    def f12_heights(self) -> npt.NDArray[np.int64]:
+        """Per-column heights over regions spanning at least ``f12_height_min``."""
+        return self.heights_spanning(self.config.f12_height_min)
 
     @functools.cached_property
     def f01(self) -> F01Result | None:
         """Detect the f01 (qubit) frequency."""
-        idx_max_height = np.argmax(self.heights)
-        max_height = self.heights[idx_max_height]
-        max_height_db = self.heights_db[idx_max_height]
-
-        if max_height_db < self.config.f01_height_min:
+        heights = self.f01_heights
+        max_height = int(np.max(heights))
+        if max_height == 0:
             return None
 
         idx_y = len(self.zs) - max_height
 
-        candidates = np.where(np.asarray(self.heights) == max_height)[0]
+        candidates = np.where(heights == max_height)[0]
         idx_max = np.argmax(np.abs(self.zs[idx_y, candidates]))
         idx_x = candidates[idx_max]
 
         frequency = cast("float", self.xs[idx_x])
         label = cast("int", self.zs_labeled[idx_y, idx_x])
 
-        repr_y = self.compute_representative_y(label)
+        repr_y = self.compute_representative_y(label, self._find_peaks(heights))
         repr_db = (
             float(self.ys[repr_y]) if repr_y < self.zs.shape[0] else float(self.config.top_power)
         )
@@ -237,11 +379,10 @@ class QubitResponse:
 
         peaks = [
             peak
-            for peak in self.peaks
+            for peak in self._find_peaks(self.f12_heights)
             if self.config.f12_distance_min
             <= self.f01.frequency - peak.frequency_right
             <= self.config.f12_distance_max
-            and peak.height_db >= self.config.f12_height_min
         ]
 
         if not peaks:
@@ -264,10 +405,14 @@ class QubitResponse:
     @functools.cached_property
     def peaks(self) -> list[Peak]:
         """Detect all peaks in the data."""
+        return self._find_peaks(self.heights)
+
+    def _find_peaks(self, heights: npt.NDArray[np.int64]) -> list[Peak]:
+        """Split a per-column height profile into plateau peaks."""
         _peaks: list[Peak] = []
         x_start: int | None = None
 
-        heights_zipped = zip(self.heights, self.heights_db, strict=False)
+        heights_zipped = zip(heights, self._heights_to_db(heights), strict=False)
         heights_chained = itertools.chain([(0, 0.0)], heights_zipped, [(0, 0.0)])
         for x, ((height_prev, height_db_prev), (height, _)) in enumerate(
             itertools.pairwise(heights_chained)
@@ -292,18 +437,24 @@ class QubitResponse:
     @functools.cached_property
     def heights(self) -> npt.NDArray[np.int64]:
         """Compute heights of peaks at each x position (in index units)."""
-        m = self.zs_labeled != 0
-        first = np.argmax(m, axis=0)
-        all_false = ~m.any(axis=0)
-        first[all_false] = self.zs_labeled.shape[0]
-        result: npt.NDArray[np.int64] = self.zs_labeled.shape[0] - first
-        return result
+        return self._heights_of(self.zs_labeled != 0)
 
     @functools.cached_property
     def heights_db(self) -> npt.NDArray[np.float64]:
         """Compute heights of peaks at each x position (in dB units)."""
+        return self._heights_to_db(self.heights)
+
+    @staticmethod
+    def _heights_of(mask: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
+        """Rows from each column's lowest-power set pixel to the top, or 0 if none."""
+        first = np.argmax(mask, axis=0)
+        first[~mask.any(axis=0)] = mask.shape[0]
+        result: npt.NDArray[np.int64] = mask.shape[0] - first
+        return result
+
+    def _heights_to_db(self, heights: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
         h_map = np.append(0.0, self.config.top_power - self.ys[::-1])
-        return h_map[self.heights]
+        return h_map[heights]
 
     @functools.cached_property
     def levers(self) -> npt.NDArray[np.float64]:
@@ -355,12 +506,55 @@ class QubitResponse:
 
     @staticmethod
     def standardize(zs: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-        """Standardize the data to zero mean and unit variance."""
-        std = zs.std()
+        """Standardize the data into background-relative sigma units.
+
+        Non-phase data uses the global mean and standard deviation. Wrapped
+        phase is standardized row by row around each row's median with a
+        robust (MAD-based) sigma. A global scale lets distorted high-power rows,
+        or a peak covering a large share of a narrow window, inflate the sigma
+        until clean low-power lines fall below the threshold.
+
+        A row whose median sits far from the low-power reference has its median
+        on a power-broadened peak, so it uses the reference center and scale
+        instead; otherwise that row's background would invert. Rows without
+        spread fall back to the row std, then the global std.
+        """
+        std = float(zs.std())
         if std < 1e-12:
             raise ValueError("degenerate std")
-        result: npt.NDArray[np.float64] = (zs - zs.mean()) / std
-        return result
+        if not is_wrapped_phase(zs):
+            result: npt.NDArray[np.float64] = (zs - zs.mean()) / std
+            return result
+
+        row_meds = np.median(zs, axis=1)
+        row_rmads = ROBUST_SIGMA_PER_MAD * np.median(np.abs(zs - row_meds[:, np.newaxis]), axis=1)
+        # Same lower-power reference rows as recenter_phase_rows.
+        ref_rows = max(1, (3 * zs.shape[0]) // 4)
+        ref_center = float(np.median(row_meds[:ref_rows]))
+        ref_rmads = row_rmads[:ref_rows]
+        ref_rmads = ref_rmads[ref_rmads >= 1e-12]
+        ref_rmad = float(np.median(ref_rmads)) if ref_rmads.size else std
+
+        standardized = np.empty_like(zs, dtype=np.float64)
+        for i, row in enumerate(zs):
+            med = float(row_meds[i])
+            rmad = float(row_rmads[i])
+            jump = abs(med - ref_center)
+            if jump > ROW_MEDIAN_JUMP_FACTOR * max(rmad, ref_rmad) and (
+                jump > MIN_ROW_MEDIAN_JUMP_REF_SIGMAS * ref_rmad
+            ):
+                center, scale = ref_center, max(ref_rmad, 1e-12)
+            else:
+                center = med
+                row_std = float(row.std())
+                if rmad >= 1e-12:
+                    scale = rmad
+                elif row_std >= 1e-12:
+                    scale = row_std
+                else:
+                    scale = std
+            standardized[i] = (row - center) / scale
+        return standardized
 
     @staticmethod
     def binarize(
@@ -374,15 +568,50 @@ class QubitResponse:
         )
 
     @staticmethod
-    def remove_noise(zs: npt.NDArray[np.int32]) -> npt.NDArray[np.int32]:
-        """Remove noise by keeping only regions connected to the bottom."""
+    def remove_noise(
+        zs: npt.NDArray[np.int32],
+        ys: npt.NDArray[np.float64] | None = None,
+        top_power: float = 0.0,
+        min_span_db: float | None = None,
+    ) -> npt.NDArray[np.int32]:
+        """Label regions and drop the ones that are noise.
+
+        Regions touching the top (highest-power) row are always kept. A real
+        line may also fade before the top row while multi-photon lines take
+        over, so when ``ys`` and ``min_span_db`` are given, a detached region is
+        kept if it spans at least ``min_span_db`` of power and has coherent
+        horizontal support. Without them only top-touching regions are kept.
+        """
         result = scipy.ndimage.label(zs)
         labeled, _ = cast("tuple[npt.NDArray[np.int32], int]", result)
         objects = scipy.ndimage.find_objects(labeled)
-        valid_labels = [
-            i + 1 for i, obj in enumerate(objects) if obj is not None and obj[0].stop == zs.shape[0]
-        ]
+        n_rows = zs.shape[0]
+        y_edges = None if ys is None else np.append(ys, top_power)
+
+        valid_labels: list[int] = []
+        for i, obj in enumerate(objects):
+            if obj is None:
+                continue
+            label = i + 1
+            if obj[0].stop == n_rows:
+                valid_labels.append(label)
+                continue
+            if y_edges is None or min_span_db is None:
+                continue
+            if y_edges[obj[0].stop] - y_edges[obj[0].start] < min_span_db:
+                continue
+            row_widths = np.count_nonzero(labeled[obj] == label, axis=1)
+            if _has_line_support(row_widths, MIN_DETACHED_PIXELS):
+                valid_labels.append(label)
         return labeled * np.isin(labeled, valid_labels).astype(np.int32)
+
+
+def _has_line_support(row_widths: npt.NDArray[np.int64], min_pixels: int) -> bool:
+    """Return whether a region's per-row pixel counts look like a spectral line, not a speck."""
+    return (
+        int(np.count_nonzero(row_widths >= MIN_DETACHED_ROW_WIDTH)) >= MIN_DETACHED_ROWS_WITH_WIDTH
+        and int(row_widths.sum()) >= min_pixels
+    )
 
 
 def _retry_trim(
@@ -497,6 +726,10 @@ def create_marked_figure(
 ) -> go.Figure:
     """Create a copy of the figure with frequency markers added.
 
+    When the heatmap holds wrapped phase, the copy shows the absolute
+    re-centered phase shift in ``[0, pi]`` so the dispersive shift does not
+    render as a phase-wrap checkerboard. The input figure is never modified.
+
     Args:
         fig: Original plotly figure containing the spectroscopy data.
         result: QubitFrequencyResult containing detected frequencies.
@@ -509,6 +742,7 @@ def create_marked_figure(
     import plotly.graph_objects as pgo
 
     marked_fig = pgo.Figure(fig)
+    _show_abs_phase_shift(marked_fig)
 
     if result.f01 is not None:
         marked_fig.add_vline(
@@ -536,6 +770,23 @@ def create_marked_figure(
         )
 
     return marked_fig
+
+
+def _show_abs_phase_shift(fig: go.Figure) -> None:
+    """Replace a wrapped-phase heatmap in ``fig`` with its absolute re-centered shift."""
+    if not fig.data or fig.data[0].type != "heatmap" or fig.data[0].z is None:
+        return
+    trace = fig.data[0]
+    try:
+        zs = np.asarray(trace.z, dtype=np.float64)
+    except (TypeError, ValueError):
+        return
+    if zs.ndim != 2 or zs.shape[1] == 0 or not np.all(np.isfinite(zs)):
+        return
+    if not is_wrapped_phase(zs):
+        return
+    trace.z = np.abs(recenter_phase_rows(zs))
+    trace.update(colorbar_title_text=MARKED_FIGURE_COLORBAR_TITLE)
 
 
 def estimate_and_mark_figure(
@@ -584,7 +835,7 @@ def compute_coarse_control_amplitude(
         is the amplitude expressed in dB for drawing on the spectroscopy figure.
     """
     raw_amplitude = float(10 ** (repr_db / 20))
-    uplifted_amplitude = raw_amplitude * (10 ** (headroom_db / 20))
+    uplifted_amplitude = raw_amplitude * float(10 ** (headroom_db / 20))
     coarse_control_amplitude = min(uplifted_amplitude, max_amplitude)
     marker_db = float(20 * math.log10(coarse_control_amplitude))
     return coarse_control_amplitude, marker_db

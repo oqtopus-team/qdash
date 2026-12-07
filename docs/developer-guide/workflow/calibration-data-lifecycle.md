@@ -19,6 +19,24 @@ A measured output becomes a later task's input only when it is accepted and publ
 | Validated, measurement-only | Recorded | Unchanged | Unchanged by publication |
 | Rejected | Diagnostics retained, rejected outputs cleared | Unchanged | Unchanged by publication |
 
+```mermaid
+flowchart LR
+    T[Task produces output] --> V{Output valid?}
+
+    V -->|No| H[(Task result history)]
+    V -->|Yes| A{Apply to calibration?}
+
+    A -->|No: measurement only| H
+    A -->|Yes| H
+    A -->|Yes| C[(Current calibration DB<br/>qubit.data / coupling.data)]
+    A -->|Yes| W[Active workflow state<br/>CalibDataModel]
+    C --> Y[Qubex parameter files]
+
+    H --> R[Task Result / Metrics]
+    C --> F[Inputs for a future execution]
+    W --> N[Inputs for the next task<br/>in the same workflow]
+```
+
 `database_updated` records whether this output was written to MongoDB. A later result may replace
 it; the flag does not describe the current value, history persistence, or file export.
 Missing metadata on older results means the update status is unknown. MongoDB is written before
@@ -42,6 +60,6 @@ This policy changes destinations, not input resolution. See
 - `src/qdash/workflow/engine/task/backend_saver.py`: publication
 - `src/qdash/workflow/engine/task/history_recorder.py`: history
 - `src/qdash/workflow/engine/task/executor.py`: validation and lifecycle
-- `src/qdash/workflow/engine/params_updater.py`: exported parameters
+- `src/qdash/workflow/engine/backend/qubex/params_updater.py`: exported parameters
 
 Use `task test-workflow` to verify accepted, measurement-only, rejected, and partial-failure paths.

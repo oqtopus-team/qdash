@@ -24,7 +24,11 @@ aligned with timestamp semantics and legacy documents.
 
 | Source | Responsibility |
 | --- | --- |
-| `src/qdash/api/services/note_service.py` | Scope resolution, writes, summaries, events |
+| `src/qdash/api/services/note/service.py` | Target, metric and task note writes |
+| `src/qdash/api/services/note/scope.py` | Cooldown, time-range and global scope resolution |
+| `src/qdash/api/services/note/comments.py` | Target note comments and author checks |
+| `src/qdash/api/services/note/summary.py` | Chip-wide note summary |
+| `src/qdash/api/services/note/events.py` | Note event log, mention notifications and event feed |
 | `src/qdash/dbmodel/target_note.py` | Scoped target notes |
 | `src/qdash/dbmodel/metric_note.py` | Scoped metric notes |
 | `src/qdash/dbmodel/chip_note.py` | Chip notes |

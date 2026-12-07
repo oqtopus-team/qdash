@@ -16,6 +16,10 @@ import pytest
 
 from qdash.datamodel import sweep as server_sweep
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec as ServerSpec
+from qdash.datamodel.calibration_pipeline import CustomTwoQubitStep as ServerCustomTwoQubitStep
+from qdash.datamodel.calibration_pipeline import (
+    TwoQubitCalibrationStep as ServerTwoQubitCalibrationStep,
+)
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
@@ -35,6 +39,7 @@ from qdash.sdk.pipeline import (
     sweep,
     to_spec,
 )
+from tests.qdash.api._sdk_client import sdk_http_client
 from tests.qdash.api.routers.test_calibration_pipeline import (  # noqa: F401 - pytest fixtures
     CHIP,
     chip,
@@ -82,7 +87,7 @@ def coherence_steps() -> list[CustomOneQubit]:
 def patched_dispatch() -> tuple[AsyncMock, Any]:
     """Patch the Prefect calls of execute; returns create_flow_run and the patch context."""
     create_flow_run = AsyncMock(return_value="flow-run-1")
-    gateway = "qdash.api.services.flow_service.prefect_gateway.PrefectGateway"
+    gateway = "qdash.api.services.flow.prefect_gateway.PrefectGateway"
     context = patch.multiple(
         gateway,
         read_deployment_id=AsyncMock(return_value="deployment-1"),
@@ -153,7 +158,7 @@ def qdash(test_client: Any, chip: None) -> Iterator[QDash]:  # noqa: F811
         api_token="test_token",
         project_id="test_project",
     )
-    with QDash(config, http_client=test_client) as session:
+    with QDash(config, http_client=sdk_http_client(test_client)) as session:
         yield session
 
 
@@ -170,6 +175,7 @@ def test_sdk_spec_is_accepted_by_the_server_model() -> None:
     assert parsed.targets.qids == ["0", "1"]
 
 
+ServerTwoQubitSteps = (ServerCustomTwoQubitStep, ServerTwoQubitCalibrationStep)
 MANUAL = {"execution_mode": "manual", "rounds": [[["0", "1"]]]}
 TWO_QUBIT_STEPS = {
     "CustomTwoQubit": lambda **fields: CustomTwoQubitStep(
@@ -201,7 +207,9 @@ def test_generated_manual_two_qubit_steps_are_accepted_however_serialized(step_t
         to_spec(after_check(step).model_dump(mode="json")),
     ):
         parsed = ServerSpec.model_validate(spec)
-        assert parsed.steps[1].execution_mode == "manual"  # type: ignore[union-attr]
+        two_qubit_step = parsed.steps[1]
+        assert isinstance(two_qubit_step, ServerTwoQubitSteps)
+        assert two_qubit_step.execution_mode == "manual"
 
 
 @pytest.mark.parametrize("step_type", TWO_QUBIT_STEPS)
@@ -214,7 +222,9 @@ def test_generated_two_qubit_caps_keep_the_server_rules(step_type: str) -> None:
             ServerSpec.model_validate(spec)
     for spec in (automatic.to_spec(), automatic.model_dump(mode="json")):
         parsed = ServerSpec.model_validate(spec)
-        assert parsed.steps[1].max_parallel_ops == 4  # type: ignore[union-attr]
+        two_qubit_step = parsed.steps[1]
+        assert isinstance(two_qubit_step, ServerTwoQubitSteps)
+        assert two_qubit_step.max_parallel_ops == 4
 
 
 def test_sdk_sweeps_match_the_server_sweeps() -> None:
@@ -227,14 +237,16 @@ def test_sdk_sweeps_match_the_server_sweeps() -> None:
     ]
     for ours, theirs in pairs:
         expected = theirs.as_run_parameter()
-        assert ours == {**expected, "value": list(expected["value"])}  # type: ignore[call-overload]
+        values = expected["value"]
+        assert isinstance(values, (list, tuple))
+        assert ours == {**expected, "value": list(values)}
 
 
 @pytest.mark.usefixtures("calibrated_chip")
 def test_validate_resolves_the_example_without_dispatching(qdash: QDash) -> None:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with patch(
-        "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         result = qdash.pipelines.validate(coherence_pipeline(), chip_id=CHIP)
@@ -275,11 +287,11 @@ def test_execute_dispatches_the_validated_spec(qdash: QDash) -> None:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with (
         patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
             new=read_deployment,
         ),
         patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ),
     ):
@@ -300,7 +312,7 @@ def test_execute_rejects_an_invalid_spec_before_dispatch(qdash: QDash) -> None:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with (
         patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ),
         pytest.raises(QDashValidationError) as raised,

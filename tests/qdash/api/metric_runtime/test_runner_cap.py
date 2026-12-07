@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
+from typing_extensions import override
 
 from qdash.api.metric_runtime import executor
 from tests.qdash.api.metric_runtime.test_broker import HISTORY_ARGS, FakeTaskResults, make_broker
@@ -58,6 +59,7 @@ def test_real_runner_cap_is_propagated_to_broker():
                     break
 
             class SlowResults(FakeTaskResults):
+                @override
                 def find(self, query, **kwargs):
                     result = super().find(query, **kwargs)
                     time.sleep(1.4)

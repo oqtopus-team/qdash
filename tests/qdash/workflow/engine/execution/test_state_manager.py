@@ -90,7 +90,7 @@ class TestExecutionLifecycle:
         assert manager.status == ExecutionStatusModel.RUNNING
 
         manager.update_status(ExecutionStatusModel.COMPLETED)
-        assert manager.status == ExecutionStatusModel.COMPLETED  # type: ignore[comparison-overlap]
+        assert manager.status == ExecutionStatusModel.COMPLETED
 
 
 class TestCalibDataMerging:

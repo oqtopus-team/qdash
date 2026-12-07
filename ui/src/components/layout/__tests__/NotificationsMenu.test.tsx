@@ -18,7 +18,7 @@ let notifications: Array<{
 }> = [];
 const listCalls: boolean[] = [];
 
-// Plain anchor stand-in; navigation is prevented because jsdom cannot follow links.
+// Plain anchor stand-in; navigation is prevented because happy-dom cannot follow links.
 vi.mock("next/link", () => ({
   default: ({ children, href, onClick, ...props }: React.ComponentProps<"a">) => (
     <a

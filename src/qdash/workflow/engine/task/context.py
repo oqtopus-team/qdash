@@ -12,6 +12,7 @@ The key difference from TaskManager:
 import json
 import logging
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -162,6 +163,12 @@ class TaskContext:
     def set_upstream_task_id(self, task_id: str) -> None:
         """Set upstream task ID for dependency tracking."""
         self.state.set_upstream_task_id(task_id)
+
+    def set_upstream_task_ids_by_qid(
+        self, upstream_ids: Mapping[str, str], fallback_task_id: str = ""
+    ) -> None:
+        """Set per-qid upstream task IDs; see TaskStateManager for the rules."""
+        self.state.set_upstream_task_ids_by_qid(upstream_ids, fallback_task_id)
 
     # === Figure/Data Saving ===
 

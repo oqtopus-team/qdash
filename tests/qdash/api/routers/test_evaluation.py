@@ -12,7 +12,7 @@ import pytest
 
 from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_store
 from qdash.api.main import app
-from qdash.api.services.evaluation_service import EvaluationService
+from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.pi_chat_service import QDashAuth
 from qdash.api.services.pi_evaluation_service import EvaluationRuntimeError
@@ -213,10 +213,10 @@ def service(project):
         MongoChipRepository(), MongoTaskResultHistoryRepository(), concurrency=2, evaluate=evaluate
     )
     launched: list[str] = []
-    svc.launch = lambda run_id, auth: launched.append(run_id)  # type: ignore[method-assign]
-    svc.calls = calls  # type: ignore[attr-defined]
-    svc.modes = modes  # type: ignore[attr-defined]
-    svc.launched = launched  # type: ignore[attr-defined]
+    svc.launch = lambda run_id, auth: launched.append(run_id)
+    svc.calls = calls  # ty: ignore[missing-attribute]
+    svc.modes = modes  # ty: ignore[missing-attribute]
+    svc.launched = launched  # ty: ignore[missing-attribute]
     app.dependency_overrides[get_evaluation_service] = lambda: svc
     yield svc
     app.dependency_overrides.pop(get_evaluation_service, None)
@@ -268,7 +268,9 @@ def test_execution_records_the_judging_models_context_window(test_client, servic
             ModelConfig(provider="vllm", name="nvidia/Ising-Calibration", num_ctx=16384)
         ]
     )
-    monkeypatch.setattr("qdash.api.services.evaluation_service.load_agent_config", lambda: config)
+    monkeypatch.setattr(
+        "qdash.api.services.evaluation.serialization.load_agent_config", lambda: config
+    )
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     run_id = test_client.post(
         "/evaluations/runs", headers=HEADERS, json={"chip_id": "chip-1", "task": "CheckRabi"}
@@ -290,7 +292,7 @@ def test_a_configured_evaluation_model_is_selected_and_an_unknown_one_is_rejecte
             ModelConfig(provider="openai-compatible-chat", name="qwen3.8-flash-next")
         ]
     )
-    monkeypatch.setattr("qdash.api.services.evaluation_service.load_agent_config", lambda: config)
+    monkeypatch.setattr("qdash.api.services.evaluation.models.load_agent_config", lambda: config)
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     selected = {
         "provider": "openai-compatible-chat",
@@ -1042,7 +1044,7 @@ def test_a_failed_write_is_not_reported_and_a_replay_completes_it(service, monke
 
 
 def test_chat_evaluations_of_other_turns_and_projects_stay_apart(service):
-    from qdash.api.services.evaluation_service import ChatCallKey
+    from qdash.api.services.evaluation import ChatCallKey
 
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     # A local model may reuse a tool call ID in every turn; the turns stay separate.
@@ -1157,7 +1159,7 @@ def test_a_partial_write_is_completed_from_the_turns_record_not_the_reattach(ser
 
 
 def test_a_turn_is_never_filed_from_another_project_or_without_its_record(service):
-    from qdash.api.services.evaluation_service import ChatTurnRefusedError
+    from qdash.api.services.evaluation import ChatTurnRefusedError
 
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     turn = [_qcal_end("call-1"), {"type": "done", "text": "ok"}]

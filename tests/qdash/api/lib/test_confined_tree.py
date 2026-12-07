@@ -8,7 +8,7 @@ from qdash.api.lib.confined_tree import ConfinedTree, NotRegularFileError
 
 def _open_fd_count() -> int:
     # /dev/fd lists the descriptors of the current process on Linux and macOS.
-    return len(os.listdir("/dev/fd"))
+    return len(list(Path("/dev/fd").iterdir()))
 
 
 @pytest.fixture
@@ -75,10 +75,13 @@ def test_walk_closes_descriptors_when_stopped_early(tree_dir: Path) -> None:
 def test_walk_closes_descriptors_when_the_consumer_fails(tree_dir: Path) -> None:
     baseline = _open_fd_count()
 
-    with pytest.raises(RuntimeError, match="consumer failed"), ConfinedTree(tree_dir) as tree:
+    def consume(tree: ConfinedTree) -> None:
         for entry in tree.walk():
             if entry.fd is not None:
                 raise RuntimeError("consumer failed")
+
+    with pytest.raises(RuntimeError, match="consumer failed"), ConfinedTree(tree_dir) as tree:
+        consume(tree)
 
     assert _open_fd_count() == baseline
 
@@ -94,7 +97,11 @@ def test_walk_raises_or_skips_unreadable_entries_without_leaking(tree_dir: Path)
         assert _open_fd_count() == baseline
 
         with ConfinedTree(tree_dir) as tree:
-            files = [entry.parts for entry in tree.walk(skip_unreadable=True) if entry.fd]
+            files = [
+                entry.parts
+                for entry in tree.walk(skip_unreadable=True)
+                if entry.fd is not None and entry.fd != 0
+            ]
         assert ("b", "three.txt") not in files
         assert ("a", "one.txt") in files
         assert _open_fd_count() == baseline
@@ -106,7 +113,7 @@ def test_root_parts_refuse_a_link_and_leave_no_descriptor(tree_dir: Path) -> Non
     (tree_dir / "link").symlink_to(tree_dir / "a", target_is_directory=True)
     baseline = _open_fd_count()
 
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="'link'"):
         ConfinedTree(tree_dir, ("link",))
 
     assert _open_fd_count() == baseline
@@ -117,11 +124,11 @@ def test_open_file_refuses_links_in_any_component(tree_dir: Path) -> None:
     (tree_dir / "file-link.txt").symlink_to(tree_dir / "a" / "one.txt")
 
     with ConfinedTree(tree_dir) as tree:
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="'dir-link'"):
             tree.open_file(("dir-link", "one.txt"))
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match=r"'file-link\.txt'"):
             tree.open_file(("file-link.txt",))
         with pytest.raises(NotRegularFileError):
             tree.open_file(("a",))
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid path component"):
             tree.open_file(("..", "root", "a", "one.txt"))

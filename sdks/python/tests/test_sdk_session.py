@@ -68,7 +68,7 @@ class Server:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         queue = self.routes.get((request.method, request.url.path))
-        if not queue:
+        if queue is None or len(queue) == 0:
             return httpx.Response(500, json={"detail": f"unexpected {request.url.path}"})
         return queue.pop(0) if len(queue) > 1 else queue[0]
 

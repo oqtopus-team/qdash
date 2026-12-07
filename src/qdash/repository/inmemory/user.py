@@ -4,7 +4,7 @@ This module provides a mock implementation that stores user data in memory,
 useful for unit testing without requiring a MongoDB instance.
 """
 
-from typing import Any
+from typing import Any, cast
 
 
 class InMemoryUserRepository:
@@ -42,7 +42,7 @@ class InMemoryUserRepository:
         user = self._users.get(username)
         if user is None:
             return None
-        return user.get("default_project_id")
+        return cast("str | None", user.get("default_project_id"))
 
     def add_user(
         self,

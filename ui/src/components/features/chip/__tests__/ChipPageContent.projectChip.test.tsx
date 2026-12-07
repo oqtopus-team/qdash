@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   leavingForGuide: false,
   chipRequests: [] as { chipId: string; enabled: boolean }[],
   muxRequests: [] as { chipId: string; enabled: boolean }[],
+  /** Tasks the task-files API lists; undefined while it loads. */
+  tasks: undefined as { name: string; task_type: string }[] | undefined,
+  hasMux: true,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -45,7 +48,9 @@ vi.mock("@/client/chip/chip", () => ({
 }));
 
 vi.mock("@/client/task-file/task-file", () => ({
-  useListTaskInfo: () => ({ data: undefined }),
+  useListTaskInfo: () => ({
+    data: mocks.tasks === undefined ? undefined : { data: { tasks: mocks.tasks } },
+  }),
   useGetTaskFileSettings: () => ({ data: undefined }),
 }));
 
@@ -74,7 +79,9 @@ vi.mock("@/hooks/useDateNavigation", () => ({
     formatDate: (date: string) => date,
   }),
 }));
-vi.mock("@/hooks/useTopologyConfig", () => ({ useTopologyConfig: () => ({ hasMux: true }) }));
+vi.mock("@/hooks/useTopologyConfig", () => ({
+  useTopologyConfig: () => ({ hasMux: mocks.hasMux }),
+}));
 
 // The page's children are out of scope; the selector shows which chip the page uses.
 vi.mock("@/components/selectors/ChipSelector", () => ({
@@ -146,6 +153,8 @@ describe("ChipPageContent chip of the current project", () => {
     mocks.leavingForGuide = false;
     mocks.chipRequests = [];
     mocks.muxRequests = [];
+    mocks.tasks = undefined;
+    mocks.hasMux = true;
     urlUpdates = [];
   });
 
@@ -233,5 +242,57 @@ describe("ChipPageContent chip of the current project", () => {
     renderPage("project=project-2");
     await flush();
     expect(lastChipWritten()).toBe("newest");
+  });
+});
+
+describe("ChipPageContent task of the 1q view", () => {
+  const QUBIT_TASKS = [
+    { name: "CheckRabi", task_type: "qubit" },
+    { name: "CheckT1", task_type: "qubit" },
+  ];
+  const COUPLING_TASKS = [{ name: "CheckBellState", task_type: "coupling" }];
+
+  beforeEach(() => {
+    mocks.projectId = "project-2";
+    mocks.search = "project=project-2";
+    mocks.chips = PROJECT_2_CHIPS;
+    mocks.chipsFetching = false;
+    mocks.leavingForGuide = false;
+    mocks.chipRequests = [];
+    mocks.muxRequests = [];
+    mocks.tasks = [...QUBIT_TASKS, ...COUPLING_TASKS];
+    // The chip has no MUXes, so the MUX view falls back to 1q.
+    mocks.hasMux = false;
+    urlUpdates = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  /** The task param of the last URL update, or undefined when the page wrote none. */
+  function lastTaskWritten(): string | null | undefined {
+    const last = urlUpdates[urlUpdates.length - 1];
+    return last ? last.searchParams.get("task") : undefined;
+  }
+
+  it("replaces a coupling task left from the 2q view with CheckRabi", async () => {
+    renderPage("project=project-2&chip=newest&view=mux&task=CheckBellState");
+    await flush();
+    // CheckRabi is the URL default, so the task param is removed.
+    expect(lastTaskWritten()).toBeNull();
+  });
+
+  it("falls back to the first qubit task when CheckRabi is not listed", async () => {
+    mocks.tasks = [{ name: "CheckT1", task_type: "qubit" }, ...COUPLING_TASKS];
+    renderPage("project=project-2&chip=newest&view=mux&task=CheckBellState");
+    await flush();
+    expect(lastTaskWritten()).toBe("CheckT1");
+  });
+
+  it("keeps a qubit task that is valid for the 1q view", async () => {
+    renderPage("project=project-2&chip=newest&view=mux&task=CheckT1");
+    await flush();
+    expect(urlUpdates.some((event) => event.searchParams.get("task") !== "CheckT1")).toBe(false);
   });
 });

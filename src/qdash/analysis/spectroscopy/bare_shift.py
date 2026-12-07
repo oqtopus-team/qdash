@@ -9,11 +9,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 from scipy.fft import fft
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,6 +60,7 @@ class ConfigBareShiftBoundaryEstimator(BareShiftBoundaryEstimator):
     high_power_min: float
     high_power_max: float
 
+    @override
     def estimate_bare_shift_boundary(
         self,
         xs: Sequence[float],
@@ -87,6 +89,7 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
 
     strength_limit: float
 
+    @override
     def estimate_bare_shift_boundary(
         self,
         xs: Sequence[float],
@@ -102,7 +105,7 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
 
         bare_shift_boundary = self.compute_first_local_minimum_index(high_freq)
 
-        if debug and debug.artifact_prefix:
+        if debug is not None and debug.artifact_prefix is not None and debug.artifact_prefix != "":
             self._plot_fft(debug.artifact_prefix, xs, zs)
             self._plot_high_frequency_strength(debug.artifact_prefix, high_freq)
 
@@ -186,8 +189,8 @@ _BARE_SHIFT_ESTIMATORS: dict[str, type[BareShiftBoundaryEstimator]] = {
 
 
 def create_bare_shift_boundary_estimator(
-    type: str,
-    args: dict | None = None,
+    type: str,  # noqa: A002 - matches the ``type`` tag in estimator configs
+    args: dict[str, Any] | None = None,
 ) -> BareShiftBoundaryEstimator:
     """Build a bare-shift boundary estimator from a type tag and kwargs.
 

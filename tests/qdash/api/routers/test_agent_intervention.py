@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -17,6 +19,9 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class FakeSlack:
@@ -26,7 +31,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.session_calls: list[dict[str, Any]] = []
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         lifecycle = str(kwargs.get("text", "")).startswith("Agent session ")
         if lifecycle:
@@ -65,7 +70,7 @@ def _headers(token: str, project_id: str = "lab-a") -> dict[str, str]:
 
 
 @pytest.fixture
-def slack(test_client) -> FakeSlack:
+def slack(test_client) -> Iterator[FakeSlack]:
     from qdash.api.main import app
 
     fake = FakeSlack()

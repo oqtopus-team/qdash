@@ -37,7 +37,7 @@ from qdash.api.schemas.evaluation import (
     SetEvaluationVerdictRequest,
 )
 from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
-from qdash.api.services.evaluation_service import (
+from qdash.api.services.evaluation import (
     EvaluationService,
 )
 from qdash.api.services.knowledge_draft_service import (
@@ -73,7 +73,11 @@ async def create_evaluation_run(
     With `knowledge_draft_id` the run reads that uploaded draft instead of the
     task's shared knowledge.
     """
-    draft = drafts.get(ctx.project_id, body.knowledge_draft_id) if body.knowledge_draft_id else None
+    draft = (
+        drafts.get(ctx.project_id, body.knowledge_draft_id)
+        if body.knowledge_draft_id is not None and body.knowledge_draft_id != ""
+        else None
+    )
     selection = service.request_run(
         project_id=ctx.project_id,
         chip_id=body.chip_id,

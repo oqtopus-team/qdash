@@ -17,7 +17,12 @@ from qdash.api.schemas.execution_group import ListExecutionGroupsResponse
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
 from qdash.api.services.agent_session_group_summary import EPOCH
 from qdash.api.services.calibration_session_groups import resolve_chip_calibration_groups
-from qdash.api.services.execution_group_rows import MAX_LIST_CHILDREN, PageEntry, page_items
+from qdash.api.services.execution_group_rows import (
+    MAX_LIST_CHILDREN,
+    PageEntry,
+    RowKind,
+    page_items,
+)
 from qdash.api.services.execution_service import day_window
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 
@@ -46,7 +51,7 @@ def list_execution_groups(
     it; the row is then ordered by its latest activity of that day and still lists every
     execution.
     """
-    window = day_window(date, timezone) if date else None
+    window = day_window(date, timezone) if date is not None and date != "" else None
     links = resolve_chip_links(project_id, chip_id)
     calib = resolve_chip_calibration_groups(project_id, chip_id, links)
 
@@ -62,7 +67,7 @@ def list_execution_groups(
             if link.start_at is not None
         ]
 
-    rows: list[tuple[datetime, str, str]] = []
+    rows: list[tuple[datetime, RowKind, str]] = []
     for session_id in links.session_created:
         if session_id in calib.agent_parent:
             continue

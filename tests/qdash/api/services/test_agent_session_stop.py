@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
+import qdash.api.services.agent_session.dispatch as dispatch_module
+import qdash.api.services.agent_session.lifecycle as lifecycle_module
 import qdash.api.services.agent_session_gate as gate
-import qdash.api.services.agent_session_service as session_service_module
 from qdash.api.schemas.agent_session import (
     ClaimAgentResumeRequest,
     ExecuteAgentActionRequest,
@@ -49,9 +50,9 @@ sessions = barrier.sessions
 catalog = barrier.catalog
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent_intervention_service import AgentInterventionService
-    from qdash.api.services.agent_session_service import AgentSessionService
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.agent_intervention import AgentInterventionService
+    from qdash.api.services.agent_session import AgentSessionService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 
@@ -225,7 +226,7 @@ def test_a_stop_that_races_other_writes_retries_on_what_they_stored(
     sessions: AgentSessionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session_id = _session(sessions)
-    real = sessions._get_session_document
+    real = lifecycle_module.load_agent_session
     raced: list[str] = []
 
     def submit_first(project_id: str, sid: str) -> Any:
@@ -236,7 +237,7 @@ def test_a_stop_that_races_other_writes_retries_on_what_they_stored(
             _authorize_run(sessions, session_id, key="racing")
         return doc
 
-    monkeypatch.setattr(sessions, "_get_session_document", submit_first)
+    monkeypatch.setattr(lifecycle_module, "load_agent_session", submit_first)
     stopped = _stop(sessions, session_id)
     assert stopped.outcome == "stopped"
     # The stop recorded the version it actually ended, after the racing submission.
@@ -260,7 +261,7 @@ async def test_a_stop_that_wins_before_the_dispatch_gate_dispatches_nothing(
         reports.append(_stop(sessions, session_id))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", stop_first)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", stop_first)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(

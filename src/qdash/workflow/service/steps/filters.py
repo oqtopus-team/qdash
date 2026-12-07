@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.step_record import ExcludedTarget, TransformStepRecord
 from qdash.workflow.service.results import (
@@ -40,7 +41,7 @@ from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.base import CalibrationStep
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
@@ -63,12 +64,14 @@ class StepReferenceFilter(TransformStep):
         return self.step is not None or self.call_id is not None
 
     @property
+    @override
     def requires(self) -> set[str]:
         if self.step is not None:
             return {self.step}
         return {"one_qubit_check"} | {"one_qubit_fine_tune"}
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"candidate_qids"}
 
@@ -83,7 +86,8 @@ class StepReferenceFilter(TransformStep):
         """Raise if the referenced step or call does not run before this filter."""
         if self.call_id is not None and self.step is None:
             raise ValueError(f"{self.name}: call_id {self.call_id!r} needs the step it belongs to")
-        assert self.step is not None
+        if self.step is None:
+            raise RuntimeError("self.step is not set")
         target = earlier.get(self.step)
         if target is None:
             known = ", ".join(earlier) or "none"
@@ -130,6 +134,7 @@ class StepReferenceFilter(TransformStep):
         kept = set(output_qids)
         return {qid: self._exclusion_reason(result, qid) for qid in input_qids if qid not in kept}
 
+    @override
     def result_record(self, before: CandidateSnapshot, ctx: StepContext) -> TransformStepRecord:
         """The candidates kept, each one removed with its reason, and the source read."""
         record = super().result_record(before, ctx)
@@ -180,9 +185,11 @@ class FilterByMetric(StepReferenceFilter):
     threshold: float = 0.9
 
     @property
+    @override
     def name(self) -> str:
         return f"filter_by_{self.metric}"
 
+    @override
     def _value_reason(self, data: QubitCalibData) -> str:
         if self.call_id is not None:
             call = data.call(self.call_id)
@@ -198,6 +205,7 @@ class FilterByMetric(StepReferenceFilter):
             return f"{self.metric} = {value:g} < {self.threshold:g}"
         return super()._value_reason(data)
 
+    @override
     def result_record(self, before: CandidateSnapshot, ctx: StepContext) -> TransformStepRecord:
         return (
             super()
@@ -205,6 +213,7 @@ class FilterByMetric(StepReferenceFilter):
             .model_copy(update={"metric": self.metric, "threshold": self.threshold})
         )
 
+    @override
     def _validate_step_level(self, target: CalibrationStep) -> None:
         if self.call_id is not None:
             return
@@ -216,6 +225,7 @@ class FilterByMetric(StepReferenceFilter):
                 f"to read output parameter {self.metric!r} of one of its calls"
             )
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -227,7 +237,7 @@ class FilterByMetric(StepReferenceFilter):
 
         result = self._source(ctx)
         if result is None:
-            logger.warning(f"[{self.name}] No 1-qubit results found, keeping all candidates")
+            logger.warning("[%s] No 1-qubit results found, keeping all candidates", self.name)
             return ctx
 
         input_qids = ctx.candidate_qids.copy()
@@ -240,7 +250,9 @@ class FilterByMetric(StepReferenceFilter):
         output_qids = sorted(set(output_qids) & set(input_qids))
 
         criteria = f"{self._source_label()}: {self.metric} >= {self.threshold}"
-        logger.info(f"[{self.name}] Filtered {len(input_qids)} -> {len(output_qids)} ({criteria})")
+        logger.info(
+            "[%s] Filtered %s -> %s (%s)", self.name, len(input_qids), len(output_qids), criteria
+        )
 
         ctx.candidate_qids = output_qids
         ctx.filters.append(
@@ -267,14 +279,17 @@ class FilterByStatus(StepReferenceFilter):
     """
 
     @property
+    @override
     def name(self) -> str:
         return "filter_by_status"
 
+    @override
     def _value_reason(self, data: QubitCalibData) -> str:
         if self.call_id is None and data.status != "success":
             return f"{self._source_label()} {data.status}"
         return super()._value_reason(data)
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -286,7 +301,7 @@ class FilterByStatus(StepReferenceFilter):
 
         result = self._source(ctx)
         if result is None:
-            logger.warning(f"[{self.name}] No 1-qubit results found")
+            logger.warning("[%s] No 1-qubit results found", self.name)
             return ctx
 
         input_qids = ctx.candidate_qids.copy()
@@ -299,8 +314,11 @@ class FilterByStatus(StepReferenceFilter):
         output_qids = sorted(set(output_qids) & set(input_qids))
 
         logger.info(
-            f"[{self.name}] Filtered {len(input_qids)} -> {len(output_qids)} qubits "
-            f"({self._source_label()})"
+            "[%s] Filtered %s -> %s qubits (%s)",
+            self.name,
+            len(input_qids),
+            len(output_qids),
+            self._source_label(),
         )
 
         ctx.candidate_qids = output_qids

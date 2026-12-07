@@ -31,7 +31,6 @@ logger = getLogger("uvicorn.app")
 
 @router.post(
     "/calibrations/manual-edits/{task_id}/github-sync",
-    response_model=CalibrationGitHubSync,
     operation_id="retryCalibrationGitHubSync",
 )
 def retry_calibration_github_sync(
@@ -45,7 +44,6 @@ def retry_calibration_github_sync(
 
 @router.get(
     "/calibrations/note",
-    response_model=CalibrationNoteResponse,
     summary="Get the calibration note",
     operation_id="getCalibrationNote",
 )
@@ -78,7 +76,7 @@ def get_calibration_note(
         404 if no calibration note is found
 
     """
-    logger.info(f"project: {ctx.project_id}, user: {ctx.user.username}")
+    logger.info("project: %s, user: %s", ctx.project_id, ctx.user.username)
     note = calibration_service.get_latest_note(ctx.project_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Calibration note not found")
@@ -87,7 +85,6 @@ def get_calibration_note(
 
 @router.post(
     "/calibrations/seed-import",
-    response_model=SeedImportResponse,
     summary="Import seed parameters from qubex or manual input",
     operation_id="importSeedParameters",
 )
@@ -140,8 +137,11 @@ def import_seed_parameters(
 
     """
     logger.info(
-        f"Seed import: project={ctx.project_id}, user={ctx.user.username}, "
-        f"chip={request.chip_id}, source={request.source}"
+        "Seed import: project=%s, user=%s, chip=%s, source=%s",
+        ctx.project_id,
+        ctx.user.username,
+        request.chip_id,
+        request.source,
     )
     try:
         return service.import_seeds(
@@ -155,7 +155,6 @@ def import_seed_parameters(
 
 @router.get(
     "/calibrations/seed-parameters/{chip_id}",
-    response_model=list[str],
     summary="Get available seed parameters for a chip",
     operation_id="getAvailableSeedParameters",
 )
@@ -232,7 +231,7 @@ def compare_seed_values(
         }
 
     """
-    param_list = parameters.split(",") if parameters else None
+    param_list = parameters.split(",") if parameters is not None and parameters != "" else None
     return service.compare_seed_values(
         chip_id=chip_id,
         project_id=ctx.project_id,
@@ -243,7 +242,6 @@ def compare_seed_values(
 
 @router.patch(
     "/calibrations/parameters",
-    response_model=ManualParameterUpdateResponse,
     summary="Manually update calibration parameters",
     operation_id="updateCalibrationParameters",
 )
@@ -259,8 +257,12 @@ def update_calibration_parameters(
     "0" for qubit, "0-1" for coupling.
     """
     logger.info(
-        f"Manual parameter update: project={ctx.project_id}, user={ctx.user.username}, "
-        f"chip={request.chip_id}, qid={request.qid}, params={list(request.parameters.keys())}"
+        "Manual parameter update: project=%s, user=%s, chip=%s, qid=%s, params=%s",
+        ctx.project_id,
+        ctx.user.username,
+        request.chip_id,
+        request.qid,
+        list(request.parameters.keys()),
     )
     return service.update_parameters(
         request=request,
@@ -271,7 +273,6 @@ def update_calibration_parameters(
 
 @router.delete(
     "/calibrations/parameters/{chip_id}/{qid}/{parameter_name}",
-    response_model=CalibrationParameterDeleteResponse,
     summary="Delete a current calibration parameter",
     operation_id="deleteCalibrationParameter",
 )
@@ -294,7 +295,6 @@ def delete_calibration_parameter(
 
 @router.get(
     "/calibrations/manual-edits/{qid}",
-    response_model=ManualEditsResponse,
     summary="Get manual edits for a qubit or coupling",
     operation_id="getManualEdits",
 )

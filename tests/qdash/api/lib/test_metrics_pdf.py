@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+from typing_extensions import override
 
 from qdash.api.lib.metrics_pdf import (
     SUMMARY_FOOTER_Y,
@@ -34,22 +35,27 @@ class RecordingCanvas(canvas.Canvas):
     def _record_text(self, x: float, y: float, text: str) -> None:
         self._current["text"].append((x, y, text))
 
+    @override
     def drawString(self, x, y, text, *args, **kwargs):
         self._record_text(x, y, text)
         return super().drawString(x, y, text, *args, **kwargs)
 
+    @override
     def drawCentredString(self, x, y, text, *args, **kwargs):
         self._record_text(x, y, text)
         return super().drawCentredString(x, y, text, *args, **kwargs)
 
+    @override
     def drawRightString(self, x, y, text, *args, **kwargs):
         self._record_text(x, y, text)
         return super().drawRightString(x, y, text, *args, **kwargs)
 
+    @override
     def rect(self, x, y, width, height, stroke=1, fill=0):
         self._current["rects"].append((x, y, width, height, stroke, fill))
         return super().rect(x, y, width, height, stroke=stroke, fill=fill)
 
+    @override
     def showPage(self):
         self.pages.append(self._current)
         self._current = {"text": [], "rects": []}

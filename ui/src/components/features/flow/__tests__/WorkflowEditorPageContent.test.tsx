@@ -11,6 +11,7 @@ import {
 } from "@/components/features/first-calibration/__tests__/journeyTestUtils";
 import { WorkflowEditorPageContent } from "@/components/features/flow/WorkflowEditorPageContent";
 import { deleteFlow, saveFlow } from "@/client/flow/flow";
+import { expectNoA11yViolations } from "@/test/a11y";
 import {
   createFakeEditor,
   createFakeMonaco,
@@ -148,6 +149,10 @@ vi.mock("@/hooks/useExecutionAvailability", () => ({
 
 vi.mock("@/client/auth/auth", () => ({
   useGetCurrentUser: () => ({ data: { data: { username: "alice" } } }),
+}));
+
+vi.mock("@/client/agent/agent", () => ({
+  useGetAgentConfig: () => ({ data: { data: { enabled: false } } }),
 }));
 
 vi.mock("@/client/chip/chip", () => ({
@@ -413,6 +418,7 @@ describe("WorkflowEditorPageContent execution help", () => {
     const dialog = screen.getByRole("dialog", { name: "Execution help" });
     fireEvent.click(within(dialog).getByRole("tab", { name: "2Q CR groups" }));
     expect(within(dialog).getByRole("tabpanel")).toHaveTextContent(/max_parallel_ops/);
+    await expectNoA11yViolations();
 
     fireEvent.keyDown(dialog, { key: "Escape" });
 
@@ -428,6 +434,8 @@ describe("WorkflowEditorPageContent execution help", () => {
   it("opens from the mobile action menu", async () => {
     renderEditor();
     await screen.findByTestId("editor");
+    // Header, activity bar, and mobile action menu: every icon-only action needs a name.
+    await expectNoA11yViolations();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Execution help" })[1]);
 
@@ -484,7 +492,7 @@ describe("WorkflowEditorPageContent split editor", () => {
     expect(within(pane("Left")).queryByTitle("Unsaved changes")).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      clickHeaderSave();
     });
 
     expect(saveFlow).toHaveBeenCalledTimes(1);
@@ -513,7 +521,7 @@ describe("WorkflowEditorPageContent split editor", () => {
 
     fireEvent.click(screen.getByTitle("Click to edit"));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      clickHeaderSave();
     });
     expect(saveFlow).toHaveBeenCalledWith(
       expect.objectContaining({ name: "first_calibration", chip_id: "chip-a" }),
@@ -608,7 +616,7 @@ describe("WorkflowEditorPageContent split editor", () => {
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: "# v1\n" } });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      clickHeaderSave();
     });
     expect(saveFlow).toHaveBeenCalledWith(expect.objectContaining({ code: "# v1\n" }));
 
@@ -696,6 +704,8 @@ async function pressSaveShortcut() {
   if (!save) throw new Error("Cmd/Ctrl+S is not registered");
   await act(async () => {
     save();
+    // Format and save settle over several promises; finish them inside act.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -708,6 +718,11 @@ async function unlockEditor() {
 /** Opens the Properties side panel from the activity bar button, which follows the header button. */
 function openPropertiesPanel() {
   fireEvent.click(screen.getAllByRole("button", { name: "Properties" })[1]);
+}
+
+/** Clicks the header Save button, which precedes the mobile action button of the same name. */
+function clickHeaderSave() {
+  fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
 }
 
 /** Whether leaving the page now asks the browser to warn about unsaved changes. */
@@ -841,7 +856,7 @@ describe("WorkflowEditorPageContent properties", () => {
     renderEditor();
     await unlockEditor();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    clickHeaderSave();
 
     expect(
       await screen.findByText("Failed to save first_calibration: disk full"),
@@ -860,7 +875,7 @@ describe("WorkflowEditorPageContent properties", () => {
     renderEditor();
     await unlockEditor();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    clickHeaderSave();
 
     expect(
       await screen.findByText(

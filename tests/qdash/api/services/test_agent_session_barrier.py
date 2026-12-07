@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
+import qdash.api.services.agent_session.backend_apply as backend_apply_module
+import qdash.api.services.agent_session.dispatch as dispatch_module
 import qdash.api.services.agent_session_gate as gate
-import qdash.api.services.agent_session_service as session_service_module
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
     CommitAgentCandidateRequest,
@@ -27,9 +28,11 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -51,7 +54,7 @@ from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 PROJECT = "project-1"
@@ -66,7 +69,7 @@ class FakeSlack:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         self.calls.append({"channel": channel, **kwargs})
         return {"channel": channel, "ts": f"{len(self.calls)}.000"}
 
@@ -175,7 +178,10 @@ def _session(sessions: AgentSessionService, *, max_actions: int = 10) -> str:
 
 
 def _state(session_id: str) -> AgentSessionDocument:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -237,7 +243,7 @@ def _crash_before_records_are_written(monkeypatch: pytest.MonkeyPatch) -> None:
     """The request dies right after the pausing session update is persisted."""
 
     def crash(doc: AgentSessionDocument) -> None:
-        if doc.pending_intervention:
+        if doc.pending_intervention is not None and len(doc.pending_intervention) > 0:
             raise Crash("after reservation")
 
     monkeypatch.setattr(gate, "materialize_pending_intervention", crash)
@@ -544,7 +550,7 @@ async def test_a_pause_that_wins_before_the_dispatch_gate_stops_the_dispatch(
         assert any("being dispatched" in b for b in _blockers(interventions, sid, paused[0]))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", pause_first)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", pause_first)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -565,7 +571,7 @@ async def test_a_pause_that_wins_before_the_dispatch_gate_stops_the_dispatch(
     assert _blockers(interventions, session_id, paused[0]) == []
 
     # The resume reactivates the same grant: same budget, policy, and expiry.
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", real_gate)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", real_gate)
     _resume(interventions, session_id, paused[0])
     after = _state(session_id)
     assert after.status.value == "active"
@@ -640,7 +646,7 @@ async def test_a_slow_dispatch_whose_reservation_was_released_never_runs(
         gate.release_abandoned_reservations(project_id, sid)
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", stall)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", stall)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -827,7 +833,7 @@ async def test_a_pause_before_the_backend_apply_gate_restores_the_apply_state(
         paused.append(_pause(interventions, sid))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", pause_first)
+    monkeypatch.setattr(backend_apply_module, "pass_execution_gate", pause_first)
     flow = FakeFlowService()
     body = ApplyAgentCandidateRequest(
         idempotency_key="apply-1",
@@ -849,7 +855,7 @@ async def test_a_pause_before_the_backend_apply_gate_restores_the_apply_state(
     assert restored.backend_status == "not_started"
     assert restored.backend_apply_idempotency_key is None
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", real_gate)
+    monkeypatch.setattr(backend_apply_module, "pass_execution_gate", real_gate)
     _resume(interventions, session_id, paused[0])
     queued = await sessions.apply_candidate_to_backend(
         project_id=PROJECT,

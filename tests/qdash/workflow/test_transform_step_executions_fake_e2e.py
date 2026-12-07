@@ -12,7 +12,7 @@ import importlib.util
 import sys
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -93,7 +93,7 @@ def _run_as_worker(
     run: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, flow_run_id: str
 ) -> tuple[CalibrationResult, CalibrationResult]:
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
@@ -119,10 +119,10 @@ def _run_as_worker(
     )
     monkeypatch.setattr(session_module, "read_flow_run_id_from_context", lambda: flow_run_id)
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
-    result: tuple[CalibrationResult, CalibrationResult] = getattr(entrypoint, "fn", entrypoint)(
-        **run["parameters"]
+    return cast(
+        "tuple[CalibrationResult, CalibrationResult]",
+        getattr(entrypoint, "fn", entrypoint)(**run["parameters"]),
     )
-    return result
 
 
 @pytest.fixture

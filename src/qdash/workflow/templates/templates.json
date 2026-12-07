@@ -2,7 +2,7 @@
   {
     "id": "bringup",
     "name": "Bring-up",
-    "description": "MUX-level bring-up calibration starting with resonator spectroscopy. Requires explicit mux_ids and runs once per selected MUX.",
+    "description": "MUX-level bring-up calibration: ConfigureAll -> BringUp starting with resonator spectroscopy. Requires explicit mux_ids and runs once per selected MUX.",
     "category": "production",
     "backend": "qubex",
     "filename": "bringup.py",
@@ -10,8 +10,8 @@
   },
   {
     "id": "bringupv2",
-    "name": "Bring-up v2",
-    "description": "MUX-level bring-up that verifies the resonator-to-qubit mapping: resonator spectroscopy, then CheckResonatorQubitMapping drives each qubit at high power while reading out at each resonator candidate one pair at a time and writes only verified readout settings, followed by qubit spectroscopy, control amplitude and adaptive Chevron. Requires explicit mux_ids and runs once per selected MUX.",
+    "name": "Bring-up v2 (Beta)",
+    "description": "Beta: do not use in production. MUX-level bring-up that verifies the resonator-to-qubit mapping: ConfigureAll, then resonator spectroscopy, then CheckResonatorQubitMapping drives each qubit at high power while reading out at each resonator candidate one pair at a time and writes only verified readout settings, followed by qubit spectroscopy, control amplitude and adaptive Chevron. Requires explicit mux_ids and runs once per selected MUX.",
     "category": "production",
     "backend": "qubex",
     "filename": "bringupv2.py",
@@ -20,7 +20,7 @@
   {
     "id": "box_setup",
     "name": "Box Setup",
-    "description": "Box setup with capture delay correction for QuEL-1 and QuEL-3: CorrectCaptureDelay once per MUX. Sweeps the capture delay with a fixed readout tone, then writes capture_delay.yaml (and capture_delay_word.yaml on QuEL-1). Requires explicit mux_ids; run first, before resonator spectroscopy.",
+    "description": "Box setup with capture delay correction for QuEL-1 and QuEL-3: ConfigureAll -> CorrectCaptureDelay once per MUX. Sweeps the capture delay with a fixed readout tone, then writes capture_delay.yaml (and capture_delay_word.yaml on QuEL-1). Requires explicit mux_ids; run first, before resonator spectroscopy.",
     "category": "production",
     "backend": "qubex",
     "filename": "box_setup.py",
@@ -43,6 +43,15 @@
     "backend": "qubex",
     "filename": "coherence_check.py",
     "function_name": "coherence_check"
+  },
+  {
+    "id": "qubit_health_check",
+    "name": "Qubit Health Check",
+    "description": "Run Rabi, T1, T2Echo, and two Ramsey measurements for selected MUXes or qubits, then configure and check the EF transition. The GE and EF chevrons record measurements without updating calibration values. Requires a calibrated GE half-pi pulse.",
+    "category": "production",
+    "backend": "qubex",
+    "filename": "qubit_health_check.py",
+    "function_name": "qubit_health_check"
   },
   {
     "id": "simple",

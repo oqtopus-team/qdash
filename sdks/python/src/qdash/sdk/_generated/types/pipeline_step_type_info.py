@@ -4,6 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .task_call import TaskCall
 
 
@@ -13,7 +14,7 @@ class PipelineStepTypeInfo(UniversalBaseModel):
     """
 
     type: str
-    kind: str
+    kind: PipelineStepTypeInfoKind
     description: str
     requires: typing.List[str] = pydantic.Field()
     """

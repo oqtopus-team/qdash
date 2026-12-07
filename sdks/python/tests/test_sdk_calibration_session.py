@@ -149,7 +149,7 @@ def test_create_maps_the_name_to_the_objective_and_open_reads_the_session() -> N
         )
         assert session.status == "open" and not session.closed
     with pytest.raises(TypeError, match=r"CalibrationSession\.create"):
-        CalibrationSession(client, record())  # type: ignore[arg-type]
+        CalibrationSession(client, record())  # ty: ignore[invalid-argument-type]
 
 
 def test_create_checks_its_input_and_project_before_any_request() -> None:
@@ -325,7 +325,8 @@ def test_close_ends_admission_without_closing_the_client() -> None:
         with pytest.raises(CalibrationSessionClosedError):
             session.submit(targets(), steps())
         # The client still works after the session closed.
-        assert CalibrationSession.open(client, session_id="cs-1").session_id == "cs-1"
+        opened_again = CalibrationSession.open(client, session_id="cs-1")
+        assert opened_again.session_id == "cs-1"
     assert json_body(server.requests[1]) == {
         "closing_note": "done",
         "acknowledge_unknown_runs": False,

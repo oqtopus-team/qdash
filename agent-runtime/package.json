@@ -6,23 +6,25 @@
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
     "test": "bun test",
-    "check": "tsc --noEmit"
+    "test:parallel": "bun scripts/run-tests.mjs",
+    "check": "tsgo --noEmit"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.6.1",
-    "@earendil-works/pi-ai": "1.6.1",
-    "@earendil-works/pi-codemode": "1.6.1",
-    "@earendil-works/pi-coding-agent": "1.6.1",
-    "@earendil-works/pi-durable": "1.6.1",
-    "@earendil-works/pi-env": "1.6.1",
+    "@earendil-works/chord": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-codemode": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-durable": "1.8.0",
+    "@earendil-works/pi-env": "1.8.0",
     "@oqtopus-team/pi-qdash": "workspace:*",
     "typebox": "^1.0.55",
     "yaml": "^2.8.0"
   },
   "devDependencies": {
+    "@oqtopus-team/pi-qcaleval": "workspace:*",
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.0",
-    "@oqtopus-team/pi-qcaleval": "workspace:*"
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "typescript": "^5.8.0"
   },
   "engines": {
     "bun": ">=1.4.0"

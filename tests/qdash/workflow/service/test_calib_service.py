@@ -127,7 +127,7 @@ def test_flow_entry_resolves_and_authorizes_the_context(monkeypatch, recorded_ru
 
 def test_from_context_requires_a_resolved_context() -> None:
     with pytest.raises(TypeError, match="resolve_calib_context"):
-        CalibService.from_context(object())  # type: ignore[arg-type]
+        CalibService.from_context(object())  # ty: ignore[invalid-argument-type]
 
 
 def _deployment_github(monkeypatch: pytest.MonkeyPatch, github: dict[str, Any]) -> None:
@@ -206,9 +206,9 @@ def test_deployment_policy_defaults_to_enabled_on_main(monkeypatch) -> None:
 
 
 def test_raw_session_settings_never_sync_github() -> None:
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="alice", chip_id="chip-1", project_id="project-1", backend_name="qubex"
     )
 

@@ -65,16 +65,24 @@ MAX_SESSION_GRAPH_NODES = 1000
 MAX_TEXT = 500
 
 SESSION_GRAPH_NOTES = [
-    "A live read of the session's records, collected one after another. It is not a "
-    "snapshot: a status can change while it is read. The session audit offers a "
-    "consistency-checked read and an export.",
-    "The session's status is its own; each measurement's status is its real execution's. "
-    "A session between measurements or waiting for an expert holds no hardware.",
-    "Sequence edges are temporal: the next measurement dispatched. Evidence, next-action, "
-    "retry, escalation, and follow-up edges come from references in the records; no "
-    "scientific dependency is inferred from time.",
-    "Decision text and intervention summaries are agent statements; guidance is an expert "
-    "statement. Neither grants scope beyond the session policy.",
+    (
+        "A live read of the session's records, collected one after another. It is not a "
+        "snapshot: a status can change while it is read. The session audit offers a "
+        "consistency-checked read and an export."
+    ),
+    (
+        "The session's status is its own; each measurement's status is its real execution's. "
+        "A session between measurements or waiting for an expert holds no hardware."
+    ),
+    (
+        "Sequence edges are temporal: the next measurement dispatched. Evidence, next-action, "
+        "retry, escalation, and follow-up edges come from references in the records; no "
+        "scientific dependency is inferred from time."
+    ),
+    (
+        "Decision text and intervention summaries are agent statements; guidance is an expert "
+        "statement. Neither grants scope beyond the session policy."
+    ),
 ]
 
 
@@ -179,7 +187,12 @@ class SessionGraphRecords:
         elsewhere = keys_on_other_chips(
             project_id,
             session.chip_id,
-            [key for a in unresolved for key in (a.operation_id, a.execution_id) if key],
+            [
+                key
+                for a in unresolved
+                for key in (a.operation_id, a.execution_id)
+                if key is not None and key != ""
+            ],
         )
         records.wrong_chip = {
             a.action_id
@@ -212,7 +225,7 @@ class SessionGraphRecords:
                 by_key[(result.execution_id, result.name, result.qid)] = result
             for action_id, execution in records.executions.items():
                 action = by_action[action_id]
-                if not action.task_name or len(action.qids) != 1:
+                if action.task_name is None or action.task_name == "" or len(action.qids) != 1:
                     continue
                 matched = by_key.get((execution.execution_id, action.task_name, action.qids[0]))
                 if matched is not None:
@@ -306,7 +319,7 @@ def build_session_graph(*, project_id: str, session_id: str) -> AgentSessionGrap
             )
             continue
         execution = executions.get(action.action_id)
-        result = records.task_results.get(action.action_id) if execution else None
+        result = records.task_results.get(action.action_id) if execution is not None else None
         conflict = records.unlinked.get(action.action_id)
         missing: list[str] = []
         if action.action_id in records.pending_action_ids:
@@ -347,7 +360,7 @@ def build_session_graph(*, project_id: str, session_id: str) -> AgentSessionGrap
                     "datetime",
                     utc(
                         action.dispatch_reserved_at
-                        or (execution.start_at if execution else None)
+                        or (execution.start_at if execution is not None else None)
                         or action.created_at
                     ),
                 ),
@@ -364,15 +377,15 @@ def build_session_graph(*, project_id: str, session_id: str) -> AgentSessionGrap
                     attempt=attempt,
                     repeat_of_action_id=action.metadata.get("repeat_of_action_id"),
                     dispatch_status=action.execution_status,
-                    execution_id=execution.execution_id if execution else None,
-                    execution_status=execution.status if execution else None,
-                    task_id=result.task_id if result else None,
-                    task_status=result.status if result else None,
-                    started_at=utc(execution.start_at) if execution else None,
-                    finished_at=utc(execution.end_at) if execution else None,
-                    figure_count=len(result.figure_path) if result else 0,
-                    evaluation_id=evaluation.evaluation_id if evaluation else None,
-                    evaluation_status=evaluation.status if evaluation else None,
+                    execution_id=execution.execution_id if execution is not None else None,
+                    execution_status=execution.status if execution is not None else None,
+                    task_id=result.task_id if result is not None else None,
+                    task_status=result.status if result is not None else None,
+                    started_at=utc(execution.start_at) if execution is not None else None,
+                    finished_at=utc(execution.end_at) if execution is not None else None,
+                    figure_count=len(result.figure_path) if result is not None else 0,
+                    evaluation_id=evaluation.evaluation_id if evaluation is not None else None,
+                    evaluation_status=evaluation.status if evaluation is not None else None,
                     intent=_text(action.diagnosis),
                 ),
             )
@@ -381,10 +394,10 @@ def build_session_graph(*, project_id: str, session_id: str) -> AgentSessionGrap
     superseded_by = {
         d.supersedes_decision_id: d.decision_id
         for d in records.decisions
-        if d.supersedes_decision_id
+        if d.supersedes_decision_id is not None and d.supersedes_decision_id != ""
     }
     for decision in records.decisions:
-        assessment = decision.assessment.value if decision.assessment else None
+        assessment = decision.assessment.value if decision.assessment is not None else None
         nodes.append(
             AgentSessionGraphNode(
                 node_id=f"decision:{decision.decision_id}",
@@ -510,7 +523,11 @@ def _edges(
         add("sequence", previous.node_id, current.node_id)
 
     for node in nodes:
-        if node.measurement is not None and node.measurement.repeat_of_action_id:
+        if (
+            node.measurement is not None
+            and node.measurement.repeat_of_action_id is not None
+            and node.measurement.repeat_of_action_id != ""
+        ):
             add("retry_of", f"action:{node.measurement.repeat_of_action_id}", node.node_id)
 
     by_id = {node.node_id: node for node in nodes}
@@ -522,25 +539,23 @@ def _edges(
                 node.missing.append(f"evidence action {action_id}")
         for evaluation_id in decision.evaluation_ids:
             task_id = task_of_evaluation.get(evaluation_id)
-            source = task_node.get(task_id) if task_id else None
+            source = task_node.get(task_id) if task_id is not None and task_id != "" else None
             if source is None or not add("evidence", source, node_id):
                 node.missing.append(f"evidence evaluation {evaluation_id}")
-        if decision.next_action_id:
+        if decision.next_action_id is not None and decision.next_action_id != "":
             add("next_action", node_id, f"action:{decision.next_action_id}")
-        if decision.intervention_id:
+        if decision.intervention_id is not None and decision.intervention_id != "":
             add("escalation", node_id, f"intervention:{decision.intervention_id}")
         node.missing = node.missing[:MAX_MISSING]
 
     for item in records.interventions:
         target = f"intervention:{item.intervention_id}"
-        if item.action_id:
+        if item.action_id is not None and item.action_id != "":
             add("escalation", f"action:{item.action_id}", target)
-        if item.previous_intervention_id:
+        if item.previous_intervention_id is not None and item.previous_intervention_id != "":
             add("follow_up", f"intervention:{item.previous_intervention_id}", target)
-        if item.resume_outcome and item.resume_outcome.follow_up_intervention_id:
-            add(
-                "follow_up",
-                target,
-                f"intervention:{item.resume_outcome.follow_up_intervention_id}",
-            )
+        outcome = item.resume_outcome
+        follow_up = outcome.follow_up_intervention_id if outcome is not None else None
+        if follow_up is not None and follow_up != "":
+            add("follow_up", target, f"intervention:{follow_up}")
     return list(edges.values())

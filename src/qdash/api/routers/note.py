@@ -21,7 +21,7 @@ from qdash.api.schemas.note import (
     NoteUpsertRequest,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.note_service import NoteService
+from qdash.api.services.note import NoteService
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 
 router = APIRouter()
@@ -34,9 +34,7 @@ ScopeStartQuery = Annotated[datetime | None, Query(description="Optional time-ra
 ScopeEndQuery = Annotated[datetime | None, Query(description="Optional time-range scope end")]
 
 
-# =============================================================================
 # Qubit notes
-# =============================================================================
 
 
 @router.put(
@@ -246,9 +244,7 @@ def delete_qubit_metric_note(
     )
 
 
-# =============================================================================
 # Coupling notes
-# =============================================================================
 
 
 @router.put(
@@ -458,9 +454,7 @@ def delete_coupling_metric_note(
     )
 
 
-# =============================================================================
 # Task-result notes
-# =============================================================================
 
 
 @router.get(
@@ -518,9 +512,7 @@ def delete_task_note(
     )
 
 
-# =============================================================================
 # Chip-wide notes summary (for dashboard)
-# =============================================================================
 
 
 @router.get(
@@ -546,9 +538,7 @@ def get_chip_notes_summary(
     )
 
 
-# =============================================================================
 # Note event feed (audit log + knowledge view)
-# =============================================================================
 
 
 @router.get(

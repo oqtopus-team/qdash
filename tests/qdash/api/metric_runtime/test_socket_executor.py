@@ -7,6 +7,7 @@ answers to read. No worker process runs.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import socket
@@ -27,10 +28,15 @@ from qdash.api.metric_runtime.executor import (
     ScriptFailure,
     WorkerFailure,
     WorkerOutcome,
+    local_transport,
+    protocol,
+    socket_transport,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from qdash.api.metric_runtime.types import BrokerAnswerDict
 
 ACCEPTED = {
     "type": "accepted",
@@ -100,7 +106,9 @@ class FakeRunner:
                 runner = Runner(conn)
                 self.request = runner.read()
                 self.play(runner)
-        except BaseException as exc:  # surfaced by join()
+        except BaseException as exc:
+            # pytest.fail() raises a BaseException subclass; join() re-raises it
+            # in the test thread instead of letting it die with this thread.
             self.error = exc
 
     def join(self) -> None:
@@ -154,9 +162,8 @@ def serve(socket_dir: Path) -> Iterator[Callable[[Callable[[Runner], None]], Fak
 
 
 def settings_for(runner: FakeRunner, **overrides: Any) -> RuntimeSettings:
-    return RuntimeSettings(
-        **{"mode": "socket", "socket_path": runner.path, "timeout_seconds": 5, **overrides}
-    )
+    settings = RuntimeSettings(mode="socket", socket_path=runner.path, timeout_seconds=5)
+    return dataclasses.replace(settings, **overrides)
 
 
 def evaluate(runner: FakeRunner, broker: FakeBroker | None = None, **overrides: Any) -> Any:
@@ -432,7 +439,7 @@ def test_non_finite_params_fail_before_connecting(socket_dir):
 
 
 def test_deadline_closes_a_silent_runner(serve, monkeypatch):
-    monkeypatch.setattr(executor, "DEADLINE_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(socket_transport, "DEADLINE_GRACE_SECONDS", 0.2)
     observed: list[bool] = []
 
     def play(runner: Runner) -> None:
@@ -451,7 +458,7 @@ def test_deadline_closes_a_silent_runner(serve, monkeypatch):
 
 
 def test_call_after_the_deadline_is_refused(serve, monkeypatch):
-    monkeypatch.setattr(executor, "DEADLINE_GRACE_SECONDS", 0.1)
+    monkeypatch.setattr(socket_transport, "DEADLINE_GRACE_SECONDS", 0.1)
     answers: list[dict[str, Any] | None] = []
 
     def play(runner: Runner) -> None:
@@ -485,7 +492,7 @@ def test_socket_mode_does_not_use_local_slots(serve, monkeypatch):
     def no_local(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("local mode must not run")
 
-    monkeypatch.setattr(executor, "_run_local_bounded", no_local)
+    monkeypatch.setattr(local_transport, "run_local_bounded", no_local)
     runner = serve(lambda r: r.send(ACCEPTED, OK_RESULT))
     evaluate(runner)
     runner.join()
@@ -495,7 +502,7 @@ def test_socket_mode_does_not_use_local_slots(serve, monkeypatch):
 
 
 class FakeClock:
-    """``time.monotonic`` for the executor module; only moves when a test moves it."""
+    """``time.monotonic`` for the executor modules; only moves when a test moves it."""
 
     def __init__(self, now: float = 1000.0) -> None:
         self.now = now
@@ -507,7 +514,10 @@ class FakeClock:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
     fake = FakeClock()
-    monkeypatch.setattr(executor, "time", SimpleNamespace(monotonic=fake.monotonic))
+    # Both modules read the clock: the transport for the job deadline, the protocol for
+    # the time left per data request.
+    for module in (protocol, socket_transport):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=fake.monotonic))
     return fake
 
 
@@ -567,9 +577,9 @@ def test_data_ready_after_the_time_limit_is_not_sent(serve, clock):
 
 def test_answer_encoded_after_the_time_limit_is_not_sent(serve, clock, monkeypatch):
     answers: list[dict[str, Any] | None] = []
-    encode = executor._encode_answer
+    encode = protocol.encode_answer
 
-    def slow_encode(answer: dict[str, Any], envelope: dict[str, Any]) -> bytes:
+    def slow_encode(answer: BrokerAnswerDict, envelope: dict[str, str]) -> bytes:
         if answer.get("ok"):
             clock.now += 10  # a huge answer takes past the limit to encode
         return encode(answer, envelope)
@@ -579,7 +589,7 @@ def test_answer_encoded_after_the_time_limit_is_not_sent(serve, clock, monkeypat
         answers.append(runner.read())
         answers.append(runner.read())
 
-    monkeypatch.setattr(executor, "_encode_answer", slow_encode)
+    monkeypatch.setattr(protocol, "encode_answer", slow_encode)
     runner = serve(play)
     with pytest.raises(WorkerFailure, match="time limit"):
         evaluate(runner, FakeBroker({"big": "secret"}), timeout_seconds=5)
@@ -591,7 +601,7 @@ def test_answer_encoded_after_the_time_limit_is_not_sent(serve, clock, monkeypat
 
 
 def test_busy_broker_slots_refuse_the_call_and_the_run_goes_on(serve, monkeypatch):
-    monkeypatch.setattr(executor, "BROKER_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(protocol, "BROKER_WAIT_SECONDS", 0.05)
     answers: list[dict[str, Any] | None] = []
 
     def play(runner: Runner) -> None:
@@ -599,7 +609,7 @@ def test_busy_broker_slots_refuse_the_call_and_the_run_goes_on(serve, monkeypatc
         answers.append(runner.read())
         runner.send(OK_RESULT)
 
-    slots = executor._broker_semaphore(1)
+    slots = protocol.broker_semaphore(1)
     assert slots.acquire(blocking=False)
     try:
         runner = serve(play)
@@ -624,14 +634,14 @@ def test_busy_broker_slots_refuse_the_call_and_the_run_goes_on(serve, monkeypatc
 
 
 def test_broker_slot_is_released_after_a_failure():
-    slots = executor._broker_semaphore(1)
+    slots = protocol.broker_semaphore(1)
     broker = FakeBroker({"boom": RuntimeError("database down"), "ok": 7})
     deadline = time.monotonic() + 5
-    failed = executor._answer(broker, {"op": "boom", "args": {}}, deadline=deadline, concurrency=1)
+    failed = protocol.answer(broker, {"op": "boom", "args": {}}, deadline=deadline, concurrency=1)
     assert failed == {"ok": False, "error": "database down"}
     assert slots.acquire(blocking=False)
     slots.release()
-    served = executor._answer(broker, {"op": "ok", "args": {}}, deadline=deadline, concurrency=1)
+    served = protocol.answer(broker, {"op": "ok", "args": {}}, deadline=deadline, concurrency=1)
     assert served == {"ok": True, "data": 7}
 
 
@@ -651,7 +661,7 @@ def test_broker_concurrency_from_environment(monkeypatch):
 
 def test_local_reply_passes_the_time_left(clock):
     broker = FakeBroker({"latest": {"0": 1.5}})
-    reply = executor._local_reply(
+    reply = local_transport.local_reply(
         'CALL {"op": "latest", "args": {"kind": "qubit"}}', broker, clock.now + 4, 4
     )
     assert reply is not None and reply.endswith(b"\n")
@@ -662,7 +672,10 @@ def test_local_reply_passes_the_time_left(clock):
 
 def test_local_reply_after_the_time_limit_serves_nothing(clock):
     broker = FakeBroker({"latest": {"0": 1.5}})
-    assert executor._local_reply('CALL {"op": "latest", "args": {}}', broker, clock.now, 4) is None
+    assert (
+        local_transport.local_reply('CALL {"op": "latest", "args": {}}', broker, clock.now, 4)
+        is None
+    )
     assert broker.calls == []
 
 
@@ -673,14 +686,15 @@ def test_local_reply_finished_past_the_time_limit_is_dropped(clock):
 
     broker = FakeBroker({"slow": slow})
     assert (
-        executor._local_reply('CALL {"op": "slow", "args": {}}', broker, clock.now + 2, 4) is None
+        local_transport.local_reply('CALL {"op": "slow", "args": {}}', broker, clock.now + 2, 4)
+        is None
     )
     assert [op for op, _ in broker.calls] == ["slow"]
 
 
 def test_expired_inflight_broker_keeps_its_slot_until_return(clock, monkeypatch):
     """A driver that returns late cannot accumulate overlapping background DB calls."""
-    monkeypatch.setattr(executor, "BROKER_WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(protocol, "BROKER_WAIT_SECONDS", 0.01)
     entered = threading.Event()
     release = threading.Event()
     results: list[bytes | None] = []
@@ -694,23 +708,23 @@ def test_expired_inflight_broker_keeps_its_slot_until_return(clock, monkeypatch)
     deadline = clock.now + 1
     worker = threading.Thread(
         target=lambda: results.append(
-            executor._serve_call(broker, {"op": "stalled"}, deadline, 1, {})
+            protocol.serve_call(broker, {"op": "stalled"}, deadline, 1, {})
         )
     )
     worker.start()
     try:
         assert entered.wait(5)
         clock.now += 2
-        answer = executor._serve_call(broker, {"op": "next"}, clock.now + 5, 1, {})
+        answer = protocol.serve_call(broker, {"op": "next"}, clock.now + 5, 1, {})
         assert answer is not None
-        assert json.loads(answer) == executor.BUSY_ANSWER
+        assert json.loads(answer) == protocol.BUSY_ANSWER
         assert [op for op, _ in broker.calls] == ["stalled"]
     finally:
         release.set()
         worker.join(5)
     assert not worker.is_alive()
     assert results == [None]
-    answer = executor._serve_call(broker, {"op": "next"}, clock.now + 5, 1, {})
+    answer = protocol.serve_call(broker, {"op": "next"}, clock.now + 5, 1, {})
     assert answer is not None
     assert json.loads(answer) == {"ok": True, "data": 7}
 
@@ -747,7 +761,7 @@ def test_old_acceptance_without_limits_fails_closed(serve):
     runner.join()
 
 
-@pytest.mark.parametrize("queue,delay,expected", [(0, 0.4, 0.6), (2, 2.4, 0.6)])
+@pytest.mark.parametrize(("queue", "delay", "expected"), [(0, 0.4, 0.6), (2, 2.4, 0.6)])
 def test_adopted_budget_deducts_transport_but_not_queue(serve, clock, queue, delay, expected):
     def play(runner):
         clock.now += delay

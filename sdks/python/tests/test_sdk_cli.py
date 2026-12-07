@@ -7,10 +7,10 @@ import re
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
 
 from qdash.sdk import QDashConfig
 from qdash.sdk._cli import main, render_config, toml_key, toml_string

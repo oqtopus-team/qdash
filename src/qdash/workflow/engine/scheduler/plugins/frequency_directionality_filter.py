@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.workflow.engine.scheduler.cr_utils import infer_direction_from_design
 from qdash.workflow.engine.scheduler.plugins.base import CRPairFilter, FilterContext
 
@@ -32,7 +34,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, use_design_based: bool = False, inverse: bool = False):
+    def __init__(self, use_design_based: bool = False, inverse: bool = False) -> None:
         """Initialize frequency directionality filter.
 
         Args:
@@ -46,11 +48,12 @@ class FrequencyDirectionalityFilter(CRPairFilter):
         self._total_count = 0
         self._method_used = "unknown"
 
+    @override
     def filter(self, pairs: list[str], context: FilterContext) -> list[str]:
         """Filter pairs by frequency directionality."""
         self._total_count = len(pairs)
 
-        # Priority: topology > design-based > measured
+        # Prefer topology directions, then design-based, then measured frequencies.
         if context.topology_directions is not None:
             filtered = self._filter_by_topology(pairs, context)
             self._method_used = "topology"
@@ -63,15 +66,20 @@ class FrequencyDirectionalityFilter(CRPairFilter):
 
         self._filtered_count = len(filtered)
         logger.info(
-            f"FrequencyDirectionalityFilter ({self._method_used}, inverse={self.inverse}): "
-            f"{self._total_count} → {self._filtered_count} pairs"
+            "FrequencyDirectionalityFilter (%s, inverse=%s): %s → %s pairs",
+            self._method_used,
+            self.inverse,
+            self._total_count,
+            self._filtered_count,
         )
         return filtered
 
     def _filter_by_topology(self, pairs: list[str], context: FilterContext) -> list[str]:
         """Filter using pre-computed topology direction set."""
         directions = context.topology_directions
-        assert directions is not None  # caller guarantees this
+        # caller guarantees this
+        if directions is None:
+            raise RuntimeError("directions is not set")
         return [p for p in pairs if p in directions]
 
     def _filter_by_design(self, pairs: list[str], context: FilterContext) -> list[str]:
@@ -106,6 +114,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
             and context.qubit_frequency[qubits[0]] < context.qubit_frequency[qubits[1]]
         ]
 
+    @override
     def get_stats(self) -> dict[str, Any]:
         """Return filtering statistics."""
         return {
@@ -116,6 +125,7 @@ class FrequencyDirectionalityFilter(CRPairFilter):
             "inverse": self.inverse,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         method = "design" if self.use_design_based else "measured"

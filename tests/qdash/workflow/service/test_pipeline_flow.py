@@ -223,7 +223,8 @@ def test_queued_version_1_spec_with_repeated_builtin_steps_builds() -> None:
     # Reference-free filters still read the latest built-in one-qubit result.
     assert all(step.step is None for step in built if isinstance(step, FilterByStatus))
     Pipeline(built)  # the worker's own step-chain validation accepts the plan
-    assert "one_qubit_check_2" in logger.warning.call_args.args[0]
+    fmt, *args = logger.warning.call_args.args
+    assert "one_qubit_check_2" in fmt % tuple(args)
 
 
 @pytest.mark.parametrize("step_class", [OneQubitCheck, OneQubitFineTune])
@@ -236,7 +237,7 @@ def test_python_steps_share_the_configure_call_policy(step_class: Any) -> None:
 
 def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> None:
     """A spec ConfigureAll call runs with its settings; the targets' MUXes replace run.mux_ids."""
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps import StepContext
 
     call = {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr", "mux_ids": [9]}}
@@ -318,7 +319,7 @@ def test_unknown_step_object_is_refused() -> None:
         type = "Rogue"
 
     with pytest.raises(ValueError, match="unsupported pipeline step"):
-        build_step(Rogue())  # type: ignore[arg-type]
+        build_step(Rogue())  # ty: ignore[invalid-argument-type]
 
 
 def test_spec_step_type_alias_is_the_union() -> None:

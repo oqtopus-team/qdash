@@ -35,7 +35,7 @@ from qdash.api.schemas.task_result import (
 from qdash.api.services.calibration_run_launch import launch_run
 from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.catalog_task_run import resolve_catalog_task, validate_overrides
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity, RunKind
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 def _parameter_value(parameters: dict[str, Any] | None, name: str) -> Any:
     """Return a persisted or override parameter value."""
-    if not parameters:
+    if parameters is None:
         return None
     value = parameters.get(name)
     if isinstance(value, dict):
@@ -65,7 +65,7 @@ def _validated_reexecution_overrides(
     ``readout_duration`` configures the Qubex session, so it is kept as a run
     override only for tasks that declare it.
     """
-    if not parameter_overrides:
+    if parameter_overrides is None or len(parameter_overrides) == 0:
         return parameter_overrides
     unknown_keys = set(parameter_overrides) - {"input", "run"}
     if unknown_keys:
@@ -197,9 +197,7 @@ def list_task_results(
     )
 
 
-# =============================================================================
 # Qubit Task Results
-# =============================================================================
 
 
 @router.get(
@@ -300,7 +298,7 @@ def get_historical_qubit_task_results(
 
     """
     logger.debug(
-        f"Getting historical qubit task results for chip {chip_id}, task {task}, date {date}"
+        "Getting historical qubit task results for chip %s, task %s, date %s", chip_id, task, date
     )
     return service.get_historical_results(
         ctx.project_id,
@@ -357,13 +355,11 @@ def get_qubit_task_history(
         If the chip is not found for the current project
 
     """
-    logger.debug(f"Getting qubit task history for chip {chip_id}, qid {qid}, task {task}")
+    logger.debug("Getting qubit task history for chip %s, qid %s, task %s", chip_id, qid, task)
     return service.get_history(ctx.project_id, chip_id, task, qid)
 
 
-# =============================================================================
 # Coupling Task Results
-# =============================================================================
 
 
 @router.get(
@@ -465,7 +461,10 @@ def get_historical_coupling_task_results(
 
     """
     logger.debug(
-        f"Getting historical coupling task results for chip {chip_id}, task {task}, date {date}"
+        "Getting historical coupling task results for chip %s, task %s, date %s",
+        chip_id,
+        task,
+        date,
     )
     return service.get_historical_results(
         ctx.project_id,
@@ -523,14 +522,15 @@ def get_coupling_task_history(
 
     """
     logger.debug(
-        f"Getting coupling task history for chip {chip_id}, coupling {coupling_id}, task {task}"
+        "Getting coupling task history for chip %s, coupling %s, task %s",
+        chip_id,
+        coupling_id,
+        task,
     )
     return service.get_history(ctx.project_id, chip_id, task, coupling_id)
 
 
-# =============================================================================
 # Time Series
-# =============================================================================
 
 
 @router.get(
@@ -590,9 +590,7 @@ def get_timeseries_task_results(
     return service.get_timeseries(chip_id, tag, parameter, ctx.project_id, qid, start_at, end_at)
 
 
-# =============================================================================
 # Single-Task Re-execution
-# =============================================================================
 
 
 @router.post(
@@ -759,9 +757,7 @@ async def re_execute_task_result(
     )
 
 
-# =============================================================================
 # Exclusion
-# =============================================================================
 
 
 @router.post(
@@ -812,9 +808,7 @@ def set_task_result_excluded(
     )
 
 
-# =============================================================================
 # Figure Download
-# =============================================================================
 
 
 @router.post(

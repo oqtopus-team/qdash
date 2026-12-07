@@ -13,6 +13,7 @@ from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service import manual_rounds as manual_module
+from qdash.workflow.service import strategy as strategy_module
 from qdash.workflow.service._internal import scheduling_tasks
 from qdash.workflow.service.flow_targets import override_pipeline
 from qdash.workflow.service.pipeline_flow import build_steps
@@ -29,7 +30,7 @@ from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 RABI = [TaskCall(name="CheckRabi")]
 CR = [TaskCall(name="CheckCrossResonance")]
@@ -73,9 +74,12 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     for module in ("manual_rounds", "steps.one_qubit", "steps.two_qubit"):
         monkeypatch.setattr(f"qdash.workflow.service.{module}.get_run_logger", lambda: logger)
     # Neither scheduler nor any automatic strategy may touch manual rounds.
+    # strategy copies OneQubitScheduler at import, so patch that copy too. Importing
+    # strategy at module level keeps the patched value from becoming its permanent binding.
     monkeypatch.setattr("qdash.workflow.engine.OneQubitScheduler", _forbid)
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", _forbid)
-    monkeypatch.setattr("qdash.workflow.service.strategy.get_one_qubit_strategy", _forbid)
+    monkeypatch.setattr(strategy_module, "OneQubitScheduler", _forbid)
+    monkeypatch.setattr(strategy_module, "get_one_qubit_strategy", _forbid)
     return record
 
 

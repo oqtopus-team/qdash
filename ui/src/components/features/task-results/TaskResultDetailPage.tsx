@@ -23,6 +23,7 @@ import type { CalibrationGitHubSync } from "@/schemas";
 import { ParametersTable } from "@/components/features/metrics/ParametersTable";
 import { TaskResultMemo } from "@/components/features/metrics/TaskResultMemo";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
 import { failedTaskInvestigation } from "@/lib/agentInvestigation";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -125,6 +126,7 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
           <span className="font-mono text-sm font-medium truncate">{taskId}</span>
           <QubitTile qid={taskResult.qid} />
           <StatusBadge status={taskResult.status} />
+          <TaskWarningsBadge warnings={taskResult.warnings} />
           <div className="ml-auto flex items-center gap-2">
             <TaskResultHistoryNavigation
               taskId={taskId}
@@ -225,6 +227,8 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
       </div>
 
       <ExecutionTaskProgress status={taskResult.status} note={taskResult.note} />
+
+      <TaskWarningsPanel warnings={taskResult.warnings} className="mb-6" />
 
       {/* Cross-references: parent and children */}
       {(taskResult.source_task_id ||

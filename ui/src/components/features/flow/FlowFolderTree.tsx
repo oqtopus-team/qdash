@@ -329,20 +329,35 @@ export function FlowFolderSection({
   selection?: FlowSelection;
 }) {
   const count = folder.flows.length;
+  const firstFlow = folder.flows[0];
   return (
     <div className="card relative bg-base-200 shadow-sm">
-      {/* The folder checkbox sits beside the disclosure, not inside its summary, so selecting
-          a creator's workflows never opens or closes the folder. */}
+      {/* The folder checkbox and the editor link sit beside the disclosure, not inside its
+          summary: a summary is itself a control, so nesting another one inside it hides that
+          control from assistive technology, and using it would also toggle the folder. Both
+          precede the disclosure so keyboard focus reaches them before the folder's workflows. */}
       {selection && (
         <span className="absolute left-4 top-3 z-10 flex h-6 items-center sm:left-6">
           <FolderSelectCheckbox folder={folder} selection={selection} />
         </span>
       )}
+      {firstFlow && (
+        <span className="absolute right-4 top-3 z-10 flex h-6 items-center sm:right-6">
+          <Link
+            href={`/workflow/${encodeURIComponent(firstFlow.name)}?space=${encodeURIComponent(folder.creator)}`}
+            className="btn btn-ghost btn-xs"
+            aria-label="Open in editor"
+          >
+            <PanelLeftOpen data-icon="inline-start" />
+            <span className="hidden sm:inline">Open in editor</span>
+          </Link>
+        </span>
+      )}
       <details open={folder.mine} className="group" data-testid={`flow-folder-${folder.creator}`}>
         <summary
-          className={`flex cursor-pointer select-none items-center gap-2 py-3 pr-4 sm:pr-6 [&::-webkit-details-marker]:hidden ${
+          className={`flex cursor-pointer select-none items-center gap-2 py-3 [&::-webkit-details-marker]:hidden ${
             selection ? "pl-11 sm:pl-13" : "pl-4 sm:pl-6"
-          }`}
+          } ${firstFlow ? "pr-14 sm:pr-40" : "pr-4 sm:pr-6"}`}
         >
           <ChevronRight className="h-4 w-4 shrink-0 text-base-content/60 transition-transform group-open:rotate-90" />
           <FolderOpen className="h-5 w-5 shrink-0 text-primary" />
@@ -351,17 +366,6 @@ export function FlowFolderSection({
           <span className="ml-auto shrink-0 text-xs text-base-content/60">
             {count} {count === 1 ? "workflow" : "workflows"}
           </span>
-          {folder.flows[0] && (
-            <Link
-              href={`/workflow/${encodeURIComponent(folder.flows[0].name)}?space=${encodeURIComponent(folder.creator)}`}
-              className="btn btn-ghost btn-xs"
-              aria-label="Open in editor"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <PanelLeftOpen data-icon="inline-start" />
-              <span className="hidden sm:inline">Open in editor</span>
-            </Link>
-          )}
         </summary>
         <div className="px-4 pb-4 sm:px-6 sm:pb-6">
           <FlowTreeView node={folder.root} selection={selection} />

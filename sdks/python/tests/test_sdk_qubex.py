@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import io
 import json
-import pathlib
 import stat
 import zipfile
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -21,9 +21,6 @@ from qdash.sdk import (
     UnsafeArchiveError,
 )
 from qdash.sdk.types import CalibrationNoteResponse
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -281,6 +278,21 @@ def fifo_member() -> zipfile.ZipInfo:
         make_zip(("calib_note.json/", None)),
         corrupt_zip(),
     ],
+    # Zip bytes embed timestamps; stable ids keep pytest-xdist workers' collections equal.
+    ids=[
+        "parent-escape",
+        "nested-parent-escape",
+        "absolute-path",
+        "drive-path",
+        "backslash-escape",
+        "symlink",
+        "fifo",
+        "duplicate-normalized-name",
+        "file-then-child",
+        "file-then-directory",
+        "directory-named-like-file",
+        "corrupt",
+    ],
 )
 def test_an_unsafe_archive_writes_nothing(tmp_path: Path, archive: bytes) -> None:
     existing = tmp_path / "existing"
@@ -446,14 +458,14 @@ def test_a_failed_cleanup_does_not_hide_the_existing_file_error(
     destination = tmp_path / "qubex-config"
     destination.mkdir()
     appear_after_check(monkeypatch, destination / "calib_note.json", b"theirs")
-    unlink = pathlib.Path.unlink
+    unlink = Path.unlink
 
-    def failing_unlink(self: pathlib.Path, missing_ok: bool = False) -> None:
+    def failing_unlink(self: Path, missing_ok: bool = False) -> None:
         if self.name.startswith(".calib_note.json.") and self.name.endswith(".partial"):
             raise PermissionError(f"cannot remove {self}")
         unlink(self, missing_ok=missing_ok)
 
-    monkeypatch.setattr(pathlib.Path, "unlink", failing_unlink)
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
     with server().session() as qdash, pytest.raises(FileExistsError):
         qdash.qubex.download_config(destination)
     assert (destination / "calib_note.json").read_bytes() == b"theirs"
@@ -464,14 +476,14 @@ def test_a_failed_cleanup_after_a_commit_is_reported(
 ) -> None:
     destination = tmp_path / "qubex-config"
     destination.mkdir()
-    unlink = pathlib.Path.unlink
+    unlink = Path.unlink
 
-    def failing_unlink(self: pathlib.Path, missing_ok: bool = False) -> None:
+    def failing_unlink(self: Path, missing_ok: bool = False) -> None:
         if self.name.startswith(".calib_note.json.") and self.name.endswith(".partial"):
             raise PermissionError(f"cannot remove {self}")
         unlink(self, missing_ok=missing_ok)
 
-    monkeypatch.setattr(pathlib.Path, "unlink", failing_unlink)
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
     with server().session() as qdash, pytest.raises(PermissionError, match="cannot remove"):
         qdash.qubex.download_config(destination)
     # The note was committed; only the extra hidden name is left, and the error says so.

@@ -42,6 +42,7 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_pipeline import SPEC_VERSION, CalibrationPipelineSpec
 from qdash.datamodel.calibration_plan import (
     PLAN_REVIEW_VERSION,
+    ReviewContentDict,
     content_differences,
     materialize_default_tasks,
     review_content,
@@ -103,7 +104,7 @@ class ValidatedPlan:
 
     doc: CalibrationPipelinePlanDocument
     result: ValidatePipelineResponse
-    review: dict[str, Any]
+    review: ReviewContentDict
 
     # The run ledger and the decision check read these from what was validated.
     @property
@@ -170,9 +171,10 @@ class PipelinePlanService:
 
     def _review(
         self, project_id: str, chip_id: str, result: ValidatePipelineResponse
-    ) -> tuple[CalibrationPipelineSpec, dict[str, Any]]:
+    ) -> tuple[CalibrationPipelineSpec, ReviewContentDict]:
         """The parsed spec of a valid result and its review content, or a 422."""
-        assert result.spec is not None  # a valid result carries its normalized spec
+        if result.spec is None:
+            raise RuntimeError("A valid calibration pipeline result carries no normalized spec")
         parsed = CalibrationPipelineSpec.model_validate(result.spec)
         qids, problem = self._pipelines.initial_target_qids(project_id, chip_id, parsed)
         if problem is not None or qids is None:
@@ -205,7 +207,7 @@ class PipelinePlanService:
         stricter than ``/validate``: an omitted task list whose default names a task the
         backend does not provide is a problem here and not there.
         """
-        if not isinstance(spec, dict) or spec.get("spec_version", 1) != SPEC_VERSION:
+        if spec.get("spec_version", 1) != SPEC_VERSION:
             return spec
         try:
             parsed = CalibrationPipelineSpec.model_validate(spec)

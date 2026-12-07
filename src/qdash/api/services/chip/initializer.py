@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from pymongo.errors import DuplicateKeyError
 
@@ -213,14 +213,16 @@ class ChipInitializer:
                 coupling_doc.insert()
 
             logger.info(
-                f"Successfully created chip {chip_id} for user {username} "
-                f"(project={project_id}) with topology {topology_id}"
+                "Successfully created chip %s for user %s (project=%s) with topology %s",
+                chip_id,
+                username,
+                project_id,
+                topology_id,
             )
-            return chip
-
-        except Exception as e:
-            logger.error(f"Error creating chip {chip_id}: {e}")
+        except Exception:
+            logger.exception("Error creating chip %s", chip_id)
             raise
+        return chip
 
     @classmethod
     def ensure_topology_documents(
@@ -299,11 +301,14 @@ class ChipInitializer:
     @classmethod
     def ensure_qubit_document(cls, *, project_id: str, chip_id: str, qid: str) -> QubitDocument:
         """Return a qubit row, creating a topology-valid empty row when missing."""
-        doc = QubitDocument.find_one(
-            QubitDocument.project_id == project_id,
-            QubitDocument.chip_id == chip_id,
-            QubitDocument.qid == qid,
-        ).run()
+        doc = cast(
+            "QubitDocument | None",
+            QubitDocument.find_one(
+                QubitDocument.project_id == project_id,
+                QubitDocument.chip_id == chip_id,
+                QubitDocument.qid == qid,
+            ).run(),
+        )
         if doc is not None:
             return doc
 
@@ -335,11 +340,14 @@ class ChipInitializer:
         cls, *, project_id: str, chip_id: str, coupling_id: str
     ) -> CouplingDocument:
         """Return a coupling row, creating a topology-valid empty row when missing."""
-        doc = CouplingDocument.find_one(
-            CouplingDocument.project_id == project_id,
-            CouplingDocument.chip_id == chip_id,
-            CouplingDocument.qid == coupling_id,
-        ).run()
+        doc = cast(
+            "CouplingDocument | None",
+            CouplingDocument.find_one(
+                CouplingDocument.project_id == project_id,
+                CouplingDocument.chip_id == chip_id,
+                CouplingDocument.qid == coupling_id,
+            ).run(),
+        )
         if doc is not None:
             return doc
 

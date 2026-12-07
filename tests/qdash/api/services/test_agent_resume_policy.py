@@ -114,12 +114,18 @@ def test_every_blocker_is_reported_in_order() -> None:
         resume_node_id="unknown",
     ) == [
         "The intervention is stopped",
-        "The session is cancelled; it is not reactivated, so a newly "
-        "authorized session is needed to continue",
-        "The session used all 10 of its actions; "
-        "a newly authorized session is needed to measure again",
-        "The checkpoint is not the plan this session approved; a newly "
-        "authorized session is needed to run it",
+        (
+            "The session is cancelled; it is not reactivated, so a newly "
+            "authorized session is needed to continue"
+        ),
+        (
+            "The session used all 10 of its actions; "
+            "a newly authorized session is needed to measure again"
+        ),
+        (
+            "The checkpoint is not the plan this session approved; a newly "
+            "authorized session is needed to run it"
+        ),
         "Action a-1 ran outside plan plan-1",
         "The plan used all 4 of its node executions; a newly authorized plan is needed",
         "Node unknown is not part of the approved plan",

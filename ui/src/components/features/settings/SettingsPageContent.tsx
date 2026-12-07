@@ -29,6 +29,7 @@ import { copyText } from "@/lib/utils/clipboard";
 
 import { AgentInstructionsSettings } from "./AgentInstructionsSettings";
 import { AgentSystemPromptView } from "./AgentSystemPromptView";
+import { ProjectInviteForm, type ProjectInviteFormData } from "./ProjectInviteForm";
 
 const TABS = ["appearance", "project", "agent", "account", "api"] as const;
 type Tab = (typeof TABS)[number];
@@ -128,11 +129,8 @@ function ProjectMembersPanel() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { currentProject, projects, projectId, isOwner, switchProject } = useProject();
-  const [inviteUsername, setInviteUsername] = useState("");
   const toast = useToast();
   const [copiedProjectId, setCopiedProjectId] = useState<string | null>(null);
-  const [inviteRole, setInviteRole] = useState<ProjectRole>("viewer");
-  const [localError, setLocalError] = useState<string | null>(null);
 
   const membersQuery = useListProjectMembers(projectId ?? "", {
     query: {
@@ -146,14 +144,10 @@ function ProjectMembersPanel() {
   const members = membersQuery.data?.data.members ?? [];
   const isMutating =
     inviteMutation.isPending || updateMutation.isPending || removeMutation.isPending;
-  const memberError =
-    localError ||
-    (inviteMutation.error || updateMutation.error || removeMutation.error
-      ? getApiErrorMessage(
-          inviteMutation.error || updateMutation.error || removeMutation.error,
-          "Failed to update project members",
-        )
-      : null);
+  const memberMutationError = inviteMutation.error || updateMutation.error || removeMutation.error;
+  const memberError = memberMutationError
+    ? getApiErrorMessage(memberMutationError, "Failed to update project members")
+    : null;
 
   const refreshMembers = () => {
     if (!projectId) return;
@@ -173,30 +167,15 @@ function ProjectMembersPanel() {
     setTimeout(() => setCopiedProjectId(null), 2000);
   };
 
-  const handleInvite = async () => {
+  // Rejections propagate so the form keeps its values; the alert renders the mutation error.
+  const handleInvite = async (data: ProjectInviteFormData) => {
     if (!projectId) return;
-    const username = inviteUsername.trim();
-    if (!username) {
-      setLocalError("Enter a username.");
-      return;
-    }
-    setLocalError(null);
-    try {
-      await inviteMutation.mutateAsync({
-        projectId,
-        data: { username, role: inviteRole },
-      });
-      setInviteUsername("");
-      setInviteRole("viewer");
-      refreshMembers();
-    } catch {
-      // The mutation error is rendered from TanStack Query state.
-    }
+    await inviteMutation.mutateAsync({ projectId, data });
+    refreshMembers();
   };
 
   const handleRoleChange = async (member: MemberResponse, role: ProjectRole) => {
     if (!projectId || member.role === role) return;
-    setLocalError(null);
     try {
       await updateMutation.mutateAsync({
         projectId,
@@ -211,7 +190,6 @@ function ProjectMembersPanel() {
 
   const handleRemove = async (member: MemberResponse) => {
     if (!projectId) return;
-    setLocalError(null);
     try {
       await removeMutation.mutateAsync({
         projectId,
@@ -319,31 +297,7 @@ function ProjectMembersPanel() {
             </div>
           )}
 
-          {isOwner && (
-            <div className="mt-4 grid gap-3 rounded-lg bg-base-100 p-4 md:grid-cols-[1fr_160px_auto]">
-              <input
-                className="input input-bordered w-full"
-                value={inviteUsername}
-                onChange={(event) => setInviteUsername(event.target.value)}
-                placeholder="Username"
-              />
-              <select
-                className="select select-bordered w-full"
-                value={inviteRole}
-                onChange={(event) => setInviteRole(event.target.value as ProjectRole)}
-              >
-                <option value="viewer">Viewer</option>
-                <option value="editor">Editor</option>
-              </select>
-              <button
-                className="btn btn-primary"
-                onClick={handleInvite}
-                disabled={isMutating || !inviteUsername.trim()}
-              >
-                Add Member
-              </button>
-            </div>
-          )}
+          {isOwner && <ProjectInviteForm onInvite={handleInvite} disabled={isMutating} />}
 
           {memberError && (
             <div className="alert alert-error mt-4">

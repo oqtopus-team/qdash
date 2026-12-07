@@ -68,7 +68,7 @@ def _plain_execution(
         name="manual-flow",
         execution_id=execution_id,
         calib_data_path="/tmp",
-        note={"flow_run_id": flow_run_id} if flow_run_id else {},
+        note={"flow_run_id": flow_run_id} if flow_run_id is not None and flow_run_id != "" else {},
         status="completed",
         tags=[],
         chip_id=chip_id,

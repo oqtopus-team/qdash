@@ -146,10 +146,10 @@ class AgentSupportService:
                     name_set.update(doc.output_parameter_names)
             names = sorted(name_set)
 
-        if not names:
+        if names is None or len(names) == 0:
             return {
                 "error": f"No output parameters found for chip_id={chip_id}"
-                + (f", qid={qid}" if qid else "")
+                + (f", qid={qid}" if qid is not None and qid != "" else "")
             }
 
         return {
@@ -168,9 +168,12 @@ class AgentSupportService:
         experiment_images: list[tuple[str, str]] | None = None,
     ) -> dict[str, Any]:
         """Build the ``images_sent`` metadata dict for analysis responses."""
+        has_experiment_figure = (experiment_images is not None and len(experiment_images) > 0) or (
+            image_base64 is not None and image_base64 != ""
+        )
         return {
-            "experiment_figure": bool(experiment_images or image_base64),
-            "experiment_figure_paths": figure_paths if experiment_images or image_base64 else [],
+            "experiment_figure": has_experiment_figure,
+            "experiment_figure_paths": figure_paths if has_experiment_figure else [],
             "experiment_images": [
                 {"alt_text": alt, "index": i} for i, (_, alt) in enumerate(experiment_images or [])
             ],

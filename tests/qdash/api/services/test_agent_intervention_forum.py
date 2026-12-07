@@ -5,27 +5,26 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from qdash.api.schemas.agent_session import SubmitAgentActionRequest
 from qdash.api.schemas.forum import ForumPostCreate, ForumPostUpdate
-from qdash.api.services.agent_intervention_forum import (
-    MAX_CONTENT_CHARS,
+from qdash.api.services.agent_intervention import (
     AgentInterventionForumService,
-)
-from qdash.api.services.agent_intervention_service import (
     AgentInterventionService,
     run_notification_sweeper,
 )
-from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.agent_intervention import forum as intervention_forum
+from qdash.api.services.agent_intervention.forum import MAX_CONTENT_CHARS
+from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.forum import ForumService
 from qdash.client.services.models import (
     AgentInterventionForumThreadResponse as ClientForumThread,
 )
 from qdash.common.utils.datetime import now
-from qdash.datamodel.agent_session import AgentActionType
+from qdash.datamodel.agent_session import AgentActionType, AgentInterventionForumThread
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import AgentInterventionDocument, AgentSessionDocument
@@ -90,13 +89,25 @@ def _open(sessions: AgentSessionService, interventions: AgentInterventionService
 
 
 def _record(intervention_id: str) -> AgentInterventionDocument:
-    doc = AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run()
+    doc = cast(
+        "AgentInterventionDocument | None",
+        AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run(),
+    )
     assert doc is not None
     return doc
 
 
+def _forum_thread(intervention_id: str) -> AgentInterventionForumThread:
+    thread = _record(intervention_id).forum_thread
+    assert thread is not None
+    return thread
+
+
 def _threads(project_id: str = PROJECT) -> list[ForumPostDocument]:
-    return ForumPostDocument.find({"project_id": project_id, "parent_id": None}).to_list()
+    return cast(
+        "list[ForumPostDocument]",
+        ForumPostDocument.find({"project_id": project_id, "parent_id": None}).to_list(),
+    )
 
 
 def _make_due(intervention_id: str) -> None:
@@ -201,7 +212,7 @@ def test_a_request_human_action_opens_one_thread(
     assert thread.task_id is None
     # The session targets are recorded on the session, not on the action: no target.
     assert thread.category == "system"
-    assert _record(action.intervention_id).forum_thread.status.value == "created"  # type: ignore[union-attr]
+    assert _forum_thread(action.intervention_id).status.value == "created"
 
 
 def test_a_replayed_request_and_repeated_attempts_keep_one_thread(
@@ -224,7 +235,7 @@ def test_a_replayed_request_and_repeated_attempts_keep_one_thread(
     forum_threads.sweep()
 
     assert len(_threads()) == 1
-    assert _record(opened.intervention_id).forum_thread.attempts == 1  # type: ignore[union-attr]
+    assert _forum_thread(opened.intervention_id).attempts == 1
 
 
 def test_a_crash_after_the_insert_records_the_existing_thread(
@@ -299,7 +310,7 @@ def test_a_racing_attempt_records_the_thread_the_other_inserted(
 
     [thread] = _threads()
     assert thread.id == winner.id
-    assert _record(opened.intervention_id).forum_thread.post_id == str(winner.id)  # type: ignore[union-attr]
+    assert _forum_thread(opened.intervention_id).post_id == str(winner.id)
 
 
 def test_a_held_lease_blocks_a_second_attempt(
@@ -334,7 +345,7 @@ def test_a_forum_failure_keeps_the_pause_and_is_retried(
     def broken(_: str) -> int:
         raise RuntimeError("forum counter unavailable: mongodb://user:secret@host")
 
-    monkeypatch.setattr(ForumService, "_next_thread_number", staticmethod(broken))
+    monkeypatch.setattr(intervention_forum, "next_thread_number", broken)
     forum_threads.ensure_thread(opened.intervention_id)
 
     state = _record(opened.intervention_id).forum_thread
@@ -384,7 +395,7 @@ def test_an_archived_thread_is_never_recreated(
     forum_threads.sweep()
 
     assert len(_threads()) == 1
-    assert _record(opened.intervention_id).forum_thread.post_id == str(thread.id)  # type: ignore[union-attr]
+    assert _forum_thread(opened.intervention_id).post_id == str(thread.id)
 
 
 def test_deleted_and_renamed_labels_are_respected(
@@ -632,7 +643,7 @@ def test_stored_naive_thread_timestamps_parse_in_the_python_client(
 ) -> None:
     session, opened = _open(sessions, interventions)
     forum_threads.ensure_thread(opened.intervention_id)
-    naive = datetime(2026, 11, 26, 9, 30)
+    naive = datetime(2026, 11, 26, 9, 30)  # noqa: DTZ001 - naive on purpose
     AgentInterventionDocument.get_motor_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
@@ -789,14 +800,14 @@ def test_the_whole_body_fits_the_forum_limit_in_the_worst_case(
     assert content.count("(Shortened. The full text is on the [intervention page]") == 2
     # Evidence entries are kept whole, and the rest are counted with a pointer.
     evidence = content.split("### Evidence", 1)[1]
-    shown = re.findall(r"^(\d+)\. ", evidence, flags=re.M)
+    shown = re.findall(r"^(\d+)\. ", evidence, flags=re.MULTILINE)
     assert 0 < len(shown) < 30
     assert evidence.count("Agent's note:") == len(shown)
     assert evidence.count("[task result](") == len(shown)
     assert f"{30 - len(shown)} more attempts are on the [intervention page]" in evidence
     # Nothing was cut inside an escape: no line ends in a lone backslash, and every
     # unescaped "[" opens one of QDash's own links.
-    assert re.search(r"(?<!\\)(?:\\\\)*\\$", content, flags=re.M) is None
+    assert re.search(r"(?<!\\)(?:\\\\)*\\$", content, flags=re.MULTILINE) is None
     opened_brackets = re.findall(r"(?<!\\)\[([^\]]*)\]\(", content)
     assert len(opened_brackets) == len(re.findall(r"(?<!\\)\[", content))
     assert set(opened_brackets) <= {
@@ -839,6 +850,6 @@ def test_a_body_at_the_limit_keeps_its_sections_instead_of_the_links_only_fallba
     assert "did not fit in a Forum post" not in content
     assert content.count("(Shortened. The full text is on the [intervention page]") == 2
     evidence = content.split("### Evidence", 1)[1]
-    shown = len(re.findall(r"^(\d+)\. ", evidence, flags=re.M))
+    shown = len(re.findall(r"^(\d+)\. ", evidence, flags=re.MULTILINE))
     assert shown > 0
     assert f"{30 - shown} more attempts are on the [intervention page]" in evidence

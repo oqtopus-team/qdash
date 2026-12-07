@@ -93,7 +93,7 @@ def parameter_matches(stored: StoredParameter | None, expected: StoredParameter)
     return (
         stored is not None
         and stored.present == expected.present
-        and (not expected.present or stored.value == expected.value)
+        and (not expected.present or bool(stored.value == expected.value))
     )
 
 
@@ -175,9 +175,10 @@ def acquire_backend_apply_lock(
     for _ in range(2):
         try:
             collection.insert_one(dict(record))
-            return None
         except DuplicateKeyError:
             holder = collection.find_one({"lock_key": key})
+        else:
+            return None
         if holder is None:
             continue
         if holder.get("commit_id") == commit_id and holder.get("token") == token:
@@ -201,7 +202,7 @@ def acquire_backend_apply_lock(
 
 def holds_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) -> bool:
     """Whether the apply of ``commit_id`` with ``token`` holds the chip's lease."""
-    if not token:
+    if token is None or token == "":
         return False
     found = AgentBackendApplyLockDocument.get_motor_collection().find_one(
         {"lock_key": apply_lock_key(chip_id), "commit_id": commit_id, "token": token}
@@ -211,7 +212,7 @@ def holds_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) ->
 
 def release_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) -> None:
     """Release the chip's lease if this apply holds it."""
-    if not token:
+    if token is None or token == "":
         return
     AgentBackendApplyLockDocument.get_motor_collection().delete_one(
         {"lock_key": apply_lock_key(chip_id), "commit_id": commit_id, "token": token}

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.calibration_plan import (
     ApprovedPipelinePlan,
+    ReviewStepDict,
     canonical_qids,
     content_differences,
     review_digest,
@@ -47,9 +48,9 @@ class PlanApprovalMismatch(RuntimeError):
     """The run differs from the plan it was approved as; nothing was reserved or measured."""
 
 
-def observed_review_steps(steps: Sequence[Step]) -> list[dict[str, Any]]:
+def observed_review_steps(steps: Sequence[Step]) -> list[ReviewStepDict]:
     """The review entries of the Step objects the worker is about to run."""
-    entries: list[dict[str, Any]] = []
+    entries: list[ReviewStepDict] = []
     for index, step in enumerate(steps, start=1):
         calibration = step if isinstance(step, CalibrationStep) else None
         mode = getattr(step, "execution_mode", None) if calibration else None

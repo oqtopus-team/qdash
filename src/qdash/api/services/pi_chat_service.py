@@ -14,19 +14,19 @@ import json
 import logging
 import os
 import uuid
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 import httpx
 from pydantic import ValidationError
 
 from qdash.agent.contracts.models import ChatTurnStart
 from qdash.agent.contracts.presentation import PRESENTATION_ACCEPT
-from qdash.agent.prompts.models import TaskChatPromptOptions
-from qdash.agent.prompts.task_chat import build_language_instruction, build_task_chat_prompt
+from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.api.lib.sse import sse_event
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     BranchRefusedError,
     ForkedBranch,
     ForkSettledError,
@@ -35,7 +35,7 @@ from qdash.api.services.agent_chat_session_service import (
     store_generation,
     store_in_use,
 )
-from qdash.api.services.agent_chat_session_service import (
+from qdash.api.services.agent_chat import (
     runtime_target as _stored_runtime_target,
 )
 from qdash.api.services.pi_runtime_legacy import translate
@@ -45,6 +45,7 @@ from qdash.api.services.runtime_presentation import (
     presentation_version,
     relay,
 )
+from qdash.api.services.task_chat_opening import collect_task_figures, task_opening_context
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 
 if TYPE_CHECKING:
@@ -53,6 +54,18 @@ if TYPE_CHECKING:
     from qdash.agent.config import AgentConfig
     from qdash.agent.contracts import ChatRequest, TaskContextBundle
     from qdash.agent.contracts.models import ApprovalDecision
+    from qdash.api.services.chat_types import (
+        ActiveRuntimeTurnDict,
+        ApprovalPayload,
+        ChatTurnStartDict,
+        JsonObject,
+        RuntimeChatPayload,
+        RuntimeTargetPayload,
+        SteerRequestPayload,
+        SteerResultDict,
+        SteerStatus,
+        UnavailableRuntimeTurnDict,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -81,15 +94,16 @@ _THINKING_LEVELS = {
 def thinking_level(config: AgentConfig) -> str | None:
     """Map the configured model's reasoning effort onto a Pi thinking level."""
     effort = config.model.reasoning_effort
-    return _THINKING_LEVELS.get(effort.lower()) if effort else None
+    return _THINKING_LEVELS.get(effort.lower()) if effort is not None else None
 
 
 def _find_session(username: str, session_id: str) -> AgentChatSessionDocument | None:
     """Find one persisted session from synchronous Bunnet code."""
-    return AgentChatSessionDocument.find_one(
+    query = AgentChatSessionDocument.find_one(
         AgentChatSessionDocument.username == username,
         AgentChatSessionDocument.session_id == session_id,
-    ).run()
+    )
+    return cast("AgentChatSessionDocument | None", query.run())
 
 
 def _ensure_agent_session(username: str, session_id: str) -> None:
@@ -126,7 +140,7 @@ async def runtime_target(username: str, session_id: str) -> RuntimeTarget:
     return await _stored_runtime_target(username, session_id)
 
 
-def _target_payload(session_id: str, target: RuntimeTarget | None) -> dict[str, str]:
+def _target_payload(session_id: str, target: RuntimeTarget | None) -> RuntimeTargetPayload:
     """The runtime fields naming where a chat lives; a chat never branched is its own store's root."""
     return (target or RuntimeTarget(session_id)).payload()
 
@@ -170,7 +184,7 @@ async def abort_runtime_turn(
                     "conversation_id": session_id,
                     **_target_payload(session_id, target),
                     **({"include_stored": True} if stored_with is not None else {}),
-                    **({"turn_request_id": turn_request_id} if turn_request_id else {}),
+                    **({"turn_request_id": turn_request_id} if turn_request_id is not None else {}),
                 },
             )
     except (httpx.HTTPError, RuntimeError):
@@ -187,7 +201,12 @@ async def abort_runtime_turn(
 
 
 # ``active_runtime_turn`` when the runtime could not say whether a turn runs.
-RUNTIME_TURN_UNKNOWN: dict[str, Any] = {"running": False, "unavailable": True}
+RUNTIME_TURN_UNKNOWN: UnavailableRuntimeTurnDict = {"running": False, "unavailable": True}
+
+
+def turn_start_payload(start: ChatTurnStart) -> ChatTurnStartDict:
+    """A validated turn start as the runtime and the chat exchange it."""
+    return {"index": start.index, "digest": start.digest}
 
 
 async def active_runtime_turn(
@@ -196,7 +215,7 @@ async def active_runtime_turn(
     *,
     auth: QDashAuth,
     target: RuntimeTarget | None = None,
-) -> dict[str, Any]:
+) -> ActiveRuntimeTurnDict:
     """Which turn runs this chat now, read from the runtime's memory.
 
     Read-only: it opens no store and starts nothing. The runtime names the turn
@@ -220,14 +239,14 @@ async def active_runtime_turn(
         body = response.json() if response.status_code == httpx.codes.OK else None
     except (httpx.HTTPError, RuntimeError, ValueError):
         logger.warning("Could not read the running turn of session %s", session_id, exc_info=True)
-        return dict(RUNTIME_TURN_UNKNOWN)
+        return RUNTIME_TURN_UNKNOWN.copy()
     if not isinstance(body, dict) or not isinstance(body.get("running"), bool):
         logger.warning(
             "Pi runtime answered HTTP %s to reading the running turn of session %s",
             response.status_code,
             session_id,
         )
-        return dict(RUNTIME_TURN_UNKNOWN)
+        return RUNTIME_TURN_UNKNOWN.copy()
     if body["running"] is False:
         return {"running": False}
     if body.get("other_project") is True:
@@ -235,10 +254,11 @@ async def active_runtime_turn(
     request_id = body.get("request_id")
     if not isinstance(request_id, str) or not request_id:
         logger.warning("Pi runtime named no request for the running turn of %s", session_id)
-        return dict(RUNTIME_TURN_UNKNOWN)
+        return RUNTIME_TURN_UNKNOWN.copy()
     started_at = body.get("started_at")
+    turn_start: ChatTurnStartDict | None
     try:
-        turn_start = ChatTurnStart.model_validate(body.get("turn_start")).model_dump()
+        turn_start = turn_start_payload(ChatTurnStart.model_validate(body.get("turn_start")))
     except ValidationError:
         turn_start = None
     return {
@@ -261,7 +281,13 @@ class SteerRefusedError(Exception):
         self.detail = detail
 
 
-_STEER_STATUSES = ("queued", "applied", "withdrawn", "rejected", "not_found")
+_STEER_STATUSES: tuple[SteerStatus, ...] = (
+    "queued",
+    "applied",
+    "withdrawn",
+    "rejected",
+    "not_found",
+)
 
 
 async def steer_runtime_turn(
@@ -273,7 +299,7 @@ async def steer_runtime_turn(
     message: str,
     auth: QDashAuth,
     target: RuntimeTarget | None = None,
-) -> dict[str, Any]:
+) -> SteerResultDict:
     """Send a message to the turn running for this session, read before its next step.
 
     The runtime submits it to the harness the running turn already has open, so
@@ -304,7 +330,7 @@ async def steer_runtime_status(
     request_id: str,
     auth: QDashAuth,
     target: RuntimeTarget | None = None,
-) -> dict[str, Any]:
+) -> SteerResultDict:
     """Where a steer stands, read from the runtime's store without sending it.
 
     Never admits the steer or starts a run. ``not_found`` means it was never
@@ -324,7 +350,7 @@ async def steer_runtime_status(
     )
 
 
-async def _post_steer(path: str, payload: dict[str, Any], auth: QDashAuth) -> dict[str, Any]:
+async def _post_steer(path: str, payload: SteerRequestPayload, auth: QDashAuth) -> SteerResultDict:
     async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
         response = await client.post(
             f"{RUNTIME_URL}{path}",
@@ -475,7 +501,7 @@ async def remove_runtime_store(
 class EvaluationRecorder(Protocol):
     """Where the evaluations a chat turn's planner makes are stored."""
 
-    def record(self, record: dict[str, Any], call: str | None = None) -> dict[str, str] | None:
+    def record(self, record: JsonObject, call: str | None = None) -> dict[str, str] | None:
         """Store one evaluation record; return its ids, or None when it was not stored.
 
         ``call`` names the tool call within the turn by its result's durable entry,
@@ -500,16 +526,16 @@ class QDashAuth:
     def headers(self) -> dict[str, str]:
         if not self.access_token:
             raise RuntimeError("QDash user token is required")
-        return {
-            "X-QDash-Token": self.access_token,
-            **({"X-QDash-Project-Id": self.project_id} if self.project_id else {}),
-        }
+        headers = {"X-QDash-Token": self.access_token}
+        if self.project_id is not None and self.project_id != "":
+            headers["X-QDash-Project-Id"] = self.project_id
+        return headers
 
 
 def _runtime_headers() -> dict[str, str]:
     """Return the internal runtime credential, failing closed when it is absent."""
-    token = os.environ.get("AGENT_RUNTIME_TOKEN")
-    if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE")):
+    token = os.environ.get("AGENT_RUNTIME_TOKEN", "")
+    if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE", "")):
         token = Path(token_file).read_text().strip()
     if not token:
         msg = "Pi Agent Runtime credential is unavailable"
@@ -517,26 +543,26 @@ def _runtime_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def system_prompt(username: str) -> dict[str, Any]:
+async def system_prompt(username: str) -> JsonObject:
     """The runtime's system prompt for this user's chats, with their own section."""
     instructions = user_instructions(username)
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         response = await client.post(
             f"{RUNTIME_URL}/system-prompt",
-            json={"user_instructions": instructions} if instructions else {},
+            json={"user_instructions": instructions} if instructions is not None else {},
             headers=_runtime_headers(),
         )
         response.raise_for_status()
-        result: dict[str, Any] = response.json()
+        result: JsonObject = response.json()
         return result
 
 
-async def skills() -> dict[str, Any]:
+async def skills() -> JsonObject:
     """The skills the runtime has loaded, which a chat message invokes as ``/skill:<name>``."""
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         response = await client.get(f"{RUNTIME_URL}/skills", headers=_runtime_headers())
         response.raise_for_status()
-        result: dict[str, Any] = response.json()
+        result: JsonObject = response.json()
         return result
 
 
@@ -567,9 +593,8 @@ def user_instructions(username: str) -> str | None:
     """The user's own Agent instructions, when they set any (chat only)."""
     from qdash.dbmodel.user import UserDocument
 
-    user = UserDocument.find_one({"username": username}).run()
-    text = (getattr(user, "agent_instructions", None) or "").strip() if user else ""
-    return text or None
+    user = cast("UserDocument | None", UserDocument.find_one({"username": username}).run())
+    return ((user.agent_instructions or "").strip() or None) if user is not None else None
 
 
 def _request_payload(
@@ -577,12 +602,12 @@ def _request_payload(
     config: AgentConfig,
     username: str,
     target: RuntimeTarget | None = None,
-) -> dict[str, Any]:
+) -> RuntimeChatPayload:
     instructions = user_instructions(username)
     return {
         # Chat only: evaluations and forum replies are built elsewhere and stay
         # the same for everyone, so their records remain comparable.
-        **({"user_instructions": instructions} if instructions else {}),
+        **({"user_instructions": instructions} if instructions is not None else {}),
         # The page the user has open, rebuilt into the prompt every turn.
         **({"page_context": request.page.model_dump()} if request.page else {}),
         "owner_id": username,
@@ -612,101 +637,16 @@ def _request_payload(
         **({"reattach": True} if request.reattach else {}),
         # Where the turn starts in the saved transcript, reported to the user's other windows.
         **(
-            {"turn_start": request.turn_start.model_dump()}
+            {"turn_start": turn_start_payload(request.turn_start)}
             if request.turn_start and not request.reattach
             else {}
         ),
     }
 
 
-def approval_payload(approval: ApprovalDecision | None) -> dict[str, Any]:
+def approval_payload(approval: ApprovalDecision | None) -> ApprovalPayload:
     """Forward the user's decision on a pending write operation, if any."""
     return {"approval": approval.model_dump()} if approval else {}
-
-
-# A task chat's opening message already holds the result, its parameters,
-# task knowledge and figures. Without this, local models re-fetch all of it
-# through tools before answering and run out of time or context.
-_ANSWERING_GUIDANCE = """\
-## How to answer
-
-Everything about this result is already above: its parameters, the task \
-knowledge, past cases and the attached figures. Answer from them first. Call a \
-tool only when the question needs data that is not here, such as history, \
-other qubits or other executions, and keep it to a few targeted calls. Do not \
-re-fetch this result, its figures or its task knowledge."""
-
-
-def collect_task_figures(bundle: TaskContextBundle) -> list[dict[str, str]]:
-    """Flatten a task context's figures into Pi image attachments.
-
-    Expected reference images come first, then the measured ones. Pi's
-    ``ImageContent`` carries no alt text, so the prompt states the counts and the
-    order instead.
-    """
-    experiment = bundle.experiment_images or (
-        [(bundle.image_base64, "result figure")] if bundle.image_base64 else []
-    )
-    return [
-        {"data": data, "mimeType": "image/png"}
-        for data, _alt in [*bundle.expected_images, *experiment]
-        if data
-    ]
-
-
-def task_opening_context(
-    *,
-    bundle: TaskContextBundle,
-    config: AgentConfig,
-    language_instruction: str,
-) -> str:
-    """The context that opens a chat about one task result, up to the user's message.
-
-    The system prompt body and the language instruction are folded into the
-    first message, because the Pi runtime has no separate system-prompt
-    channel for it. The text ends where the user's message goes: the runtime
-    appends that message itself, after expanding a ``/skill:<name>`` command
-    the user typed, so the command still starts the text it reads.
-    """
-    expected_count = len(bundle.expected_images)
-    experiment_count = len(collect_task_figures(bundle)) - expected_count
-
-    body = build_task_chat_prompt(
-        TaskChatPromptOptions(
-            context=bundle.context,
-            language_instruction=language_instruction,
-            has_expected_images=expected_count > 0,
-            has_experiment_image=experiment_count > 0,
-        )
-    )
-
-    image_note = (
-        f"\n\n## Attached figures\n\n"
-        f"{expected_count} expected reference figure(s) first, "
-        f"then {experiment_count} figure(s) measured in this run."
-        if expected_count or experiment_count
-        else ""
-    )
-    return f"{body}{image_note}\n\n{_ANSWERING_GUIDANCE}\n\n## Your task\n\n"
-
-
-def task_opening_message(
-    *,
-    bundle: TaskContextBundle,
-    config: AgentConfig,
-    user_message: str,
-    language_instruction: str,
-) -> str:
-    """The first message of a chat about one task result, carrying its whole context.
-
-    The model receives this text when the user's message is not a skill
-    command; the runtime assembles it from :func:`task_opening_context` and
-    the message.
-    """
-    context = task_opening_context(
-        bundle=bundle, config=config, language_instruction=language_instruction
-    )
-    return f"{context}{user_message}"
 
 
 async def stream(
@@ -716,10 +656,11 @@ async def stream(
     username: str,
     auth: QDashAuth,
     task: TaskContextBundle | None = None,
-    images_sent: dict[str, Any] | None = None,
+    images_sent: JsonObject | None = None,
     recorder: EvaluationRecorder | None = None,
     opening_message: str | None = None,
     target: RuntimeTarget | None = None,
+    read_only: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Proxy one chat turn through the Pi Agent Runtime as SSE events.
 
@@ -730,8 +671,12 @@ async def stream(
     ``opening_message`` (an investigation's logs and instructions) likewise
     replaces the first message of a new conversation only; later turns are
     sent as typed.
+
+    ``read_only`` has the runtime offer no QDash write tool for the turn: no reviewed
+    write (even approved) and no session-granted write (even in an ``auto`` agent
+    session), so the turn can never dispatch a measurement.
     """
-    if not request.session_id:
+    if request.session_id is None or request.session_id == "":
         yield sse_event(
             "error",
             {"step": "init", "detail": "session_id is required by the Pi chat backend"},
@@ -739,7 +684,9 @@ async def stream(
         return
 
     payload = _request_payload(request, config, username, target)
-    extra_result: dict[str, Any] | None = None
+    if read_only:
+        payload["read_only"] = True
+    extra_result: JsonObject | None = None
     if request.reattach:
         # The turn already carries its opening context; nothing new is sent.
         pass
@@ -781,11 +728,11 @@ async def stream(
 
 
 async def stream_payload(
-    payload: dict[str, Any],
+    payload: RuntimeChatPayload,
     *,
     step: str,
     auth: QDashAuth,
-    extra_result: dict[str, Any] | None = None,
+    extra_result: JsonObject | None = None,
     recorder: EvaluationRecorder | None = None,
 ) -> AsyncGenerator[str, None]:
     """POST one turn to the runtime and relay its stream as SSE.
@@ -796,25 +743,20 @@ async def stream_payload(
     through the legacy adapter.
     """
     try:
-        async with (
+        headers = {**_runtime_headers(), **auth.headers(), "Accept": PRESENTATION_ACCEPT}
+        async with AsyncExitStack() as stack:
             # trust_env=False: the runtime is an internal service, so an ambient
             # HTTP(S)_PROXY must not be applied to it.
-            httpx.AsyncClient(timeout=REQUEST_TIMEOUT, trust_env=False) as client,
-            client.stream(
-                "POST",
-                f"{RUNTIME_URL}/chat",
-                headers={
-                    **_runtime_headers(),
-                    **auth.headers(),
-                    "Accept": PRESENTATION_ACCEPT,
-                },
-                json=payload,
-            ) as response,
-        ):
+            client = await stack.enter_async_context(
+                httpx.AsyncClient(timeout=REQUEST_TIMEOUT, trust_env=False)
+            )
+            response = await stack.enter_async_context(
+                client.stream("POST", f"{RUNTIME_URL}/chat", headers=headers, json=payload)
+            )
             if response.status_code != httpx.codes.OK:
                 await response.aread()
                 detail = _status_detail(response)
-                error: dict[str, Any] = {"step": step, "detail": detail}
+                error: dict[str, str] = {"step": step, "detail": detail}
                 code = _status_code(response)
                 if code is not None:
                     error["code"] = code
@@ -920,7 +862,7 @@ def _status_detail(response: httpx.Response) -> str:
     return f"Agent runtime returned HTTP {response.status_code}"
 
 
-def parse_sse(chunk: str) -> tuple[str, dict[str, Any]] | None:
+def parse_sse(chunk: str) -> tuple[str, JsonObject] | None:
     """The (event, data) of one SSE chunk this module produced, or None for comments."""
     name: str | None = None
     data: str | None = None
@@ -957,7 +899,7 @@ async def thread_reply(
     instruction: str,
     history: list[dict[str, str]],
     user_message: str,
-) -> AsyncGenerator[str | dict[str, Any], None]:
+) -> AsyncGenerator[str | JsonObject, None]:
     """One planner turn that answers the latest post of a thread.
 
     Yields the runtime's SSE events for progress (tool calls, thinking) as
@@ -972,7 +914,7 @@ async def thread_reply(
         f"## Thread so far\n\n{_thread_transcript(history)}\n\n"
         f"## Latest post to answer\n\n{user_message}"
     )
-    payload: dict[str, Any] = {
+    payload: RuntimeChatPayload = {
         "owner_id": username,
         "conversation_id": conversation_id,
         "request_id": uuid.uuid4().hex,
@@ -981,7 +923,7 @@ async def thread_reply(
         "model": {"provider": config.model.provider, "name": config.model.name},
         "thinking_level": thinking_level(config),
     }
-    result: dict[str, Any] | None = None
+    result: JsonObject | None = None
     try:
         async for sse in stream_payload(payload, step="run_chat", auth=auth):
             parsed = parse_sse(sse)
@@ -1011,7 +953,7 @@ async def complete_once(
     Raises RuntimeError with the runtime's error detail when the turn fails.
     """
     conversation_id = f"{scope}-{uuid.uuid4().hex}"
-    payload: dict[str, Any] = {
+    payload: RuntimeChatPayload = {
         "owner_id": username,
         "conversation_id": conversation_id,
         "request_id": uuid.uuid4().hex,
@@ -1020,7 +962,7 @@ async def complete_once(
         "thinking_level": thinking_level(config),
     }
     error: str | None = None
-    result: dict[str, Any] | None = None
+    result: JsonObject | None = None
     try:
         async for sse in stream_payload(payload, step="run_chat", auth=auth):
             parsed = parse_sse(sse)

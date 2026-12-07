@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pymongo.errors import NetworkTimeout, OperationFailure
 
-from qdash.api.metric_runtime import executor
-from qdash.api.metric_runtime.executor import QueueFullError, RunnerUnavailableError
+from qdash.api.metric_runtime.executor import QueueFullError, RunnerUnavailableError, dispatch
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from qdash.api.schemas.metric_script import MAX_REVISIONS
 from qdash.api.services import metric_script_service
@@ -140,7 +139,7 @@ def test_templates_and_catalog_are_readable_by_viewers(test_client, users):
     qubit = {entry["name"]: entry for entry in catalog["qubit_metrics"]}
     coupling = {entry["name"]: entry for entry in catalog["coupling_metrics"]}
     assert qubit["qubit_anharmonicity"]["unit"] == "MHz"
-    assert qubit["qubit_anharmonicity"]["scale"] == 1000
+    assert qubit["qubit_anharmonicity"]["scale"] == 1
     assert coupling["zx90_gate_fidelity"]["unit"] == "%"
     assert coupling["zx90_gate_fidelity"]["title"] == "ZX90 Gate Fidelity"
 
@@ -183,7 +182,8 @@ def test_create_get_list_and_visibility(test_client, users, runtime):
 
     hijack = test_client.patch(f"/metric-scripts/{script_id}", json={"name": "Mine"}, headers=other)
     assert hijack.status_code == 403
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=other).status_code == 403
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=other)
+    assert delete_response.status_code == 403
     renamed = test_client.patch(
         f"/metric-scripts/{script_id}", json={"name": "Owner rename"}, headers=owner
     )
@@ -547,7 +547,7 @@ def test_revision_history_is_capped_but_keeps_pins(test_client, users, runtime):
 
 def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> str:
     """A shared script whose history holds revisions 1..``count``, all valid."""
-    script_id: str = _create(client, headers, visibility="project")["script_id"]
+    script_id = cast("str", _create(client, headers, visibility="project")["script_id"])
     for index in range(2, count + 1):
         saved = client.patch(
             f"/metric-scripts/{script_id}",
@@ -560,7 +560,9 @@ def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> 
 
 
 def _stored_doc(script_id: str) -> MetricScriptDocument:
-    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
+    doc = cast(
+        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
+    )
     assert doc is not None
     return doc
 
@@ -793,7 +795,8 @@ def test_delete_and_unshare_blocked_while_dashboards_reference_script(test_clien
     test_client.patch(
         f"/dashboards/{dashboard['dashboard_id']}", json={"panels": []}, headers=editor
     )
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=editor).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=editor)
+    assert delete_response.status_code == 200
 
 
 # --- evaluation ----------------------------------------------------------------
@@ -884,7 +887,7 @@ def test_queue_full_returns_429(test_client, users, monkeypatch):
     def full(*_args: Any, **_kwargs: Any) -> Any:
         raise QueueFullError("full")
 
-    monkeypatch.setattr(executor, "run_worker", full)
+    monkeypatch.setattr(dispatch, "run_worker", full)
     response = test_client.post(
         "/metric-scripts/evaluate",
         json={"source": RATIO, "metric_id": "scaled_frequency", "chip_id": "chip-1"},
@@ -905,7 +908,7 @@ def test_runner_unavailable_returns_503_and_records_nothing(
     def down(*_args: Any, **_kwargs: Any) -> Any:
         raise RunnerUnavailableError("The metric script runner is not available")
 
-    monkeypatch.setattr(executor, "run_worker", down)
+    monkeypatch.setattr(dispatch, "run_worker", down)
     # Template sources are cached after their first validation; start cold.
     monkeypatch.setattr(metric_script_service, "_template_validation_cache", {})
 
@@ -1212,16 +1215,21 @@ def test_ambiguous_dashboard_write_preserves_pins(
         raise error("write outcome unknown")
 
     monkeypatch.setattr(MongoDashboardRepository, operation, uncertain)
-    with pytest.raises(error):
+
+    def write() -> None:
         if operation == "insert":
             _post_dashboard(test_client, owner, [panel])
         elif operation == "delete":
             test_client.delete(f"/dashboards/{dashboard_id}", headers=owner)
         else:
             test_client.patch(f"/dashboards/{dashboard_id}", json={"panels": []}, headers=owner)
+
+    with pytest.raises(error):
+        write()
     # Even a noncommitted write cannot be distinguished from a lost acknowledgement.
     assert _stored_doc(script_id).pins
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 409
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 409
     for dashboard in DashboardDocument.find({"project_id": PROJECT}).run():
         for item in dashboard.panels:
             assert item.config["script_revision"] in _stored_doc(script_id).pinned_revisions()
@@ -1243,7 +1251,8 @@ def test_pin_failure_before_insert_releases_new_dashboard_pins(
         _post_dashboard(test_client, owner, [_pinned_panel(script_id, 1)])
     assert DashboardDocument.find({"project_id": PROJECT}).count() == 0
     assert _stored_doc(script_id).pins == {}
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 @pytest.mark.parametrize("operation", ["narrow_pin", "clear_dashboard_pins"])
@@ -1264,13 +1273,18 @@ def test_pin_release_failures_preserve_live_references(
         raise NetworkTimeout("pin release acknowledgement lost")
 
     monkeypatch.setattr(MongoMetricScriptRepository, operation, interrupted)
-    with pytest.raises(NetworkTimeout):
+
+    def release() -> None:
         if operation == "narrow_pin":
             test_client.patch(f"/dashboards/{first}", json={"panels": []}, headers=owner)
         else:
             test_client.delete(f"/dashboards/{first}", headers=owner)
+
+    with pytest.raises(NetworkTimeout):
+        release()
     assert _stored_doc(script_id).pins[second].revisions == [1]
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 409
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 409
 
 
 def test_unacknowledged_delete_does_not_release_pins(test_client, users, runtime, monkeypatch):
@@ -1305,7 +1319,8 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
         raise NetworkTimeout("insert acknowledgement lost")
 
     monkeypatch.setattr(MongoDashboardRepository, "insert", committed)
-    with pytest.raises(NetworkTimeout):
+
+    def create() -> None:
         if mode == "duplicate":
             test_client.post(f"/dashboards/{dashboard_id}/duplicate", headers=owner)
         else:
@@ -1314,6 +1329,9 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
                 json={"name": "Template", "template_id": "frequency-collision-map"},
                 headers=owner,
             )
+
+    with pytest.raises(NetworkTimeout):
+        create()
     assert len(persisted) == 1
     for panel in persisted[0].panels:
         if panel.type == "metric_script":
@@ -1321,10 +1339,10 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
             assert (
                 panel.config["script_revision"] in script.pins[persisted[0].dashboard_id].revisions
             )
-            assert (
-                test_client.delete(f"/metric-scripts/{script.script_id}", headers=owner).status_code
-                == 409
+            delete_response = test_client.delete(
+                f"/metric-scripts/{script.script_id}", headers=owner
             )
+            assert delete_response.status_code == 409
 
 
 NON_INTEGER_REVISIONS = [True, False, "1", "1.0", " 1 ", 1.0, 1.5]
@@ -1356,7 +1374,8 @@ def test_non_integer_revision_is_rejected_without_pin_side_effects(
     script = _stored_doc(script_id)
     assert script.pins == {}
     assert script.version == version
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 def test_integer_revision_is_pinned_and_other_fields_keep_normalizing(test_client, users, runtime):
@@ -1372,7 +1391,8 @@ def test_integer_revision_is_pinned_and_other_fields_keep_normalizing(test_clien
     assert config["hops"] == [1, 2]
     assert config["period"] == {"kind": "relative", "days": 14}
     assert _stored_doc(script_id).pins[dashboard_id].revisions == [1]
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 409
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 409
     assert (
         test_client.patch(
             f"/metric-scripts/{script_id}", json={"visibility": "private"}, headers=owner
@@ -1386,7 +1406,8 @@ def test_integer_revision_is_pinned_and_other_fields_keep_normalizing(test_clien
     for dashboard in (dashboard_id, copy_id):
         response = test_client.delete(f"/dashboards/{dashboard}", headers=owner)
         assert response.status_code == 200
-    assert test_client.delete(f"/metric-scripts/{script_id}", headers=owner).status_code == 200
+    delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
+    assert delete_response.status_code == 200
 
 
 @pytest.mark.parametrize("value", NON_INTEGER_REVISIONS)
@@ -1419,7 +1440,7 @@ def test_non_integer_evaluate_revision_is_rejected(test_client, users, runtime, 
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [
         ("script_revision", False),
         ("script_revision", 1.5),

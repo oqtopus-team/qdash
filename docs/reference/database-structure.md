@@ -88,8 +88,8 @@ identify occurrences within a sequence, not globally across the Run.
 | `agent_chat_share` | `AgentChatShareDocument` (read-only project snapshot) | `agent_chat_share.py` |
 | `dashboard` | `DashboardDocument` | `dashboard.py` |
 | `metric_script` | `MetricScriptDocument` | `metric_script.py` |
-| `copilot_store_teardown` | None (raw collection, one lease per owner and store) | `api/services/agent_chat_session_service.py` |
-| `copilot_store_generation` | None (raw collection, the current generation per owner and store) | `api/services/agent_chat_session_service.py` |
+| `copilot_store_teardown` | None (raw collection, one lease per owner and store) | `api/services/agent_chat/store.py` |
+| `copilot_store_generation` | None (raw collection, the current generation per owner and store) | `api/services/agent_chat/store.py` |
 
 ## Agent and Provenance
 
@@ -112,7 +112,7 @@ identify occurrences within a sequence, not globally across the Run.
 | `provenance_activities` | `ActivityDocument` | `provenance.py` |
 
 The `copilot_*` names remain for compatibility after the Agent rename. The raw store collections
-are defined in `src/qdash/api/services/agent_chat_session_service.py`.
+are defined in `src/qdash/api/services/agent_chat/store.py`.
 See [calibration data](../developer-guide/workflow/calibration-data-lifecycle.md),
 [session records](../developer-guide/agent/calibration-sessions.md), and
 [provenance](../developer-guide/architecture/provenance.md) for lifecycle rules.

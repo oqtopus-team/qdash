@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.calibration_pipeline import configure_all_call
 from qdash.datamodel.task_settings import merge_task_parameters, normalize_task_settings
@@ -14,7 +15,7 @@ from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -36,17 +37,21 @@ class ConfigureAll(CalibrationStep):
         configure_all_call(self.call)
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "configure_all"
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         """The one ConfigureAll call; ``execute`` sets its mux_ids from the targets."""
         return (configure_all_call(self.call),)
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"configure_all"}
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -56,7 +61,7 @@ class ConfigureAll(CalibrationStep):
         logger = get_run_logger()
         mux_ids = self._resolve_mux_ids(session, targets)
 
-        logger.info(f"[{self.name}] Configuring boxes for {len(mux_ids)} MUXes")
+        logger.info("[%s] Configuring boxes for %s MUXes", self.name, len(mux_ids))
         # The pipeline opened this step's Execution and closes it however it ends.
         plan = self.step_calls(session)
         call = plan.calls[0]
@@ -71,7 +76,7 @@ class ConfigureAll(CalibrationStep):
             invocation=plan.invocation(call),
         )
 
-        logger.info(f"[{self.name}] Completed")
+        logger.info("[%s] Completed", self.name)
         return ctx
 
     def _resolve_mux_ids(self, session: ExecutionRuntime, targets: Target) -> list[int]:

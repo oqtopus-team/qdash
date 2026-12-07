@@ -12,7 +12,7 @@ import itertools
 from collections import Counter
 from dataclasses import dataclass, field
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -26,6 +26,9 @@ from scipy.signal import find_peaks as scipy_find_peaks
 from qdash.analysis.spectroscopy.bare_shift import BareShiftBoundary
 from qdash.analysis.spectroscopy.mux import qid_for_sorted_slot
 
+# Readout resonators bare-shift across several bins; Purcell filters stay within two.
+MIN_BARE_SHIFT_X_SPAN = 3
+
 
 class Peak(NamedTuple):
     """Represents a detected peak with position and prominence."""
@@ -38,7 +41,7 @@ class Peak(NamedTuple):
 class PeakGroup:
     """A group of related peaks in the high-power region."""
 
-    def __init__(self, peaks: Sequence[Peak]):
+    def __init__(self, peaks: Sequence[Peak]) -> None:
         self.peaks = list(peaks)
 
     @functools.cached_property
@@ -66,7 +69,7 @@ class Resonance:
         low_power_peak: Peak | None,
         complementary_peaks: list[Peak] | None = None,
         representative_x: int | None = None,
-    ):
+    ) -> None:
         self.high_power_peaks = high_power_peaks
         self.low_power_peak = low_power_peak
         self.complementary_peaks = complementary_peaks or []
@@ -529,9 +532,7 @@ def _nearby_resonance_score(resonance: Resonance) -> tuple[bool, float, bool, fl
     )
 
 
-def _refill_resonance_score(
-    resonance: Resonance,
-) -> tuple[bool, float, float | bool, bool | float, float, float]:
+def _refill_resonance_score(resonance: Resonance) -> tuple[bool | float, ...]:
     if resonance.high_power_x_span == 0:
         return (
             resonance.has_high_power_peaks,
@@ -569,15 +570,22 @@ def _deduplicate_nearby_resonances(
 
 def _diverse_resonance_score(
     resonance: Resonance,
-) -> tuple[bool, bool, bool, float, float, float]:
+) -> tuple[bool, bool, bool, bool, float, float, float]:
+    """Rank candidates; a bare shift outranks sharpness so a Purcell filter cannot win.
+
+    The shift is a ranking key, not a filter, so chips without filters still rank.
+    """
     high_power_prominence = (
         resonance.high_power_prominence if resonance.has_high_power_peaks else 0.0
     )
     high_power_x_span_capped = (
         min(max(resonance.high_power_x_span, 0), 12) if resonance.has_high_power_peaks else 0.0
     )
+    # high_power_x_span is -inf without high-power peaks, so they never count as shifting.
+    has_bare_shift = resonance.high_power_x_span >= MIN_BARE_SHIFT_X_SPAN
     return (
         resonance.has_high_power_peaks,
+        has_bare_shift,
         resonance.has_adjacent_low_power_peak,
         resonance.has_low_power_peak,
         high_power_prominence,
@@ -642,13 +650,8 @@ def _select_diverse_resonances(
         if any(x1 - x0 <= x_distance_max for x0, x1 in itertools.pairwise(xs)):
             continue
 
-        score = tuple(
-            sum(score_part for score_part in score_parts)
-            for score_parts in zip(
-                *(_diverse_resonance_score(resonance) for resonance in candidates),
-                strict=False,
-            )
-        )
+        scores = [_diverse_resonance_score(resonance) for resonance in candidates]
+        score = cast("tuple[float, ...]", tuple(sum(parts) for parts in zip(*scores, strict=False)))
         if best_score is None or score > best_score:
             best_score = score
             best_resonances = candidates
@@ -730,13 +733,12 @@ def _select_resonances(
         refill_candidates = sorted(rejected, key=_refill_resonance_score, reverse=True)
         selected_ids = {id(resonance) for resonance in selected}
         selected_next = selected[:]
-        rejected_next: list[Resonance] = []
 
         for resonance in refill_candidates:
             if id(resonance) in selected_ids:
                 continue
 
-            trial_selected, trial_rejected = _deduplicate_nearby_resonances(
+            trial_selected, _ = _deduplicate_nearby_resonances(
                 [*selected_next, resonance],
                 config.group_resonances_conf.x_distance_max,
             )
@@ -746,12 +748,8 @@ def _select_resonances(
             ):
                 selected_next = trial_selected
                 selected_ids = {id(item) for item in selected_next}
-                rejected_next.extend(trial_rejected)
-            else:
-                rejected_next.append(resonance)
 
         selected = selected_next
-        rejected = rejected_next
 
     selected = sorted(selected, key=attrgetter("score"), reverse=True)[: config.num_resonators]
     selected_ids = {id(resonance) for resonance in selected}
@@ -843,7 +841,9 @@ class CorrelationBasedMinimumUsablePowerEstimator:
     coef_min: float
 
     def estimate_idx(self, zs: Sequence[Sequence[float]], idx_base: int) -> int:
-        correlation_rel = [np.corrcoef(zs)[i][i + 1] for i in range(len(zs) - 1)]
+        # corrcoef collapses to a scalar for a single row; keep the matrix shape.
+        correlation = np.atleast_2d(np.corrcoef(zs))
+        correlation_rel = [correlation[i][i + 1] for i in range(len(zs) - 1)]
         correlated_rightmost = _find_first_left(
             correlation_rel, idx_base, lambda x: x >= self.coef_min
         )
@@ -1057,7 +1057,7 @@ def create_marked_figure(
     ys = list(trace.y)
 
     all_resonances = list(resonances)
-    if rejected_resonances:
+    if rejected_resonances is not None:
         all_resonances.extend(rejected_resonances)
 
     x_diff = float(xs[1] - xs[0]) if len(xs) > 1 else 0.0
@@ -1111,7 +1111,7 @@ def create_marked_figure(
                 )
             )
 
-        if local_boundaries and i < len(local_boundaries):
+        if local_boundaries is not None and i < len(local_boundaries):
             marked_fig.add_trace(
                 pgo.Scatter(
                     x=[xs[resonance.x] + x_diff * 8],
@@ -1122,7 +1122,7 @@ def create_marked_figure(
                 )
             )
 
-        if optimal_powers and i < len(optimal_powers):
+        if optimal_powers is not None and i < len(optimal_powers):
             marked_fig.add_trace(
                 pgo.Scatter(
                     x=[xs[resonance.x]],
@@ -1146,7 +1146,7 @@ def create_marked_figure(
             line_dash="dash",
         )
 
-    if rejected_resonances:
+    if rejected_resonances is not None:
         for resonance in rejected_resonances:
             marked_fig.add_vline(
                 x=xs[resonance.x],

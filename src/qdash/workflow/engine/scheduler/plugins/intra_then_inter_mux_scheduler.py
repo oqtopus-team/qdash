@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.workflow.engine.scheduler.cr_utils import split_fast_slow_pairs
 from qdash.workflow.engine.scheduler.plugins.base import CRSchedulingStrategy, ScheduleContext
 
@@ -25,7 +27,7 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
         ```
     """
 
-    def __init__(self, inner_scheduler: CRSchedulingStrategy):
+    def __init__(self, inner_scheduler: CRSchedulingStrategy) -> None:
         """Initialize intra-then-inter MUX scheduler.
 
         Args:
@@ -35,6 +37,7 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
         self._fast_count = 0
         self._slow_count = 0
 
+    @override
     def schedule(self, pairs: list[str], context: ScheduleContext) -> list[list[str]]:
         """Schedule with intra-MUX pairs first, then inter-MUX pairs."""
         # Split into intra-MUX and inter-MUX pairs
@@ -47,10 +50,13 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
         inter_groups = self.inner_scheduler.schedule(inter_mux, context) if inter_mux else []
 
         logger.info(
-            f"IntraThenInterMuxScheduler: {self._fast_count} intra-MUX, {self._slow_count} inter-MUX pairs"
+            "IntraThenInterMuxScheduler: %s intra-MUX, %s inter-MUX pairs",
+            self._fast_count,
+            self._slow_count,
         )
         return intra_groups + inter_groups
 
+    @override
     def get_metadata(self) -> dict[str, Any]:
         """Return scheduler metadata."""
         return {
@@ -60,6 +66,7 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
             "inner_scheduler": repr(self.inner_scheduler),
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return f"IntraThenInterMuxScheduler(inner={self.inner_scheduler})"

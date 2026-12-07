@@ -70,7 +70,8 @@ const DIRECTIVE_CASES = [
   ["'use strict'\nvoid qdash", true],
   ['"use strict"\r\nvoid qdash', true],
   ['// leading comment\n/* block\n comment */ "use strict"\nvoid qdash', true],
-  ['"use asm"; "use strict";\nvoid qdash', true],
+  // Not "use asm": V8 would try to validate the body as asm.js and print a warning.
+  ['"use custom"; "use strict";\nvoid qdash', true],
   ['"first"\n\'use strict\'\nvoid qdash', true],
   ['"use strict" // trailing comment\nvoid qdash', true],
   ['"use strict" /* before the semicolon */ ;void qdash', true],

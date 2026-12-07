@@ -47,7 +47,7 @@ another); ``simultaneous_spectroscopy`` keeps its own batch schedule.
 
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import Literal
 
 OneQubitExecutionMode = Literal[
     "parallel_by_round",
@@ -87,7 +87,7 @@ def validate_one_qubit_execution_mode(value: object) -> OneQubitExecutionMode:
     parameters are validated by Pydantic against :data:`OneQubitExecutionMode`.
     """
     if isinstance(value, str) and value in ONE_QUBIT_EXECUTION_MODES:
-        return cast("OneQubitExecutionMode", value)
+        return value
     valid = ", ".join(ONE_QUBIT_EXECUTION_MODES)
     raise ValueError(f"Unknown execution_mode {value!r}. Valid execution modes: {valid}")
 
@@ -95,6 +95,6 @@ def validate_one_qubit_execution_mode(value: object) -> OneQubitExecutionMode:
 def validate_one_qubit_step_execution_mode(value: object) -> OneQubitStepExecutionMode:
     """Like :func:`validate_one_qubit_execution_mode`, also accepting ``manual``."""
     if isinstance(value, str) and value in ONE_QUBIT_STEP_EXECUTION_MODES:
-        return cast("OneQubitStepExecutionMode", value)
+        return value
     valid = ", ".join(ONE_QUBIT_STEP_EXECUTION_MODES)
     raise ValueError(f"Unknown execution_mode {value!r}. Valid execution modes: {valid}")

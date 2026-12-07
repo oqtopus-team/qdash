@@ -37,8 +37,9 @@ itself, so the flow does not pass it on.
 from __future__ import annotations
 
 import copy
-import logging
 from typing import TYPE_CHECKING, Any
+
+from typing_extensions import override
 
 from qdash.calibration import CalibrationResult, CalibrationValidation
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
@@ -47,7 +48,15 @@ from qdash.workflow.service.context import CalibContext
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-logger = logging.getLogger(__name__)
+    from qdash.calibration import CalibrationTargets, ExecutionStep
+    from qdash.workflow.service.steps.base import Step
+    from qdash.workflow.service.targets import Target
+
+    SessionTargets = CalibrationTargets | Target | Mapping[str, Any]
+    """Targets a run accepts: a definition, a spec mapping or a runtime target."""
+
+    SessionStep = ExecutionStep | Step | Mapping[str, Any]
+    """A step a run accepts: a definition, a spec mapping or a runtime step."""
 
 __all__ = ["CalibrationSession"]
 
@@ -103,6 +112,7 @@ class CalibrationSession:
         """The persisted run of this flow run, which every :meth:`run` shares."""
         return self._run_id
 
+    @override
     def __repr__(self) -> str:
         return (
             f"CalibrationSession(chip_id={self.chip_id!r}, "
@@ -111,8 +121,8 @@ class CalibrationSession:
 
     def validate(
         self,
-        targets: Any,
-        steps: Sequence[Any],
+        targets: SessionTargets,
+        steps: Sequence[SessionStep],
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -133,7 +143,7 @@ class CalibrationSession:
         try:
             runtime_target(targets)
             StepSequence(runtime_steps(steps))
-            if default_run_parameters:
+            if default_run_parameters is not None and len(default_run_parameters) > 0:
                 normalize_default_run_parameters(dict(default_run_parameters))
         except (TypeError, ValueError) as exc:
             return CalibrationValidation(valid=False, problems=(str(exc),))
@@ -141,8 +151,8 @@ class CalibrationSession:
 
     def run(
         self,
-        targets: Any,
-        steps: Sequence[Any],
+        targets: SessionTargets,
+        steps: Sequence[SessionStep],
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -197,7 +207,7 @@ class CalibrationSession:
             note=copy.deepcopy(dict(note)) if note is not None else None,
             default_run_parameters=(
                 normalize_default_run_parameters(dict(default_run_parameters))
-                if default_run_parameters
+                if default_run_parameters is not None and len(default_run_parameters) > 0
                 else None
             ),
         )

@@ -30,7 +30,9 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
+
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 
@@ -124,6 +126,7 @@ class MuxOrderingStrategy(ABC):
             in parallel
         """
 
+    @override
     def __repr__(self) -> str:
         """String representation of the strategy."""
         return f"{self.__class__.__name__}()"
@@ -148,6 +151,7 @@ class DefaultOrderingStrategy(MuxOrderingStrategy):
         ```
     """
 
+    @override
     def order_qids_in_mux(
         self,
         mux_id: int,
@@ -158,6 +162,7 @@ class DefaultOrderingStrategy(MuxOrderingStrategy):
         slot_of = {qid: slot for slot, qid in context.slot_members(mux_id).items()}
         return sorted(qids, key=lambda qid: (slot_of.get(qid, len(slot_of)), int(qid)))
 
+    @override
     def get_metadata(self) -> dict[str, Any]:
         """Return strategy metadata."""
         return {
@@ -165,6 +170,7 @@ class DefaultOrderingStrategy(MuxOrderingStrategy):
             "description": "Natural qubit ID order",
         }
 
+    @override
     def generate_rounds(
         self,
         mux_ids: list[int],
@@ -194,6 +200,7 @@ class DefaultOrderingStrategy(MuxOrderingStrategy):
 
         return [rounds[slot] for slot in sorted(rounds)]
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return "DefaultOrderingStrategy()"
@@ -234,10 +241,11 @@ class CheckerboardOrderingStrategy(MuxOrderingStrategy):
     """
 
     # Offset order for even MUXes: [0, 1, 2, 3]
-    EVEN_MUX_ORDER = [0, 1, 2, 3]
+    EVEN_MUX_ORDER: ClassVar[list[int]] = [0, 1, 2, 3]
     # Offset order for odd MUXes: [2, 3, 0, 1]
-    ODD_MUX_ORDER = [2, 3, 0, 1]
+    ODD_MUX_ORDER: ClassVar[list[int]] = [2, 3, 0, 1]
 
+    @override
     def order_qids_in_mux(
         self,
         mux_id: int,
@@ -254,6 +262,7 @@ class CheckerboardOrderingStrategy(MuxOrderingStrategy):
             slots[slot] for slot in _ordered_slots(slots, offset_order) if slots[slot] in qid_set
         ]
 
+    @override
     def get_metadata(self) -> dict[str, Any]:
         """Return strategy metadata."""
         return {
@@ -263,10 +272,12 @@ class CheckerboardOrderingStrategy(MuxOrderingStrategy):
             "odd_mux_order": self.ODD_MUX_ORDER,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return "CheckerboardOrderingStrategy()"
 
+    @override
     def generate_rounds(
         self,
         mux_ids: list[int],

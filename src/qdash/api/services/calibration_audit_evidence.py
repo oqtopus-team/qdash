@@ -7,13 +7,14 @@ evidence a decision stores. Validation reads records and raises HTTP errors; it 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException, status
 
 from qdash.api.services.audit_timeline import utc
 from qdash.api.services.calibration_audit_records import (
     TASK_FIELDS,
+    AuditTaskProjection,
     CalibrationAuditRecords,
     run_dispatch_status,
     task_facts,
@@ -32,6 +33,8 @@ from qdash.dbmodel.calibration_session import (
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from qdash.api.schemas.calibration_pipeline import ResolvedPipelineTargets
     from qdash.api.schemas.calibration_session import (
         CalibrationConclusionModel,
@@ -50,7 +53,7 @@ def conflict(detail: str) -> HTTPException:
 
 def unprocessable(detail: str) -> HTTPException:
     """A 422 for evidence that does not back the statement."""
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
 
 def _pair_target_problem(target: str, spec: dict[str, Any] | None) -> str | None:
@@ -97,16 +100,19 @@ def check_run_decision(
     experiment's target must be among the qubits the validated spec targets. A directed
     coupling target must also match the spec's two-qubit steps (see ``_pair_target_problem``).
     """
-    decision = CalibrationDecisionDocument.find_one(
-        {
-            "project_id": session.project_id,
-            "calibration_session_id": session.calibration_session_id,
-            "decision_id": decision_id,
-        }
-    ).run()
+    decision = cast(
+        "CalibrationDecisionDocument | None",
+        CalibrationDecisionDocument.find_one(
+            {
+                "project_id": session.project_id,
+                "calibration_session_id": session.calibration_session_id,
+                "decision_id": decision_id,
+            }
+        ).run(),
+    )
     if decision is None or decision.experiment is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"decision_id {decision_id} names no decision with an experiment in calibration "
                 f"session {session.calibration_session_id}; record the decision first"
@@ -116,7 +122,7 @@ def check_run_decision(
     target = decision.experiment.target
     if qids and not set(target.split("-")) <= set(qids):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"Decision {decision_id} proposes target {target}, outside the spec's targets "
                 f"({', '.join(qids)})"
@@ -126,7 +132,7 @@ def check_run_decision(
         problem = _pair_target_problem(target, spec)
         if problem is not None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Decision {decision_id} {problem}",
             )
     return decision
@@ -136,19 +142,20 @@ def check_evidence_tasks(
     session: CalibrationSessionDocument,
     task_ids: list[str],
     experiment: CalibrationExperimentPlanModel | None,
-) -> list[dict[str, Any]]:
+) -> list[AuditTaskProjection]:
     """The cited task results, in citation order; each must be on the session's chip.
 
     With an experiment, each must also be on the experiment's target.
     """
     if not task_ids:
         return []
-    found = {
-        str(doc["task_id"]): doc
-        for doc in TaskResultHistoryDocument.get_motor_collection().find(
+    cited = cast(
+        "Iterable[AuditTaskProjection]",
+        TaskResultHistoryDocument.get_motor_collection().find(
             {"project_id": session.project_id, "task_id": {"$in": task_ids}}, TASK_FIELDS
-        )
-    }
+        ),
+    )
+    found = {str(doc["task_id"]): doc for doc in cited}
     foreign = [
         task_id
         for task_id in task_ids
@@ -182,7 +189,11 @@ def check_conclusion(
     plans: list[tuple[CalibrationExperimentPlan, bool]] = []
     for run_id in run_ids:
         run = runs[run_id]
-        intent = decisions.get(run.decision_id) if run.decision_id else None
+        intent = (
+            decisions.get(run.decision_id)
+            if run.decision_id is not None and run.decision_id != ""
+            else None
+        )
         if intent is not None and intent.experiment is not None:
             ran = run_dispatch_status(run) != CalibrationPipelineRunStatus.REJECTED
             plans.append((intent.experiment, ran))
@@ -219,7 +230,7 @@ def check_conclusion(
 def evidence_snapshot(
     records: CalibrationAuditRecords,
     run_ids: list[str],
-    tasks: list[dict[str, Any]],
+    tasks: list[AuditTaskProjection],
     decision_ids: list[str],
     experiment: CalibrationExperimentPlanModel | None,
 ) -> dict[str, Any]:
@@ -229,7 +240,11 @@ def evidence_snapshot(
     snapshot_runs: list[dict[str, Any]] = []
     for run_id in run_ids:
         run = runs[run_id]
-        intent = decisions.get(run.decision_id) if run.decision_id else None
+        intent = (
+            decisions.get(run.decision_id)
+            if run.decision_id is not None and run.decision_id != ""
+            else None
+        )
         target = (
             intent.experiment.target
             if intent is not None and intent.experiment is not None

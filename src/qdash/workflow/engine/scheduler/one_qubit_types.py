@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from typing_extensions import override
+
 # Box type constants
 BOX_A = "A"
 BOX_B = "B"
@@ -36,6 +38,7 @@ class OneQubitStageInfo:
     mux_ids: set[int] = field(default_factory=set)
     parallel_groups: list[list[str]] = field(default_factory=list)
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return f"Stage(type={self.box_type}, qids={self.qids}, parallel_groups={len(self.parallel_groups)})"
@@ -73,6 +76,7 @@ class OneQubitScheduleResult:
             "metadata": self.metadata,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         total_qubits = sum(len(stage.qids) for stage in self.stages)
@@ -98,6 +102,7 @@ class OneQubitRound:
     box_type: str
     parallel_qids: list[str]
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return f"Round({self.round_index}, {self.box_type}, qids={len(self.parallel_qids)})"
@@ -175,6 +180,7 @@ class OneQubitRoundScheduleResult:
                 seen.append(round_.box_type)
         return seen
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         total_qubits = sum(len(round_.parallel_qids) for round_ in self.rounds)
@@ -203,6 +209,7 @@ class MuxBatchStepInfo:
         """Flattened qids in this step."""
         return [qid for batch in self.parallel_batches for qid in batch]
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return (
@@ -253,6 +260,7 @@ class MuxBatchScheduleResult:
         """Get steps for a specific box type."""
         return [step for step in self.steps if step.box_type == box_type]
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         total_qubits = sum(len(step.parallel_qids) for step in self.steps)

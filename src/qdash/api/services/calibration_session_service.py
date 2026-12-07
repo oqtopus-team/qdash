@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from bunnet import SortDirection
@@ -95,6 +95,8 @@ from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.repository.run_ledger import NOTE_RUN_KEY
 
 if TYPE_CHECKING:
+    from pymongo.results import UpdateResult
+
     from qdash.api.services.execution_service import ExecutionService
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
@@ -133,7 +135,7 @@ def execution_scope_of_run(run: CalibrationPipelineRunDocument) -> dict[str, Any
     existed is found by its flow run.
     """
     clauses: list[dict[str, Any]] = [{f"note.{NOTE_RUN_KEY}": run.run_id}]
-    if run.flow_run_id:
+    if run.flow_run_id is not None and run.flow_run_id != "":
         # Only an execution without the stamp is found by its flow run.
         clauses.append(
             {"note.flow_run_id": run.flow_run_id, f"note.{NOTE_RUN_KEY}": {"$exists": False}}
@@ -208,13 +210,13 @@ class CalibrationSessionService:
     ) -> ListCalibrationSessionsResponse:
         """The project's calibration sessions, newest first, ``limit`` after ``skip``."""
         query: dict[str, Any] = {"project_id": project_id}
-        if chip_id:
+        if chip_id is not None and chip_id != "":
             query["chip_id"] = chip_id
-        if created_by:
+        if created_by is not None and created_by != "":
             query["created_by"] = created_by
-        if statuses:
+        if statuses is not None and len(statuses) > 0:
             query["status"] = {"$in": sorted({value.value for value in statuses})}
-        if origins:
+        if origins is not None and len(origins) > 0:
             wanted = sorted({value.value for value in origins})
             if CalibrationSessionOrigin.MANUAL in origins:
                 # Sessions recorded before ``origin`` existed were all created by a person.
@@ -476,13 +478,16 @@ class CalibrationSessionService:
         }
         if admit:
             update["$addToSet"] = {"admitted_reservation_ids": reservation_id}
-        result = CalibrationSessionDocument.get_motor_collection().update_one(
-            {
-                "calibration_session_id": calibration_session_id,
-                "project_id": project_id,
-                "pending_children.reservation_id": reservation_id,
-            },
-            update,
+        result = cast(
+            "UpdateResult",
+            CalibrationSessionDocument.get_motor_collection().update_one(
+                {
+                    "calibration_session_id": calibration_session_id,
+                    "project_id": project_id,
+                    "pending_children.reservation_id": reservation_id,
+                },
+                update,
+            ),
         )
         return result.matched_count == 1
 
@@ -545,9 +550,12 @@ class CalibrationSessionService:
 
     @staticmethod
     def _load(project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
-        doc = CalibrationSessionDocument.find_one(
-            {"project_id": project_id, "calibration_session_id": calibration_session_id}
-        ).run()
+        doc = cast(
+            "CalibrationSessionDocument | None",
+            CalibrationSessionDocument.find_one(
+                {"project_id": project_id, "calibration_session_id": calibration_session_id}
+            ).run(),
+        )
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -653,9 +661,9 @@ class CalibrationSessionService:
         ).sort([("requested_at", SortDirection.ASCENDING)])
         for run in runs.run():
             blocker, unknown = _run_blocker(self._run_response(run))
-            if blocker:
+            if blocker is not None:
                 found.blockers.append(blocker)
-            if unknown:
+            if unknown is not None and unknown != "":
                 found.unknown_runs.append(unknown)
         agents = AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)])
         for listed in agents.run():
@@ -681,7 +689,8 @@ class CalibrationSessionService:
 
     @staticmethod
     def _recent_runs(doc: CalibrationSessionDocument) -> list[CalibrationPipelineRunDocument]:
-        runs: list[CalibrationPipelineRunDocument] = (
+        runs = cast(
+            "list[CalibrationPipelineRunDocument]",
             CalibrationPipelineRunDocument.find(
                 {
                     "project_id": doc.project_id,
@@ -691,14 +700,15 @@ class CalibrationSessionService:
             )
             .sort([("requested_at", SortDirection.DESCENDING)])
             .limit(MAX_DETAIL_CHILDREN)
-            .run()
+            .run(),
         )
         return list(reversed(runs))
 
     def _run_response(self, run: CalibrationPipelineRunDocument) -> CalibrationPipelineRunResponse:
         # Every step of the run on its chip: those stamped with the run, or, for a run recorded
         # before the stamp existed, those of its flow run.
-        executions: list[ExecutionHistoryDocument] = (
+        executions = cast(
+            "list[ExecutionHistoryDocument]",
             ExecutionHistoryDocument.find(execution_scope_of_run(run))
             .sort(
                 [
@@ -706,7 +716,7 @@ class CalibrationSessionService:
                     ("execution_id", SortDirection.ASCENDING),
                 ]
             )
-            .run()
+            .run(),
         )
         pipeline = None
         if executions and self._executions is not None:
@@ -738,11 +748,13 @@ class CalibrationSessionService:
             updated_at=run.updated_at,
             pipeline=pipeline,
             executions=[execution_summary(execution) for execution in executions],
+            triage=run.triage,
         )
 
     @staticmethod
     def _agent_children(doc: CalibrationSessionDocument) -> list[CalibrationAgentSessionChild]:
-        sessions: list[AgentSessionDocument] = (
+        sessions = cast(
+            "list[AgentSessionDocument]",
             AgentSessionDocument.find(
                 {
                     "project_id": doc.project_id,
@@ -751,7 +763,7 @@ class CalibrationSessionService:
             )
             .sort([("created_at", SortDirection.DESCENDING)])
             .limit(MAX_DETAIL_CHILDREN)
-            .run()
+            .run(),
         )
         sessions.reverse()
         if not sessions:

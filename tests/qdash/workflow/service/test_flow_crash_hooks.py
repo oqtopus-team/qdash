@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import runpy
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -107,14 +108,20 @@ def _reload_execution(
     execution_id: str = "exec-1", project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Fetch the execution history document matching the given project and execution id."""
-    return ExecutionHistoryDocument.find_one(
-        {"project_id": project_id, "execution_id": execution_id}
-    ).run()
+    return cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one(
+            {"project_id": project_id, "execution_id": execution_id}
+        ).run(),
+    )
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Fetch the task result history document matching the given project and task id."""
-    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
+    return cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
+    )
 
 
 def test_on_flow_crashed_closes_running_execution_and_open_tasks(init_db) -> None:

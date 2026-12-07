@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -12,14 +12,14 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import (
+from qdash.api.services.agent_intervention import (
     MAX_AUTOMATIC_DELIVERY_ATTEMPTS,
     AgentInterventionService,
+    AgentInterventionSlackNotifier,
 )
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.api.services.agent_session_gate import expire_session_if_due
 from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
-from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -44,11 +44,11 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.failures = 0
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         if self.failures:
             self.failures -= 1
             error = RuntimeError("POST https://slack.com/api?token=xoxb-secret failed")
-            error.response = {"error": "ratelimited"}  # type: ignore[attr-defined]
+            error.response = {"error": "ratelimited"}  # ty: ignore[missing-attribute]
             raise error
         self.calls.append({"channel": channel, **kwargs})
         return {"channel": channel, "ts": f"{len(self.calls)}.000"}
@@ -96,7 +96,10 @@ def _create(service: AgentSessionService, *, expires: int = 3600) -> str:
 
 
 def _session(session_id: str) -> AgentSessionDocument:
-    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+    doc = cast(
+        "AgentSessionDocument | None",
+        AgentSessionDocument.find_one({"session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 

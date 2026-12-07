@@ -165,7 +165,7 @@ def _row_executions(item: dict[str, Any]) -> list[str]:
         return [item["execution"]["execution_id"]]
     if item["kind"] == "agent_session":
         return [child["execution"]["execution_id"] for child in item["children"]]
-    ids = [e["execution_id"] for run in item["pipeline_runs"] for e in run["executions"]]
+    ids: list[str] = [e["execution_id"] for run in item["pipeline_runs"] for e in run["executions"]]
     for nested in item["nested_agent_sessions"]:
         ids += [child["execution"]["execution_id"] for child in nested["children"]]
     return ids
@@ -605,10 +605,10 @@ class TestAudit:
         )
         from unittest.mock import AsyncMock, patch
 
-        from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
             new=AsyncMock(side_effect=SystemDeploymentUnavailable("missing")),
         ):
             refused = test_client.post(

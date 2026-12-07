@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any, NamedTuple
+from time import monotonic
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -41,6 +42,17 @@ from qdash.api.services.calibration_session_links import (
     ExecutionRelations,
     resolve_execution_relations,
 )
+from qdash.api.services.execution_reconciliation import (
+    MISSING_FLOW_RUN_GRACE_SECONDS,
+    OPEN_EXECUTION_STATUSES,
+    ORPHAN_LOCK_GRACE_SECONDS,
+    PREFECT_TERMINAL_STATES,
+    ReconcileOutcome,
+    close_reconciled_docs,
+    is_uuid,
+    older_than,
+    reconcile_outcome,
+)
 from qdash.common.utils.datetime import now, parse_elapsed_time
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.step_record import (
@@ -49,15 +61,14 @@ from qdash.datamodel.step_record import (
     step_keys,
 )
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.repository.execution_finalizer import (
-    finalize_executions_by_flow_run_id,
-    mark_executions_cancelling_by_flow_run_id,
-)
+from qdash.repository.execution_finalizer import mark_executions_cancelling_by_flow_run_id
 
 if TYPE_CHECKING:
+    from prefect.client.schemas.objects import FlowRun
+
     from qdash.dbmodel.execution_history import ExecutionHistoryDocument
     from qdash.repository.execution_history import MongoExecutionHistoryRepository
-    from qdash.repository.execution_lock import MongoExecutionLockRepository
+    from qdash.repository.execution_lock import LockClaimInfo, MongoExecutionLockRepository
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +137,7 @@ def _resolve_zone(timezone: str) -> ZoneInfo:
 def _day_window(date: str, zone: ZoneInfo) -> tuple[datetime, datetime]:
     """UTC bounds ``[start, end)`` of the calendar day ``date`` (YYYYMMDD) in ``zone``."""
     try:
-        day = datetime.strptime(date, "%Y%m%d").date()
+        day = datetime.strptime(date, "%Y%m%d").date()  # noqa: DTZ007 - date only
     except ValueError as exc:
         raise HTTPException(
             status_code=400, detail=f"Invalid date: {date}; expected YYYYMMDD"
@@ -135,74 +146,53 @@ def _day_window(date: str, zone: ZoneInfo) -> tuple[datetime, datetime]:
     return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
 
 
-_OPEN_EXECUTION_STATUSES = ("running", "scheduled", "cancelling")
 _RECONCILE_TIMEOUT_SECONDS = 5.0
+# How often a lock-status poll checks Prefect for running owners and pipeline reservations.
+# The UI polls every few seconds per client; scheduled and cancelling owners are checked on
+# every poll, and conflicts and the lifecycle sweep reconcile everything unthrottled.
+RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS = 30.0
+_RECONCILED_ON_EVERY_POLL = (ExecutionStatusModel.SCHEDULED, ExecutionStatusModel.CANCELLING)
 
 
-class _ReconcileOutcome(NamedTuple):
-    """How an open execution should be closed when its flow run is already terminal."""
+def _read_flow_run_states(flow_run_ids: list[str]) -> dict[str, str | None]:
+    """The Prefect state type of each flow run, in one request.
 
-    status: str
-    message: str
-    close_tasks: bool
-
-
-_TERMINAL_STATE_OUTCOMES: dict[str, _ReconcileOutcome] = {
-    "FAILED": _ReconcileOutcome(
-        "failed", "Flow run failed before the execution was closed", close_tasks=True
-    ),
-    "CRASHED": _ReconcileOutcome(
-        "failed", "Flow run crashed before the execution was closed", close_tasks=True
-    ),
-    "CANCELLED": _ReconcileOutcome("cancelled", "Execution was cancelled", close_tasks=True),
-}
-
-_COMPLETED_STATE_OUTCOMES: dict[str, _ReconcileOutcome] = {
-    "scheduled": _ReconcileOutcome(
-        "completed",
-        "Flow run completed without starting a calibration execution",
-        close_tasks=False,
-    ),
-    "running": _ReconcileOutcome(
-        "failed", "Flow run completed but the execution was never closed", close_tasks=True
-    ),
-    "cancelling": _ReconcileOutcome(
-        "failed", "Flow run completed but the execution was never closed", close_tasks=True
-    ),
-}
-
-
-def _reconcile_outcome(
-    flow_run_state: str | None, execution_status: str
-) -> _ReconcileOutcome | None:
-    """Resolve how to close one execution, or None to leave it open.
-
-    A completed flow run means different things depending on how far the
-    execution got: a ``scheduled`` row was never picked up and is simply
-    completed, while a ``running`` row should have been closed by the flow
-    itself and is therefore failed. Every other terminal state closes the
-    execution the same way regardless of how far it got.
-
-    Parameters
-    ----------
-    flow_run_state : str | None
-        The Prefect flow run state type, or None when Prefect did not
-        report the run.
-    execution_status : str
-        The current status of the execution document.
-
-    Returns
-    -------
-    _ReconcileOutcome | None
-        The terminal status, message and task handling to apply, or None
-        when the execution should be left untouched.
-
+    A run Prefect does not report is absent; one it reports without a state maps to None.
+    Raises when Prefect cannot be read.
     """
-    if flow_run_state == "COMPLETED":
-        return _COMPLETED_STATE_OUTCOMES.get(execution_status)
-    if flow_run_state is None:
-        return None
-    return _TERMINAL_STATE_OUTCOMES.get(flow_run_state)
+    uuids = [UUID(flow_run_id) for flow_run_id in flow_run_ids]
+    with get_client(
+        sync_client=True,
+        httpx_settings={"timeout": _RECONCILE_TIMEOUT_SECONDS},
+    ) as client:
+        runs = client.read_flow_runs(
+            flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=uuids)),
+            limit=len(uuids),
+        )
+    return {str(run.id): (run.state.type.value.upper() if run.state else None) for run in runs}
+
+
+_CANCELLABLE_STATES = frozenset({"SCHEDULED", "PENDING", "RUNNING", "PAUSED"})
+
+
+def _cancellable_state(flow_run: FlowRun, project_id: str) -> str:
+    """Return the run's state name, or raise 403/409 when the project cannot cancel it."""
+    run_project_id = (flow_run.parameters or {}).get("project_id")
+    if run_project_id and run_project_id != project_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to cancel this execution.",
+        )
+    current_state = flow_run.state.type.value.upper() if flow_run.state else "UNKNOWN"
+    if current_state not in _CANCELLABLE_STATES:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Execution cannot be cancelled: current state is '{current_state}'. "
+                f"Only executions in {', '.join(sorted(_CANCELLABLE_STATES))} state can be cancelled."
+            ),
+        )
+    return current_state
 
 
 def by_index_ids(by_index: dict[int, ExecutionHistoryDocument]) -> set[str]:
@@ -263,6 +253,8 @@ class ExecutionService:
         """Initialize the service with repositories."""
         self._history_repo = execution_history_repository
         self._lock_repo = execution_lock_repository
+        # Per project, when a lock-status poll last checked running owners against Prefect.
+        self._last_running_reconcile: dict[str, float] = {}
 
     def get_execution_activity(
         self,
@@ -355,7 +347,9 @@ class ExecutionService:
             chip_id=chip_id,
             skip=skip,
             limit=limit,
-            started_between=_day_window(date, _resolve_zone(timezone)) if date else None,
+            started_between=_day_window(date, _resolve_zone(timezone))
+            if date is not None and date != ""
+            else None,
         )
         if not executions:
             return []
@@ -384,7 +378,9 @@ class ExecutionService:
         return self._history_repo.count_by_chip(
             project_id=project_id,
             chip_id=chip_id,
-            started_between=_day_window(date, _resolve_zone(timezone)) if date else None,
+            started_between=_day_window(date, _resolve_zone(timezone))
+            if date is not None and date != ""
+            else None,
         )
 
     def get_execution(
@@ -541,9 +537,7 @@ class ExecutionService:
                 continue
             tasks = self._fetch_tasks_for_execution(project_id, started.execution_id)
             finished = [t for t in tasks if t.status in ("completed", "failed")]
-            figures = [
-                path for t in finished for path in (t.figure_path or []) if isinstance(path, str)
-            ]
+            figures = [path for t in finished for path in (t.figure_path or [])]
             steps.append(
                 base.model_copy(
                     update={
@@ -626,12 +620,11 @@ class ExecutionService:
         }
 
     def get_lock_status(self, project_id: str) -> ExecutionLockStatusResponse:
-        """Get the execution lock status.
+        """Get the execution lock status after reconciling stale reservations.
 
-        ``scheduled`` and ``cancelling`` reservation owners are reconciled against
-        Prefect, even when a newer execution has started. The latest execution
-        is also checked for legacy reservations with no owner ID. Non-terminal
-        Prefect states retain reservations until termination is confirmed.
+        See ``reconcile_project_locks`` for what is reconciled first. Running owners and
+        pipeline reservations are checked against Prefect at most once per
+        ``RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS`` per project.
 
         Parameters
         ----------
@@ -644,25 +637,13 @@ class ExecutionService:
             The lock status response
 
         """
-        latest = self._history_repo.find_latest_by_project(project_id)
-        candidates = {latest.execution_id: latest} if latest is not None else {}
-        for owner_id in self._lock_repo.list_owner_execution_ids(project_id):
-            if owner_id in candidates:
-                continue
-            if owner_id.startswith("flow:"):
-                owners = self._history_repo.list_by_flow_run_id(project_id, owner_id[5:])
-            else:
-                owner = self._history_repo.find_by_id(project_id, owner_id)
-                owners = [owner] if owner is not None else []
-            candidates.update({owner.execution_id: owner for owner in owners})
-        targets = [
-            doc
-            for doc in candidates.values()
-            if doc.status in (ExecutionStatusModel.SCHEDULED, ExecutionStatusModel.CANCELLING)
-        ]
-        if targets:
-            self._reconcile_with_prefect(targets)
-
+        checked = self._last_running_reconcile.get(project_id)
+        include_running = (
+            checked is None or monotonic() - checked >= RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS
+        )
+        latest = self._reconcile_locks(project_id, include_running=include_running)
+        if include_running:
+            self._last_running_reconcile[project_id] = monotonic()
         status = self._lock_repo.get_lock_status(project_id)
         if latest is None:
             return ExecutionLockStatusResponse(lock=bool(status))
@@ -673,6 +654,109 @@ class ExecutionService:
             name=latest.name,
             status=latest.status,
         )
+
+    def reconcile_project_locks(self, project_id: str) -> None:
+        """Release a project's lock claims whose runs have already ended or never started.
+
+        Every open (``scheduled``, ``running`` or ``cancelling``) execution that owns a claim,
+        and the project's latest execution (for legacy reservations with no owner ID), is
+        reconciled against Prefect; closing one releases its claims. A worker killed without
+        running its hooks (for example OOM-killed, then marked crashed by Prefect) is
+        recovered this way. Non-terminal Prefect states keep their claims.
+
+        A claim with no recorded execution is released once it is older than
+        ``ORPHAN_LOCK_GRACE_SECONDS``: the API stopped between claiming and recording the
+        run. A ``flow:<flow_run_id>`` claim with no recorded step is released once Prefect
+        reports the flow run ended, or does not report it and the claim is older than
+        ``MISSING_FLOW_RUN_GRACE_SECONDS``.
+        """
+        self._reconcile_locks(project_id)
+
+    def _reconcile_locks(
+        self, project_id: str, *, include_running: bool = True
+    ) -> ExecutionHistoryDocument | None:
+        """Reconcile a project's lock claims; return its latest execution, as reconciled.
+
+        Without ``include_running`` only scheduled and cancelling owners and unrecorded
+        claims are reconciled, which skips the Prefect reads of long-running work.
+        """
+        latest = self._history_repo.find_latest_by_project(project_id)
+        candidates = {latest.execution_id: latest} if latest is not None else {}
+        unrecorded: list[LockClaimInfo] = []
+        unrecorded_flows: dict[str, LockClaimInfo] = {}
+        for claim in self._lock_repo.list_claims(project_id):
+            owner_id = claim.execution_id
+            if owner_id in candidates:
+                continue
+            if owner_id.startswith("flow:"):
+                owners = self._history_repo.list_by_flow_run_id(project_id, owner_id[5:])
+                if not owners:
+                    unrecorded_flows[owner_id[5:]] = claim
+            else:
+                owner = self._history_repo.find_by_id(project_id, owner_id)
+                owners = [owner] if owner is not None else []
+                if not owners:
+                    unrecorded.append(claim)
+            candidates.update({owner.execution_id: owner for owner in owners})
+        reconciled = OPEN_EXECUTION_STATUSES if include_running else _RECONCILED_ON_EVERY_POLL
+        targets = [doc for doc in candidates.values() if doc.status in reconciled]
+        if targets:
+            self._reconcile_with_prefect(targets)
+
+        current = now()
+        for claim in unrecorded:
+            if not older_than(claim.claimed_at, ORPHAN_LOCK_GRACE_SECONDS, current):
+                continue
+            # Re-read: a run recorded since the scan above owns its claim again.
+            if self._history_repo.find_by_id(project_id, claim.execution_id) is not None:
+                continue
+            logger.warning(
+                "Releasing the execution lock claim of %s in project %s: no execution was "
+                "recorded for it within %.0f seconds",
+                claim.execution_id,
+                project_id,
+                ORPHAN_LOCK_GRACE_SECONDS,
+            )
+            self._lock_repo.unlock(project_id, claim.execution_id)
+        if unrecorded_flows and include_running:
+            self._release_ended_flow_claims(project_id, unrecorded_flows, current)
+        return latest
+
+    def _release_ended_flow_claims(
+        self, project_id: str, claims: dict[str, LockClaimInfo], current: datetime
+    ) -> None:
+        """Release ``flow:<flow_run_id>`` claims whose flow run ended before recording a step.
+
+        Prefect being unreadable keeps every claim.
+        """
+        flow_run_ids = [flow_run_id for flow_run_id in claims if is_uuid(flow_run_id)]
+        if not flow_run_ids:
+            return
+        try:
+            states = _read_flow_run_states(flow_run_ids)
+        except Exception:
+            logger.warning("Prefect reconciliation of flow lock claims failed", exc_info=True)
+            return
+        for flow_run_id in flow_run_ids:
+            claim = claims[flow_run_id]
+            if flow_run_id in states:
+                state = states[flow_run_id]
+                if state not in PREFECT_TERMINAL_STATES:
+                    continue
+                reason = f"its flow run is {str(state).lower()}"
+            elif older_than(claim.claimed_at, MISSING_FLOW_RUN_GRACE_SECONDS, current):
+                reason = "Prefect does not report its flow run"
+            else:
+                continue
+            if self._history_repo.list_by_flow_run_id(project_id, flow_run_id):
+                continue
+            logger.warning(
+                "Releasing the execution lock claim %s in project %s: %s",
+                claim.execution_id,
+                project_id,
+                reason,
+            )
+            self._lock_repo.unlock(project_id, claim.execution_id)
 
     async def cancel_execution(
         self,
@@ -700,31 +784,12 @@ class ExecutionService:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid flow run ID format: {flow_run_id}. Must be a valid UUID.",
-            )
+            ) from None
 
         try:
             async with get_client() as client:
                 flow_run = await client.read_flow_run(parsed_flow_run_id)
-
-                # Verify the flow run belongs to the requesting project
-                run_project_id = (flow_run.parameters or {}).get("project_id")
-                if run_project_id and run_project_id != project_id:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You do not have permission to cancel this execution.",
-                    )
-
-                cancellable_states = {"SCHEDULED", "PENDING", "RUNNING", "PAUSED"}
-                current_state = flow_run.state.type.value.upper() if flow_run.state else "UNKNOWN"
-
-                if current_state not in cancellable_states:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Execution cannot be cancelled: current state is '{current_state}'. "
-                            f"Only executions in {', '.join(sorted(cancellable_states))} state can be cancelled."
-                        ),
-                    )
+                current_state = _cancellable_state(flow_run, project_id)
 
                 await client.set_flow_run_state(
                     flow_run_id=parsed_flow_run_id,
@@ -733,8 +798,9 @@ class ExecutionService:
                 )
 
                 logger.info(
-                    f"Cancellation requested for flow run {flow_run_id} "
-                    f"(was in state: {current_state})"
+                    "Cancellation requested for flow run %s (was in state: %s)",
+                    flow_run_id,
+                    current_state,
                 )
 
                 try:
@@ -758,11 +824,11 @@ class ExecutionService:
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"Failed to cancel flow run {flow_run_id}: {e}")
+            logger.exception("Failed to cancel flow run %s", flow_run_id)
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to cancel execution: {e}",
-            )
+            ) from e
 
     def _reconcile_with_prefect(self, executions: list[ExecutionHistoryDocument]) -> None:
         """Close executions whose Prefect flow run has already finished.
@@ -786,7 +852,7 @@ class ExecutionService:
         try:
             targets: dict[str, list[ExecutionHistoryDocument]] = {}
             for doc in executions:
-                if doc.status not in _OPEN_EXECUTION_STATUSES:
+                if doc.status not in OPEN_EXECUTION_STATUSES:
                     continue
                 flow_run_id = (doc.note or {}).get("flow_run_id")
                 if not flow_run_id or not isinstance(flow_run_id, str):
@@ -800,89 +866,37 @@ class ExecutionService:
             if not targets:
                 return
 
-            uuids = [UUID(flow_run_id) for flow_run_id in targets]
-            with get_client(
-                sync_client=True,
-                httpx_settings={"timeout": _RECONCILE_TIMEOUT_SECONDS},
-            ) as client:
-                runs = client.read_flow_runs(
-                    flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=uuids)),
-                    limit=len(uuids),
-                )
-
-            run_states = {
-                str(run.id): (run.state.type.value.upper() if run.state else None) for run in runs
-            }
+            run_states = _read_flow_run_states(list(targets))
+            current = now()
 
             for flow_run_id, docs in targets.items():
                 project_id = docs[0].project_id
-                if not project_id:
+                if project_id is None or project_id == "":
                     continue
 
                 state = run_states.get(flow_run_id)
+                reported = flow_run_id in run_states
 
-                by_outcome: dict[_ReconcileOutcome, list[ExecutionHistoryDocument]] = {}
+                by_outcome: dict[ReconcileOutcome, list[ExecutionHistoryDocument]] = {}
                 for doc in docs:
-                    outcome = _reconcile_outcome(state, doc.status)
+                    outcome = reconcile_outcome(
+                        state,
+                        doc.status,
+                        flow_run_missing=not reported
+                        and older_than(doc.start_at, MISSING_FLOW_RUN_GRACE_SECONDS, current),
+                    )
                     if outcome is not None:
                         by_outcome.setdefault(outcome, []).append(doc)
 
                 for outcome, outcome_docs in by_outcome.items():
-                    self._close_reconciled_docs(
+                    close_reconciled_docs(
                         project_id=project_id,
                         flow_run_id=flow_run_id,
                         docs=outcome_docs,
-                        status=outcome.status,
-                        message=outcome.message,
-                        close_tasks=outcome.close_tasks,
+                        outcome=outcome,
                     )
         except Exception:
             logger.warning("Prefect reconciliation failed", exc_info=True)
-
-    @staticmethod
-    def _close_reconciled_docs(
-        *,
-        project_id: str,
-        flow_run_id: str,
-        docs: list[ExecutionHistoryDocument],
-        status: str,
-        message: str,
-        close_tasks: bool,
-    ) -> None:
-        """Finalize a group of same-flow-run-id executions and patch them in place.
-
-        Parameters
-        ----------
-        project_id : str
-            The project identifier.
-        flow_run_id : str
-            The Prefect flow run ID shared by the given documents.
-        docs : list[ExecutionHistoryDocument]
-            Execution documents to finalize.
-        status : str
-            Terminal status to set.
-        message : str
-            Message to record.
-        close_tasks : bool
-            Whether to also close non-terminal task_result_history rows.
-
-        """
-        end_time = now()
-        for from_status in {doc.status for doc in docs}:
-            finalize_executions_by_flow_run_id(
-                project_id=project_id,
-                flow_run_id=flow_run_id,
-                status=status,
-                message=message,
-                from_statuses=(from_status,),
-                close_tasks=close_tasks,
-                context="prefect_reconcile",
-                logger=logger,
-            )
-        for doc in docs:
-            doc.status = status
-            doc.end_at = end_time
-            doc.message = message
 
     def _fetch_tasks_for_execution(
         self,
@@ -905,7 +919,8 @@ class ExecutionService:
 
         """
         # Query task_result_history collection directly
-        task_docs: list[TaskResultHistoryDocument] = (
+        task_docs = cast(
+            "list[TaskResultHistoryDocument]",
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -913,7 +928,7 @@ class ExecutionService:
                 }
             )
             .sort([("start_at", SortDirection.ASCENDING)])
-            .run()
+            .run(),
         )
 
         # Convert documents to Task schema objects
@@ -923,7 +938,7 @@ class ExecutionService:
             elapsed = None
             if doc.elapsed_time is not None:
                 try:
-                    if isinstance(doc.elapsed_time, (int, float)) and doc.elapsed_time >= 0:
+                    if doc.elapsed_time >= 0:
                         elapsed = timedelta(seconds=doc.elapsed_time)
                 except (ValueError, OverflowError):
                     pass  # Keep elapsed as None for invalid values
@@ -950,6 +965,7 @@ class ExecutionService:
                     elapsed_time=elapsed,
                     task_type=doc.task_type,
                     invocation=doc.invocation,
+                    warnings=list(doc.warnings),
                 )
             )
 

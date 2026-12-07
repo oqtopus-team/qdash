@@ -60,5 +60,19 @@
       groupName: "security updates",
       groupSlug: "sec",
     },
+    {
+      // Published SDKs, clients and pi packages keep loose runtime ranges so they install
+      // next to users' own dependency trees. In-range updates only move the lockfiles and
+      // keep the lower bounds; out-of-range and security updates may still edit manifests.
+      matchFileNames: ["sdks/**", "clients/**", "packages/**"],
+      matchDepTypes: [
+        "dependencies",
+        "peerDependencies",
+        "optionalDependencies",
+        "project.dependencies",
+        "project.optional-dependencies",
+      ],
+      rangeStrategy: "update-lockfile",
+    },
   ],
 }

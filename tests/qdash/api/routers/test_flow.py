@@ -1,14 +1,16 @@
 """Tests for flow router endpoints."""
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from typing_extensions import override
 
-from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
+from qdash.api.services.flow.deployment_client import DeploymentServiceClient
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.flow import FlowDocument
@@ -21,7 +23,6 @@ from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_fa
 @pytest.fixture
 def test_project(init_db):
     """Create a test project with owner membership."""
-    # Create user
     user = UserDocument(
         username="test_user",
         hashed_password="hashed",
@@ -31,7 +32,6 @@ def test_project(init_db):
     )
     user.insert()
 
-    # Create project
     project = ProjectDocument(
         project_id="test_project",
         name="Test Project",
@@ -40,7 +40,6 @@ def test_project(init_db):
     )
     project.insert()
 
-    # Create membership
     membership = ProjectMembershipDocument(
         project_id="test_project",
         user_id=user.user_id,
@@ -105,8 +104,8 @@ def sample_flow(test_project):
         default_parameters={"username": "test_user", "chip_id": "test_chip", "qids": ["0", "1"]},
         file_path="/app/flows/test_user/test_flow.py",
         deployment_id="test-deployment-id",
-        created_at=datetime.now(),
-        updated_at=datetime.now(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
         tags=["test"],
         folder="daily/t1",
     )
@@ -150,8 +149,8 @@ class TestFlowRouter:
             description="An existing flow",
             flow_function_name="run_existing_flow",
             file_path=str(flow_path),
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
             tags=[],
         )
         flow.insert()
@@ -165,7 +164,6 @@ class TestFlowRouter:
 
     def test_list_flows_filters_by_project(self, test_client, test_project, auth_headers):
         """Test that listing flows only returns flows for the current project."""
-        # Arrange: Create flows for different projects
         flow1 = FlowDocument(
             project_id="test_project",
             name="flow_project1",
@@ -186,10 +184,8 @@ class TestFlowRouter:
         )
         flow2.insert()
 
-        # Act
         response = test_client.get("/flows", headers=auth_headers)
 
-        # Assert
         assert response.status_code == 200
         data = response.json()
         assert len(data["flows"]) == 1
@@ -278,17 +274,15 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
-            # Act
             response = test_client.post(
                 "/flows/test_flow/execute",
                 headers=auth_headers,
                 json={"parameters": {}},
             )
 
-        # Assert
         assert response.status_code == 200
 
         # Verify parameters passed to Prefect
@@ -309,17 +303,15 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
-            # Act: Execute with custom parameters
             response = test_client.post(
                 "/flows/test_flow/execute",
                 headers=auth_headers,
                 json={"parameters": {"custom_param": "custom_value"}},
             )
 
-        # Assert
         assert response.status_code == 200
 
         parameters = create_flow_run.call_args.kwargs["parameters"]
@@ -354,7 +346,6 @@ class TestFlowExecution:
 
     def test_execute_flow_wrong_project(self, test_client, test_project, auth_headers):
         """Test that executing another project's flow returns 404."""
-        # Arrange: Create a flow for another project
         flow = FlowDocument(
             project_id="other_project",
             name="other_flow",
@@ -366,14 +357,13 @@ class TestFlowExecution:
         )
         flow.insert()
 
-        # Act: Try to execute from test_project
         response = test_client.post(
             "/flows/other_flow/execute",
             headers=auth_headers,
             json={"parameters": {}},
         )
 
-        # Assert: Should not find the flow (project isolation)
+        # Project isolation hides another project's flow
         assert response.status_code == 404
 
     def test_execute_flow_created_by_other_member_uses_requesting_user(
@@ -383,7 +373,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -425,8 +415,10 @@ class TestFlowExecutionRunRecording:
         )
 
         return (
-            CalibrationSessionDocument.find({"project_id": "test_project"}).count(),
-            CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count(),
+            cast("int", CalibrationSessionDocument.find({"project_id": "test_project"}).count()),
+            cast(
+                "int", CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count()
+            ),
         )
 
     @pytest.mark.parametrize(
@@ -442,7 +434,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="never")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -464,7 +456,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-1")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -485,7 +477,7 @@ class TestFlowExecutionRunRecording:
 
         create_flow_run = AsyncMock(return_value="flow-run-2")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -506,7 +498,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-3")
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             first = test_client.post(
@@ -541,10 +533,131 @@ class TestFlowExecutionRunRecording:
         assert run.dispatch_token not in second.text
 
 
+class TestFlowExecutionTriage:
+    """A flow launched with an enabled triage records it pending on its run."""
+
+    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
+    AGENT = "qdash.api.services.calibration_run_launch.load_agent_config"
+
+    @staticmethod
+    def _run(run_id: str):
+        from qdash.dbmodel.run import RunDocument
+
+        run = RunDocument.find_one({"run_id": run_id}).run()
+        assert run is not None
+        return run
+
+    def _execute(self, test_client, headers, body, *, agent_enabled: bool = True):
+        from qdash.agent.config import AgentConfig
+        from qdash.dbmodel.execution_lock import ExecutionLockDocument
+
+        create_flow_run = AsyncMock(return_value="flow-run-triage")
+        with (
+            patch(self.CREATE, new=create_flow_run),
+            patch(self.AGENT, new=lambda: AgentConfig(enabled=agent_enabled)),
+        ):
+            response = test_client.post("/flows/test_flow/execute", headers=headers, json=body)
+        # Each launch claims the chip; the next one in a test is a new launch.
+        ExecutionLockDocument.get_motor_collection().delete_many({})
+        return response, create_flow_run
+
+    def test_enabled_triage_is_recorded_pending(self, test_client, auth_headers, sample_flow):
+        response, _ = self._execute(
+            test_client,
+            auth_headers,
+            {
+                "parameters": {},
+                "triage": {"enabled": True, "mode": "auto_recover", "max_retries_per_qubit": 2},
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        triage = self._run(response.json()["calibration_run_id"]).triage
+        assert triage is not None
+        assert triage.status == "pending"
+        assert triage.triggered_by == "test_user"
+        assert triage.config.mode == "auto_recover"
+        assert triage.config.max_retries_per_qubit == 2
+        assert triage.config.max_total_retries == 4
+
+    def test_disabled_agent_refuses_before_launch(self, test_client, auth_headers, sample_flow):
+        response, create_flow_run = self._execute(
+            test_client,
+            auth_headers,
+            {"parameters": {}, "triage": {"enabled": True}},
+            agent_enabled=False,
+        )
+
+        assert response.status_code == 400
+        assert "Agent" in response.json()["detail"]
+        create_flow_run.assert_not_awaited()
+        from qdash.dbmodel.run import RunDocument
+
+        assert RunDocument.find({"project_id": "test_project"}).count() == 0
+
+    def test_disabled_triage_records_none_and_keeps_the_hash(
+        self, test_client, auth_headers, sample_flow
+    ):
+        plain, _ = self._execute(
+            test_client, auth_headers, {"parameters": {}, "idempotency_key": "plain"}
+        )
+        off, _ = self._execute(
+            test_client,
+            auth_headers,
+            {"parameters": {}, "idempotency_key": "off", "triage": {"enabled": False}},
+            agent_enabled=False,
+        )
+
+        assert plain.status_code == off.status_code == 200
+        plain_run = self._run(plain.json()["calibration_run_id"])
+        off_run = self._run(off.json()["calibration_run_id"])
+        assert off_run.triage is None
+        assert off_run.request_hash == plain_run.request_hash
+
+    def test_a_recorded_launch_replays_after_the_agent_was_disabled(
+        self, test_client, auth_headers, sample_flow
+    ):
+        body = {"parameters": {}, "idempotency_key": "replay", "triage": {"enabled": True}}
+        first, _ = self._execute(test_client, auth_headers, body)
+        replayed, create_flow_run = self._execute(
+            test_client, auth_headers, body, agent_enabled=False
+        )
+        fresh, _ = self._execute(
+            test_client,
+            auth_headers,
+            {**body, "idempotency_key": "fresh"},
+            agent_enabled=False,
+        )
+
+        assert first.status_code == 200, first.text
+        assert replayed.status_code == 200, replayed.text
+        assert replayed.json()["replayed"] is True
+        assert replayed.json()["calibration_run_id"] == first.json()["calibration_run_id"]
+        create_flow_run.assert_not_awaited()
+        # A new launch still needs the Agent.
+        assert fresh.status_code == 400
+
+    def test_a_retry_with_another_triage_is_a_different_request(
+        self, test_client, auth_headers, sample_flow
+    ):
+        first, _ = self._execute(
+            test_client, auth_headers, {"parameters": {}, "idempotency_key": "same"}
+        )
+        retried, _ = self._execute(
+            test_client,
+            auth_headers,
+            {"parameters": {}, "idempotency_key": "same", "triage": {"enabled": True}},
+        )
+
+        assert first.status_code == 200
+        assert retried.status_code == 409
+        assert "was used for a different request" in retried.json()["detail"]
+
+
 class TestFlowExecutionOnBusyHardware:
     """A saved flow whose chip is already claimed is refused before anything is recorded."""
 
-    CREATE = "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run"
+    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
 
     @staticmethod
     def _hold(chip_id: str, resources: tuple[str, ...] = (), exclusive: bool = True) -> None:
@@ -565,9 +678,9 @@ class TestFlowExecutionOnBusyHardware:
         from qdash.dbmodel.run import RunDocument
 
         return (
-            CalibrationSessionDocument.find_all().count(),
-            RunDocument.find_all().count(),
-            ExecutionHistoryDocument.find_all().count(),
+            cast("int", CalibrationSessionDocument.find_all().count()),
+            cast("int", RunDocument.find_all().count()),
+            cast("int", ExecutionHistoryDocument.find_all().count()),
         )
 
     @pytest.mark.parametrize("options", [{}, {"idempotency_key": "tool-call-busy"}])
@@ -669,6 +782,7 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
         super().__init__()
         self.calls: list[dict[str, str | None]] = []
 
+    @override
     async def register(
         self,
         *,
@@ -694,8 +808,8 @@ def flow_service_on_tmp(tmp_path, monkeypatch):
     """Route /flows saves to a real flow service on a temporary flow tree."""
     from qdash.api.dependencies import get_flow_repository, get_flow_service
     from qdash.api.main import app
-    from qdash.api.services.flow_service.service import FlowService
-    from qdash.api.services.flow_service.source_store import FlowSourceStore
+    from qdash.api.services.flow.service import FlowService
+    from qdash.api.services.flow.source_store import FlowSourceStore
 
     deployment = _RecordingDeploymentClient()
     store = FlowSourceStore(tmp_path / "user_flows")

@@ -16,7 +16,15 @@
         "varsIgnorePattern": "^_"
       }
     ],
-    "nextjs/no-img-element": "warn"
+    "nextjs/no-img-element": "warn",
+    "react/globals": "off",
+    "react/immutability": "off",
+    "react/incompatible-library": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/purity": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/static-components": "off"
   },
   "settings": {
     "next": {

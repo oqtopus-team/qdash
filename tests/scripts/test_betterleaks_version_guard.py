@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -19,7 +20,7 @@ def pinned_version() -> str:
     text = (ROOT / ".devcontainer/Dockerfile").read_text()
     match = re.search(r"^ARG BETTERLEAKS_VERSION=v?(\d+\.\d+\.\d+)\s*$", text, re.MULTILINE)
     assert match, "Dockerfile must pin BETTERLEAKS_VERSION"
-    return match.group(1)
+    return cast("str", match.group(1))
 
 
 def path_without_betterleaks() -> str:

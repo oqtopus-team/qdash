@@ -29,10 +29,10 @@ router = APIRouter(
 )
 
 
-@router.post("/login", response_model=TokenResponse, summary="Login user", operation_id="login")
+@router.post("/login", summary="Login user", operation_id="login")
 def login(
-    username: str = Form(),
-    password: str = Form(),
+    username: Annotated[str, Form()],
+    password: Annotated[str, Form()],
 ) -> TokenResponse:
     """Authenticate user and return access token.
 
@@ -54,7 +54,7 @@ def login(
         401 if authentication fails due to incorrect username or password
 
     """
-    logger.debug(f"Login attempt for user: {username}")
+    logger.debug("Login attempt for user: %s", username)
     user = authenticate_user(username, password)
     if not user:
         raise HTTPException(
@@ -62,7 +62,7 @@ def login(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    logger.debug(f"Login successful for user: {user.username}")
+    logger.debug("Login successful for user: %s", user.username)
     return TokenResponse(
         access_token=user.access_token,
         token_type="bearer",
@@ -75,7 +75,6 @@ def login(
 
 @router.post(
     "/register",
-    response_model=UserWithToken,
     summary="Register a new user (admin only)",
     operation_id="registerUser",
 )
@@ -133,7 +132,7 @@ def register_user(
     )
 
 
-@router.get("/me", response_model=User, summary="Get current user", operation_id="getCurrentUser")
+@router.get("/me", summary="Get current user", operation_id="getCurrentUser")
 def get_current_user(current_user: Annotated[User, Depends(get_current_active_user)]) -> User:
     """Get current authenticated user information.
 
@@ -148,7 +147,7 @@ def get_current_user(current_user: Annotated[User, Depends(get_current_active_us
         Current user's profile information
 
     """
-    logger.debug(f"Reading user info for: {current_user.username}")
+    logger.debug("Reading user info for: %s", current_user.username)
     return current_user
 
 
@@ -190,7 +189,12 @@ def check_prefect_access(
         403 if the headers are missing or the operation requires a system administrator
 
     """
-    if not x_forwarded_method or not x_forwarded_uri:
+    if (
+        x_forwarded_method is None
+        or x_forwarded_method == ""
+        or x_forwarded_uri is None
+        or x_forwarded_uri == ""
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Prefect request context is missing",
@@ -207,7 +211,6 @@ def check_prefect_access(
 
 @router.patch(
     "/me",
-    response_model=User,
     summary="Update current user profile",
     operation_id="updateCurrentUserProfile",
 )
@@ -236,7 +239,6 @@ def logout() -> dict[str, str]:
 
 @router.post(
     "/change-password",
-    response_model=dict[str, str],
     summary="Change user password",
     operation_id="changePassword",
 )
@@ -267,7 +269,6 @@ def change_password(
 
 @router.post(
     "/reset-password",
-    response_model=PasswordResetResponse,
     summary="Reset user password (admin only)",
     operation_id="resetPassword",
 )

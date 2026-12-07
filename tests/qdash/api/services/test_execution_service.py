@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -103,19 +104,29 @@ def _reload_execution(
     execution_id: str, project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Reload an ExecutionHistoryDocument by execution_id from the database."""
-    return ExecutionHistoryDocument.find_one(
-        {"project_id": project_id, "execution_id": execution_id}
-    ).run()
+    return cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one(
+            {"project_id": project_id, "execution_id": execution_id}
+        ).run(),
+    )
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Reload a TaskResultHistoryDocument by task_id from the database."""
-    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
+    return cast(
+        "TaskResultHistoryDocument | None",
+        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
+    )
 
 
 def _make_run(flow_run_id: str, state_type: str | None) -> SimpleNamespace:
     """Build a fake Prefect flow run with the given id and optional state type."""
-    state = SimpleNamespace(type=SimpleNamespace(value=state_type)) if state_type else None
+    state = (
+        SimpleNamespace(type=SimpleNamespace(value=state_type))
+        if state_type is not None and state_type != ""
+        else None
+    )
     return SimpleNamespace(id=UUID(flow_run_id), state=state)
 
 
@@ -585,22 +596,40 @@ def test_get_lock_status_keeps_the_lock_while_the_flow_run_is_still_scheduled(
     assert result.status == "scheduled"
 
 
-def test_get_lock_status_does_not_query_prefect_once_the_flow_has_started(
+def test_get_lock_status_keeps_a_running_owner_whose_flow_run_is_still_running(
     monkeypatch: Any, init_db: Any
 ) -> None:
-    """A running execution needs no reconciliation, so the poll stays Prefect-free."""
-    _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": str(uuid4())})
+    """A running owner is checked against Prefect and keeps its claim while its run runs."""
+    flow_run_id = str(uuid4())
+    _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": flow_run_id})
     MongoExecutionLockRepository().try_lock(project_id=PROJECT_ID, execution_id="exec-1")
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        execution_service, "get_client", _make_get_client(_RaisingSyncClient(), calls)
+        execution_service,
+        "get_client",
+        _make_get_client(_FakeSyncClient([_make_run(flow_run_id, "RUNNING")]), calls),
     )
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
-    assert calls == []
+    assert len(calls) == 1
     assert result.lock is True
+    assert result.status == "running"
+
+
+def test_get_lock_status_keeps_the_lock_when_prefect_cannot_be_read(
+    monkeypatch: Any, init_db: Any
+) -> None:
+    """An unreadable Prefect proves nothing, so a running owner keeps its claim."""
+    _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": str(uuid4())})
+    MongoExecutionLockRepository().try_lock(project_id=PROJECT_ID, execution_id="exec-1")
+    monkeypatch.setattr(execution_service, "get_client", _make_get_client(_RaisingSyncClient(), []))
+
+    result = _make_service().get_lock_status(PROJECT_ID)
+
+    assert result.lock is True
+    assert result.status == "running"
 
 
 # ---------------------------------------------------------------------------
@@ -871,16 +900,16 @@ def test_lock_poll_recovers_older_cancelling_claim(
     monkeypatch: Any, init_db: Any, newer_status: str
 ) -> None:
     """A newer execution cannot hide a stopped owner's outstanding hardware claim."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from qdash.dbmodel.execution_lock import ExecutionLockDocument
 
     old_run, new_run = str(uuid4()), str(uuid4())
     old = _make_execution(execution_id="older", status="cancelling", note={"flow_run_id": old_run})
     new = _make_execution(execution_id="newer", status=newer_status, note={"flow_run_id": new_run})
-    old.start_at = datetime(2026, 10, 22, 1, tzinfo=timezone.utc)
+    old.start_at = datetime(2026, 10, 22, 1, tzinfo=UTC)
     old.save()
-    new.start_at = datetime(2026, 10, 22, 2, tzinfo=timezone.utc)
+    new.start_at = datetime(2026, 10, 22, 2, tzinfo=UTC)
     new.save()
     repo = MongoExecutionLockRepository()
     assert repo.try_lock(PROJECT_ID, "older", CHIP_ID, ("module:ctrl:S137R",), False)
@@ -889,7 +918,10 @@ def test_lock_poll_recovers_older_cancelling_claim(
     monkeypatch.setattr(
         execution_service,
         "get_client",
-        _make_get_client(_FakeSyncClient([_make_run(old_run, "CANCELLED")]), calls),
+        _make_get_client(
+            _FakeSyncClient([_make_run(old_run, "CANCELLED"), _make_run(new_run, "RUNNING")]),
+            calls,
+        ),
     )
 
     result = _make_service().get_lock_status(PROJECT_ID)
@@ -903,3 +935,31 @@ def test_lock_poll_recovers_older_cancelling_claim(
     recovered = _make_service().get_execution(PROJECT_ID, "older")
     assert recovered is not None
     assert recovered.status == "cancelled"
+
+
+def test_get_execution_returns_task_warnings_and_defaults_legacy_rows(init_db: Any) -> None:
+    """Execution detail tasks carry their warnings; rows written before warnings read as []."""
+    from qdash.datamodel.task import TaskWarning
+
+    _make_execution(execution_id="exec-warn", status="completed")
+    flagged = _make_task(task_id="task-flagged", execution_id="exec-warn", status="completed")
+    flagged.warnings = [TaskWarning(code="low_quality_level", message="Peak SNR is weak")]
+    flagged.save()
+    _make_task(task_id="task-legacy", execution_id="exec-warn", status="completed")
+    TaskResultHistoryDocument.get_motor_collection().update_one(
+        {"project_id": PROJECT_ID, "task_id": "task-legacy"}, {"$unset": {"warnings": ""}}
+    )
+
+    detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-warn")
+
+    assert detail is not None
+    tasks = {task.task_id: task for task in detail.task}
+    assert tasks["task-legacy"].warnings == []
+    assert [w.model_dump() for w in tasks["task-flagged"].warnings] == [
+        {"code": "low_quality_level", "message": "Peak SNR is weak"}
+    ]
+    payload = detail.model_dump(mode="json")
+    flagged_payload = next(t for t in payload["task"] if t["task_id"] == "task-flagged")
+    assert flagged_payload["warnings"] == [
+        {"code": "low_quality_level", "message": "Peak SNR is weak"}
+    ]

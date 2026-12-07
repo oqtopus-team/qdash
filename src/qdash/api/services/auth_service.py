@@ -48,7 +48,7 @@ def _get_system_role_for_user(username: str) -> SystemRole:
         return SystemRole.USER
 
     if username == admin_username:
-        logger.info(f"User '{username}' registered as admin (via QDASH_ADMIN_USERNAME)")
+        logger.info("User '%s' registered as admin (via QDASH_ADMIN_USERNAME)", username)
         return SystemRole.ADMIN
 
     return SystemRole.USER
@@ -102,10 +102,10 @@ class AuthService:
             400 if the username is already registered.
 
         """
-        logger.debug(f"Admin {admin_username} creating user: {user_data.username}")
+        logger.debug("Admin %s creating user: %s", admin_username, user_data.username)
 
         existing_user = self._user_repo.find_by_username(user_data.username)
-        if existing_user:
+        if existing_user is not None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Username already registered",
@@ -134,7 +134,7 @@ class AuthService:
             system_info=SystemInfoModel(),
         )
         self._user_repo.insert(user)
-        logger.info(f"Admin {admin_username} created new user: {user_data.username}")
+        logger.info("Admin %s created new user: %s", admin_username, user_data.username)
 
         return user, access_token, initial_password
 
@@ -160,7 +160,7 @@ class AuthService:
             name=f"{user.username}'s project",
         )
         self._project_service.set_user_default_project(user, project.project_id)
-        logger.info(f"Created default project for user: {user.username}")
+        logger.info("Created default project for user: %s", user.username)
 
     def change_password(
         self,
@@ -188,7 +188,7 @@ class AuthService:
             404 if user not found.
 
         """
-        logger.debug(f"Password change attempt for user: {username}")
+        logger.debug("Password change attempt for user: %s", username)
 
         user_in_db = get_user(username)
         if not user_in_db:
@@ -211,11 +211,11 @@ class AuthService:
 
         new_hashed_password = get_password_hash(password_data.new_password)
         user_doc = self._user_repo.find_by_username(username)
-        if user_doc:
+        if user_doc is not None:
             user_doc.hashed_password = new_hashed_password
             user_doc.must_change_password = False
             self._user_repo.save(user_doc)
-            logger.info(f"Password changed successfully for user: {username}")
+            logger.info("Password changed successfully for user: %s", username)
             return {"message": "Password changed successfully"}
 
         raise HTTPException(
@@ -230,7 +230,7 @@ class AuthService:
     ) -> UserDocument:
         """Update profile fields owned by the current user."""
         user_doc = self._user_repo.find_by_username(username)
-        if not user_doc:
+        if user_doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="User not found",
@@ -270,11 +270,11 @@ class AuthService:
         from qdash.api.schemas.auth import PasswordResetResponse
 
         logger.debug(
-            f"Admin {admin_username} attempting to reset password for: {password_data.username}"
+            "Admin %s attempting to reset password for: %s", admin_username, password_data.username
         )
 
         user_doc = self._user_repo.find_by_username(password_data.username)
-        if not user_doc:
+        if user_doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{password_data.username}' not found",
@@ -285,7 +285,7 @@ class AuthService:
         user_doc.hashed_password = new_hashed_password
         user_doc.must_change_password = True
         self._user_repo.save(user_doc)
-        logger.info(f"Admin {admin_username} reset password for user: {password_data.username}")
+        logger.info("Admin %s reset password for user: %s", admin_username, password_data.username)
         return PasswordResetResponse(
             message=f"Password reset successfully for user '{password_data.username}'",
             initial_password=temporary_password,

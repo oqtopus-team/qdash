@@ -20,13 +20,13 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pymongo import ReturnDocument
 
-from qdash.api.services.agent_intervention_service import (
+from qdash.api.services.agent_intervention.notifications import (
     DELIVERY_LEASE,
     MAX_AUTOMATIC_DELIVERY_ATTEMPTS,
-    _delivery_backoff,
-    _short_error,
+    delivery_backoff,
+    short_error,
 )
-from qdash.api.services.agent_intervention_slack import (
+from qdash.api.services.agent_intervention.slack import (
     AgentInterventionSlackNotifier,
     post_session_event,
 )
@@ -169,9 +169,9 @@ class AgentSessionNotificationService:
                 slot,
                 {
                     f"{slot}.status": "failed" if exhausted else "pending",
-                    f"{slot}.last_error": _short_error(exc),
+                    f"{slot}.last_error": short_error(exc),
                     f"{slot}.next_attempt_at": (
-                        None if exhausted else now() + _delivery_backoff(attempts)
+                        None if exhausted else now() + delivery_backoff(attempts)
                     ),
                 },
             )
@@ -180,7 +180,7 @@ class AgentSessionNotificationService:
                 session_id,
                 slot,
                 attempts,
-                _short_error(exc),
+                short_error(exc),
             )
             return
         self._finish(

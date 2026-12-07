@@ -36,6 +36,7 @@ import type {
   TaskResultListItem,
 } from "@/schemas";
 import { QubitTile } from "@/components/ui/QubitTile";
+import { TaskWarningsBadge } from "@/components/ui/TaskWarnings";
 import {
   TaskResultPreviewSidebar,
   compactId,
@@ -145,7 +146,10 @@ function TaskResultRow({
       }}
     >
       <td className="whitespace-nowrap">
-        <span className={`badge badge-sm ${statusBadgeClass(item.status)}`}>{item.status}</span>
+        <div className="flex items-center gap-1">
+          <span className={`badge badge-sm ${statusBadgeClass(item.status)}`}>{item.status}</span>
+          <TaskWarningsBadge warnings={item.warnings} />
+        </div>
       </td>
       <td className="min-w-40 max-w-64">
         <Link

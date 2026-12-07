@@ -28,7 +28,8 @@ HEADERS = {"Authorization": "Bearer alice-token", "X-Project-Id": "proj"}
 
 
 @pytest.fixture
-def user(monkeypatch):
+def user(monkeypatch, init_db):
+    # /chat/stream looks the chat session up, which needs the in-memory database.
     user = UserInDB(
         user_id="alice-id",
         username="alice",
@@ -59,10 +60,15 @@ class _Investigations:
         )
 
 
+def _runtime() -> SimpleNamespace:
+    # A named function: FastAPI cannot read a signature from SimpleNamespace itself.
+    return SimpleNamespace()
+
+
 def _app(investigations, source=None):
     app = FastAPI()
     app.include_router(agent.router)
-    app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace()  # noqa: PLW0108
+    app.dependency_overrides[get_agent_runtime] = _runtime
     app.dependency_overrides[get_agent_investigation_service] = lambda: investigations
     if source is not None:
         app.dependency_overrides[get_source_access_service] = lambda: source

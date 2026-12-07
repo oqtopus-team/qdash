@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -48,11 +48,11 @@ def _ensure_migration_archive_index(database: Database[Any]) -> None:
 
 def _as_datetime(value: Any) -> datetime | None:
     if isinstance(value, datetime):
-        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
     if isinstance(value, str):
         try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+            parsed = datetime.fromisoformat(value)
+            return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
         except ValueError:
             pass
     return None
@@ -60,7 +60,7 @@ def _as_datetime(value: Any) -> datetime | None:
 
 def _updated_at(document: dict[str, Any]) -> datetime:
     return _as_datetime(document.get("system_info", {}).get("updated_at")) or datetime.min.replace(
-        tzinfo=timezone.utc
+        tzinfo=UTC
     )
 
 
@@ -116,7 +116,7 @@ def _merged_shared_fields(collection_name: str, documents: list[dict[str, Any]])
     return {"note": merged}
 
 
-def _is_missing_scope_value(value: Any) -> bool:
+def _is_missing_scope_value(value: object) -> bool:
     return value is None or value == ""
 
 
@@ -337,7 +337,7 @@ def migrate_project_scoped_calibration(
         )
 
     lock = database["migration_lock"]
-    acquired_at = datetime.now(timezone.utc)
+    acquired_at = datetime.now(UTC)
     try:
         lock.find_one_and_update(
             {
@@ -356,7 +356,7 @@ def migrate_project_scoped_calibration(
 
     archive = database["migration_archive"]
     try:
-        migrated_at = datetime.now(timezone.utc)
+        migrated_at = datetime.now(UTC)
         _apply_scope_backfill(database, scope_backfills, migrated_at=migrated_at)
 
         # Backfilled project IDs can introduce new project-scoped duplicate groups.
@@ -494,7 +494,7 @@ def _archive_path_document(
         },
         {
             "$setOnInsert": {
-                "migrated_at": datetime.now(timezone.utc),
+                "migrated_at": datetime.now(UTC),
                 "document": document,
             }
         },
@@ -802,7 +802,7 @@ def run_from_environment(*, dry_run: bool, allow_missing_artifacts: bool = False
                     {
                         "$set": {
                             "stats.missing_artifacts_reviewed": True,
-                            "missing_artifacts_reviewed_at": datetime.now(timezone.utc),
+                            "missing_artifacts_reviewed_at": datetime.now(UTC),
                         }
                     },
                 )
@@ -826,7 +826,7 @@ def run_from_environment(*, dry_run: bool, allow_missing_artifacts: bool = False
                 {
                     "$set": {
                         "status": "completed",
-                        "completed_at": datetime.now(timezone.utc),
+                        "completed_at": datetime.now(UTC),
                         "stats": stats["files"],
                     }
                 },

@@ -1,0 +1,348 @@
+"""check-fast picks the checks and tests that the changed files can affect."""
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("check_fast", ROOT / "scripts/check_fast.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses resolve the module through sys.modules while building the class.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+cf = _load()
+XDIST = ["-n", "4", "--dist", "loadgroup"]
+
+
+def _plan(
+    files: list[str], existing: set[str] | None = None, deleted: frozenset[str] = frozenset()
+) -> Any:
+    """Plan for ``files``; each exists unless ``deleted``, and so does each of ``existing``."""
+    every = (set(files) | (existing or set())) - deleted
+    return cf.build_plan(files, every.__contains__, lambda: XDIST)
+
+
+def _commands(
+    files: list[str], existing: set[str] | None = None, deleted: frozenset[str] = frozenset()
+) -> dict[str, tuple[str, ...]]:
+    return {step.title: step.command for step in _plan(files, existing, deleted).steps}
+
+
+@pytest.mark.parametrize(
+    ("source", "candidates"),
+    [
+        (
+            "src/qdash/api/services/run_ledger.py",
+            [
+                "tests/qdash/api/services/test_run_ledger.py",
+                "tests/api/services/test_run_ledger.py",
+            ],
+        ),
+        ("scripts/check_resources.py", ["tests/scripts/test_check_resources.py"]),
+        (
+            "clients/python/src/qdash/client/agent/runner.py",
+            ["clients/python/tests/agent/test_runner.py", "clients/python/tests/test_runner.py"],
+        ),
+        ("sdks/python/src/qdash/sdk/config.py", ["sdks/python/tests/test_config.py"]),
+        ("sdks/python/src/qdash/calibration/sweep.py", ["sdks/python/tests/test_sweep.py"]),
+        ("docs/conf.py", []),
+    ],
+)
+def test_sources_map_to_the_test_files_of_the_suite_layout(
+    source: str, candidates: list[str]
+) -> None:
+    assert cf.candidate_tests(source) == candidates
+
+
+def test_related_tests_keep_changed_tests_and_report_sources_without_one() -> None:
+    existing = {"tests/scripts/test_check_resources.py", "tests/qdash/api/test_app_factory.py"}
+
+    tests, unmatched = cf.related_tests(
+        [
+            "tests/qdash/api/test_app_factory.py",
+            "scripts/check_resources.py",
+            "src/qdash/api/new_module.py",
+            "tests/qdash/api/conftest.py",
+        ],
+        existing.__contains__,
+    )
+
+    assert tests == ["tests/qdash/api/test_app_factory.py", "tests/scripts/test_check_resources.py"]
+    assert unmatched == ["src/qdash/api/new_module.py", "tests/qdash/api/conftest.py"]
+
+
+def test_python_changes_run_ruff_ty_and_their_tests_in_one_process() -> None:
+    files = ["src/qdash/api/app/factory.py", "scripts/check_resources.py"]
+
+    commands = _commands(
+        files, {"tests/qdash/api/app/test_factory.py", "tests/scripts/test_check_resources.py"}
+    )
+
+    assert commands["Ruff lint"] == ("uv", "run", "ruff", "check", "--force-exclude", *files)
+    assert commands["Ruff format"][-3:] == ("--check", "--force-exclude", *files)[-3:]
+    # scripts/ is not type-checked by task ci-typecheck either.
+    assert commands["ty"] == (
+        "uv",
+        "run",
+        "ty",
+        "check",
+        "--force-exclude",
+        "src/qdash/api/app/factory.py",
+    )
+    pytest_command = commands["pytest (2 files)"]
+    assert pytest_command[3:5] == (
+        "tests/qdash/api/app/test_factory.py",
+        "tests/scripts/test_check_resources.py",
+    )
+    assert "-n" not in pytest_command
+    assert pytest_command[-len(cf.PYTEST_FLAGS) :] == cf.PYTEST_FLAGS
+
+
+def test_more_than_three_test_files_start_xdist_workers() -> None:
+    tests = [f"tests/qdash/test_{name}.py" for name in "abcd"]
+
+    three = _commands(tests[:3])["pytest (3 files)"]
+    four = _commands(tests)["pytest (4 files)"]
+
+    assert "-n" not in three
+    assert four[3:7] == tuple(tests)
+    assert four[7:11] == tuple(XDIST)
+
+
+def test_ty_leaves_excluded_paths_to_its_own_configuration() -> None:
+    template = "src/qdash/api/metric_runtime/templates/zx90.py"
+
+    commands = _commands([template])
+
+    # ty drops the path itself, because --force-exclude applies [tool.ty.src] exclude.
+    assert commands["ty"][-2:] == ("--force-exclude", template)
+    assert "Ruff lint" in commands
+
+
+def test_ty_skips_paths_outside_the_typecheck_roots() -> None:
+    assert "ty" not in _commands(["scripts/check_resources.py"])
+
+
+def test_ui_changes_run_the_ui_checks_and_only_code_files_through_vitest() -> None:
+    commands = _commands(["ui/src/lib/utils/clipboard.ts", "ui/package.json"])
+
+    assert commands["UI typecheck"] == ("bun", "run", "typecheck")
+    assert commands["UI lint"] == ("bun", "run", "lint")
+    assert commands["UI format"] == ("bun", "run", "fmt:check")
+    # Vitest relates package.json to every test, so it is left out.
+    assert commands["UI related tests"] == (
+        "bunx",
+        "vitest",
+        "related",
+        "--run",
+        "--passWithNoTests",
+        "src/lib/utils/clipboard.ts",
+    )
+    assert all(step.cwd == "ui" for step in _plan(["ui/package.json"]).steps)
+
+
+def test_ui_changes_without_code_run_no_vitest() -> None:
+    assert "UI related tests" not in _commands(["ui/package.json"])
+
+
+@pytest.mark.parametrize(
+    ("path", "tasks"),
+    [
+        ("clients/typescript/src/client.ts", ["build-client-ts", "test-client-ts"]),
+        ("sdks/typescript/src/index.ts", ["check-sdk-ts-package"]),
+        ("packages/pi-qdash/extensions/index.ts", ["ci-pi-packages"]),
+        ("packages/pi-qcaleval/extensions/index.ts", ["ci-pi-packages"]),
+        ("agent-runtime/src/server.ts", ["ci-agent-runtime"]),
+    ],
+)
+def test_typescript_package_changes_run_the_package_task(path: str, tasks: list[str]) -> None:
+    commands = _commands([path])
+
+    assert list(commands) == [f"task {name}" for name in tasks]
+    assert all(commands[f"task {name}"] == ("task", name) for name in tasks)
+
+
+def test_a_mixed_change_runs_each_check_once() -> None:
+    commands = _commands(
+        [
+            "packages/pi-qdash/extensions/a.ts",
+            "packages/pi-qcaleval/extensions/b.ts",
+            "sdks/python/tests/test_sdk_config.py",
+            "ui/src/app/page.tsx",
+        ]
+    )
+
+    assert list(commands) == [
+        "Ruff lint",
+        "Ruff format",
+        "ty",
+        "pytest (1 file)",
+        "UI typecheck",
+        "UI lint",
+        "UI format",
+        "UI related tests",
+        "task ci-pi-packages",
+    ]
+
+
+@pytest.mark.parametrize("files", [[], ["docs/developer-guide/development-flow.md", "README.md"]])
+def test_changes_without_code_plan_nothing(files: list[str]) -> None:
+    plan = _plan(files)
+
+    assert plan.steps == ()
+    assert plan.notes == ()
+
+
+def _git(listings: dict[str, tuple[int, str]], base_found: bool = True) -> Any:
+    seen: list[list[str]] = []
+
+    def git(args: list[str]) -> tuple[int, str, str]:
+        seen.append(args)
+        if args[0] == "rev-parse":
+            return (0 if base_found else 1), "", ""
+        status, out = listings.get(" ".join(args), (0, ""))
+        return status, out, "fatal: broken" if status else ""
+
+    git.seen = seen  # ty: ignore[missing-attribute]
+    return git
+
+
+def test_changed_files_merge_every_source_and_keep_deleted_paths() -> None:
+    diff = "diff --name-only -z --no-renames"
+    git = _git(
+        {
+            f"{diff} origin/develop...HEAD": (0, "a.py\0ui/src/gone.ts\0"),
+            f"{diff} --cached": (0, "a.py\0b.py\0"),
+            diff: (0, "c d.py\0"),
+            "ls-files -z --others --exclude-standard": (0, "new\nline.py\0"),
+        }
+    )
+
+    files, notes = cf.changed_files("origin/develop", git)
+
+    assert files == ["a.py", "b.py", "c d.py", "new\nline.py", "ui/src/gone.ts"]
+    assert notes == []
+
+
+def test_a_missing_base_skips_the_branch_diff_with_a_note() -> None:
+    git = _git({"diff --name-only -z --no-renames": (0, "x.py\0")}, base_found=False)
+
+    files, notes = cf.changed_files("origin/missing", git)
+
+    assert files == ["x.py"]
+    assert notes and "origin/missing not found" in notes[0]
+    assert not any("origin/missing...HEAD" in arg for args in git.seen for arg in args)
+
+
+def test_a_failing_git_command_is_an_error_not_an_empty_change_set() -> None:
+    git = _git({"ls-files -z --others --exclude-standard": (128, "")})
+
+    with pytest.raises(cf.GitError, match=r"git ls-files .* failed \(128\): fatal: broken"):
+        cf.changed_files("origin/develop", git)
+
+
+def test_main_exits_2_when_git_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cf, "_git", _git({"diff --name-only -z --no-renames --cached": (128, "")}))
+
+    assert cf.main(["--dry-run"]) == 2
+    captured = capsys.readouterr()
+    assert "check-fast: git diff --name-only -z --no-renames --cached failed" in captured.err
+    assert "No checks apply" not in captured.out
+
+
+def test_a_deleted_ui_file_runs_the_ui_checks_without_vitest() -> None:
+    commands = _commands(["ui/src/lib/gone.ts"], deleted=frozenset({"ui/src/lib/gone.ts"}))
+
+    assert list(commands) == ["UI typecheck", "UI lint", "UI format"]
+
+
+def test_a_deleted_ui_file_is_left_out_of_the_vitest_files() -> None:
+    files = ["ui/src/lib/gone.ts", "ui/src/lib/kept.ts"]
+
+    commands = _commands(files, deleted=frozenset({"ui/src/lib/gone.ts"}))
+
+    assert commands["UI related tests"][-1:] == ("src/lib/kept.ts",)
+
+
+@pytest.mark.parametrize(
+    ("path", "task"),
+    [
+        ("agent-runtime/src/gone.ts", "task ci-agent-runtime"),
+        ("clients/typescript/src/gone.ts", "task test-client-ts"),
+        ("sdks/typescript/src/gone.ts", "task check-sdk-ts-package"),
+        ("packages/pi-qcaleval/extensions/gone.ts", "task ci-pi-packages"),
+    ],
+)
+def test_a_deleted_package_file_still_runs_the_package_task(path: str, task: str) -> None:
+    assert task in _commands([path], deleted=frozenset({path}))
+
+
+def test_a_deleted_python_source_runs_its_remaining_test_but_no_linters() -> None:
+    gone = "src/qdash/api/services/run_ledger.py"
+    test = "tests/qdash/api/services/test_run_ledger.py"
+
+    commands = _commands([gone], existing={test}, deleted=frozenset({gone}))
+
+    assert list(commands) == ["pytest (1 file)"]
+    assert commands["pytest (1 file)"][3] == test
+
+
+def test_a_deleted_test_file_is_not_run() -> None:
+    gone = "tests/qdash/api/test_gone.py"
+
+    assert _commands([gone], deleted=frozenset({gone})) == {}
+
+
+def test_dry_run_prints_every_command_and_runs_none(capsys: pytest.CaptureFixture[str]) -> None:
+    plan = _plan(["ui/src/app/page.tsx", "agent-runtime/src/server.ts"])
+    ran: list[Any] = []
+
+    def runner(step: Any) -> int:
+        ran.append(step)
+        return 0
+
+    status = cf.run(plan, runner, dry_run=True)
+
+    out = capsys.readouterr().out
+    assert status == 0
+    assert ran == []
+    assert "==> UI typecheck: (cd ui && bun run typecheck)" in out
+    assert "==> task ci-agent-runtime: task ci-agent-runtime" in out
+
+
+def test_a_failing_step_fails_the_run_after_the_others_finish(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan = _plan(["ui/src/app/page.tsx"])
+    ran: list[str] = []
+
+    def runner(step: Any) -> int:
+        ran.append(step.title)
+        return 1 if step.title == "UI lint" else 0
+
+    status = cf.run(plan, runner, dry_run=False)
+
+    assert status == 1
+    assert ran == ["UI typecheck", "UI lint", "UI format", "UI related tests"]
+    assert "Failed: UI lint" in capsys.readouterr().out
+
+
+def test_typecheck_roots_match_task_ci_typecheck() -> None:
+    taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
+    block = taskfile[taskfile.index("  ci-typecheck:") :]
+    command = next(line for line in block.splitlines() if "uv run ty check" in line)
+
+    assert tuple(command.split("uv run ty check", 1)[1].split()) == cf.TYPECHECK_ROOTS

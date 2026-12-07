@@ -41,7 +41,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import pymongo
 from bunnet import SortDirection
@@ -55,9 +55,23 @@ from qdash.api.services.metrics_service import (
 from qdash.common.config.metrics import load_metrics_config
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Mapping
 
+    from qdash.api.metric_runtime.types import (
+        BrokerData,
+        HistoryRecordDict,
+        HistoryResponseDict,
+        LatestMetricDict,
+        LatestMetricEntryDict,
+        MetricCatalogEntryDict,
+        MetricKind,
+        MetricsCatalogDict,
+        TopologyPayloadDict,
+    )
+    from qdash.api.schemas.metrics import MetricValue
     from qdash.api.services.metrics_service import MetricsService
+    from qdash.common.config.metrics import MetricMetadata
+    from qdash.common.config.topology import TopologyDefinition
     from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 logger = logging.getLogger(__name__)
@@ -88,7 +102,7 @@ class BrokerTimeoutError(RuntimeError):
 class BrokerHandler(Protocol):
     """Anything that can answer worker data requests (the real broker or a test fake)."""
 
-    def handle(self, op: str, args: dict[str, Any], *, timeout: float) -> Any:
+    def handle(self, op: str, args: dict[str, Any], *, timeout: float) -> BrokerData:
         """Return the answer data for ``op`` or raise to send an error to the worker.
 
         ``timeout`` is the number of seconds left before the run's time limit; database
@@ -98,7 +112,7 @@ class BrokerHandler(Protocol):
 
 
 @contextlib.contextmanager
-def data_timeout(timeout: float) -> Iterator[None]:
+def data_timeout(timeout: float) -> Generator[None, None, None]:
     """Bound every pymongo operation in the block by ``timeout`` seconds.
 
     Raises :class:`BrokerTimeoutError` before any query when less than
@@ -119,11 +133,11 @@ def data_timeout(timeout: float) -> Iterator[None]:
         raise
 
 
-def metrics_catalog() -> dict[str, dict[str, dict[str, Any]]]:
+def metrics_catalog() -> MetricsCatalogDict:
     """Catalog entries scripts may read, keyed by section and metric name."""
     config = load_metrics_config()
 
-    def section(entries: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    def section(entries: Mapping[str, MetricMetadata]) -> dict[str, MetricCatalogEntryDict]:
         return {
             name: {
                 "title": meta.title,
@@ -140,7 +154,7 @@ def metrics_catalog() -> dict[str, dict[str, dict[str, Any]]]:
     }
 
 
-def topology_payload(definition: Any) -> dict[str, Any]:
+def topology_payload(definition: TopologyDefinition) -> TopologyPayloadDict:
     """Serialize a ``TopologyDefinition`` for the worker."""
     return {
         "qubits": {
@@ -150,6 +164,11 @@ def topology_payload(definition: Any) -> dict[str, Any]:
         "couplings": [list(pair) for pair in definition.couplings],
         "muxes": {str(key): list(members) for key, members in definition.muxes.items()},
     }
+
+
+def _numeric_or_none(value: object) -> float | None:
+    """Return ``value`` when it is a number; stored outputs are untyped Mongo data."""
+    return value if isinstance(value, (int, float)) else None
 
 
 def _qid_variants(target: str) -> list[str]:
@@ -179,7 +198,7 @@ class MetricDataBroker:
         chip_id: str,
         start: datetime,
         end: datetime,
-        topology: dict[str, Any],
+        topology: TopologyPayloadDict,
         metrics_service: MetricsService,
         task_result_repository: MongoTaskResultHistoryRepository,
     ) -> None:
@@ -191,11 +210,11 @@ class MetricDataBroker:
         self._topology = topology
         self._metrics = metrics_service
         self._task_results = task_result_repository
-        self._latest: dict[str, dict[str, dict[str, dict[str, Any]]]] | None = None
-        self._catalog: dict[str, dict[str, dict[str, Any]]] | None = None
+        self._latest: dict[MetricKind, dict[str, LatestMetricDict]] | None = None
+        self._catalog: MetricsCatalogDict | None = None
         self.calls = 0
 
-    def handle(self, op: str, args: dict[str, Any], *, timeout: float) -> Any:
+    def handle(self, op: str, args: dict[str, Any], *, timeout: float) -> BrokerData:
         self.calls += 1
         if self.calls > MAX_BROKER_CALLS:
             raise BrokerLimitError(
@@ -225,13 +244,13 @@ class MetricDataBroker:
                 )
         raise BrokerRequestError(f"Unknown data request '{op}'")
 
-    def catalog(self) -> dict[str, dict[str, dict[str, Any]]]:
+    def catalog(self) -> MetricsCatalogDict:
         if self._catalog is None:
             self._catalog = metrics_catalog()
         return self._catalog
 
     @staticmethod
-    def _kind(args: dict[str, Any]) -> Literal["qubit", "coupling"]:
+    def _kind(args: dict[str, Any]) -> MetricKind:
         kind = args.get("kind")
         if kind == "qubit":
             return "qubit"
@@ -242,13 +261,13 @@ class MetricDataBroker:
     def _metric(self, args: dict[str, Any]) -> str:
         metric = args.get("metric")
         catalog = self.catalog()
-        if not isinstance(metric, str) or not any(
-            metric in section for section in catalog.values()
+        if not isinstance(metric, str) or (
+            metric not in catalog["qubit_metrics"] and metric not in catalog["coupling_metrics"]
         ):
             raise BrokerRequestError(f"Unknown metric '{metric}'")
         return metric
 
-    def _latest_all(self) -> dict[str, dict[str, dict[str, dict[str, Any]]]]:
+    def _latest_all(self) -> dict[MetricKind, dict[str, LatestMetricDict]]:
         if self._latest is None:
             response = self._metrics.get_chip_metrics(
                 chip_id=self.chip_id,
@@ -258,17 +277,18 @@ class MetricDataBroker:
                 start_at=self.start,
                 end_at=self.end,
             )
-            result: dict[str, dict[str, dict[str, dict[str, Any]]]] = {
+            result: dict[MetricKind, dict[str, LatestMetricDict]] = {
                 "qubit": {},
                 "coupling": {},
             }
-            for kind, metrics in (
+            sections: tuple[tuple[MetricKind, dict[str, dict[str, MetricValue]]], ...] = (
                 ("qubit", response.qubit_metrics),
                 ("coupling", response.coupling_metrics),
-            ):
+            )
+            for kind, metrics in sections:
                 normalize = qid if kind == "qubit" else coupling_id
                 for metric, values in metrics.items():
-                    entries: dict[str, dict[str, Any]] = {}
+                    entries: dict[str, LatestMetricEntryDict] = {}
                     for raw_key, value in values.items():
                         try:
                             key = normalize(raw_key)
@@ -285,19 +305,19 @@ class MetricDataBroker:
             self._latest = result
         return self._latest
 
-    def latest(self, kind: Literal["qubit", "coupling"], metric: str) -> dict[str, Any]:
+    def latest(self, kind: MetricKind, metric: str) -> LatestMetricDict:
         return self._latest_all()[kind].get(metric, {})
 
     def history(
         self,
-        kind: Literal["qubit", "coupling"],
+        kind: MetricKind,
         metric: str,
         target: str,
         start: str,
         end: str,
         *,
         timeout: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> HistoryResponseDict:
         """Records of one target; ``timeout`` (seconds) also bounds the query's ``maxTimeMS``."""
         try:
             lower, upper = timestamp(start), timestamp(end)
@@ -329,17 +349,17 @@ class MetricDataBroker:
                 f"history({metric}, {normalized}) matched more than MAX_HISTORY_RECORDS = "
                 f"{MAX_HISTORY_RECORDS} results; narrow the period"
             )
-        records: list[dict[str, Any]] = []
+        records: list[HistoryRecordDict] = []
         for doc in docs:
             output = doc.output_parameters.get(metric)
-            value, _calibrated_at, metric_task_id = _extract_metric_output_info(output)
+            value, _calibrated_at, metric_task_id, _unit = _extract_metric_output_info(output)
             if value is None:
                 continue
             unit = output.get("unit") if isinstance(output, dict) else None
             observed = _get_task_timestamp(doc)
             records.append(
                 {
-                    "value": value if isinstance(value, (int, float)) else None,
+                    "value": _numeric_or_none(value),
                     "unit": unit if isinstance(unit, str) else None,
                     "timestamp": observed.isoformat(),
                     "task_id": metric_task_id or doc.task_id,

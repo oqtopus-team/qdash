@@ -255,3 +255,6 @@ tmp
 # Compiled pi package tests and release tarballs.
 packages/*/.test-dist/
 *.tgz
+
+# Task checksums of up-to-date builds and generation checks (method: checksum).
+.task/

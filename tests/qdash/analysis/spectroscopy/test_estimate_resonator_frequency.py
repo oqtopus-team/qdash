@@ -1,11 +1,13 @@
 from qdash.analysis.spectroscopy import BareShiftBoundary
 from qdash.analysis.spectroscopy.estimate_resonator_frequency import (
+    MIN_BARE_SHIFT_X_SPAN,
     ComposeResonancesConfig,
     EstimateResonatorFrequencyConfig,
     GroupResonancesConfig,
     Peak,
     PeakGroup,
     Resonance,
+    _diverse_resonance_score,
     _needs_diverse_reselection,
     _refine_high_power_only_resonance_x,
     _select_diverse_resonances,
@@ -205,6 +207,64 @@ def test_select_diverse_resonances_rebalances_weak_right_edge_with_left_candidat
 
     assert [resonance.x for resonance in selected] == [10, 40, 60, 80]
     assert rejected == [weak_right_edge]
+
+
+def _shifting_resonator(x: int, shift: int, *, adjacent_low_power: bool = True) -> Resonance:
+    """Readout resonator whose high-power peaks move ``shift`` bins with readout power."""
+    return Resonance(
+        high_power_peaks=PeakGroup(
+            [Peak(x=x, y=4, prominence=0.5), Peak(x=x + shift, y=6, prominence=0.6)]
+        ),
+        low_power_peak=Peak(x=x, y=3 if adjacent_low_power else 1, prominence=0.3),
+    )
+
+
+def _purcell_filter(x: int) -> Resonance:
+    """Sharp, prominent dip that stays put across readout power."""
+    return Resonance(
+        high_power_peaks=PeakGroup(
+            [Peak(x=x, y=4, prominence=2.0), Peak(x=x + 1, y=6, prominence=2.5)]
+        ),
+        low_power_peak=Peak(x=x, y=3, prominence=1.5),
+    )
+
+
+def test_diverse_score_ranks_bare_shift_above_sharp_non_shifting_purcell_filter() -> None:
+    resonator = _shifting_resonator(140, shift=8, adjacent_low_power=False)
+    purcell_filter = _purcell_filter(120)
+
+    assert purcell_filter.has_adjacent_low_power_peak
+    assert purcell_filter.high_power_prominence > resonator.high_power_prominence
+    assert _diverse_resonance_score(resonator) > _diverse_resonance_score(purcell_filter)
+
+
+def test_diverse_score_without_bare_shift_falls_back_to_adjacency_and_prominence() -> None:
+    non_adjacent = Resonance(
+        high_power_peaks=PeakGroup([Peak(x=10, y=4, prominence=3.0)]),
+        low_power_peak=Peak(x=10, y=1, prominence=0.3),
+    )
+    adjacent = Resonance(
+        high_power_peaks=PeakGroup([Peak(x=40, y=4, prominence=0.5)]),
+        low_power_peak=Peak(x=40, y=3, prominence=0.3),
+    )
+
+    assert non_adjacent.high_power_x_span < MIN_BARE_SHIFT_X_SPAN
+    assert _diverse_resonance_score(adjacent) > _diverse_resonance_score(non_adjacent)
+
+
+def test_select_diverse_resonances_keeps_shifting_resonator_over_purcell_filter() -> None:
+    resonators = [_shifting_resonator(x, shift=7) for x in (10, 50, 90)]
+    purcell_filter = _purcell_filter(120)
+    weak_resonator = _shifting_resonator(140, shift=8, adjacent_low_power=False)
+
+    selected, rejected = _select_diverse_resonances(
+        [*resonators, purcell_filter, weak_resonator],
+        num_resonators=4,
+        x_distance_max=25,
+    )
+
+    assert [resonance.x for resonance in selected] == [10, 50, 90, 140]
+    assert rejected == [purcell_filter]
 
 
 def test_needs_diverse_reselection_for_weak_non_adjacent_resonance() -> None:

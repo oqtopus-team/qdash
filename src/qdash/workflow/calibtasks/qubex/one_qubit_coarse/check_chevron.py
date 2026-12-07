@@ -1,10 +1,14 @@
+import logging
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
 import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -12,9 +16,13 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONTROL_AMPLITUDE = 0.0625
 DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO = 5.0
@@ -52,76 +60,65 @@ class CheckChevron(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "control_amplitude": InputParameterSpec.database_or_default(
-            default=DEFAULT_CONTROL_AMPLITUDE,
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        params.readout_amplitude,
+        params.control_amplitude.or_default(
+            DEFAULT_CONTROL_AMPLITUDE,
             greater_than_or_equal=CONTROL_AMPLITUDE_MIN,
             less_than_or_equal=CONTROL_AMPLITUDE_MAX,
-            unit="a.u.",
-            description="Control pulse amplitude",
         ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(-0.05, 0.05, 41),
             description="Drive-frequency detuning sweep around control_frequency",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.linspace",
             default=(0, 250, 26),
             description="Control-pulse duration sweep",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS // 4,
             description="Number of shots per Chevron sweep point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
         "target_omega_rabi": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_TARGET_OMEGA_RABI,
             description="Target Rabi frequency used to estimate control amplitude",
         ),
         "minimum_peak_background_rms_ratio": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="float",
             default=DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             description="Minimum matched-transform peak/background RMS ratio",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "qubit_frequency": OutputParameterSpec(
-            unit="GHz",
-            description="Qubit bare frequency estimated by matched-transform analysis",
-            publish_targets=(
-                "qubit_frequency",
-                "control_frequency",
-            ),
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.qubit_frequency.publish("qubit_frequency", "control_frequency").with_description(
+            "Qubit bare frequency estimated by matched-transform analysis"
         ),
-        "control_amplitude": OutputParameterSpec(
-            unit="a.u.",
-            description="Control pulse amplitude estimated for the target Rabi frequency",
+        params.control_amplitude.with_description(
+            "Control pulse amplitude estimated for the target Rabi frequency"
         ),
-    }
+    )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -230,7 +227,7 @@ class CheckChevron(QubexTask):
             target_omega_rabi_error,
         )
         if validation_error is not None:
-            print(f"[ERROR] {validation_error}")
+            run_logger(logger).error(validation_error)
 
         return PostProcessResult(
             output_parameters=output_parameters,
@@ -238,6 +235,7 @@ class CheckChevron(QubexTask):
             validation_error=validation_error,
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = exp.get_qubit_label(int(qid))
@@ -247,7 +245,7 @@ class CheckChevron(QubexTask):
         readout_amplitude = self._required_input_value("readout_amplitude")
         control_amplitude = self._required_input_value("control_amplitude")
 
-        print(
+        run_logger(logger).info(
             f"[run] CheckChevron params for {label}: "
             f"control_amplitude={control_amplitude}, "
             f"control_frequency={control_frequency}, "
@@ -299,5 +297,6 @@ class CheckChevron(QubexTask):
             raise ValueError(f"{name} input parameter is required")
         return float(parameter.value)
 
+    @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError(f"{self.name} does not support batch execution")

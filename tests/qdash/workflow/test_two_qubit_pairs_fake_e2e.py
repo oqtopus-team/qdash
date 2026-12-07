@@ -21,11 +21,11 @@ from __future__ import annotations
 import importlib.util
 import sys
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.api.services.flow_service.execution import DispatchResult
+from qdash.api.services.flow.execution import DispatchResult
 from tests.qdash.workflow.test_fake_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
     HEADERS,
@@ -42,6 +42,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi.testclient import TestClient
+
+    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"
 TEMPLATES_DIR = REPO_ROOT / "src" / "qdash" / "workflow" / "templates"
@@ -84,16 +87,16 @@ class _RecordingCoordinator:
 def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
     from qdash.api.dependencies import get_chip_repository, get_flow_repository, get_flow_service
     from qdash.api.main import app
-    from qdash.api.services.flow_service.service import FlowService
-    from qdash.api.services.flow_service.source_store import FlowSourceStore
-    from qdash.api.services.flow_service.templates import TemplateCatalog
+    from qdash.api.services.flow.service import FlowService
+    from qdash.api.services.flow.source_store import FlowSourceStore
+    from qdash.api.services.flow.templates import TemplateCatalog
 
     recorder = _RecordingCoordinator()
     service = FlowService(
         flow_repository=get_flow_repository(),
-        coordinator=recorder,  # type: ignore[arg-type]
+        coordinator=cast("ExecutionCoordinator", recorder),
         source_store=FlowSourceStore(tmp_path / "user_flows"),
-        deployment_client=_RecordingDeployment(),  # type: ignore[arg-type]
+        deployment_client=cast("DeploymentServiceClient", _RecordingDeployment()),
         chip_repository=get_chip_repository(),
         templates=TemplateCatalog(TEMPLATES_DIR),
     )
@@ -200,7 +203,7 @@ def _assert_hardware_safe(groups: list[list[str]]) -> None:
     """No group may run pairs that share a qubit, a MUX, or a conflicting MUX module."""
     import yaml
 
-    from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+    from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
     from qdash.workflow.engine.scheduler.cr_utils import (
         build_mux_conflict_map,
         build_qubit_to_mux_map,

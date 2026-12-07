@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -16,6 +16,9 @@ from qdash.api.metric_runtime.template_library import TEMPLATES
 from qdash.datamodel import metric_script as models
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
 
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import TopologyPayloadDict
+
 FAST = RuntimeSettings(mode="local", timeout_seconds=30)
 # Thursday 2026-11-12 06:00 UTC .. Friday 2026-11-20 18:00 UTC.
 START = datetime(2026, 11, 12, 6, tzinfo=UTC)
@@ -23,7 +26,7 @@ END = datetime(2026, 11, 20, 18, tzinfo=UTC)
 TREND = TEMPLATES["zx90_daily_trend"].source
 
 
-def line_topology() -> dict[str, Any]:
+def line_topology() -> TopologyPayloadDict:
     return grid_topology([0, 1, 2, 3], [[0, 1], [1, 2], [2, 3]])
 
 
@@ -91,7 +94,7 @@ def test_time_bins_refuse_bad_input():
     with pytest.raises(ValueError, match="every"):
         time_bins(START, END, "hour")
     with pytest.raises(ValueError, match="timezone"):
-        time_bins(datetime(2026, 11, 1), END)
+        time_bins(datetime(2026, 11, 1), END)  # noqa: DTZ001 - naive on purpose
     with pytest.raises(ValueError, match="before"):
         time_bins(END, START)
     with pytest.raises(ValueError, match="MAX_SERIES_POINTS"):
@@ -103,7 +106,7 @@ def test_series_declaration_and_metadata():
     def trend(pair, ctx):
         return None
 
-    assert trend.__qdash_metric__.metadata()["result"] == "series"  # type: ignore[attr-defined]
+    assert trend.__qdash_metric__.metadata()["result"] == "series"  # ty: ignore[missing-attribute]
     with pytest.raises(ValueError, match="result"):
         sdk.metric(title="x", unit="%", result="chart")
     with pytest.raises(ValueError, match="legend"):
@@ -152,7 +155,7 @@ def test_serialize_series_converts_units_and_infers_status():
     [
         ([SeriesPoint(START, float("nan"))], "not finite"),
         ([SeriesPoint(START, True)], "bool"),
-        ([SeriesPoint(datetime(2026, 11, 13), 1.0)], "timezone"),
+        ([SeriesPoint(datetime(2026, 11, 13), 1.0)], "timezone"),  # noqa: DTZ001 - naive on purpose
         ([SeriesPoint(START - timedelta(seconds=1), 1.0)], "outside the period"),
         ([SeriesPoint(END + timedelta(seconds=1), 1.0)], "outside the period"),
         ([SeriesPoint(END, 1.0), SeriesPoint(START, 1.0)], "later than"),
@@ -184,8 +187,8 @@ def test_serialize_series_caps_points():
 # --- target selection ------------------------------------------------------------
 
 
-def _definition(target: str = "pair", hops: tuple[int, ...] = (1,)) -> sdk.Metric:
-    return sdk.Metric("m", "M", "%", lambda *_: None, target, hops, result="series")  # type: ignore[arg-type]
+def _definition(target: sdk.MetricTarget = "pair", hops: tuple[int, ...] = (1,)) -> sdk.Metric:
+    return sdk.Metric("m", "M", "%", lambda *_: None, target, hops, result="series")
 
 
 def test_select_targets_validates_topology_hops_and_direction():

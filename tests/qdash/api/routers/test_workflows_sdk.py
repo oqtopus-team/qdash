@@ -6,7 +6,7 @@ reach the flow service and its project scoping. Prefect dispatch is patched; not
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +14,7 @@ import pytest
 
 from qdash.dbmodel.flow import FlowDocument
 from qdash.sdk import QDash, QDashConfig, QDashNotFoundError
+from tests.qdash.api._sdk_client import sdk_http_client
 from tests.qdash.api.routers.test_flow import test_project  # noqa: F401 - pytest fixture
 
 if TYPE_CHECKING:
@@ -34,8 +35,8 @@ def save(project_id: str, name: str, file_path: Path) -> None:
         default_parameters={"qids": ["0"], "shots": 1024},
         file_path=str(file_path),
         deployment_id=f"{name}-deployment",
-        created_at=datetime.now(),
-        updated_at=datetime.now(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
         tags=["coherence"],
     ).insert()
 
@@ -53,14 +54,14 @@ def qdash(test_client: Any, flows: None) -> Iterator[QDash]:
     config = QDashConfig(
         base_url=str(test_client.base_url), api_token="test_token", project_id="test_project"
     )
-    with QDash(config, http_client=test_client) as session:
+    with QDash(config, http_client=sdk_http_client(test_client)) as session:
         yield session
 
 
 def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with patch(
-        "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         run = qdash.workflows.get("coherence_check").run(**kwargs)
@@ -71,7 +72,7 @@ def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
 def test_list_and_get_read_the_project_workflows_without_dispatch(qdash: QDash) -> None:
     create_flow_run = AsyncMock()
     with patch(
-        "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         names = [(w.name, w.chip_id) for w in qdash.workflows.list()]

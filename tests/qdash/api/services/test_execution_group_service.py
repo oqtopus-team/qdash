@@ -8,7 +8,7 @@ group's status is the session's while each child keeps its own execution's statu
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -21,9 +21,8 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.services.agent_execution_links import link_for_execution
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import AgentInterventionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.execution_group_service import (
     MAX_LIST_CHILDREN,
     ExecutionGroupService,
@@ -140,7 +139,7 @@ def _submit(
             diagnosis=f"Measure {task}.",
         ),
     )
-    if repeat_of:
+    if repeat_of is not None and repeat_of != "":
         # As an autonomous repeat records it; the gate checks of autonomy are tested elsewhere.
         AgentActionDocument.get_motor_collection().update_one(
             {"action_id": submitted.action_id},
@@ -166,7 +165,7 @@ def _execution(
         name=name,
         execution_id=execution_id,
         calib_data_path="",
-        note={"flow_run_id": flow_run_id} if flow_run_id else {},
+        note={"flow_run_id": flow_run_id} if flow_run_id is not None and flow_run_id != "" else {},
         status=status,
         tags=tags or [],
         chip_id=chip_id,
@@ -274,7 +273,10 @@ def _asked(node: AgentSessionGraphNode) -> AgentSessionGraphIntervention:
 
 
 def _execution_doc(execution_id: str) -> ExecutionHistoryDocument:
-    doc = ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run()
+    doc = cast(
+        "ExecutionHistoryDocument | None",
+        ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run(),
+    )
     assert doc is not None
     return doc
 
@@ -810,7 +812,10 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     assert lost.session.counts.measurements == 0
 
     # The audit must attribute scientific results to the same winning action.
-    from qdash.api.services.agent_session_audit import _measurement_facts, _Records
+    from qdash.api.services.agent_session.audit_records import (
+        SessionAuditRecords,
+        measurement_facts,
+    )
 
     for session_id, action_id, owns_result in (
         (second.session_id, late.action_id, True),
@@ -818,9 +823,9 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     ):
         session_doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
         assert session_doc is not None
-        records = _Records(session_doc)
+        records = SessionAuditRecords(session_doc)
         action_doc = next(a for a in records.actions if a.action_id == action_id)
-        facts, missing = _measurement_facts(records, action_doc)
+        facts, missing = measurement_facts(records, action_doc)
         assert (action_id in records.task_results) is owns_result
         if not owns_result:
             assert facts["execution_id"] is None

@@ -5,7 +5,10 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -16,6 +19,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -52,60 +56,47 @@ class CheckRamsey(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(),
-        "hpi_duration": InputParameterSpec.required_database(),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "detuning": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="float",
             default=0.001,
             description="Detuning for Ramsey oscillation",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.arange",
             default=(0, 10001, 100),
             description="Time range for Rabi oscillation",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for Rabi oscillation",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "ramsey_frequency": OutputParameterSpec(
-            unit="MHz", description="Ramsey oscillation frequency"
-        ),
-        "qubit_frequency": OutputParameterSpec(
-            unit="GHz",
-            description="Qubit bare frequency",
-            publish_targets=(
-                "qubit_frequency",
-                "control_frequency",
-            ),
-        ),
-        "t2_star": OutputParameterSpec(unit="μs", description="T2* time"),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.ramsey_frequency,
+        params.qubit_frequency.publish("qubit_frequency", "control_frequency"),
+        params.t2_star,
+    )
 
     def make_figure(self, result_x: Any, result_y: Any, label: str) -> go.Figure:
         """Create a figure for the results."""
@@ -162,6 +153,7 @@ class CheckRamsey(QubexTask):
 
         return fig
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -186,9 +178,9 @@ class CheckRamsey(QubexTask):
             else []
         )
 
-        logger.info(f"Expected label: {label}")
-        logger.info(f"X-axis data labels: {x_labels}")
-        logger.info(f"Y-axis data labels: {y_labels}")
+        logger.info("Expected label: %s", label)
+        logger.info("X-axis data labels: %s", x_labels)
+        logger.info("Y-axis data labels: %s", y_labels)
 
         # Check if label exists in results
         has_x_data = label in run_result.raw_result["x"].data
@@ -203,13 +195,13 @@ class CheckRamsey(QubexTask):
 
         # Handle cases where only one axis has data
         if not has_x_data:
-            logger.warning(f"X-axis experiment failed for {label}, will use Y-axis data only")
+            logger.warning("X-axis experiment failed for %s, will use Y-axis data only", label)
             result_x = None
         else:
             result_x = run_result.raw_result["x"].data[label]
 
         if not has_y_data:
-            logger.warning(f"Y-axis experiment failed for {label}, will use X-axis data only")
+            logger.warning("Y-axis experiment failed for %s, will use X-axis data only", label)
             result_y = None
         else:
             result_y = run_result.raw_result["y"].data[label]
@@ -224,12 +216,12 @@ class CheckRamsey(QubexTask):
         y_r2 = result_y.r2 if result_y is not None and hasattr(result_y, "r2") else None
 
         # Log R2 values for debugging
-        logger.info(f"CheckRamsey fit results for Q{qid}:")
+        logger.info("CheckRamsey fit results for Q%s:", qid)
         x_r2_str = f"{x_r2:.4f}" if x_r2 is not None else "N/A (no data)"
         y_r2_str = f"{y_r2:.4f}" if y_r2 is not None else "N/A (no data)"
-        logger.info(f"  X-axis R²: {x_r2_str}")
-        logger.info(f"  Y-axis R²: {y_r2_str}")
-        logger.info(f"  R² threshold: {self.r2_threshold:.4f}")
+        logger.info("  X-axis R²: %s", x_r2_str)
+        logger.info("  Y-axis R²: %s", y_r2_str)
+        logger.info("  R² threshold: %.4f", self.r2_threshold)
 
         # Check if fit succeeded based on R2 threshold
         # A fit is considered successful if R2 is above the threshold
@@ -242,8 +234,8 @@ class CheckRamsey(QubexTask):
         y_fit_status = (
             "✓ Success" if y_fit_success else ("✗ Failed" if result_y is not None else "✗ No data")
         )
-        logger.info(f"  X-axis fit: {x_fit_status}")
-        logger.info(f"  Y-axis fit: {y_fit_status}")
+        logger.info("  X-axis fit: %s", x_fit_status)
+        logger.info("  Y-axis fit: %s", y_fit_status)
 
         # Choose the best result:
         # 1. If both succeed, prefer the one with higher R2
@@ -252,21 +244,16 @@ class CheckRamsey(QubexTask):
         #    and let the R2 check in TaskManager raise the error later
         if x_fit_success and y_fit_success:
             # Both succeeded - choose based on R2
-            if x_r2 is not None and y_r2 is not None:
-                use_x = x_r2 >= y_r2
-            else:
-                use_x = True  # Default to X if R2 not available
+            use_x = x_r2 >= y_r2
         elif x_fit_success:
             use_x = True
         elif y_fit_success:
             use_x = False
         else:
             # Both failed - use the one with higher R2 for figure saving
-            # The error will be raised by TaskManager's R2 check after figures are saved
-            if x_r2 is not None and y_r2 is not None:
-                use_x = x_r2 >= y_r2
-            else:
-                use_x = True  # Default to X
+            # The error will be raised by TaskManager's R2 check after figures are saved.
+            # Default to X when either R2 is unavailable.
+            use_x = x_r2 >= y_r2 if x_r2 is not None and y_r2 is not None else True
 
         # Use the selected result
         if use_x:
@@ -284,7 +271,7 @@ class CheckRamsey(QubexTask):
             else (y_r2 if not use_x and y_r2 is not None else None)
         )
         selected_r2_str = f"{selected_r2:.4f}" if selected_r2 is not None else "N/A"
-        logger.info(f"  Selected axis: {selected_axis} (R²={selected_r2_str})")
+        logger.info("  Selected axis: %s (R²=%s)", selected_axis, selected_r2_str)
 
         # Ensure we have valid results before proceeding
         if selected_result is None:
@@ -297,7 +284,7 @@ class CheckRamsey(QubexTask):
                 f"No valid Ramsey fit available for Q{qid}. Fit failed for the selected axis."
             )
 
-        logger.info(f"  Bare frequency: {selected_result.bare_freq:.6f} GHz")
+        logger.info("  Bare frequency: %.6f GHz", selected_result.bare_freq)
 
         self.output_parameters["ramsey_frequency"].value = (
             selected_fit["f"] * 1000
@@ -324,13 +311,13 @@ class CheckRamsey(QubexTask):
             output_parameters=output_parameters, figures=figures, raw_data=raw_data
         )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
 
         # Apply frequency override if qubit_frequency was explicitly provided
         with self._apply_frequency_override(backend, qid):
@@ -360,13 +347,13 @@ class CheckRamsey(QubexTask):
         from prefect import get_run_logger
 
         logger = get_run_logger()
-        logger.info(f"Ramsey experiment completed for Q{qid}")
-        logger.info(f"  X-axis result type: {type(result_x)}")
-        logger.info(f"  Y-axis result type: {type(result_y)}")
+        logger.info("Ramsey experiment completed for Q%s", qid)
+        logger.info("  X-axis result type: %s", type(result_x))
+        logger.info("  Y-axis result type: %s", type(result_y))
         if hasattr(result_x, "data"):
-            logger.info(f"  X-axis data keys: {list(result_x.data.keys())}")
+            logger.info("  X-axis data keys: %s", list(result_x.data.keys()))
         if hasattr(result_y, "data"):
-            logger.info(f"  Y-axis data keys: {list(result_y.data.keys())}")
+            logger.info("  Y-axis data keys: %s", list(result_y.data.keys()))
 
         # Get R2 from both X and Y, and use the higher one
         # This ensures that if one fit succeeds, the task is not marked as failed

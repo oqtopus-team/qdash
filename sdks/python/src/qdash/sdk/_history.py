@@ -14,6 +14,8 @@ import re
 import zoneinfo
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
+from typing_extensions import override
+
 from qdash.sdk._http import api_errors, given, read_options
 
 if TYPE_CHECKING:
@@ -95,14 +97,14 @@ def _day(value: object) -> str:
     if not isinstance(value, str):
         raise TypeError(f"date must be a datetime.date or a string, not {type(value).__name__}")
     digits = value.replace("-", "") if _DASHED_DAY.fullmatch(value) else value
+    invalid = f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"
+    if not _COMPACT_DAY.fullmatch(digits):
+        raise ValueError(invalid)
     try:
-        if not _COMPACT_DAY.fullmatch(digits):
-            raise ValueError
-        return dt.datetime.strptime(digits, "%Y%m%d").date().strftime("%Y%m%d")
+        day = dt.datetime.strptime(digits, "%Y%m%d").date()  # noqa: DTZ007 - date only
     except ValueError:
-        raise ValueError(
-            f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"
-        ) from None
+        raise ValueError(invalid) from None
+    return day.strftime("%Y%m%d")
 
 
 def _zone(value: object) -> str:
@@ -244,6 +246,7 @@ class ExecutionPage(_Page["ExecutionResponseSummary"]):
         super().__init__(items, total=total, skip=skip, limit=limit, fetch=fetch)
         self.chip_id = chip_id
 
+    @override
     def _record(self, row: ExecutionResponseSummary) -> dict[str, Any]:
         return {
             "execution_id": row.execution_id,
@@ -256,6 +259,7 @@ class ExecutionPage(_Page["ExecutionResponseSummary"]):
             "message": row.message,
         }
 
+    @override
     def __repr__(self) -> str:
         return f"ExecutionPage(chip_id={self.chip_id!r}, {self._summary()})"
 
@@ -285,6 +289,7 @@ class TaskResultPage(_Page["TaskResultListItem"]):
         self.status_counts = status_counts
         self.filters = filters
 
+    @override
     def _record(self, row: TaskResultListItem) -> dict[str, Any]:
         invocation = row.invocation
         return {
@@ -303,6 +308,7 @@ class TaskResultPage(_Page["TaskResultListItem"]):
             "call_id": invocation.call_id if invocation is not None else None,
         }
 
+    @override
     def __repr__(self) -> str:
         return f"TaskResultPage({self._summary()}, filters={self.filters!r})"
 
@@ -360,6 +366,7 @@ class ExecutionHistory:
             fetch=lambda offset: self._page(chip_id, day, timezone, offset, limit),
         )
 
+    @override
     def __repr__(self) -> str:
         return "ExecutionHistory()"
 
@@ -439,5 +446,6 @@ class TaskResultHistory:
             fetch=lambda offset: self._page(filters, offset, limit),
         )
 
+    @override
     def __repr__(self) -> str:
         return "TaskResultHistory()"

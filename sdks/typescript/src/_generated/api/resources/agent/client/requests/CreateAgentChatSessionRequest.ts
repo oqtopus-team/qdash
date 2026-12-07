@@ -12,6 +12,6 @@ export interface CreateAgentChatSessionRequest {
     /** Client-generated session identifier */
     session_id: string;
     title?: string;
-    context?: Record<string, unknown> | null;
+    context?: QDashApi.AgentChatContext | null;
     messages?: QDashApi.AgentChatMessageSchema[];
 }

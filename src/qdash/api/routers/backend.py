@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 @router.get(
     "/backends",
-    response_model=ListBackendsResponse,
     summary="List all backends",
     description="Retrieve a list of all registered backends",
     operation_id="listBackends",
@@ -47,6 +46,6 @@ def list_backends(
         Wrapped list of all registered backend response models
 
     """
-    logger.info(f"User {ctx.user.username} is listing backends for project {ctx.project_id}.")
+    logger.info("User %s is listing backends for project %s.", ctx.user.username, ctx.project_id)
     backends = backend_repo.list_by_project(ctx.project_id)
     return ListBackendsResponse(backends=[BackendResponseModel(**backend) for backend in backends])

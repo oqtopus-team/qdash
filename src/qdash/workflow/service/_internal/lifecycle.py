@@ -132,7 +132,7 @@ def _run_terminal_hook(
             release_lock=release_lock,
         )
     except Exception:
-        _logger.error("%s failed", hook_name, exc_info=True)
+        _logger.exception("%s failed", hook_name)
 
 
 def on_flow_cancellation(flow: Any, flow_run: Any, state: Any) -> None:
@@ -175,7 +175,7 @@ def on_flow_crashed(flow: Any, flow_run: Any, state: Any) -> None:
 
 def _terminal_state_message(state: Any, fallback: str) -> str:
     """Return Prefect's terminal reason without exposing an unbounded payload."""
-    message = getattr(state, "message", None)
+    message: object = getattr(state, "message", None)
     if not isinstance(message, str) or not message.strip():
         return fallback
     return message.strip()[:2000]

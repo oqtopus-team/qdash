@@ -1,5 +1,5 @@
-from datetime import datetime
-from typing import Any, ClassVar
+from datetime import datetime, timedelta
+from typing import Annotated, Any, ClassVar, cast
 
 from bunnet import Document
 from pydantic import ConfigDict, Field
@@ -13,6 +13,7 @@ from qdash.datamodel.task import (
     BaseTaskResultModel,
     TaskResultInputParameter,
     TaskResultOutputParameter,
+    TaskWarning,
     validate_task_result_input_parameters,
     validate_task_result_output_parameters,
 )
@@ -42,85 +43,115 @@ class TaskResultHistoryDocument(Document):
     """
 
     project_id: str | None = Field(None, description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    task_id: str = Field(..., description="The task ID")
-    name: str = Field(..., description="The task name")
-    upstream_id: str = Field(..., description="The upstream task ID")
-    status: str = Field(..., description="The status of the execution")
-    message: str = Field(..., description="The message")
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    task_id: Annotated[str, Field(description="The task ID")]
+    name: Annotated[str, Field(description="The task name")]
+    upstream_id: Annotated[str, Field(description="The upstream task ID")]
+    status: Annotated[str, Field(description="The status of the execution")]
+    message: Annotated[str, Field(description="The message")]
     stack_trace: str = Field("", description="The stack trace")
-    input_parameters: dict[str, TaskResultInputParameter] = Field(
-        ..., description="Validated input parameter snapshots"
-    )
-    output_parameters: dict[str, TaskResultOutputParameter] = Field(
-        ..., description="Output parameters, including database update comparison metadata"
-    )
-    output_parameter_names: list[str] = Field(..., description="The output parameter names")
-    run_parameters: dict[str, Any] = Field(default_factory=dict, description="The run parameters")
-    quality_metrics: dict[str, float] = Field(
-        default_factory=dict, description="Normalized quantitative result-quality metrics"
-    )
-    note: dict[str, Any] = Field(..., description="The note")
+    input_parameters: Annotated[
+        dict[str, TaskResultInputParameter],
+        Field(description="Validated input parameter snapshots"),
+    ]
+    output_parameters: Annotated[
+        dict[str, TaskResultOutputParameter],
+        Field(description="Output parameters, including database update comparison metadata"),
+    ]
+    output_parameter_names: Annotated[list[str], Field(description="The output parameter names")]
+    run_parameters: Annotated[
+        dict[str, Any], Field(default_factory=dict, description="The run parameters")
+    ]
+    quality_metrics: Annotated[
+        dict[str, float],
+        Field(default_factory=dict, description="Normalized quantitative result-quality metrics"),
+    ]
+    warnings: Annotated[
+        list[TaskWarning],
+        Field(
+            default_factory=list,
+            description="Borderline quality warnings emitted by task postprocess",
+        ),
+    ]
+    note: Annotated[dict[str, Any], Field(description="The note")]
     # NOTE: ``note`` above is the workflow's calibration metadata.
     # ``user_note`` is the dashboard-facing free-form note attached to this task result.
-    user_note: NoteModel = Field(
-        default_factory=NoteModel,
-        description="Free-form user note attached to this task result (dashboard)",
-    )
-    figure_path: list[str] = Field(..., description="The path to the figure")
+    user_note: Annotated[
+        NoteModel,
+        Field(
+            default_factory=NoteModel,
+            description="Free-form user note attached to this task result (dashboard)",
+        ),
+    ]
+    figure_path: Annotated[list[str], Field(description="The path to the figure")]
     json_figure_path: list[str] = Field([], description="The path to the JSON figure")
     raw_data_path: list[str] = Field([], description="The path to the raw data")
-    start_at: TimezoneAwareDatetime = Field(..., description="The time when the execution started")
-    end_at: TimezoneAwareDatetime = Field(..., description="The time when the execution ended")
-    elapsed_time: ElapsedSeconds = Field(..., description="The elapsed time in seconds")
-    task_type: str = Field(..., description="The task type")
-    system_info: SystemInfoModel = Field(..., description="The system information")
+    start_at: Annotated[
+        TimezoneAwareDatetime, Field(description="The time when the execution started")
+    ]
+    end_at: Annotated[TimezoneAwareDatetime, Field(description="The time when the execution ended")]
+    elapsed_time: Annotated[ElapsedSeconds, Field(description="The elapsed time in seconds")]
+    task_type: Annotated[str, Field(description="The task type")]
+    system_info: Annotated[SystemInfoModel, Field(description="The system information")]
     qid: str = Field("", description="The qubit ID")
-    invocation: TaskInvocation | None = Field(
-        default=None,
-        description="Planned step and call this result executed; absent on older results.",
-    )
-
-    execution_id: str = Field(..., description="The execution ID")
-    tags: list[str] = Field(..., description="The tags")
-    chip_id: str = Field(..., description="The chip ID")
-    cooldown_id: str = Field(
-        default="",
-        description=(
-            "Cool-down cycle this task ran in (denormalized from chip.current_cooldown_id "
-            "at write time). Empty if the chip wasn't assigned to a cool-down."
+    invocation: Annotated[
+        TaskInvocation | None,
+        Field(
+            default=None,
+            description="Planned step and call this result executed; absent on older results.",
         ),
-    )
+    ]
+
+    execution_id: Annotated[str, Field(description="The execution ID")]
+    tags: Annotated[list[str], Field(description="The tags")]
+    chip_id: Annotated[str, Field(description="The chip ID")]
+    cooldown_id: Annotated[
+        str,
+        Field(
+            default="",
+            description=(
+                "Cool-down cycle this task ran in (denormalized from chip.current_cooldown_id "
+                "at write time). Empty if the chip wasn't assigned to a cool-down."
+            ),
+        ),
+    ]
 
     source_task_id: str | None = Field(
         None,
         description="Task result ID that triggered this re-execution (cross-reference to parent)",
     )
 
-    excluded: bool = Field(
-        default=False,
-        description=(
-            "True if this measurement has been manually excluded from metrics aggregations "
-            "(dashboard / metrics screens). Raw data is preserved."
+    excluded: Annotated[
+        bool,
+        Field(
+            default=False,
+            description=(
+                "True if this measurement has been manually excluded from metrics aggregations "
+                "(dashboard / metrics screens). Raw data is preserved."
+            ),
         ),
-    )
-    excluded_reason: str = Field(
-        default="",
-        description="Free-form reason recorded when the measurement was excluded.",
-    )
-    excluded_by: str | None = Field(
-        default=None,
-        description="Username of the user who toggled exclusion most recently.",
-    )
-    excluded_by_user_id: str | None = Field(
-        default=None,
-        description="User ID of the user who toggled exclusion most recently.",
-    )
-    excluded_at: datetime | None = Field(
-        default=None,
-        description="Timestamp of the most recent exclusion toggle.",
-    )
+    ]
+    excluded_reason: Annotated[
+        str,
+        Field(
+            default="", description="Free-form reason recorded when the measurement was excluded."
+        ),
+    ]
+    excluded_by: Annotated[
+        str | None,
+        Field(
+            default=None, description="Username of the user who toggled exclusion most recently."
+        ),
+    ]
+    excluded_by_user_id: Annotated[
+        str | None,
+        Field(default=None, description="User ID of the user who toggled exclusion most recently."),
+    ]
+    excluded_at: Annotated[
+        datetime | None,
+        Field(default=None, description="Timestamp of the most recent exclusion toggle."),
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -226,6 +257,7 @@ class TaskResultHistoryDocument(Document):
             output_parameter_names=task.output_parameter_names,
             run_parameters=task.run_parameters,
             quality_metrics=task.quality_metrics,
+            warnings=list(task.warnings),
             note=task.note,
             figure_path=task.figure_path,
             json_figure_path=task.json_figure_path,
@@ -250,9 +282,10 @@ class TaskResultHistoryDocument(Document):
     def upsert_document(
         cls, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> "TaskResultHistoryDocument":
-        doc = cls.find_one(
-            {"project_id": execution_model.project_id, "task_id": task.task_id}
-        ).run()
+        doc = cast(
+            "TaskResultHistoryDocument | None",
+            cls.find_one({"project_id": execution_model.project_id, "task_id": task.task_id}).run(),
+        )
         if doc is None:
             doc = cls.from_datamodel(task=task, execution_model=execution_model)
             doc.save()
@@ -270,13 +303,18 @@ class TaskResultHistoryDocument(Document):
         doc.output_parameter_names = task.output_parameter_names
         doc.run_parameters = task.run_parameters
         doc.quality_metrics = task.quality_metrics
+        doc.warnings = list(task.warnings)
         doc.note = task.note
         doc.figure_path = task.figure_path
         doc.json_figure_path = task.json_figure_path
         doc.raw_data_path = task.raw_data_path
         doc.start_at = task.start_at
         doc.end_at = task.end_at
-        doc.elapsed_time = task.elapsed_time.total_seconds() if task.elapsed_time else None
+        doc.elapsed_time = (
+            task.elapsed_time.total_seconds()
+            if task.elapsed_time is not None and task.elapsed_time != timedelta(0)
+            else None
+        )
         doc.task_type = task.task_type
         doc.system_info = task.system_info
         doc.qid = getattr(task, "qid", "")

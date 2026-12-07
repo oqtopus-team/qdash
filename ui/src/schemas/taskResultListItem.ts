@@ -11,6 +11,7 @@ import type { TaskResultListItemInvocation } from './taskResultListItemInvocatio
 import type { TaskResultListItemSourceTaskId } from './taskResultListItemSourceTaskId';
 import type { TaskResultListItemStartAt } from './taskResultListItemStartAt';
 import type { TaskResultListItemUserId } from './taskResultListItemUserId';
+import type { TaskWarning } from './taskWarning';
 
 /**
  * Compact task result row for investigation lists.
@@ -29,6 +30,8 @@ export interface TaskResultListItem {
   source_task_id?: TaskResultListItemSourceTaskId;
   /** Planned step and call this result executed; null for older results. */
   invocation?: TaskResultListItemInvocation;
+  /** Borderline quality warnings the task reported; empty for clean or older results. */
+  warnings?: TaskWarning[];
   start_at?: TaskResultListItemStartAt;
   end_at?: TaskResultListItemEndAt;
   elapsed_time?: TaskResultListItemElapsedTime;

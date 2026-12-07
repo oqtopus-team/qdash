@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from qdash.workflow.engine.backend.plugins.qubex_progress import (
+from qdash.workflow.engine.backend.qubex.progress import (
     ReportingTqdm,
     capture_qubex_progress,
 )
@@ -99,7 +99,7 @@ def test_overall_eta_uses_elapsed_time_across_sweeps_and_resets_per_task(monkeyp
     """Whole-search ETA survives phase boundaries and includes time between sweeps."""
     clock = [100.0]
     monkeypatch.setattr(
-        "qdash.workflow.engine.backend.plugins.qubex_progress.time.monotonic", lambda: clock[0]
+        "qdash.workflow.engine.backend.qubex.progress.time.monotonic", lambda: clock[0]
     )
     events: list[TaskProgress] = []
     with capture_qubex_progress(events.append, plan=ProgressPlan(3, 3)):
@@ -198,8 +198,6 @@ def test_capture_qubex_progress_patches_filtered_ckp() -> None:
 
 def test_capture_qubex_progress_patches_quantum_efficiency() -> None:
     """Quantum efficiency's combined sweep should be visible in QDash."""
-    import importlib
-
     module = importlib.import_module("qubex.contrib.experiment.quantum_efficiency_measurement")
     events: list[TaskProgress] = []
     with capture_qubex_progress(events.append, task_name="CheckQuantumEfficiency"):

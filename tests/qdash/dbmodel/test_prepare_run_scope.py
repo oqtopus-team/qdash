@@ -9,7 +9,7 @@ own and drops it afterwards. Never point it at a server holding real data.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -38,7 +38,7 @@ SCOPE_FILTER = {"idempotency_scope": {"$type": "string"}}
 
 @pytest.fixture
 def db() -> Generator[Database[Any], None, None]:
-    uri = os.getenv("QDASH_MIGRATION_TEST_MONGO_URI")
+    uri = os.getenv("QDASH_MIGRATION_TEST_MONGO_URI", "")
     client: Any = MongoClient(uri) if uri else mongomock.MongoClient()
     name = f"qdash_prepare_run_scope_{uuid4().hex[:12]}"
     try:
@@ -49,17 +49,17 @@ def db() -> Generator[Database[Any], None, None]:
 
 
 def _ago(**delta: float) -> datetime:
-    return datetime.now(timezone.utc) - timedelta(**delta)
+    return datetime.now(UTC) - timedelta(**delta)
 
 
 def _legacy_index(db: Database[Any], **options: Any) -> None:
     db[RUN_COLLECTION].create_index(
-        LEGACY_KEYS, name=LEGACY_SESSION_KEY_INDEX, **{"unique": True, **options}
+        LEGACY_KEYS, name=LEGACY_SESSION_KEY_INDEX, unique=True, **options
     )
 
 
 def _scope_index(db: Database[Any], keys: Any = None, **options: Any) -> None:
-    spec = {"unique": True, "partialFilterExpression": SCOPE_FILTER, **options}
+    spec: dict[str, Any] = {"unique": True, "partialFilterExpression": SCOPE_FILTER, **options}
     db[RUN_COLLECTION].create_index(
         keys or SCOPE_KEYS, name=RUN_SCOPE_INDEX, **{k: v for k, v in spec.items() if v is not None}
     )

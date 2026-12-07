@@ -8,7 +8,7 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.steps.one_qubit import CustomOneQubit, OneQubitCheck, OneQubitFineTune
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 
 def test_custom_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> None:

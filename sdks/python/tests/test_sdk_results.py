@@ -93,7 +93,7 @@ def test_execution_handle_and_result_metadata_send_no_request() -> None:
         assert isinstance(handle, Execution)
         assert repr(handle) == "Execution(execution_id='exec-1')"
         assert server.requests == []
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="execution_id must be a non-empty string"):
             qdash.execution("")
 
         result = handle.get()
@@ -128,9 +128,12 @@ def test_task_result_exposes_parameters_figures_and_artifacts_without_requests()
         assert task.execution_id == "exec-1"
         assert task.call_id == "t1-first"
         t1 = task.output_parameters["t1"]
+        assert t1 is not None
         assert (t1.value, t1.unit, t1.error) == (31.5, "us", 1.2)
         assert task.output_parameters["skipped"] is None
-        assert task.input_parameters["qubit_frequency"].unit == "GHz"
+        qubit_frequency = task.input_parameters["qubit_frequency"]
+        assert qubit_frequency is not None
+        assert qubit_frequency.unit == "GHz"
         assert task.run_parameters["time_range"] == {"value": [0, 1, 3], "value_type": "range"}
         assert task.output_parameter_names == ["t1"]
         assert [type(fig) for fig in task.figures] == [Figure, Figure]
@@ -202,7 +205,7 @@ def test_task_result_reads_the_full_saved_result() -> None:
     server = Server({("GET", "/tasks/t-1/result"): [httpx.Response(200, json=saved_result())]})
     with server.session() as qdash:
         task = qdash.task_result("t-1")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="task_id must be a non-empty string"):
             qdash.task_result("")
     assert isinstance(task, TaskResult)
     assert (task.name, task.execution_id, task.chip_id) == ("CheckT1", "exec-9", CHIP)
@@ -332,14 +335,14 @@ def test_show_displays_the_png_with_ipython(monkeypatch: pytest.MonkeyPatch) -> 
     shown: list[Any] = []
 
     class Image:
-        def __init__(self, *, data: bytes, format: str) -> None:
+        def __init__(self, *, data: bytes, format: str) -> None:  # noqa: A002
             self.data, self.format = data, format
 
     display_module = types.ModuleType("IPython.display")
-    display_module.Image = Image  # type: ignore[attr-defined]
-    display_module.display = shown.append  # type: ignore[attr-defined]
+    display_module.Image = Image  # ty: ignore[missing-attribute]
+    display_module.display = shown.append  # ty: ignore[missing-attribute]
     ipython = types.ModuleType("IPython")
-    ipython.display = display_module  # type: ignore[attr-defined]
+    ipython.display = display_module  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display_module)
 
@@ -496,7 +499,9 @@ def test_workflow_run_inspects_its_executions() -> None:
     with server.session() as qdash:
         run = qdash.workflows.run("coherence")
         (execution,) = run.executions()
-    assert execution.tasks[0].output_parameters["t1"].value == 31.5
+    t1 = execution.tasks[0].output_parameters["t1"]
+    assert t1 is not None
+    assert t1.value == 31.5
 
 
 def test_artifact_handles_are_plain_objects() -> None:

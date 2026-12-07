@@ -96,7 +96,7 @@ def _conflict_text(item: UnlinkedAction) -> str:
 def _pending_records(session: AgentSessionDocument) -> list[str]:
     """Records the session counted but has not written to their collections yet."""
     pending: list[str] = []
-    if session.pending_action and session.pending_action.get("action_id"):
+    if session.pending_action is not None and session.pending_action.get("action_id"):
         pending.append(f"action record {session.pending_action['action_id']} (pending write)")
     intervention = (session.pending_intervention or {}).get("intervention") or {}
     if intervention.get("intervention_id"):
@@ -110,7 +110,7 @@ def with_pending(
     """The action records plus, in memory only, the ones the session has yet to write."""
     listed = {a.action_id for a in actions}
     extra: list[dict[str, Any]] = []
-    if session.pending_action:
+    if session.pending_action is not None and len(session.pending_action) > 0:
         extra.append(session.pending_action)
     pending_pause_action = (session.pending_intervention or {}).get("action")
     if pending_pause_action:
@@ -153,7 +153,9 @@ def session_summary(
         elif action.execution_status in DISPATCH_IN_PROGRESS:
             pending += 1
             in_flight += 1
-        elif action.operation_id or action.execution_id:
+        elif (action.operation_id is not None and action.operation_id != "") or (
+            action.execution_id is not None and action.execution_id != ""
+        ):
             # Dispatched, but no execution on the session's chip names it (yet).
             pending += 1
             missing.append(f"execution of action {action.action_id}")

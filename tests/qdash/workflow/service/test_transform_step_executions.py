@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.session import ExecutionRuntime
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
 from qdash.workflow.service.steps import (
     CustomOneQubit,
@@ -38,6 +38,9 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
     mock_flow_session_deps,
     pipeline_execution_env,
 )
+
+if TYPE_CHECKING:
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 
 def _check_result(statuses: dict[str, str], metrics: dict[str, dict[str, float]] | None = None):
@@ -77,9 +80,11 @@ class ClearCandidates(TransformStep):
     """Empties the candidate list in place, as a careless custom step might."""
 
     @property
+    @override
     def name(self) -> str:
         return "clear_candidates"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: StepContext) -> StepContext:
         ctx.candidate_qids.clear()
         return ctx
@@ -90,9 +95,11 @@ class RaiseInTransform(TransformStep):
     exc: BaseException
 
     @property
+    @override
     def name(self) -> str:
         return "raise_in_transform"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: StepContext) -> StepContext:
         raise self.exc
 
@@ -231,8 +238,8 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     assert results["transforms"]["filter_by_t1"] == by_metric
     assert results["candidate_couplings"] == ["0-4"]
     # The transforms ran no hardware: only the calibration step closed with publication.
-    assert ExecutionRuntime._update_chip_history.call_count == 1  # type: ignore[attr-defined]
-    assert ExecutionRuntime._push_to_github_if_configured.call_count == 1  # type: ignore[attr-defined]
+    assert env.runtime["publish_chip_history"].call_count == 1
+    assert env.runtime["push_to_github_if_configured"].call_count == 1
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -319,15 +326,15 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     assert record.config.execution_id == "exec-reserved"
     assert record.config.connect_backend is False
     assert record.status == "completed"
-    assert session.backend is None and session._orchestrator is None
+    assert session.backend is None and session._runner is None
     cr_scheduler.generate.assert_not_called()
     outcome = _transform_result(record)
     assert outcome["groups"] == [] and outcome["output_couplings"] == []
     assert outcome["message"] == "Fewer than 2 candidate qubits (1)"
     assert results["candidate_couplings"] == []
-    ExecutionRuntime._update_chip_history.assert_not_called()  # type: ignore[attr-defined]
-    ExecutionRuntime._push_to_github_if_configured.assert_not_called()  # type: ignore[attr-defined]
-    ExecutionRuntime.record_stage_result.assert_not_called()  # type: ignore[attr-defined]
+    env.runtime["publish_chip_history"].assert_not_called()
+    env.runtime["push_to_github_if_configured"].assert_not_called()
+    env.runtime["record_stage_result"].assert_not_called()
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -422,7 +429,7 @@ def test_a_failing_transform_closes_its_execution_and_stops_the_run(
     # No outcome is recorded for a step that did not finish; no later step was opened.
     assert "transform_result" not in getattr(env.records[1], "persisted_note", {})
     assert env.lock.locked is False
-    assert session._transform_service is None
+    assert session._transform_record is None
 
 
 def test_step_keys_keep_repeated_transforms_apart() -> None:

@@ -33,9 +33,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
 
 import yaml
+from typing_extensions import override
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -188,7 +189,9 @@ def resolve_agent_model_files(
             evaluation=Path(env.get(EVALUATION_CONFIG_PATH_ENV) or agent_dir / "evaluation.yaml"),
         )
     overrides = [
-        name for name in (CHAT_CONFIG_PATH_ENV, EVALUATION_CONFIG_PATH_ENV) if env.get(name)
+        name
+        for name in (CHAT_CONFIG_PATH_ENV, EVALUATION_CONFIG_PATH_ENV)
+        if env.get(name, "") != ""
     ]
     if overrides:
         raise AgentProfileError(
@@ -261,8 +264,10 @@ _CORE_FLOAT = re.compile(
 class _ProfileYamlLoader(yaml.SafeLoader):
     """SafeLoader restricted to the YAML 1.2 core schema the runtime uses."""
 
-    yaml_implicit_resolvers: dict[Any, Any] = {}
+    # PyYAML reads this class-level registry; typeshed types it as an instance attribute.
+    yaml_implicit_resolvers: dict[Any, Any] = {}  # noqa: RUF012
 
+    @override
     def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
         if isinstance(node, yaml.MappingNode):
             seen: set[Any] = set()
@@ -276,17 +281,16 @@ class _ProfileYamlLoader(yaml.SafeLoader):
                         key_node.start_mark,
                     )
                 seen.add(key)
-        return super().construct_mapping(node, deep=deep)  # type: ignore[arg-type]
+        # SafeConstructor rejects any other node kind with a ConstructorError.
+        return super().construct_mapping(cast("yaml.MappingNode", node), deep=deep)
 
     def construct_core_bool(self, node: yaml.ScalarNode) -> bool:
         return str(self.construct_scalar(node)).lower() == "true"
 
     def construct_core_int(self, node: yaml.ScalarNode) -> int:
         value = str(self.construct_scalar(node))
-        if value.startswith("0o"):
-            return int(value[2:], 8)
-        if value.startswith("0x"):
-            return int(value[2:], 16)
+        if value.startswith(("0o", "0x")):
+            return int(value, 0)
         return int(value, 10)
 
 

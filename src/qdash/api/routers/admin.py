@@ -34,7 +34,6 @@ router = APIRouter(
 
 @router.post(
     "/config/reload",
-    response_model=ConfigReloadResponse,
     summary="Reload configuration caches",
     operation_id="reloadConfigCaches",
 )
@@ -42,7 +41,7 @@ def reload_config_caches(
     admin: Annotated[User, Depends(get_admin_user)],
 ) -> ConfigReloadResponse:
     """Reload cached YAML configuration (admin only)."""
-    logger.debug(f"Admin {admin.username} reloading config caches")
+    logger.debug("Admin %s reloading config caches", admin.username)
     ConfigLoader.clear_cache()
     clear_metrics_config_cache()
     clear_agent_config_cache()
@@ -61,7 +60,6 @@ def reload_config_caches(
 
 @router.get(
     "/users",
-    response_model=UserListResponse,
     summary="List all users",
     operation_id="listAllUsers",
 )
@@ -72,13 +70,12 @@ def list_all_users(
     limit: int = 100,
 ) -> UserListResponse:
     """List all users in the system (admin only)."""
-    logger.debug(f"Admin {admin.username} listing all users")
+    logger.debug("Admin %s listing all users", admin.username)
     return service.list_users(skip=skip, limit=limit)
 
 
 @router.get(
     "/users/{username}",
-    response_model=UserDetailResponse,
     summary="Get user details",
     operation_id="getUserDetails",
 )
@@ -88,13 +85,12 @@ def get_user_details(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> UserDetailResponse:
     """Get detailed information about a specific user (admin only)."""
-    logger.debug(f"Admin {admin.username} getting details for user {username}")
+    logger.debug("Admin %s getting details for user %s", admin.username, username)
     return service.get_user_details(username)
 
 
 @router.put(
     "/users/{username}",
-    response_model=UserDetailResponse,
     summary="Update user settings",
     operation_id="updateUserSettings",
 )
@@ -105,7 +101,7 @@ def update_user_settings(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> UserDetailResponse:
     """Update user settings (admin only)."""
-    logger.debug(f"Admin {admin.username} updating user {username}")
+    logger.debug("Admin %s updating user %s", admin.username, username)
     return service.update_user(
         username=username,
         admin_username=admin.username,
@@ -128,23 +124,22 @@ def delete_user(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> dict[str, str]:
     """Delete a user account (admin only)."""
-    logger.debug(f"Admin {admin.username} deleting user {username}")
+    logger.debug("Admin %s deleting user %s", admin.username, username)
     return service.delete_user(username=username, admin_username=admin.username)
 
 
 @router.post(
     "/users/bulk-import",
-    response_model=BulkUserImportResponse,
     summary="Bulk import users from CSV",
     operation_id="bulkImportUsers",
 )
 async def bulk_import_users(
     admin: Annotated[User, Depends(get_admin_user)],
     service: Annotated[AdminService, Depends(get_admin_service)],
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File()],
 ) -> BulkUserImportResponse:
     """Create users from a CSV file and return generated temporary passwords."""
-    logger.debug(f"Admin {admin.username} bulk importing users from {file.filename}")
+    logger.debug("Admin %s bulk importing users from %s", admin.username, file.filename)
     content = await file.read()
     return service.bulk_import_users(content.decode("utf-8-sig"))
 
@@ -154,7 +149,6 @@ async def bulk_import_users(
 
 @router.get(
     "/projects",
-    response_model=ProjectListResponse,
     summary="List all projects",
     operation_id="listAllProjects",
 )
@@ -165,7 +159,7 @@ def list_all_projects(
     limit: int = 100,
 ) -> ProjectListResponse:
     """List all projects in the system (admin only)."""
-    logger.debug(f"Admin {admin.username} listing all projects")
+    logger.debug("Admin %s listing all projects", admin.username)
     return service.list_projects(skip=skip, limit=limit)
 
 
@@ -180,7 +174,7 @@ def admin_delete_project(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> dict[str, str]:
     """Delete a project and all its memberships (admin only)."""
-    logger.debug(f"Admin {admin.username} deleting project {project_id}")
+    logger.debug("Admin %s deleting project %s", admin.username, project_id)
     return service.delete_project(project_id=project_id, admin_username=admin.username)
 
 
@@ -189,7 +183,6 @@ def admin_delete_project(
 
 @router.get(
     "/projects/{project_id}/members",
-    response_model=MemberListResponse,
     summary="List project members",
     operation_id="listProjectMembersAdmin",
 )
@@ -199,13 +192,12 @@ def list_project_members_admin(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> MemberListResponse:
     """List all members of a project (admin only)."""
-    logger.debug(f"Admin {admin.username} listing members for project {project_id}")
+    logger.debug("Admin %s listing members for project %s", admin.username, project_id)
     return service.list_project_members(project_id)
 
 
 @router.post(
     "/projects/{project_id}/members",
-    response_model=MemberItem,
     status_code=status.HTTP_201_CREATED,
     summary="Add member to project",
     operation_id="addProjectMemberAdmin",
@@ -217,7 +209,7 @@ def add_project_member_admin(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> MemberItem:
     """Add a member to a project (admin only)."""
-    logger.debug(f"Admin {admin.username} adding {request.username} to project {project_id}")
+    logger.debug("Admin %s adding %s to project %s", admin.username, request.username, project_id)
     return service.add_project_member(
         project_id=project_id,
         username=request.username,
@@ -238,13 +230,12 @@ def remove_project_member_admin(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> dict[str, str]:
     """Remove a member from a project (admin only)."""
-    logger.debug(f"Admin {admin.username} removing {username} from project {project_id}")
+    logger.debug("Admin %s removing %s from project %s", admin.username, username, project_id)
     return service.remove_project_member(project_id=project_id, username=username)
 
 
 @router.post(
     "/users/{username}/project",
-    response_model=UserDetailResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create project for user",
     operation_id="createProjectForUser",
@@ -255,5 +246,5 @@ def create_project_for_user(
     service: Annotated[AdminService, Depends(get_admin_service)],
 ) -> UserDetailResponse:
     """Create a default project for a user who doesn't have one (admin only)."""
-    logger.debug(f"Admin {admin.username} creating project for user {username}")
+    logger.debug("Admin %s creating project for user %s", admin.username, username)
     return service.create_project_for_user(username)

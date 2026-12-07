@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -71,13 +71,18 @@ def flows() -> Iterator[FakePrefect]:
 
 
 def _session(session_id: str) -> CalibrationSessionDocument:
-    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
+    doc = cast(
+        "CalibrationSessionDocument | None",
+        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
+    )
     assert doc is not None
     return doc
 
 
 def _only_run(session_id: str) -> RunDocument:
-    [run] = RunDocument.find({"calibration_session_id": session_id}).to_list()
+    [run] = cast(
+        "list[RunDocument]", RunDocument.find({"calibration_session_id": session_id}).to_list()
+    )
     return run
 
 
@@ -91,7 +96,7 @@ def _launch(test_client, key: str, flow_run_id: str) -> str:
 
 
 def _only_run_by_key(key: str) -> RunDocument:
-    [run] = RunDocument.find({"idempotency_key": key}).to_list()
+    [run] = cast("list[RunDocument]", RunDocument.find({"idempotency_key": key}).to_list())
     return run
 
 
@@ -213,7 +218,7 @@ class TestDispatchOutcomes:
         assert _session(str(run.calibration_session_id)).status == CalibrationSessionStatus.OPEN
 
     def test_a_refused_launch_stays_open_for_its_same_key_retry(self, test_client, flows):
-        from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
 
         with patch(
             f"{GATEWAY}.read_deployment_id",
@@ -250,7 +255,9 @@ def _agent_session(
     created = test_client.post("/agent-sessions", headers=_headers(), json=body)
     assert created.status_code == 201, created.text
     agent_id = str(created.json()["session_id"])
-    agent = AgentSessionDocument.find_one({"session_id": agent_id}).run()
+    agent = cast(
+        "AgentSessionDocument | None", AgentSessionDocument.find_one({"session_id": agent_id}).run()
+    )
     assert agent is not None and agent.calibration_session_id is not None
     return agent_id, agent.calibration_session_id
 
@@ -304,7 +311,7 @@ class TestAutomaticAgentSessionParent:
         assert not check.closed
         assert any("is queued" in r for r in check.waiting_on)
         assert (
-            AgentSessionDocument.find_one({"session_id": agent_id}).run().status  # type: ignore[union-attr]
+            AgentSessionDocument.find_one({"session_id": agent_id}).run().status
             == AgentSessionStatus.EXPIRED
         )
         _settle_action(agent_id)
@@ -807,13 +814,78 @@ class TestSweeper:
                 finished.set()
                 return []
 
-        task = run_lifecycle_sweeper(Blocking(), interval_seconds=0.01)  # type: ignore[arg-type]
+        task = run_lifecycle_sweeper(Blocking(), interval_seconds=0.01)  # ty: ignore[invalid-argument-type]
         assert task is not None
         await asyncio.to_thread(started.wait, 5)
         task.cancel()
         await asyncio.wait({task})
         assert finished.is_set()
         assert task.cancelled()
+
+    @pytest.mark.asyncio
+    async def test_each_sweep_then_starts_pending_triages_even_after_a_failure(self):
+        import asyncio
+
+        from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+
+        class Failing:
+            def sweep(self, *, stop: Any) -> list[Any]:
+                raise RuntimeError("mongo unavailable")
+
+        triaged = asyncio.Event()
+
+        class Triage:
+            calls = 0
+
+            async def sweep(self, *, stop: Any = None) -> int:
+                Triage.calls += 1
+                if Triage.calls >= 2:
+                    triaged.set()
+                return 0
+
+        task = run_lifecycle_sweeper(
+            Failing(),  # ty: ignore[invalid-argument-type]
+            interval_seconds=0.01,
+            triage=Triage(),
+        )
+        await asyncio.wait_for(triaged.wait(), timeout=5)
+        task.cancel()
+        await asyncio.wait({task})
+        assert Triage.calls >= 2
+
+
+@pytest.mark.asyncio
+async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate(monkeypatch):
+    import asyncio
+
+    from qdash.api.services import run_triage_service
+    from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+
+    created: list[object] = []
+    swept = asyncio.Event()
+
+    class Triage:
+        def __init__(self) -> None:
+            created.append(self)
+            self.sweeps = 0
+
+        async def sweep(self, *, stop: Any = None) -> int:
+            self.sweeps += 1
+            if self.sweeps >= 3:
+                swept.set()
+            return 0
+
+    class Idle:
+        def sweep(self, *, stop: Any) -> list[Any]:
+            return []
+
+    monkeypatch.setattr(run_triage_service, "RunTriageService", Triage)
+    task = run_lifecycle_sweeper(Idle(), interval_seconds=0.01)  # ty: ignore[invalid-argument-type]
+    await asyncio.wait_for(swept.wait(), timeout=5)
+    task.cancel()
+    await asyncio.wait({task})
+
+    assert len(created) == 1
 
 
 def test_no_environment_setting_controls_the_sweep():
