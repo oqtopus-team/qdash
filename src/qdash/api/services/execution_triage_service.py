@@ -7,6 +7,10 @@ execution or for one qubit or task result. Lifecycle of one ``ExecutionTriageDoc
 - The request first resolves the chat model the Agent turn would run: an explicit choice must
   be one of the configured ``chat_models`` (400 otherwise); without one, the first chat model
   whose credential the agent runtime has is taken (503 when it has none).
+- It then resolves the evaluation model the Agent passes to ``qcal_evaluate``: an explicit
+  choice must be one of the configured ``evaluation_models`` (400 otherwise); without one, the
+  first evaluation model whose credential the runtime has is taken, and none leaves it unset so
+  ``qcal_evaluate`` falls back to its own default instead of refusing the diagnosis.
 - The request then evaluates the deterministic gate (``run_triage_gate``) over the scope's task
   results at once. Nothing flagged: the diagnosis is recorded ``skipped_clean`` and no model
   is called.
@@ -36,6 +40,7 @@ from qdash.agent.config import (
     AgentConfig,
     ModelConfig,
     NoChatModelAvailableError,
+    available_evaluation_models,
     load_agent_config,
     select_chat_model,
 )
@@ -45,6 +50,7 @@ from qdash.api.schemas.execution_triage import (
     ExecutionTriagesResponse,
     ListExecutionTriagesResponse,
 )
+from qdash.api.services.evaluation.models import evaluation_model_config
 from qdash.api.services.execution_triage_report import (
     evidence_tasks,
     execution_triage_summary,
@@ -111,6 +117,7 @@ class _Started:
     # The planner resolved at request time; the turn runs it as given.
     model: ModelConfig
     thinking: ChatThinkingLevel | None = None
+    evaluation_model: str | None = None
 
 
 class ExecutionTriageService:
@@ -137,11 +144,12 @@ class ExecutionTriageService:
         task_id: str | None = None,
         chat_model: ChatModelSelection | None = None,
         thinking: ChatThinkingLevel | None = None,
+        evaluation_model: ChatModelSelection | None = None,
     ) -> ExecutionTriageResponse:
         """Diagnose an ended execution as ``username``; the chat turn runs in the background.
 
-        Refused with 400 while the Agent is disabled or ``chat_model`` is not a configured chat
-        model, 503 when no chat model has its credential set in the agent runtime, 404 for an
+        Refused with 400 while the Agent is disabled, ``chat_model`` is not a configured chat
+        model, or ``evaluation_model`` is not a configured evaluation model, 503 when no chat model has its credential set in the agent runtime, 404 for an
         execution (or a qubit or task result of it) that does not exist, 403 when the user may
         not run the Agent's turn, and 409 while the execution has not ended or a diagnosis of
         the same scope is active.
@@ -153,8 +161,17 @@ class ExecutionTriageService:
                 detail="AI diagnosis needs the Agent, which is disabled on this server",
             )
         model = await resolve_chat_model(config, chat_model)
+        evaluator = await resolve_evaluation_model(config, evaluation_model)
         started = await asyncio.to_thread(
-            self._start, project_id, execution_id, username, qid, task_id, model, thinking
+            self._start,
+            project_id,
+            execution_id,
+            username,
+            qid,
+            task_id,
+            model,
+            thinking,
+            evaluator,
         )
         if isinstance(started, _Started):
             spawn(self.execute(started))
@@ -170,6 +187,7 @@ class ExecutionTriageService:
         task_id: str | None,
         model: ModelConfig,
         thinking: ChatThinkingLevel | None,
+        evaluation_model: str | None = None,
     ) -> ExecutionTriageDocument | _Started:
         execution = _ended_execution(project_id, execution_id)
         results = gate_results(execution, qid=qid, task_id=task_id)
@@ -220,11 +238,13 @@ class ExecutionTriageService:
             ),
             gate=gate,
             language_instruction=build_language_instruction(load_agent_config()),
+            evaluation_model=evaluation_model,
         )
         doc.status = RunTriageStatus.PENDING
         # Only a queued diagnosis runs a model, so a skipped one records neither.
         doc.model = f"{model.provider}/{model.name}"
         doc.thinking = thinking
+        doc.evaluation_model = evaluation_model
         doc.active_key = execution_triage_scope_key(execution_id, qid, task_id)
         if not self._repository.start(doc):
             active = self._repository.find_active(project_id, doc.active_key)
@@ -243,6 +263,7 @@ class ExecutionTriageService:
             access_token=access_token,
             model=model,
             thinking=thinking,
+            evaluation_model=evaluation_model,
         )
 
     # -- Background turn -----------------------------------------------------------------
@@ -413,6 +434,33 @@ async def resolve_chat_model(
         ) from exc
 
 
+async def resolve_evaluation_model(
+    config: AgentConfig, selection: ChatModelSelection | None
+) -> str | None:
+    """The ``provider/name`` of the evaluation model a diagnosis passes to ``qcal_evaluate``.
+
+    An explicit selection must name one of ``evaluation_models`` (400 otherwise) and is never
+    switched. Without one, the first evaluation model whose credential the agent runtime has
+    is the default; when the runtime cannot be asked, ``evaluation_models[0]``. ``None`` when
+    none is configured or available: the diagnosis still runs, and ``qcal_evaluate`` falls
+    back to its own default model.
+    """
+    if selection is not None:
+        resolved = evaluation_model_config(selection.model_dump())
+        return f"{resolved['provider']}/{resolved['name']}" if resolved is not None else None
+    if not config.evaluation_models:
+        return None
+    from qdash.api.services import pi_chat
+
+    available: set[tuple[str, str]] | None = None
+    try:
+        available = await pi_chat.available_evaluation_models()
+    except Exception as exc:
+        logger.warning("evaluation model availability unavailable: %s", exc)
+    usable = available_evaluation_models(config, available)
+    return f"{usable[0].provider}/{usable[0].name}" if usable else None
+
+
 def gate_results(
     execution: ExecutionHistoryDocument, *, qid: str | None = None, task_id: str | None = None
 ) -> list[GateTaskResult]:
@@ -488,4 +536,5 @@ __all__ = [
     "ExecutionTriageService",
     "gate_results",
     "resolve_chat_model",
+    "resolve_evaluation_model",
 ]

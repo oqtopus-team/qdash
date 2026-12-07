@@ -72,11 +72,16 @@ retries, but never runs a task or takes the execution lock.
 - In a task's detail view, select **Diagnose with AI** on a failed task or a task with warnings
   to diagnose only that task result.
 
-Either button opens a dialog where you choose the Agent model and thinking level for this
-diagnosis, then select **Start diagnosis**. The model starts at your **Default chat model** from
-Settings, and a different choice here applies to this diagnosis only. **Auto** thinking keeps the
-model's configured effort. Each diagnosis records the model and thinking level it ran with, so
-diagnoses by different models can be compared.
+Either button opens a dialog where you choose the Agent model, the thinking level, and the
+evaluation model for this diagnosis, then select **Start diagnosis**. The Agent model starts at
+your **Default chat model** and the evaluation model at your **Default evaluation model** from
+Settings; a different choice here applies to this diagnosis only. **Auto** thinking keeps the
+model's configured effort. The evaluation model judges the figures the Agent checks with
+`qcal_evaluate`. When no evaluation model has its API key set, the diagnosis still runs without
+requesting one, and `qcal_evaluate` uses its default fallback, such as a vision-capable Agent
+model. Which model judges the figures, or whether they can be judged at all, is then not
+guaranteed. Each diagnosis records the Agent model, thinking
+level, and evaluation model it ran with, so diagnoses by different models can be compared.
 
 An execution with nothing failed or warned is recorded **Nothing to triage** without a model
 call. Otherwise the panel shows the status, the flagged qubits, the task results the Agent cites
@@ -87,7 +92,7 @@ the execution page, selecting a cited task ID opens that task's details. **Open 
 conversation to the user who started it. Only one diagnosis of the same execution, qubit, and
 task result runs at a time.
 
-**Open report** opens a diagnosis on its own page, with the model, thinking level, timestamps,
+**Open report** opens a diagnosis on its own page, with the models, thinking level, timestamps,
 larger figures, and the full report; **Diagnose again** there starts a new diagnosis of the same
 scope. When an execution has more than one diagnosis, for example by different models,
 **All diagnoses** on the execution page links each one's report. **AI Evaluations** lists every

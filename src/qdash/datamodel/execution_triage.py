@@ -73,6 +73,9 @@ class ExecutionTriageModel(BaseModel):
     thinking: str | None = Field(
         default=None, description="Thinking level requested for this diagnosis, when one was set"
     )
+    evaluation_model: str | None = Field(
+        default=None, description="Evaluation model used for qcal_evaluate calls (provider/name)"
+    )
     error: str | None = None
     requested_at: datetime
     started_at: datetime | None = None

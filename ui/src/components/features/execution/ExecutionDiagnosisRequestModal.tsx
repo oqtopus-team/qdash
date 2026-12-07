@@ -8,7 +8,12 @@ import { getGetExecutionTriageQueryKey, useTriageExecution } from "@/client/exec
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { useChatModelSelection } from "@/hooks/useChatModelSelection";
-import { resolveChatModelOption, type ModelOverride } from "@/lib/agentChat/agentModels";
+import { useEvaluationModelSelection } from "@/hooks/useEvaluationModelSelection";
+import {
+  resolveChatModelOption,
+  resolveEvaluationModelOption,
+  type ModelOverride,
+} from "@/lib/agentChat/agentModels";
 import {
   levelOfEffort,
   THINKING_CHOICES,
@@ -57,19 +62,22 @@ function useStartExecutionTriage(executionId: string) {
 }
 
 /**
- * The request body of one diagnosis. The model is sent explicitly so the user's Settings
- * default is what runs, not the server's own default; "auto" thinking sends nothing.
+ * The request body of one diagnosis. The Agent and evaluation models are sent explicitly so
+ * the user's Settings defaults are what run, not the server's own; "auto" thinking sends
+ * nothing.
  */
 export function buildExecutionTriageRequest({
   qid,
   taskId,
   model,
   thinking,
+  evaluationModel,
 }: {
   qid?: string;
   taskId?: string;
   model?: Pick<ModelOverride, "provider" | "name"> | null;
   thinking: ChatThinkingChoice;
+  evaluationModel?: Pick<ModelOverride, "provider" | "name"> | null;
 }): TriageExecutionRequest {
   const level = thinkingLevelForRequest(thinking);
   return {
@@ -77,6 +85,9 @@ export function buildExecutionTriageRequest({
     ...(taskId ? { task_id: taskId } : {}),
     ...(model ? { chat_model: { provider: model.provider, name: model.name } } : {}),
     ...(level ? { thinking: level } : {}),
+    ...(evaluationModel
+      ? { evaluation_model: { provider: evaluationModel.provider, name: evaluationModel.name } }
+      : {}),
   };
 }
 
@@ -88,6 +99,16 @@ function autoLabel(modelDefault: ChatThinkingLevel | null): string {
 function thinkingLabel(choice: ChatThinkingChoice, modelDefault: ChatThinkingLevel | null) {
   if (choice === "auto") return autoLabel(modelDefault);
   return THINKING_CHOICES.find((option) => option.value === choice)?.label ?? choice;
+}
+
+function evaluationSummary(
+  model: Pick<ModelOverride, "name"> | null,
+  noEvaluationModel: boolean,
+): string {
+  if (model) return model.name;
+  return noEvaluationModel
+    ? "qcal_evaluate's default fallback"
+    : "the server's default evaluation model";
 }
 
 interface ExecutionDiagnosisRequestModalProps {
@@ -104,8 +125,9 @@ interface ExecutionDiagnosisRequestModalProps {
 
 /**
  * Starts a read-only AI diagnosis of an execution, or of one of its qubits or task results,
- * with an Agent model and thinking level chosen for this request only. The model defaults to
- * the Settings default chat model; picking another here leaves Settings unchanged.
+ * with an Agent model, thinking level, and evaluation model chosen for this request only. The
+ * models default to the Settings default chat and evaluation models; picking others here
+ * leaves Settings unchanged.
  */
 export function ExecutionDiagnosisRequestModal({
   isOpen,
@@ -128,13 +150,27 @@ export function ExecutionDiagnosisRequestModal({
   const noModel = chatModels.status === "none";
   // Wait for the list so the Settings default is what gets sent; a failed load leaves the
   // server's default in force.
-  const blocked = noModel || chatModels.status === "loading";
+  const evaluationModels = useEvaluationModelSelection();
+  // The evaluation model picked for this request only; null keeps the Settings default.
+  const [evaluationModelKey, setEvaluationModelKey] = useState<string | null>(null);
+  const evaluationOption =
+    evaluationModelKey === null
+      ? evaluationModels.selected
+      : resolveEvaluationModelOption(evaluationModels.options, evaluationModelKey);
+  const resolvedEvaluationModel = evaluationOption.resolvedModel ?? null;
+  // Without an evaluation model none is requested and qcal_evaluate resolves its own fallback,
+  // so it never blocks a diagnosis; only its list loading does, so the Settings default is
+  // what is sent.
+  const noEvaluationModel = evaluationModels.status === "none";
+  const blocked =
+    noModel || chatModels.status === "loading" || evaluationModels.status === "loading";
 
   // The modal stays mounted between requests, so every way out clears the per-request
   // choices: a reopened request starts from the Settings default.
   const reset = () => {
     setModelKey(null);
     setThinking("auto");
+    setEvaluationModelKey(null);
   };
   const close = () => {
     if (isPending) return;
@@ -143,7 +179,14 @@ export function ExecutionDiagnosisRequestModal({
   };
 
   const submit = () => {
-    start(buildExecutionTriageRequest({ qid, taskId, model: resolvedModel, thinking }), {
+    const request = buildExecutionTriageRequest({
+      qid,
+      taskId,
+      model: resolvedModel,
+      thinking,
+      evaluationModel: resolvedEvaluationModel,
+    });
+    start(request, {
       onSuccess: (created) => {
         reset();
         onStarted?.(created);
@@ -235,13 +278,44 @@ export function ExecutionDiagnosisRequestModal({
             </select>
           </fieldset>
 
+          {evaluationModels.status === "ready" && (
+            <fieldset className="fieldset min-w-0">
+              <legend className="fieldset-legend">Evaluation model (qcal_evaluate)</legend>
+              <select
+                className="select w-full min-w-0 max-w-full"
+                value={evaluationOption.key}
+                onChange={(event) => setEvaluationModelKey(event.target.value)}
+                disabled={isPending || noModel}
+                aria-label="Evaluation model"
+              >
+                {evaluationModels.options.map((choice) => (
+                  <option key={choice.key} value={choice.key}>
+                    {choice.isConfiguredDefault ? `${choice.label} (default)` : choice.label}
+                  </option>
+                ))}
+              </select>
+              <p className="label">
+                Judges the figures the Agent checks. Your default is set in Settings.
+              </p>
+            </fieldset>
+          )}
+          {noEvaluationModel && !noModel && (
+            <p className="text-xs text-base-content/70" data-testid="evaluation-model-fallback">
+              No evaluation model is available, so none is requested. qcal_evaluate uses its default
+              fallback (for example a vision-capable Agent model, if there is one), so which model
+              judges the figures, or whether they can be judged, is not guaranteed.
+            </p>
+          )}
+
           <div
             className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm"
             data-testid="request-summary"
           >
             Will diagnose <strong>{scopeLabel}</strong> read-only with{" "}
             <strong>{resolvedModel ? resolvedModel.name : "the server's default model"}</strong>,
-            thinking <strong>{thinkingLabel(thinking, modelDefault)}</strong>. No task is run.
+            thinking <strong>{thinkingLabel(thinking, modelDefault)}</strong>, evaluating figures
+            with <strong>{evaluationSummary(resolvedEvaluationModel, noEvaluationModel)}</strong>.
+            No task is run.
           </div>
         </div>
 

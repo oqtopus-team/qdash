@@ -120,6 +120,7 @@ function triage(override: Partial<ExecutionTriageResponse> = {}): ExecutionTriag
     triggered_by: "owner",
     model: "openai/gpt-6-sol",
     thinking: "high",
+    evaluation_model: "google/gemini-4-pro",
     error: null,
     requested_at: "2026-12-07T09:00:00Z",
     started_at: "2026-12-07T09:00:00Z",
@@ -165,8 +166,13 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
     expect(screen.getByRole("heading", { name: "AI Diagnosis · bringupv3" })).toBeTruthy();
     expect(screen.getByText("Completed", { selector: ".badge" })).toBeTruthy();
     expect(screen.getByText("Qubit 12")).toBeTruthy();
-    expect(screen.getByTestId("diagnosis-model").textContent).toBe("gpt-6-sol · thinking high");
+    expect(screen.getByTestId("diagnosis-model").textContent).toBe(
+      "gpt-6-sol · thinking high · eval gemini-4-pro",
+    );
     expect(screen.getByText("openai/gpt-6-sol")).toBeTruthy();
+    expect(screen.getByText("Evaluation model").nextElementSibling?.textContent).toBe(
+      "google/gemini-4-pro",
+    );
     expect(screen.getByRole("link", { name: "Open execution" }).getAttribute("href")).toBe(
       "/execution/144Qv2/exec-1?project=lab-a",
     );

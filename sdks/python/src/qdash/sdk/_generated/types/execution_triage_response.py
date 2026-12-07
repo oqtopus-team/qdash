@@ -77,6 +77,11 @@ class ExecutionTriageResponse(UniversalBaseModel):
     Thinking level requested for this diagnosis, when one was set
     """
 
+    evaluation_model: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+
     error: typing.Optional[str] = None
     requested_at: dt.datetime
     started_at: typing.Optional[dt.datetime] = None

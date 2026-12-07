@@ -639,6 +639,169 @@ class TestModelSelection:
         assert response.thinking is None
 
 
+GEMINI_EVAL = ModelConfig(provider="google", name="gemini-4-pro")
+BEDROCK_EVAL = ModelConfig(provider="bedrock", name="anthropic.claude-sonnet-5-5")
+
+
+def _with_evaluation_models(monkeypatch, *models: ModelConfig) -> None:
+    """Configure CLAUDE as the chat model and ``models`` as the evaluation models."""
+    from qdash.api.services.evaluation import models as evaluation_models
+
+    config = AgentConfig(enabled=True, chat_models=[CLAUDE], evaluation_models=list(models))
+    monkeypatch.setattr(execution_triage_service, "load_agent_config", lambda: config)
+    monkeypatch.setattr(evaluation_models, "load_agent_config", lambda: config)
+
+
+def _runtime_has_evaluators(
+    monkeypatch, available: set[tuple[str, str]] | Exception | None
+) -> list[int]:
+    """Make the runtime report ``available`` evaluators (or raise it); counts the calls."""
+    from qdash.api.services import pi_chat
+
+    calls: list[int] = []
+
+    async def available_evaluation_models() -> set[tuple[str, str]] | None:
+        calls.append(1)
+        if isinstance(available, Exception):
+            raise available
+        return available
+
+    monkeypatch.setattr(pi_chat, "available_evaluation_models", available_evaluation_models)
+    return calls
+
+
+class TestEvaluationModelSelection:
+    @pytest.mark.asyncio
+    async def test_an_explicit_evaluation_model_is_recorded_and_prompted(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL, BEDROCK_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        asked = _runtime_has_evaluators(monkeypatch, set())
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=chat),
+            evaluation_model=ChatModelSelection(
+                provider="bedrock", name="anthropic.claude-sonnet-5-5"
+            ),
+        )
+        await _settle()
+
+        assert response.evaluation_model == "bedrock/anthropic.claude-sonnet-5-5"
+        assert _stored(response.evaluation_id).evaluation_model == (
+            "bedrock/anthropic.claude-sonnet-5-5"
+        )
+        [call] = chat.calls
+        # The runtime names Bedrock models by its own provider id.
+        assert (
+            'Pass model: "amazon-bedrock/anthropic.claude-sonnet-5-5" to qcal_evaluate.'
+            in call.opening
+        )
+        # An explicit choice is never switched, so the runtime is not asked.
+        assert asked == []
+
+    @pytest.mark.asyncio
+    async def test_an_unconfigured_evaluation_model_is_refused_before_any_record(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        with pytest.raises(HTTPException) as refused:
+            await _trigger(
+                ExecutionTriageService(chat_runner=chat),
+                evaluation_model=ChatModelSelection(provider="openai", name="gpt-6"),
+            )
+
+        assert refused.value.status_code == 400
+        assert "openai/gpt-6" in str(refused.value.detail)
+        assert ExecutionTriageDocument.find({}).count() == 0
+        assert chat.calls == []
+
+    @pytest.mark.asyncio
+    async def test_without_one_the_first_available_evaluation_model_is_used(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL, BEDROCK_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _runtime_has_evaluators(monkeypatch, {("bedrock", "anthropic.claude-sonnet-5-5")})
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert _stored(response.evaluation_id).evaluation_model == (
+            "bedrock/anthropic.claude-sonnet-5-5"
+        )
+        assert "amazon-bedrock/anthropic.claude-sonnet-5-5" in chat.calls[0].opening
+
+    @pytest.mark.asyncio
+    async def test_no_available_evaluation_model_still_diagnoses(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _runtime_has_evaluators(monkeypatch, set())
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert response.status == RunTriageStatus.PENDING
+        assert _stored(response.evaluation_id).evaluation_model is None
+        assert _stored(response.evaluation_id).status == RunTriageStatus.COMPLETED
+        assert "Pass model:" not in chat.calls[0].opening
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("unknown", [None, ConnectionError("runtime down")])
+    async def test_unknown_availability_falls_back_to_the_first_evaluation_model(
+        self, monkeypatch, unknown
+    ):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL, BEDROCK_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _runtime_has_evaluators(monkeypatch, unknown)
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert _stored(response.evaluation_id).evaluation_model == "google/gemini-4-pro"
+        assert 'Pass model: "google/gemini-4-pro" to qcal_evaluate.' in chat.calls[0].opening
+
+    @pytest.mark.asyncio
+    async def test_no_configured_evaluation_model_asks_nothing(self, monkeypatch):
+        _with_evaluation_models(monkeypatch)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        asked = _runtime_has_evaluators(monkeypatch, {("google", "gemini-4-pro")})
+        _execution()
+        _flagged_tasks()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat()))
+        await _settle()
+
+        assert _stored(response.evaluation_id).evaluation_model is None
+        assert asked == []
+
+    @pytest.mark.asyncio
+    async def test_a_skipped_diagnosis_records_no_evaluation_model(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _execution(status="completed")
+        _task("spec-0", "CheckQubitSpectroscopy", "0", 0)
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat()),
+            evaluation_model=ChatModelSelection(provider="google", name="gemini-4-pro"),
+        )
+
+        assert response.status == RunTriageStatus.SKIPPED_CLEAN
+        assert response.evaluation_model is None
+
+
 REPORT = (
     "Let me gather the execution tree first.\n\n"
     "## Triage Summary\n\n"

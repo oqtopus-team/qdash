@@ -157,6 +157,10 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
       <dl className="mb-6 grid grid-cols-2 gap-4 rounded-lg border border-base-300 bg-base-100 p-4 md:grid-cols-4">
         <Stat label="Model" value={<span className="font-mono">{triage.model ?? "-"}</span>} />
         <Stat label="Thinking" value={triage.thinking ?? "Auto"} />
+        <Stat
+          label="Evaluation model"
+          value={<span className="font-mono">{triage.evaluation_model ?? "-"}</span>}
+        />
         <Stat label="Chip" value={triage.chip_id} />
         <Stat label="Triggered by" value={triage.triggered_by} />
         <Stat label="Requested" value={formatDateTime(triage.requested_at)} />

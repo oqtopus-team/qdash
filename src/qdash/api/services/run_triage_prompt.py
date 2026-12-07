@@ -23,6 +23,9 @@ MAX_LISTED_QIDS = 24
 TRIAGE_CHAT_MESSAGE = "Triage the flagged tasks of run {run}"
 EXECUTION_TRIAGE_CHAT_MESSAGE = "Diagnose the flagged tasks of execution {execution}"
 
+# Catalog provider names the agent runtime knows by another id (models-config.ts).
+_PROVIDER_ALIASES = {"bedrock": "amazon-bedrock"}
+
 
 @dataclass(frozen=True)
 class ExecutionTriageSubject:
@@ -52,7 +55,7 @@ and its upstream MUX tasks.
 the source it points to, and report the bug. Never retry it.
 3. **Visual check**: fetch the figure handles of each flagged result and of its upstream MUX \
 task (`qdash_build_qcal_evidence` or `qdash_get_task_figures`) and evaluate them with \
-`qcal_evaluate` using `use_examples: false` before spending hardware time.
+`qcal_evaluate` using `use_examples: false` before spending hardware time.{evaluation_model}
 4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
 its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
    1. Resonator punch-out: does the upstream `CheckResonatorSpectroscopy` figure show a \
@@ -163,7 +166,7 @@ def build_triage_opening(
         retry = _RETRY_NO_SESSION
     else:
         retry = _RETRY_TRIAGE_ONLY
-    sections += [_PRIORITY.format(retry=retry), "", _SUMMARY]
+    sections += [_PRIORITY.format(retry=retry, evaluation_model=""), "", _SUMMARY]
     return "\n".join(sections)
 
 
@@ -204,11 +207,14 @@ def build_execution_triage_opening(
     execution: ExecutionTriageSubject,
     gate: TriageGateResult,
     language_instruction: str,
+    evaluation_model: str | None = None,
 ) -> str:
     """The first message of a read-only diagnosis of one execution, from the gate's result.
 
     Always ``triage_only``: the Agent may read, evaluate, and reanalyze offline, and proposes
-    the retries it would run instead of running them.
+    the retries it would run instead of running them. ``evaluation_model`` (a configured
+    ``provider/name``) is the model the visual check passes to ``qcal_evaluate``; unset, the
+    tool falls back to its own default.
     """
     scope = []
     if execution.qid is not None:
@@ -231,8 +237,27 @@ def build_execution_triage_opening(
         "",
     ]
     sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
-    sections += [_PRIORITY.format(retry=_RETRY_TRIAGE_ONLY), "", _EXECUTION_REPORT]
+    sections += [
+        _PRIORITY.format(
+            retry=_RETRY_TRIAGE_ONLY, evaluation_model=_evaluation_model_line(evaluation_model)
+        ),
+        "",
+        _EXECUTION_REPORT,
+    ]
     return "\n".join(sections)
+
+
+def _evaluation_model_line(evaluation_model: str | None) -> str:
+    """The visual check's instruction to judge with ``evaluation_model``, if one was chosen.
+
+    The runtime names Bedrock models ``amazon-bedrock/<id>`` while the catalog says
+    ``bedrock``, so the alias is translated the way the runtime's evaluation runner does.
+    """
+    if evaluation_model is None or evaluation_model == "":
+        return ""
+    provider, sep, name = evaluation_model.partition("/")
+    spec = f"{_PROVIDER_ALIASES.get(provider, provider)}{sep}{name}"
+    return f' Pass model: "{spec}" to qcal_evaluate.'
 
 
 def _executions_of(gate: TriageGateResult) -> str:

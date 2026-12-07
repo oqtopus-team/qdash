@@ -139,3 +139,38 @@ def test_an_execution_diagnosis_asks_for_detailed_findings_after_the_summary():
         assert part in report
     # The run triage keeps its short summary-only ending.
     assert "## Detailed Findings" not in _opening(_q46_mapping())
+
+
+def _execution_opening(evaluation_model: str | None) -> str:
+    from qdash.api.services.run_triage_prompt import (
+        ExecutionTriageSubject,
+        build_execution_triage_opening,
+    )
+
+    return build_execution_triage_opening(
+        execution=ExecutionTriageSubject(
+            execution_id="ex-7", execution_name="bringupv3", chip_id="144Qv2", status="failed"
+        ),
+        gate=evaluate_triage_gate([_q46_mapping()]),
+        language_instruction="",
+        evaluation_model=evaluation_model,
+    )
+
+
+def test_an_execution_diagnosis_passes_its_evaluation_model_in_the_visual_check():
+    opening = _execution_opening("google/gemini-4-pro")
+
+    visual_check = opening[opening.index("**Visual check**") : opening.index("4. **A qubit")]
+    assert 'Pass model: "google/gemini-4-pro" to qcal_evaluate.' in visual_check
+
+
+def test_a_bedrock_evaluation_model_is_named_by_the_runtime_provider_id():
+    opening = _execution_opening("bedrock/anthropic.claude-sonnet-5-5")
+
+    assert 'Pass model: "amazon-bedrock/anthropic.claude-sonnet-5-5" to qcal_evaluate.' in opening
+
+
+def test_without_an_evaluation_model_no_model_is_passed():
+    assert "Pass model:" not in _execution_opening(None)
+    # The run triage never names one.
+    assert "Pass model:" not in _opening(_q46_mapping())

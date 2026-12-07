@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { TriageExecutionRequestChatModel } from './triageExecutionRequestChatModel';
+import type { TriageExecutionRequestEvaluationModel } from './triageExecutionRequestEvaluationModel';
 import type { TriageExecutionRequestQid } from './triageExecutionRequestQid';
 import type { TriageExecutionRequestTaskId } from './triageExecutionRequestTaskId';
 import type { TriageExecutionRequestThinking } from './triageExecutionRequestThinking';
@@ -22,4 +23,6 @@ export interface TriageExecutionRequest {
   chat_model?: TriageExecutionRequestChatModel;
   /** How much the Agent thinks; unset keeps the model's configured effort */
   thinking?: TriageExecutionRequestThinking;
+  /** Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model */
+  evaluation_model?: TriageExecutionRequestEvaluationModel;
 }

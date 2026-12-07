@@ -19,6 +19,7 @@ from tests.qdash.api.services.test_execution_triage_service import _execution, _
 pytestmark = pytest.mark.usefixtures("lab")
 
 AGENT = "qdash.api.services.execution_triage_service.load_agent_config"
+EVALUATION_AGENT = "qdash.api.services.evaluation.models.load_agent_config"
 EXECUTE = "qdash.api.services.execution_triage_service.ExecutionTriageService.execute"
 
 
@@ -45,6 +46,7 @@ def _post(
     agent_config = config or AgentConfig(enabled=agent_enabled)
     with (
         patch(AGENT, new=lambda: agent_config),
+        patch(EVALUATION_AGENT, new=lambda: agent_config),
         patch(EXECUTE, new=execute),
     ):
         response = test_client.post(
@@ -181,6 +183,77 @@ class TestTriageExecution:
         assert "No chat model is available" in response.json()["detail"]
         execute.assert_not_awaited()
 
+    def test_a_chosen_evaluation_model_is_recorded_and_prompted(self, test_client):
+        _execution()
+        _warned()
+        config = AgentConfig(
+            enabled=True,
+            chat_models=[ModelConfig(provider="anthropic", name="claude-opus-5-5")],
+            evaluation_models=[
+                ModelConfig(provider="google", name="gemini-4-pro"),
+                ModelConfig(provider="openai", name="gpt-6"),
+            ],
+        )
+        chat = {"provider": "anthropic", "name": "claude-opus-5-5"}
+
+        response, execute = _post(
+            test_client,
+            body={"chat_model": chat, "evaluation_model": {"provider": "openai", "name": "gpt-6"}},
+            config=config,
+        )
+        unknown, _ = _post(
+            test_client,
+            body={
+                "qid": "12",
+                "chat_model": chat,
+                "evaluation_model": {"provider": "openai", "name": "gpt-0"},
+            },
+            config=config,
+        )
+
+        assert response.status_code == 202, response.text
+        assert response.json()["evaluation_model"] == "openai/gpt-6"
+        [started] = execute.await_args.args
+        assert started.evaluation_model == "openai/gpt-6"
+        assert started.doc.evaluation_model == "openai/gpt-6"
+        assert 'Pass model: "openai/gpt-6" to qcal_evaluate.' in started.opening
+        assert unknown.status_code == 400
+        assert "openai/gpt-0" in unknown.json()["detail"]
+
+    def test_without_an_evaluation_model_the_first_available_one_is_used(self, test_client):
+        _execution()
+        _warned()
+        config = AgentConfig(
+            enabled=True,
+            chat_models=[ModelConfig(provider="anthropic", name="claude-opus-5-5")],
+            evaluation_models=[
+                ModelConfig(provider="google", name="gemini-4-pro"),
+                ModelConfig(provider="openai", name="gpt-6"),
+            ],
+        )
+        chat = {"provider": "anthropic", "name": "claude-opus-5-5"}
+
+        with patch(
+            "qdash.api.services.pi_chat.available_evaluation_models",
+            new=AsyncMock(return_value={("openai", "gpt-6")}),
+        ):
+            picked, picked_execute = _post(test_client, body={"chat_model": chat}, config=config)
+        with patch(
+            "qdash.api.services.pi_chat.available_evaluation_models",
+            new=AsyncMock(return_value=set()),
+        ):
+            none, none_execute = _post(
+                test_client, body={"qid": "12", "chat_model": chat}, config=config
+            )
+
+        assert picked.status_code == 202, picked.text
+        assert picked.json()["evaluation_model"] == "openai/gpt-6"
+        assert picked_execute.await_args.args[0].evaluation_model == "openai/gpt-6"
+        # No evaluation key set: the diagnosis still runs, and qcal_evaluate falls back.
+        assert none.status_code == 202, none.text
+        assert none.json()["evaluation_model"] is None
+        assert "Pass model:" not in none_execute.await_args.args[0].opening
+
     def test_every_conflict_is_documented(self, test_client):
         operation = test_client.get("/openapi.json").json()["paths"][
             "/executions/{execution_id}/triage"
@@ -189,6 +262,7 @@ class TestTriageExecution:
         for case in ("has not ended", "already pending or running"):
             assert case in described
         assert "chat_model" in operation["responses"]["400"]["description"]
+        assert "evaluation_model" in operation["responses"]["400"]["description"]
         assert "503" in operation["responses"]
 
 

@@ -14,4 +14,6 @@ export interface TriageExecutionRequest {
     chat_model?: (QDashApi.ChatModelSelection | null) | undefined;
     /** How much the Agent thinks; unset keeps the model's configured effort */
     thinking?: (QDashApi.TriageExecutionRequestThinking | null) | undefined;
+    /** Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model */
+    evaluation_model?: (QDashApi.ChatModelSelection | null) | undefined;
 }

@@ -88,16 +88,30 @@ function modelName(model: string): string {
   return slash === -1 ? model : model.slice(slash + 1);
 }
 
-/** The Agent model a diagnosis ran with, and its thinking level, when they were recorded. */
+/**
+ * The Agent model a diagnosis ran with, its thinking level, and the evaluation model its
+ * qcal_evaluate calls used, when they were recorded.
+ */
 export function DiagnosisModelMeta({ triage }: { triage: ExecutionTriageResponse }) {
   const model = triage.model ?? null;
   const thinking = triage.thinking ?? null;
-  if (!model && !thinking) return null;
-  const parts = [model ? modelName(model) : null, thinking ? `thinking ${thinking}` : null];
+  const evaluationModel = triage.evaluation_model ?? null;
+  if (!model && !thinking && !evaluationModel) return null;
+  const parts = [
+    model ? modelName(model) : null,
+    thinking ? `thinking ${thinking}` : null,
+    evaluationModel ? `eval ${modelName(evaluationModel)}` : null,
+  ];
+  const title = [
+    model ? `Agent model: ${model}` : null,
+    evaluationModel ? `Evaluation model: ${evaluationModel}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
   return (
     <span
       className="font-mono text-xs text-base-content/60"
-      title={model ? `Agent model: ${model}` : undefined}
+      title={title || undefined}
       data-testid="diagnosis-model"
     >
       {parts.filter(Boolean).join(" · ")}
