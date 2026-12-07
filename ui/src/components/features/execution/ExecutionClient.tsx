@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Calendar, ChevronRight, Clock, Download, StopCircle, UserRound } from "lucide-react";
 import { useQueryStates } from "nuqs";
-import Select, { type SingleValue, type StylesConfig } from "react-select";
 
 import {
   type ExecutionCrumb,
@@ -49,7 +48,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useProject } from "@/contexts/ProjectContext";
 import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
+import { Combobox } from "@/components/ui/Combobox";
 import { saveBlob } from "@/lib/utils/download";
 
 type FilterOption = {
@@ -176,18 +175,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
       setFilterTaskName(firstTaskName);
     }
   }, [filterTaskName, uniqueTaskNames]);
-
-  const selectStyles = useSelectStyles<FilterOption>();
-  const filterSelectStyles = useMemo<StylesConfig<FilterOption, false>>(
-    () => ({
-      ...selectStyles,
-      menu: (provided, state) => ({
-        ...(selectStyles.menu?.(provided, state) ?? provided),
-        zIndex: 40,
-      }),
-    }),
-    [selectStyles],
-  );
 
   // Filter tasks based on selected filters
   const filteredTasks = useMemo(() => {
@@ -474,22 +461,15 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
               className={`flex flex-col sm:flex-row gap-2 sm:gap-4 ${isFullscreen ? "shrink-0" : "mb-4"}`}
             >
               <div className="form-control flex-1 min-w-0">
-                <label className="label py-1">
+                <label className="label py-1" htmlFor="execution-task-filter">
                   <span className="label-text text-xs font-medium">Task Name</span>
                 </label>
-                <Select<FilterOption, false>
-                  className="text-sm"
-                  classNamePrefix="react-select"
+                <Combobox
+                  id="execution-task-filter"
                   options={taskFilterOptions}
-                  value={
-                    taskFilterOptions.find((option) => option.value === filterTaskName) ?? null
-                  }
-                  onChange={(option: SingleValue<FilterOption>) => {
-                    setFilterTaskName(option?.value ?? "");
-                  }}
+                  value={filterTaskName || null}
+                  onValueChange={(taskName) => setFilterTaskName(taskName ?? "")}
                   placeholder="Select task"
-                  isSearchable
-                  styles={filterSelectStyles}
                 />
               </div>
             </div>

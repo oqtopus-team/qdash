@@ -2,8 +2,6 @@
 
 import { useMemo, useEffect, useCallback } from "react";
 
-import Select, { type SingleValue } from "react-select";
-
 import { useListChips } from "@/client/chip/chip";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
 import { PlotCard } from "@/components/charts/PlotCard";
@@ -11,10 +9,10 @@ import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
+import { Select } from "@/components/ui/Select";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
 import { useHistogramUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
 import { naturalSortQIDs } from "@/lib/utils/qid";
@@ -149,8 +147,6 @@ export function HistogramView() {
     () => currentMetricConfig?.evaluationMode !== "none",
     [currentMetricConfig],
   );
-
-  const metricSelectStyles = useSelectStyles<MetricOption>();
 
   // Auto-switch to latest mode when metric doesn't support best mode
   useEffect(() => {
@@ -731,19 +727,14 @@ export function HistogramView() {
               </div>
 
               <div className="w-full sm:w-56">
-                <Select<MetricOption, false>
-                  className="text-base-content"
-                  classNamePrefix="react-select"
+                <Select
                   options={metricOptions}
-                  value={metricOptions.find((option) => option.value === selectedParameter) ?? null}
-                  onChange={(option: SingleValue<MetricOption>) => {
-                    if (option) {
-                      setSelectedParameter(option.value);
-                    }
+                  value={selectedParameter || null}
+                  onValueChange={(metric) => {
+                    if (metric) setSelectedParameter(metric);
                   }}
                   placeholder="Select metric"
-                  isSearchable={false}
-                  styles={metricSelectStyles}
+                  aria-label="Metric"
                 />
               </div>
             </div>

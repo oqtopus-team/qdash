@@ -1,5 +1,7 @@
 import type { MermaidConfig } from "mermaid";
 
+import { scopeBeautifulSvg } from "@/lib/beautifulMermaidSvg";
+
 /** `default` is the theme of non-chat Markdown; chat picks `dark` or `neutral`. */
 export type MermaidTheme = "dark" | "neutral" | "default";
 
@@ -61,6 +63,77 @@ const inflight = new Map<string, Promise<MermaidResult>>();
 let queue: Promise<unknown> = Promise.resolve();
 let nextId = 0;
 
+/**
+ * Colors for the fast renderer. They are DaisyUI variables, so a rendered
+ * diagram follows theme switches without rendering again.
+ */
+const BEAUTIFUL_OPTIONS = {
+  bg: "var(--color-base-100)",
+  fg: "var(--color-base-content)",
+  transparent: true,
+} as const;
+
+/** Diagram types the fast renderer draws; Mermaid draws the rest. */
+const BEAUTIFUL_HEADER =
+  /^(?:graph|flowchart)\b|^stateDiagram(?:-v2)?\b|^(?:sequenceDiagram|classDiagram|erDiagram)\s*$|^xychart(?:-beta)?\b/;
+
+/**
+ * Syntax the fast renderer parses as nodes instead of honoring: `%%{init}%%`
+ * directives, `click` bindings (also after `;`), and `@{ ... }` shape metadata. Mermaid draws
+ * these, under the locked config.
+ */
+const MERMAID_ONLY_SYNTAX = /%%\{|(?:^|;)\s*click\s|@\{/m;
+
+function prefersBeautiful(source: string): boolean {
+  if (MERMAID_ONLY_SYNTAX.test(source)) return false;
+  const header = source
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith("%%"));
+  return header !== undefined && BEAUTIFUL_HEADER.test(header);
+}
+
+let beautifulModule: Promise<typeof import("beautiful-mermaid")> | undefined;
+
+function loadBeautiful(): Promise<typeof import("beautiful-mermaid")> {
+  beautifulModule ??= import("beautiful-mermaid").catch((error: unknown) => {
+    beautifulModule = undefined;
+    throw error;
+  });
+  return beautifulModule;
+}
+
+/** Mermaid is a page-wide singleton: renders run one at a time, each under its own config. */
+function renderWithMermaid(source: string, theme: MermaidTheme): Promise<string> {
+  const task = queue.then(async () => {
+    const mermaid = (await import("mermaid")).default;
+    mermaid.initialize({ theme, ...LOCKED_CONFIG });
+    const { svg } = await mermaid.render(`qdash-mermaid-${nextId++}`, source);
+    return svg;
+  });
+  queue = task.catch(() => undefined);
+  return task;
+}
+
+/**
+ * Draws with beautiful-mermaid when it supports the diagram, and with Mermaid
+ * otherwise or when it cannot parse the source, so Mermaid reports the error.
+ */
+async function renderSvg(source: string, theme: MermaidTheme): Promise<string> {
+  if (prefersBeautiful(source)) {
+    try {
+      const { renderMermaidSVG } = await loadBeautiful();
+      return scopeBeautifulSvg(
+        renderMermaidSVG(source, BEAUTIFUL_OPTIONS),
+        `qdash-mermaid-${nextId++}`,
+      );
+    } catch {
+      // Unsupported syntax within a supported type: Mermaid handles it below.
+    }
+  }
+  return renderWithMermaid(source, theme);
+}
+
 const cacheKey = (source: string, theme: MermaidTheme, links: MermaidLinks) =>
   `${theme}\0${links}\0${source}`;
 
@@ -79,12 +152,12 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Renders a diagram, loading Mermaid on first use so pages without diagrams
- * never download it. This is the only place in the app that may call
+ * Renders a diagram, loading a renderer on first use so pages without diagrams
+ * never download one. This is the only place in the app that may call
  * `mermaid.initialize` or `mermaid.render`: Mermaid is a page-wide singleton
- * that keeps its config between the two calls, so renders run one at a time
- * and each one initializes the strict config it needs, whichever consumer
- * rendered last.
+ * that keeps its config between the two calls, so its renders run one at a
+ * time and each one initializes the strict config it needs, whichever
+ * consumer rendered last. Output from either renderer is neutralized the same way.
  */
 export function renderMermaid(
   source: string,
@@ -97,13 +170,8 @@ export function renderMermaid(
   const running = inflight.get(key);
   if (running) return running;
 
-  const task = queue
-    .then(async (): Promise<MermaidResult> => {
-      const mermaid = (await import("mermaid")).default;
-      mermaid.initialize({ theme, ...LOCKED_CONFIG });
-      const { svg } = await mermaid.render(`qdash-mermaid-${nextId++}`, source);
-      return { status: "ok", svg: neutralizeMermaidSvg(svg, links) };
-    })
+  const task = renderSvg(source, theme)
+    .then((svg): MermaidResult => ({ status: "ok", svg: neutralizeMermaidSvg(svg, links) }))
     .catch((error: unknown): MermaidResult => ({ status: "error", message: errorMessage(error) }))
     .then((result) => {
       inflight.delete(key);
@@ -114,7 +182,6 @@ export function renderMermaid(
       results.set(key, result);
       return result;
     });
-  queue = task;
   inflight.set(key, task);
   return task;
 }

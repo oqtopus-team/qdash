@@ -47,9 +47,13 @@ function renderWithClearButton(
   render(<Harness />);
 }
 
+function selectorInput() {
+  return screen.getByRole<HTMLInputElement>("combobox");
+}
+
 function pickOption(label: string) {
-  fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
-  fireEvent.click(screen.getByText(label));
+  fireEvent.keyDown(selectorInput(), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name: label }));
 }
 
 function clearSelection() {
@@ -98,7 +102,7 @@ describe.each([
     renderWithClearButton(renderSelector);
     pickOption(optionLabel);
 
-    expect(screen.queryByText(optionLabel)).toBeTruthy();
+    expect(selectorInput().value).toBe(optionLabel);
   });
 
   it("falls back to the placeholder once the parent clears the selection", () => {
@@ -106,9 +110,9 @@ describe.each([
     pickOption(optionLabel);
     clearSelection();
 
-    // Passing `undefined` here would flip react-select into uncontrolled mode
-    // and keep the stale selection on screen.
-    expect(screen.queryByText(optionLabel)).toBeNull();
-    expect(screen.queryByText(placeholder)).toBeTruthy();
+    // An empty string from the parent must map to "no selection", not keep the
+    // stale label in the input.
+    expect(selectorInput().value).toBe("");
+    expect(selectorInput().placeholder).toBe(placeholder);
   });
 });

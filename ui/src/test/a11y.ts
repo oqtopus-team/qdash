@@ -15,6 +15,9 @@ const MODAL_BACKGROUND_SELECTOR = '[data-aria-hidden="true"]';
 // <selectedcontent>, which happy-dom leaves empty; a browser fills it and names the button
 // from the select.
 const SELECT_BUTTON_SELECTOR = "select > button:has(> selectedcontent)";
+// Base UI (Floating UI) brackets a popup with focus guards: aria-hidden spans with
+// tabindex="0" that only redirect Tab back into the popup and never hold focus.
+const FOCUS_GUARD_SELECTOR = "[data-base-ui-focus-guard]";
 // The root layout owns <title> and <html lang>; a rendered component never does.
 const DOCUMENT_RULES = ["document-title", "html-has-lang", "html-lang-valid"];
 
@@ -42,7 +45,10 @@ export async function findBlockingA11yViolations(
     rules[id] = { enabled: false };
   }
   const results = await axe.run(
-    { include: [context], exclude: [MODAL_BACKGROUND_SELECTOR, SELECT_BUTTON_SELECTOR] },
+    {
+      include: [context],
+      exclude: [MODAL_BACKGROUND_SELECTOR, SELECT_BUTTON_SELECTOR, FOCUS_GUARD_SELECTOR],
+    },
     { rules, resultTypes: ["violations"] },
   );
   return results.violations.filter(
