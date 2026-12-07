@@ -123,7 +123,8 @@ not mean the whole session succeeded.
 | Source | Responsibility |
 | --- | --- |
 | `packages/pi-qdash/extensions/lib/session/agent-loop.ts` | Model-loop context and step checks |
-| `packages/pi-qdash/extensions/tools/agent-loop.ts` | Shared loop tools |
+| `packages/pi-qdash/extensions/tools/agent-loop.ts` | Shared loop tools (step tools in `agent-loop-step.ts`, decision tools in `agent-loop-decisions.ts`) |
+| `packages/pi-qdash/extensions/lib/session/agent-loop-calls.ts` | Session reads and decision records of the loop tools |
 | `src/qdash/api/services/agent_session_gate.py` | Atomic execution barrier |
 | `src/qdash/api/services/agent_intervention/` | Expert responses and resume |
 | `src/qdash/api/services/agent_session/audit.py` | Audit projection (records in `audit_records.py`, events in `audit_events.py` and `audit_commit_events.py`) |

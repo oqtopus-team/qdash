@@ -34,7 +34,8 @@ to `taskResults.summarize`; the tool maps arguments and formats the SDK result.
 
 `extensions/lib/connection/connection.ts` resolves environment, TOML, or legacy INI settings and
 creates a TypeScript SDK session. `extensions/lib/connection/qdash-connection.ts` adapts its generated
-API calls and responses for pi. Tool requests within one connection share its sign-in,
+API calls and responses for pi; the class builds on `qdash-connection-core.ts` (session
+plumbing and catalog reads) and `qdash-connection-agent-sessions.ts` (agent-session routes). Tool requests within one connection share its sign-in,
 project, and transport. The hosted runtime supplies its own temporary INI file for each
 authenticated connection. Standalone profile selection is described in
 [pi-qdash configuration](/reference/pi-qdash/#configuration).

@@ -103,7 +103,9 @@ Start with these files:
 
 | File | Responsibility |
 | --- | --- |
-| `agent-runtime/src/server.ts` | Runtime stream and abort routes |
+| `agent-runtime/src/server.ts` | Runtime route table and startup |
+| `agent-runtime/src/server/chat-routes.ts` | Runtime stream and reattach routes |
+| `agent-runtime/src/server/store-routes.ts` | Abort, branch, and session-delete routes |
 | `agent-runtime/src/presentation/view-events.ts` | Durable-view translation |
 | `agent-runtime/src/presentation/presentation.ts` | Runtime-owned presentation mapping |
 | `src/qdash/api/services/runtime_presentation.py` | Validated runtime-to-SSE relay |
