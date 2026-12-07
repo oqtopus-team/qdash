@@ -176,6 +176,25 @@ def test_the_visual_check_targets_an_already_fetched_figure_instead_of_fetching_
     assert "instead of calling `qdash_get_task_figures` again" in visual_check
 
 
+def test_the_visual_check_sends_raw_then_marked_figures_for_2d_spectroscopy_when_both_exist():
+    visual_check = _execution_opening(None)
+    visual_check = visual_check[
+        visual_check.index("**Visual check**") : visual_check.index("4. **A qubit")
+    ]
+
+    assert "`CheckResonatorSpectroscopy`" in visual_check
+    assert "`CheckQubitSpectroscopy`" in visual_check
+    assert "`maxFigures: 2`" in visual_check
+    assert "`figure_indices: [1, 0]`" in visual_check
+    assert visual_check.index("raw plot first") < visual_check.index("marked plot second")
+    assert "When the result lists two figures" in visual_check
+    assert "When the result lists only one figure" in visual_check
+    sole_figure = visual_check[visual_check.index("When the result lists only one figure") :]
+    assert "index 0 is the raw plot" in sole_figure
+    assert "`figure_index: 0`" in sole_figure
+    assert "do not ask for `figure_indices: [1, 0]`" in sole_figure
+
+
 def test_a_bedrock_evaluation_model_is_named_by_the_runtime_provider_id():
     opening = _execution_opening("bedrock/anthropic.claude-sonnet-5-5")
 

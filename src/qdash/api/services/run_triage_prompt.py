@@ -58,7 +58,14 @@ task (`qdash_build_qcal_evidence` or `qdash_get_task_figures`) and evaluate them
 `qcal_evaluate` using `use_examples: false` before spending hardware time.{evaluation_model} \
 Fetch each figure once: to evaluate a figure already in the conversation, pass its `task_id` \
 (and `figure_index`, for example `0` for the marked plot) to `qcal_evaluate` instead of calling \
-`qdash_get_task_figures` again.
+`qdash_get_task_figures` again. For a 2D spectroscopy task (`CheckResonatorSpectroscopy`, \
+`CheckQubitSpectroscopy`), the marked plot's overlays can hide a punch-out or the f01 line. \
+When the result lists two figures, fetch both (`qdash_build_qcal_evidence` with `maxFigures: 2`, \
+or `qdash_get_task_figures` with `index` 0 and 1) and call `qcal_evaluate` with its `task_id` and \
+`figure_indices: [1, 0]`, so the model reads the raw plot first, unobstructed, and checks the \
+marker placement on the marked plot second. When the result lists only one figure (the analysis \
+failed before marking it, so index 0 is the raw plot), evaluate that sole figure with its \
+`task_id` and `figure_index: 0`; do not ask for `figure_indices: [1, 0]`.
 4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
 its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
    1. Resonator punch-out: does the upstream `CheckResonatorSpectroscopy` figure show a \

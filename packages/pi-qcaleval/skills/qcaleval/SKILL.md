@@ -34,6 +34,17 @@ and `calibration_diagnosis` (a status code, a suggested range, notes), plus
   supplies that figure. Do not fetch the figure again to make it the newest. A
   `task_id` or `figure_index` that matches no figure in the conversation is
   reported as a missing plot; no other figure is judged instead.
+- For a 2D spectroscopy task (`CheckResonatorSpectroscopy`,
+  `CheckQubitSpectroscopy`), the marked plot's overlays can hide a punch-out
+  or the f01 line. When the result lists two figures, fetch both and pass
+  `task_id` with `figure_indices: [1, 0]`: the raw plot comes first,
+  unobstructed, and the marked plot last, so the model also checks the marker
+  placement. When it lists only one figure, the analysis failed before marking
+  it and index 0 is the raw plot: pass `task_id` with `figure_index: 0`. The figures
+  are sent in the order given. `figure_indices` needs `task_id`, cannot be
+  combined with `figure_index`, and takes distinct non-negative integers. When
+  any listed figure is not in the conversation, nothing is judged; fetch the
+  indices the error names and call again.
 - When the conversation holds an expected reference figure followed by the
   measured result (a task review opens this way), pass `max_images: 2` and say
   in `context` that the first figure is the reference and the last the

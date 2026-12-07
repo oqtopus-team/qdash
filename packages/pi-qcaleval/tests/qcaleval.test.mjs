@@ -6,6 +6,7 @@ import {
   DEFAULT_STATUSES,
   ICL_QUESTIONS,
   MAX_EXAMPLES,
+  MAX_IMAGES,
   QUESTIONS,
   addUsage,
   answerText,
@@ -240,6 +241,13 @@ test("reference figures ahead of the measured one are shown first and announced"
   const { text, images } = questionTemplate("fit_reliability", input({ images: [png("EXPECTED"), png("MEASURED")] }));
   assert.match(text, /^Reference figure for comparison \(expected result\); the last figure is the measured result to judge:\n<image>\n\n/);
   assert.deepEqual(images, [png("EXPECTED"), png("MEASURED")]);
+});
+
+test("figures of the same task result ahead of the judged one are announced as other views, not an expected result", () => {
+  const { text, images } = questionTemplate("fit_reliability", input({ images: [png("RAW"), png("MARKED")], companions: "same-result" }));
+  assert.match(text, /^Other figure of the same measurement, to read features the overlays of the last figure may hide; the last figure is the one to judge:\n<image>\n\n/);
+  assert.doesNotMatch(text, /expected result/);
+  assert.deepEqual(images, [png("RAW"), png("MARKED")]);
 });
 
 test("examples beyond the budgets are dropped in order, and unlabeled ones skipped", () => {
@@ -660,6 +668,79 @@ test("prepareArguments refuses a malformed target before pi's validator coerces 
   }
   assert.deepEqual(hostArguments({ context: "x", task_id: "t-1", figure_index: 2 }), { context: "x", task_id: "t-1", figure_index: 2 });
   assert.deepEqual(hostArguments({ context: "x" }), { context: "x" });
+});
+
+test("figure_indices targets several fetched figures of one task result, and is validated before coercion", () => {
+  const tool = registerTool();
+  const schema = tool.parameters.properties.figure_indices;
+  assert.equal(schema.type, "array");
+  assert.equal(schema.items.type, "integer");
+  assert.equal(schema.items.minimum, 0);
+  assert.equal(schema.minItems, 1);
+  assert.equal(schema.maxItems, MAX_IMAGES);
+  assert.equal(schema.uniqueItems, true);
+  assert.ok(!(tool.parameters.required ?? []).includes("figure_indices"));
+  assert.ok(tool.promptGuidelines.some((line) => /figure_indices: \[1, 0\]/.test(line)));
+
+  const hostArguments = (args) => validateToolArguments(tool, { type: "toolCall", id: "c", name: tool.name, arguments: tool.prepareArguments(args) });
+  // Without prepareArguments the validator would coerce these elements into indices.
+  assert.deepEqual(validateToolArguments(tool, { type: "toolCall", id: "c", name: tool.name, arguments: { context: "x", task_id: "t-1", figure_indices: ["1", 0] } }).figure_indices, [1, 0]);
+  const malformed = [
+    [{ task_id: "t-1", figure_indices: [] }, /figure_indices must be a list of 1 to 4 distinct non-negative integers/],
+    [{ task_id: "t-1", figure_indices: [1, 1] }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: [1, 0.5] }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: [-1] }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: ["1", 0] }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: [true] }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: [null] }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: 1 }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: "1,0" }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: null }, /figure_indices must be a list/],
+    [{ task_id: "t-1", figure_indices: [0, 1, 2, 3, 4] }, /figure_indices must be a list/],
+    [{ figure_indices: [1, 0] }, /figure_indices requires task_id/],
+    [{ task_id: "t-1", figure_index: 0, figure_indices: [1, 0] }, /figure_index and figure_indices are mutually exclusive/],
+  ];
+  for (const [target, message] of malformed) {
+    assert.throws(() => hostArguments({ context: "x", ...target }), message, JSON.stringify(target));
+    assert.match(targetProblem(target), message, JSON.stringify(target));
+  }
+  assert.deepEqual(hostArguments({ context: "x", task_id: "t-1", figure_indices: [1, 0] }), { context: "x", task_id: "t-1", figure_indices: [1, 0] });
+  assert.equal(targetProblem({ task_id: "t-1", figure_indices: [1, 0] }), undefined);
+});
+
+test("figure_indices is refused at run time too, and the hydrated figures are sent in the requested order", async () => {
+  const tool = registerTool();
+  for (const target of [{ figure_indices: [1, 0] }, { task_id: "t-1", figure_index: 0, figure_indices: [1, 0] }, { task_id: "t-1", figure_indices: [0, 0] }]) {
+    let asked = 0;
+    const result = await tool.execute("c8", { context: "x", images: [png("GIVEN")], ...target }, undefined, undefined, ctx([ISING], () => { asked += 1; }));
+    assert.equal(result.isError, true, JSON.stringify(target));
+    assert.equal(asked, 0);
+  }
+
+  const seen = [];
+  const texts = [];
+  const result = await tool.execute(
+    "c9",
+    { context: "x", task_id: "t-1", figure_indices: [1, 0], images: [png("RAW"), png("MARKED")], questions: ["fit_reliability"] },
+    undefined,
+    undefined,
+    ctx([ISING], (context) => {
+      const content = context.messages[0].content;
+      seen.push(...content.filter((b) => b.type === "image").map((b) => b.data));
+      texts.push(content.filter((b) => b.type === "text").map((b) => b.text).join("\n"));
+      return reply(REPLIES.fit_reliability);
+    }),
+  );
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(seen, ["RAW", "MARKED"]);
+  assert.match(texts[0], /Other figure of the same measurement/);
+  assert.match(result.details.prompt, /the last figure is the one to judge/);
+
+  // The host found not every requested figure: the error names the indices to fetch.
+  const missing = await tool.execute("c10", { context: "x", task_id: "t-1", figure_indices: [1, 0] }, undefined, undefined, ctx([ISING], () => {}));
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /not every figure of task_id t-1 with figure_indices \[1, 0\] is in the conversation/);
+  assert.match(missing.content[0].text, /Fetch each of figure index\(es\) 1, 0/);
 });
 
 test("a model named in the call is used when configured; an unknown one is an error", async () => {
