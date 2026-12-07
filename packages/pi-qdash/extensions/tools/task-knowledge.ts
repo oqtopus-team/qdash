@@ -1,9 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { toTextToolResult } from "../lib/results.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 type TaskKnowledgeParams = {
   profile?: string;

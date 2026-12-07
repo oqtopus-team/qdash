@@ -124,22 +124,6 @@ class MongoChipRepository:
         doc.insert()
         return self._to_model(doc)
 
-    def find_one_document(self, query: dict[str, Any]) -> ChipDocument | None:
-        """Find a single chip document by query.
-
-        Parameters
-        ----------
-        query : dict[str, Any]
-            MongoDB query dict
-
-        Returns
-        -------
-        ChipDocument | None
-            The chip document if found, None otherwise
-
-        """
-        return ChipDocument.find_one(query).run()
-
     def get_current_chip(self, username: str) -> ChipModel | None:
         """Get the most recently installed chip for a user.
 

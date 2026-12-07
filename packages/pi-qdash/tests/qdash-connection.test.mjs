@@ -9,8 +9,8 @@ import test from "node:test";
 
 import { QDash, QDashNotFoundError, QDashPreflightError, QDashResultUnknownError, QDashTimeoutError, QDashTransportError } from "@oqtopus-team/qdash-sdk";
 
-import { connectClient } from "../.test-dist/lib/connection.js";
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { connectClient } from "../.test-dist/lib/connection/connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
 const BASE = "https://qdash.example/api";
 const json = (body, status = 200, headers = {}) =>
@@ -230,7 +230,7 @@ function configDir(t) {
 test("the hosted private INI profile connects without a deprecation warning", async (t) => {
   const dir = configDir(t);
   const configPath = join(dir, "config.ini");
-  // As agent-runtime/src/auth.ts writes it: JSON-quoted values in one [runtime] section.
+  // As agent-runtime/src/server/auth.ts writes it: JSON-quoted values in one [runtime] section.
   writeFileSync(configPath, `[runtime]\nbase_url = "${BASE}"\napi_token = "user-token"\nproject_id = "p-9"\n`, { mode: 0o600 });
   const warnings = [];
   const onWarning = (warning) => warnings.push(warning);

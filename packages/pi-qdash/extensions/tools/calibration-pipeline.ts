@@ -1,19 +1,19 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { pausedSessionConflict } from "../lib/agent-loop.js";
+import { pausedSessionConflict } from "../lib/session/agent-loop.js";
 import {
   planBindingProblem,
   resolvePipelinePlanPreview,
   runPipelineArgumentProblem,
   type PipelinePlanApprovalPreview,
-} from "../lib/pipeline-plan-preview.js";
-import { toTextToolResult } from "../lib/results.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
-import { isResultUnknown, resultUnknownToolError, sdkSession, unknownLaunchGuidance, type SdkSessionFactory } from "../lib/sdk-session.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
-import { errorText, statusCodeOrStatus } from "../lib/errors.js";
+} from "../lib/approval/pipeline-plan-preview.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { isResultUnknown, resultUnknownToolError, sdkSession, unknownLaunchGuidance, type SdkSessionFactory } from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
+import { errorText, statusCodeOrStatus } from "../lib/connection/errors.js";
 
 /**
  * Declarative calibration pipelines.

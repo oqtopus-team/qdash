@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { looksLikeSourcePath, readSourceArguments, searchSourceArguments } from "../.test-dist/lib/source-guidance.js";
+import { looksLikeSourcePath, readSourceArguments, searchSourceArguments } from "../.test-dist/lib/guidance/source-guidance.js";
 
 const EXECUTOR = "qdash/workflow/engine/task/executor.py";
 

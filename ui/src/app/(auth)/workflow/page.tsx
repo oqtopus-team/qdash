@@ -1,4 +1,4 @@
-import { WorkflowPageContent } from "@/components/features/flow/WorkflowPageContent";
+import { WorkflowPageContent } from "@/components/features/workflow/WorkflowPageContent";
 
 export default function FlowListPage() {
   return <WorkflowPageContent />;

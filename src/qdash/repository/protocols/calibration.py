@@ -248,7 +248,7 @@ class QubitCalibrationRepository(Protocol):
 
     This repository handles updating qubit calibration data, which involves:
     - Merging new calibration parameters into existing data
-    - Synchronizing data with ChipDocument
+    - Synchronizing data with the chip document
     - Recording history
 
     Note

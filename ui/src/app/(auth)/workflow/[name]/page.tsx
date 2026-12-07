@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 
-import { WorkflowEditorPageContent } from "@/components/features/flow/WorkflowEditorPageContent";
+import { WorkflowEditorPageContent } from "@/components/features/workflow/WorkflowEditorPageContent";
 import { WorkflowEditorPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export default function EditFlowPage() {

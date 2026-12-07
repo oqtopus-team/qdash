@@ -19,7 +19,7 @@ test("steer and continue over HTTP: same open harness, owner and project checks,
     import { tmpdir } from "node:os";
     import { join } from "node:path";
     import { Type } from "typebox";
-    import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat-control.ts";
+    import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat/chat-control.ts";
 
     let server;
     const listen = Server.prototype.listen;

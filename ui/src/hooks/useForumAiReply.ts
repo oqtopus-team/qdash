@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 
-import { buildHeaders, consumeSSEEvents } from "@/lib/sse-utils";
+import { buildHeaders, consumeSSEEvents } from "@/lib/agentChat/sseUtils";
 
 export function useForumAiReply() {
   const [isGenerating, setIsGenerating] = useState(false);

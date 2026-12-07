@@ -13,10 +13,10 @@ import {
   planBindingProblem,
   resolvePipelinePlanPreview,
   runPipelineArgumentProblem,
-} from "../.test-dist/lib/pipeline-plan-preview.js";
-import { preApprovalProblems } from "../.test-dist/lib/agent-session-policy.js";
-import { canonicalArgs, hasGateApproval, HOST_WRITE_APPROVAL_KEY, recordGateApproval } from "../.test-dist/lib/write-approval.js";
-import { installQDashWriteGate } from "../.test-dist/lib/write-gate.js";
+} from "../.test-dist/lib/approval/pipeline-plan-preview.js";
+import { preApprovalProblems } from "../.test-dist/lib/policy/agent-session-policy.js";
+import { canonicalArgs, hasGateApproval, HOST_WRITE_APPROVAL_KEY, recordGateApproval } from "../.test-dist/lib/approval/write-approval.js";
+import { installQDashWriteGate } from "../.test-dist/lib/approval/write-gate.js";
 import { sdkOver } from "./helpers/sdk-session.mjs";
 
 const DIGEST = `sha256:v1:${"a".repeat(64)}`;

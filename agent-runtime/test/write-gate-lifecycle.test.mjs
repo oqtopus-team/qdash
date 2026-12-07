@@ -15,7 +15,7 @@ import { after, before, test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
-import { hasGateApproval } from "@oqtopus-team/pi-qdash/extensions/lib/write-approval.ts";
+import { hasGateApproval } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
 
 import { startFakeAgentQDash } from "../../packages/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
 

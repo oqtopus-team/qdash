@@ -8,7 +8,7 @@ import {
   thinkingChoiceStore,
   type ChatThinkingChoice,
   type ChatThinkingLevel,
-} from "@/lib/chatThinking";
+} from "@/lib/agentChat/chatThinking";
 import {
   buildChatModelOptions,
   chatModelChoice,
@@ -17,7 +17,7 @@ import {
   modelIdentity,
   resolveChatModelOption,
   type ModelOption,
-} from "@/lib/agentModels";
+} from "@/lib/agentChat/agentModels";
 import type { StoredChoice } from "@/lib/storedChoice";
 
 /** `none`: the config loaded, but no chat model has its API key set in the agent runtime. */

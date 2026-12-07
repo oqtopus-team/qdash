@@ -1,12 +1,11 @@
 """Chip and chip history repository protocols."""
 
 from collections.abc import Mapping
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from qdash.common.units import Unit
 from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.task import CalibDataModel
-from qdash.dbmodel.chip import ChipDocument
 from qdash.repository.types import (
     CalibrationEntity,
     ChipMetricsSummaryDict,
@@ -237,22 +236,6 @@ class ChipRepository(Protocol):
 
     def get_qubit_count(self, project_id: str, chip_id: str) -> int:
         """Get the number of qubits for a chip."""
-        ...
-
-    def find_one_document(self, query: dict[str, Any]) -> ChipDocument | None:
-        """Find a single chip document by query.
-
-        Parameters
-        ----------
-        query : dict[str, Any]
-            MongoDB-style query filter
-
-        Returns
-        -------
-        ChipDocument | None
-            The chip document if found, None otherwise
-
-        """
         ...
 
     def get_historical_qubit_ids(
