@@ -1,4 +1,10 @@
-"""Agent chat session routes: list, read, create, update, delete, and branch a chat."""
+"""Agent chat session routes: list, read, create, update, delete, and branch a chat.
+
+A chat session here is a saved conversation with the Agent chat planner. It is
+unrelated to the policy-governed local agent sessions in
+``qdash.api.routers.agent_session`` (``/agent-sessions``), which record a local
+agent's calibration actions, candidates, and audit trail.
+"""
 
 from __future__ import annotations
 

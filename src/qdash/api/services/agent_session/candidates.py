@@ -12,6 +12,7 @@ from qdash.api.schemas.agent_session import (
     CandidateGateResponse,
     ListAgentCandidatesResponse,
 )
+from qdash.api.services.agent_session.candidate_gate import evaluate_numeric_candidate
 from qdash.api.services.agent_session.mappers import (
     candidate_commit_response,
     candidate_set_commit_response,
@@ -21,7 +22,6 @@ from qdash.api.services.agent_session.records import (
     refresh_action_execution,
 )
 from qdash.api.services.agent_session_gate import load_agent_session, operation_refusal
-from qdash.common.agent_gate import evaluate_numeric_candidate
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
     AgentActionType,
