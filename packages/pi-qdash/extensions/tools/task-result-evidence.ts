@@ -10,14 +10,14 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import type { QDashApi, TaskResultContext, TaskResultEvidence } from "@oqtopus-team/qdash-sdk";
 import { Type } from "typebox";
 
-import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/links.js";
-import { redact, toTextToolResult } from "../lib/results.js";
-import { sdkSession, type SdkSessionFactory } from "../lib/sdk-session.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/render/links.js";
+import { redact, toTextToolResult } from "../lib/query/results.js";
+import { sdkSession, type SdkSessionFactory } from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 export const TASK_RESULT_EVIDENCE_TOOL = "qdash_get_task_result_evidence";
 

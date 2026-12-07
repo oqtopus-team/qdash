@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildQDashGuidanceSection } from "../.test-dist/lib/guidance-hook.js";
-import { applyToolPolicy } from "../.test-dist/lib/script-policy.js";
+import { buildQDashGuidanceSection } from "../.test-dist/lib/guidance/guidance-hook.js";
+import { applyToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
 import {
   intentRoutingGuide,
   intentSearchLine,
   QDASH_TOOL_INTENTS,
   toolIntents,
   withIntentSearchText,
-} from "../.test-dist/lib/tool-intents.js";
+} from "../.test-dist/lib/guidance/tool-intents.js";
 import {
   DEFERRED_TOOL_NAMES,
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
-} from "../.test-dist/lib/tool-policy.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
 import qdashExtension from "../.test-dist/qdash.js";
 
 /** Every tool pi-qdash registers, with the policy applied, as pi sees them. */

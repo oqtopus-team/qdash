@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback } from "react";
-import { buildHeaders } from "@/lib/sse-utils";
+import { buildHeaders } from "@/lib/agentChat/sseUtils";
 import { createRequestId } from "@/lib/utils/requestId";
-import { storeTurn } from "@/lib/agentTurnStore";
-import { turnStartOf } from "@/lib/agentObservedTurn";
+import { storeTurn } from "@/lib/agentChat/agentTurnStore";
+import { turnStartOf } from "@/lib/agentChat/agentObservedTurn";
 import type { ChatMessage, TaskChatContext } from "@/types/agentChat";
 import { BASE_URL } from "@/contexts/agentChat/constants";
 import { buildTurnRequest, headersFor } from "@/contexts/agentChat/api";

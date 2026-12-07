@@ -6,12 +6,12 @@ import {
   forgetStoredTurn,
   readStoredTurns,
   type StoredTurn,
-} from "@/lib/agentTurnStore";
+} from "@/lib/agentChat/agentTurnStore";
 import {
   observedTurnPlacement,
   parseTurnStart,
   recordedTurnPlacement,
-} from "@/lib/agentObservedTurn";
+} from "@/lib/agentChat/agentObservedTurn";
 import type { ChatMessage, DetachedTurn } from "@/types/agentChat";
 import {
   ACTIVE_TURN_POLL_MS,

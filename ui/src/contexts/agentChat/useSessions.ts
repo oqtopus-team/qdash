@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo } from "react";
-import { forgetStoredTurn } from "@/lib/agentTurnStore";
+import { forgetStoredTurn } from "@/lib/agentChat/agentTurnStore";
 import type { AnswerFeedback, ChatMessage, TaskChatContext } from "@/types/agentChat";
 import { DEFAULT_TITLE } from "@/contexts/agentChat/constants";
 import {

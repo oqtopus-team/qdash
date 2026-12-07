@@ -1,8 +1,8 @@
-import { MAX_TOOL_OUTPUT_CHARS } from "../src/events.ts";
+import { MAX_TOOL_OUTPUT_CHARS } from "../src/presentation/events.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { encodeLine, formatSettledDetail, toNdjsonEvents } from "../src/events.ts";
+import { encodeLine, formatSettledDetail, toNdjsonEvents } from "../src/presentation/events.ts";
 
 test("tool start becomes a tool_start line", () => {
   assert.deepEqual(

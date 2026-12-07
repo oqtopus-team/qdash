@@ -1,7 +1,7 @@
 """The agent runtime's presentation contract, as the API validates it.
 
 The runtime maps a chat turn's events to what the chat shows and streams them
-as envelopes, one JSON object per line (``agent-runtime/src/presentation.ts``)::
+as envelopes, one JSON object per line (``agent-runtime/src/presentation/presentation.ts``)::
 
     {"v": 1, "event": "tool_end", "data": {...}, "internal": {...}}
 

@@ -11,10 +11,15 @@ import {
   startTool,
   stoppedBlocks,
   toPersistedTrace,
-} from "@/lib/agentChatStream";
-import { advanceSteer, patchSteer, placeLateSteer, settleOpenSteers } from "@/lib/agentSteer";
-import { forgetStoredTurn, patchStoredTurn } from "@/lib/agentTurnStore";
-import { activitySnapshot, sameActivity } from "@/lib/chatActivity";
+} from "@/lib/agentChat/agentChatStream";
+import {
+  advanceSteer,
+  patchSteer,
+  placeLateSteer,
+  settleOpenSteers,
+} from "@/lib/agentChat/agentSteer";
+import { forgetStoredTurn, patchStoredTurn } from "@/lib/agentChat/agentTurnStore";
+import { activitySnapshot, sameActivity } from "@/lib/agentChat/chatActivity";
 import type {
   AgentBlocksResult,
   ChatEventKind,

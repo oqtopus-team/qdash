@@ -61,33 +61,31 @@ from qdash.api.services.task_result_service import TaskResultService
 from qdash.api.services.task_service import TaskService
 from qdash.api.services.user_avatar_service import UserAvatarService
 from qdash.repository import (
+    MongoActivityRepository,
+    MongoBackendRepository,
+    MongoCalibrationNoteRepository,
     MongoChipRepository,
+    MongoCooldownRepository,
+    MongoCooldownWiringEventRepository,
+    MongoCouplingCalibrationRepository,
+    MongoCryostatRepository,
+    MongoDashboardRepository,
     MongoExecutionCounterRepository,
+    MongoExecutionHistoryRepository,
+    MongoExecutionLockRepository,
     MongoFlowRepository,
+    MongoMetricScriptRepository,
+    MongoParameterVersionRepository,
     MongoProjectMembershipRepository,
     MongoProjectRepository,
+    MongoProvenanceRelationRepository,
+    MongoQubitCalibrationRepository,
+    MongoTagRepository,
+    MongoTaskDefinitionRepository,
     MongoTaskResultHistoryRepository,
+    MongoUserAvatarRepository,
     MongoUserRepository,
 )
-from qdash.repository.backend import MongoBackendRepository
-from qdash.repository.calibration_note import MongoCalibrationNoteRepository
-from qdash.repository.cooldown import MongoCooldownRepository
-from qdash.repository.cooldown_wiring_event import MongoCooldownWiringEventRepository
-from qdash.repository.coupling import MongoCouplingCalibrationRepository
-from qdash.repository.cryostat import MongoCryostatRepository
-from qdash.repository.dashboard import MongoDashboardRepository
-from qdash.repository.execution_history import MongoExecutionHistoryRepository
-from qdash.repository.execution_lock import MongoExecutionLockRepository
-from qdash.repository.metric_script import MongoMetricScriptRepository
-from qdash.repository.provenance import (
-    MongoActivityRepository,
-    MongoParameterVersionRepository,
-    MongoProvenanceRelationRepository,
-)
-from qdash.repository.qubit import MongoQubitCalibrationRepository
-from qdash.repository.tag import MongoTagRepository
-from qdash.repository.task_definition import MongoTaskDefinitionRepository
-from qdash.repository.user_avatar import MongoUserAvatarRepository
 
 
 @cached_dependency_provider

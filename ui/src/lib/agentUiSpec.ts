@@ -2,7 +2,7 @@
  * The read-only UI the Agent can compose in a chat answer (`render_ui`).
  *
  * One definition serves both ends: the Agent Runtime validates the model's
- * spec with it before the tool succeeds (agent-runtime/src/ui-tool.ts imports
+ * spec with it before the tool succeeds (agent-runtime/src/tools/ui-tool.ts imports
  * this file), and the chat validates the stored spec again before rendering
  * it. Keep this module free of React and of `@/` imports so the runtime can
  * load it, and within the ES2020 library the UI compiles against. The runtime

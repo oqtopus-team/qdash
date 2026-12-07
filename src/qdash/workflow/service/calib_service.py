@@ -29,6 +29,7 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING, Any
 
+from qdash.repository.execution_id import generate_execution_id
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
@@ -39,7 +40,6 @@ from qdash.workflow.service._internal.lifecycle import (
     on_flow_failure_keep_lock,
 )
 from qdash.workflow.service.context import CalibContext, resolve_calib_context
-from qdash.workflow.service.execution_id import generate_execution_id
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

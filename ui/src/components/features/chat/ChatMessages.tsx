@@ -47,7 +47,7 @@ import {
   writtenFiles,
   type WrittenFile,
 } from "@/lib/chatDownloads";
-import { answerStartIndex } from "@/lib/agentChatStream";
+import { answerStartIndex } from "@/lib/agentChat/agentChatStream";
 import { answerFeedback } from "@/hooks/useAgentChat";
 import type {
   AnswerFeedback,

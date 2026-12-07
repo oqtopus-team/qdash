@@ -8,9 +8,9 @@ import {
   useAgentChatSessionContext,
   type AgentChatSession,
 } from "@/contexts/AgentChatSessionContext";
-import { thinkingLevelForRequest } from "@/lib/chatThinking";
+import { thinkingLevelForRequest } from "@/lib/agentChat/chatThinking";
 import { useChatModelSelection, useChatThinkingSelection } from "@/hooks/useChatModelSelection";
-import { canResendSteer, isUnresolvedSteer, type PendingSteer } from "@/lib/agentSteer";
+import { canResendSteer, isUnresolvedSteer, type PendingSteer } from "@/lib/agentChat/agentSteer";
 
 export type AgentSession = AgentChatSession;
 

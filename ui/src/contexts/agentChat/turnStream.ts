@@ -1,4 +1,4 @@
-import { consumeSSEEvents, readErrorResponse } from "@/lib/sse-utils";
+import { consumeSSEEvents, readErrorResponse } from "@/lib/agentChat/sseUtils";
 import {
   STALE_STREAM,
   STREAM_LOST_STATUS,

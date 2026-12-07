@@ -7,8 +7,8 @@ import { validateToolArguments } from "@earendil-works/pi-ai";
 
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
 
-import { buildQDashExtension } from "../src/durable-tools.ts";
-import { agentSessionPolicy, withParameterOverrides } from "../src/tool-schemas.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
+import { agentSessionPolicy, withParameterOverrides } from "../src/tools/tool-schemas.ts";
 
 test("the agent session policy requires qids and allowed_tasks", () => {
   assert.equal(Value.Check(agentSessionPolicy, { qids: ["32"], allowed_tasks: ["CheckRabi"] }), true);

@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { buildHeaders } from "@/lib/sse-utils";
-import { readStoredTurns } from "@/lib/agentTurnStore";
+import { buildHeaders } from "@/lib/agentChat/sseUtils";
+import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";
 import {
   observedTurnPlacement,
   parseTurnStart,
   recordedTurnPlacement,
   type TurnStart,
-} from "@/lib/agentObservedTurn";
+} from "@/lib/agentChat/agentObservedTurn";
 import {
   ACTIVE_TURN_POLL_MS,
   BASE_URL,

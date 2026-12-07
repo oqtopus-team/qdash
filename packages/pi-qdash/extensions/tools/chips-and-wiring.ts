@@ -3,12 +3,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { resolveCooldownWiring, type CooldownWiringParams, type WiringInsightParams } from "../lib/cooldown-wiring.js";
-import { qdashWebBaseUrl, withQDashLinks } from "../lib/links.js";
-import { makeClient } from "../lib/qdash-client.js";
-import { toTextToolResult, toToolResult } from "../lib/results.js";
-import { chipScopedParams, connectionParams, paginationParams } from "../lib/tool-params.js";
-import { wiringInsightLines } from "../lib/wiring-analysis.js";
+import { resolveCooldownWiring, type CooldownWiringParams, type WiringInsightParams } from "../lib/analysis/cooldown-wiring.js";
+import { qdashWebBaseUrl, withQDashLinks } from "../lib/render/links.js";
+import { makeClient } from "../lib/connection/qdash-client.js";
+import { toTextToolResult, toToolResult } from "../lib/query/results.js";
+import { chipScopedParams, connectionParams, paginationParams } from "../lib/query/tool-params.js";
+import { wiringInsightLines } from "../lib/analysis/wiring-analysis.js";
 import { registerQueryTool } from "./query.js";
 
 export function registerChipAndWiringTools(pi: ExtensionAPI): void {

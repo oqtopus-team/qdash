@@ -8,13 +8,18 @@ const BLOCKING_IMPACTS: ReadonlySet<ImpactValue> = new Set(["serious", "critical
 // either pass vacuously or report noise. Check them in a real browser instead.
 const LAYOUT_DEPENDENT_RULES = ["color-contrast", "color-contrast-enhanced", "target-size"];
 // An open Radix modal layer (Dialog, DropdownMenu) marks everything outside it, including its
-// focus guards, with data-aria-hidden and keeps focus inside with a focus trap. axe would report
-// that background as focusable aria-hidden content; check it in its closed state instead.
-const MODAL_BACKGROUND_SELECTOR = '[data-aria-hidden="true"]';
+// focus guards, with data-aria-hidden and keeps focus inside with a focus trap. An open Base UI
+// combobox likewise hides everything but its input and popup, marking the hidden subtrees with
+// data-base-ui-inert, and closes when focus leaves. axe would report that background as
+// focusable aria-hidden content; check it in its closed state instead.
+const MODAL_BACKGROUND_SELECTOR = '[data-aria-hidden="true"], [data-base-ui-inert]';
 // A customizable select's button (SelectedLabel) shows the chosen option through
 // <selectedcontent>, which happy-dom leaves empty; a browser fills it and names the button
 // from the select.
 const SELECT_BUTTON_SELECTOR = "select > button:has(> selectedcontent)";
+// Base UI (Floating UI) brackets a popup with focus guards: aria-hidden spans with
+// tabindex="0" that only redirect Tab back into the popup and never hold focus.
+const FOCUS_GUARD_SELECTOR = "[data-base-ui-focus-guard]";
 // The root layout owns <title> and <html lang>; a rendered component never does.
 const DOCUMENT_RULES = ["document-title", "html-has-lang", "html-lang-valid"];
 
@@ -42,7 +47,10 @@ export async function findBlockingA11yViolations(
     rules[id] = { enabled: false };
   }
   const results = await axe.run(
-    { include: [context], exclude: [MODAL_BACKGROUND_SELECTOR, SELECT_BUTTON_SELECTOR] },
+    {
+      include: [context],
+      exclude: [MODAL_BACKGROUND_SELECTOR, SELECT_BUTTON_SELECTOR, FOCUS_GUARD_SELECTOR],
+    },
     { rules, resultTypes: ["violations"] },
   );
   return results.violations.filter(

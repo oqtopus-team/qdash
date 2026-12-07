@@ -3,15 +3,15 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { forumDetailComponent, forumDetailLines, forumListLines } from "../lib/forum-render.js";
-import { buildForumEvidenceReply, createForumImageReply, prepareForumImageReply } from "../lib/forum-replies.js";
-import { forumPostPagePath, qdashWebUrl, withQDashLinks } from "../lib/links.js";
-import { qdashContext } from "../lib/qdash-context.js";
-import { makeClient } from "../lib/qdash-client.js";
-import { textComponent } from "../lib/render.js";
-import { toTextToolResult, toToolResult } from "../lib/results.js";
-import { connectionParams } from "../lib/tool-params.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
+import { forumDetailComponent, forumDetailLines, forumListLines } from "../lib/forum/forum-render.js";
+import { buildForumEvidenceReply, createForumImageReply, prepareForumImageReply } from "../lib/forum/forum-replies.js";
+import { forumPostPagePath, qdashWebUrl, withQDashLinks } from "../lib/render/links.js";
+import { qdashContext } from "../lib/context/qdash-context.js";
+import { makeClient } from "../lib/connection/qdash-client.js";
+import { textComponent } from "../lib/render/render.js";
+import { toTextToolResult, toToolResult } from "../lib/query/results.js";
+import { connectionParams } from "../lib/query/tool-params.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
 
 export function registerForumTools(pi: ExtensionAPI): void {
   pi.registerTool({

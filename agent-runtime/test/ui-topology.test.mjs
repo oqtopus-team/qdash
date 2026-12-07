@@ -3,8 +3,8 @@ import { test } from "node:test";
 
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
-import { UI_SPEC_LIMITS, uiBlockFromDetails, uiTool, validateUiSpec } from "../src/ui-tool.ts";
-import { normalizeUiTopology } from "../src/ui-topology.ts";
+import { UI_SPEC_LIMITS, uiBlockFromDetails, uiTool, validateUiSpec } from "../src/tools/ui-tool.ts";
+import { normalizeUiTopology } from "../src/tools/ui-topology.ts";
 
 async function callAsHarness(args) {
   const prepared = uiTool.prepareArguments(args);

@@ -8,23 +8,23 @@ import { createRegistry, defineExtension, defineTool, Harness, MemoryStorage, To
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { Type } from "typebox";
 
-import { askUserTool } from "../src/ask-tool.ts";
-import { chartTool } from "../src/chart-tool.ts";
-import { buildChatRegistry, buildAgentExtension } from "../src/chat-registry.ts";
+import { askUserTool } from "../src/tools/ask-tool.ts";
+import { chartTool } from "../src/tools/chart-tool.ts";
+import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
 import {
   CODEMODE_TOOL_NAME,
   createCodemodeSandbox,
   MAX_CONCURRENT_SCRIPTS,
   runningScriptCount,
   toolPolicyExtension,
-} from "../src/codemode.ts";
+} from "../src/tools/codemode.ts";
 import {
   buildPresentationTools,
   CLASSIFY_TOOL,
   PRESENT_TOOL,
   PRESENTATION_INTERNAL_CALLS,
-} from "../src/presentation-tool.ts";
-import { uiTool } from "../src/ui-tool.ts";
+} from "../src/tools/presentation-tool.ts";
+import { uiTool } from "../src/tools/ui-tool.ts";
 
 const context = BACKGROUND_CONTEXT;
 const connection = { toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false } };

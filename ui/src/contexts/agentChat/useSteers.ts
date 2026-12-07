@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { buildHeaders } from "@/lib/sse-utils";
+import { buildHeaders } from "@/lib/agentChat/sseUtils";
 import { createRequestId } from "@/lib/utils/requestId";
 import {
   advanceSteer,
@@ -9,15 +9,15 @@ import {
   placeLateSteer,
   type PendingSteer,
   type SteerReply,
-} from "@/lib/agentSteer";
+} from "@/lib/agentChat/agentSteer";
 import {
   forgetOtherOwners,
   forgetStoredSessions,
   forgetStoredSteers,
   readStoredSteers,
   restoreSteer,
-} from "@/lib/agentSteerStore";
-import { forgetStoredTurn, forgetStoredTurns } from "@/lib/agentTurnStore";
+} from "@/lib/agentChat/agentSteerStore";
+import { forgetStoredTurn, forgetStoredTurns } from "@/lib/agentChat/agentTurnStore";
 import { STEER_CHECK_DELAYS_MS, UNMOUNTED } from "@/contexts/agentChat/constants";
 import { apiSteer, apiSteerStatus } from "@/contexts/agentChat/api";
 import type { ChatStore } from "@/contexts/agentChat/store";

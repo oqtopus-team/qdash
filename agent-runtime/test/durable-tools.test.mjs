@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Type } from "typebox";
-import { HOST_WRITE_APPROVAL_KEY } from "@oqtopus-team/pi-qdash/extensions/lib/write-approval.ts";
-import { HOST_MODEL_KEY, HOST_NAME_KEY, hostModelIdentity } from "@oqtopus-team/pi-qdash/extensions/lib/host-model.ts";
-import { REVIEWED_WRITE_TOOL_NAMES } from "../src/allowed-tools.ts";
+import { HOST_WRITE_APPROVAL_KEY } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
+import { HOST_MODEL_KEY, HOST_NAME_KEY, hostModelIdentity } from "@oqtopus-team/pi-qdash/extensions/lib/connection/host-model.ts";
+import { REVIEWED_WRITE_TOOL_NAMES } from "../src/tools/allowed-tools.ts";
 
-import { boundToolText, buildQDashExtension, decisionMessage, MAX_TOOL_TEXT_CHARS, ToolCancelled, untilAborted } from "../src/durable-tools.ts";
+import { boundToolText, buildQDashExtension, decisionMessage, MAX_TOOL_TEXT_CHARS, ToolCancelled, untilAborted } from "../src/durable/durable-tools.ts";
 
 const connection = {
   toolArgs: {

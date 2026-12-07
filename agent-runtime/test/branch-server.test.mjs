@@ -20,9 +20,9 @@ test("branch over HTTP: fork, branch chat, one writer per store, exact steer and
     import { AssistantEntry, createRegistry, defineExtension, defineTool, Harness, ROOT_CONVERSATION_ID, UserEntry } from "@earendil-works/pi-durable";
     import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
     import { Type } from "typebox";
-    import { BranchError, branchFrom, openBranch } from "../src/branch.ts";
-    import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat-control.ts";
-    import { removeStore } from "../src/store-identity.ts";
+    import { BranchError, branchFrom, openBranch } from "../src/chat/branch.ts";
+    import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat/chat-control.ts";
+    import { removeStore } from "../src/chat/store-identity.ts";
 
     let server;
     const listen = Server.prototype.listen;

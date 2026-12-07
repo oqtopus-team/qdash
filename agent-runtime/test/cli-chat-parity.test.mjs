@@ -40,13 +40,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
 
-import { NESTED_READ_TOOL_NAMES } from "@oqtopus-team/pi-qdash/extensions/lib/tool-policy.ts";
+import { NESTED_READ_TOOL_NAMES } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 
-import { ALLOWLISTED_PACKAGES } from "../src/allowed-tools.ts";
-import { buildChatRegistry, buildAgentExtension } from "../src/chat-registry.ts";
-import { buildSystemPrompt } from "../src/prompt.ts";
-import { buildSkillTool } from "../src/skill-tool.ts";
-import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/bundled-extensions.ts";
+import { ALLOWLISTED_PACKAGES } from "../src/tools/allowed-tools.ts";
+import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
+import { buildSystemPrompt } from "../src/context/prompt.ts";
+import { buildSkillTool } from "../src/tools/skill-tool.ts";
+import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/config/bundled-extensions.ts";
 
 const context = BACKGROUND_CONTEXT;
 const packagesDir = fileURLToPath(new URL("../../packages/", import.meta.url));
@@ -967,7 +967,7 @@ const EXPERIMENT_SKILLS = [
 test("a plain-language request reaches the experiment skills and the shared request policy in the pi CLI and in chat", async () => {
   // This checks what each host sends the model and that the scripted skill read works. Whether
   // a real model picks the right skill from a plain request is not something a faux model shows.
-  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   const loader = createBundledResourceLoader({ cwd: workDir, agentDir: join(workDir, "skills-agent"), bundled: bundledExtensions(packagesDir) });
   await loader.reload();
   const skills = loader.getSkills().skills.filter((skill) => !skill.disableModelInvocation);
@@ -1337,7 +1337,7 @@ test("in the pi CLI, a persisted session hands the selection to the new session 
 
 
 test("an unrelated in-memory runtime keeps disabled defaults despite an abandoned handoff", async () => {
-  const { leaveHandoff, clearHandoffs } = await import("../../packages/pi-qdash/extensions/lib/tool-selection.ts");
+  const { leaveHandoff, clearHandoffs } = await import("../../packages/pi-qdash/extensions/lib/policy/tool-selection.ts");
   clearHandoffs();
   leaveHandoff({ selection: { codemode: true, tool_search: true }, reason: "new", targetSessionFile: undefined, sessionManager: {} });
   const cli = await openRuntime({ settings: { defaultTools: ["-codemode", "-tool_search"] } });

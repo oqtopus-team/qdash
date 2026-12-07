@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { buildHeaders } from "@/lib/sse-utils";
-import { storeSessionSteers } from "@/lib/agentSteerStore";
-import type { PendingSteer, SteerAnchor } from "@/lib/agentSteer";
-import { parseRecordedTurn, type RecordedTurn } from "@/lib/agentObservedTurn";
+import { buildHeaders } from "@/lib/agentChat/sseUtils";
+import { storeSessionSteers } from "@/lib/agentChat/agentSteerStore";
+import type { PendingSteer, SteerAnchor } from "@/lib/agentChat/agentSteer";
+import { parseRecordedTurn, type RecordedTurn } from "@/lib/agentChat/agentObservedTurn";
 import type { ChatMessage, ChatTurnEvent, DetachedTurn } from "@/types/agentChat";
 import { UNMOUNTED } from "@/contexts/agentChat/constants";
 import type {

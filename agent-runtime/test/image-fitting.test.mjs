@@ -10,14 +10,14 @@ import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { Type } from "typebox";
 
-import { buildAgentExtension, buildChatRegistry } from "../src/chat-registry.ts";
-import { PRESENTATION_INTERNAL_CALLS } from "../src/presentation-tool.ts";
-import { latestFigures } from "../src/figure-context.ts";
+import { buildAgentExtension, buildChatRegistry } from "../src/chat/chat-registry.ts";
+import { PRESENTATION_INTERNAL_CALLS } from "../src/tools/presentation-tool.ts";
+import { latestFigures } from "../src/context/figure-context.ts";
 import {
   MAX_DECODED_IMAGE_PIXELS,
   createBoundedImageProcessor,
   declaredImageDimensions,
-} from "../src/image-fit.ts";
+} from "../src/context/image-fit.ts";
 import { fitInputContent } from "../src/runtime.ts";
 
 const context = BACKGROUND_CONTEXT;

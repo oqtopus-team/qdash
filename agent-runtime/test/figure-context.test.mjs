@@ -11,7 +11,7 @@ import {
   requestedImageCount,
   withImages,
   latestFigures,
-} from "../src/figure-context.ts";
+} from "../src/context/figure-context.ts";
 
 test("the tool's max_images decides how many newest figures are supplied", () => {
   assert.equal(requestedImageCount({ context: "x" }), 1);

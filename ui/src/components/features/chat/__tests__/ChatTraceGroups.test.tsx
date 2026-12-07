@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { endTool, startTool } from "@/lib/agentChatStream";
+import { endTool, startTool } from "@/lib/agentChat/agentChatStream";
 
 import type { TraceStep } from "@/types/agentChat";
 

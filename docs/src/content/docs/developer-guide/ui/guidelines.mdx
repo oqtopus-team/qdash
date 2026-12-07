@@ -82,7 +82,8 @@ radios precede their text; radio groups share a name. Do not combine `choice-fie
 ## Size Controls That Share a Row
 
 Use matching DaisyUI size steps for inputs, selects, and buttons; do not force their height.
-React-Select uses `useSelectStyles` or `getDaisySelectStyles`, without call-site height overrides.
+Pick from a list with `Select` or, when users need to filter, `Combobox` and `MultiCombobox`
+from `ui/src/components/ui/`; they share DaisyUI's field size, so do not override their height.
 
 ## Validate Forms with React Hook Form and Zod
 

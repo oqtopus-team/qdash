@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { extractToolGuide } from "../src/tool-guide.ts";
+import { extractToolGuide } from "../src/tools/tool-guide.ts";
 
 const SKILL = `---
 name: qdash
@@ -68,7 +68,7 @@ test("returns null without the section or without any usable line", () => {
 });
 
 test("deferred tools are marked so the model searches before calling them", async () => {
-  const { DEFERRED_MARK, toolGuideNames } = await import("../src/tool-guide.ts");
+  const { DEFERRED_MARK, toolGuideNames } = await import("../src/tools/tool-guide.ts");
   const guide = extractToolGuide(
     SKILL,
     ["qdash_config_info", "qdash_list_chips", "qdash_get_default_chip", "qdash_create_agent_session"],
@@ -86,7 +86,7 @@ test("deferred tools are marked so the model searches before calling them", asyn
 
 test("the runtime guide is the routing pi-qdash shares with pi CLI, plus deferred marks", async () => {
   const { readFileSync } = await import("node:fs");
-  const { extractToolRouting } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { extractToolRouting } = await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   const skill = readFileSync(new URL("../../packages/pi-qdash/skills/qdash/SKILL.md", import.meta.url), "utf8");
   const enabled = ["qdash_list_chips", "qdash_get_default_chip", "qdash_list_cryostats", "qdash_list_cooldowns", "qdash_query"];
   const shared = extractToolRouting(skill, enabled);
