@@ -6,6 +6,7 @@ import { ArrowLeft, Download } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { downloadTaskKnowledgeArchive } from "@/client/task/task";
 import { EvaluationPromptPreview } from "@/components/features/task-knowledge/EvaluationPromptPreview";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { useToast } from "@/components/ui/Toast";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
@@ -142,7 +143,8 @@ export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
           <ArrowLeft className="h-4 w-4" />
         </button>
         <h1 className="text-xl font-medium font-mono">{taskName}</h1>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <CopyLinkButton />
           <DownloadArchiveButton taskName={taskName} />
         </div>
       </div>

@@ -75,7 +75,7 @@ const approved = (toolCallId, toolName) => ({ hasUI: false, qdashWriteApproval: 
 const sdkRequests = (requests) => requests.filter((request) => !request.key.startsWith("GET /agent-sessions"));
 const posts = (requests, path) => requests.filter((request) => request.key === `POST ${path}`);
 
-const SPEC = { spec_version: 2, targets: { qids: ["0"] }, steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }] }] };
+const SPEC = { spec_version: 3, targets: { qids: ["0"] }, steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }] };
 const DISPATCHED = { execution_id: "exec-1", flow_run_id: "run-1", flow_run_url: "", qdash_ui_url: "", message: "started", steps: [] };
 const NO_PAUSE = { items: [], total: 0 };
 

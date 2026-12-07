@@ -71,7 +71,6 @@ export type PipelineValidation = {
   backend_name: string;
   spec_version?: number | null;
   spec?: Record<string, unknown> | null;
-  migrated_spec?: Record<string, unknown> | null;
   plan_digest?: string | null;
   targets?: { qids?: string[]; mux_ids?: number[]; exclude_qids?: string[] } | null;
   steps?: ResolvedPipelineStep[];
@@ -246,12 +245,6 @@ export function formatPipelinePlan(result: PipelineValidation, chipId: string): 
   } else {
     lines.push(`Not valid: ${problems.length} problem${problems.length === 1 ? "" : "s"}. Fix the spec and validate again.`, ...problems);
   }
-  if (result.migrated_spec) {
-    lines.push(
-      "",
-      `This is a version ${result.spec_version ?? 1} spec. details.data.migrated_spec holds the same pipeline as spec_version 2; review it (rename generated call_ids if useful) and plan it instead.`,
-    );
-  }
   const warnings = problemLines(result.warnings);
   if (warnings.length) lines.push("", "Warnings (the spec is still valid):", ...warnings);
   if (result.steps?.length) lines.push("", "Steps:", ...stepLines(result.steps));
@@ -378,9 +371,10 @@ export function formatPipelineCatalog(catalog: PipelineCatalog, expandTasks: str
   lines.push(...formatTaskDocumentation(catalog.task_documentation ?? {}, expandTasks));
   lines.push(
     "",
-    `Specs need spec_version: ${catalog.spec_version ?? 2}. Targets are either {qids: [...]} or {mux_ids: [...], exclude_qids?: [...]}.`,
+    `Specs need spec_version: ${catalog.spec_version ?? 3}. Targets are either {qids: [...]} or {mux_ids: [...], exclude_qids?: [...]}.`,
     'A step\'s tasks are calls: {"name": "CheckRamsey", "call_id"?, "run"?, "input"?, "update_calibration_parameters"?, "on_failure"?}. A task may run more than once in one step when every occurrence has its own call_id.',
-    "Filters read the latest OneQubitCheck/OneQubitFineTune unless they set step (a step_id) and optionally call_id.",
+    "OneQubit and TwoQubit steps run exactly the tasks they list (tasks is required); put {\"name\": \"Configure\"} first to configure the hardware. Give each one a unique step_id.",
+    "Filters read the latest earlier OneQubit or BringUp step unless they set step (a step_id); call_id (with or without step) picks one call of that step. A OneQubit step has no step-level metrics, so FilterByMetric on it needs call_id and one of that call's output parameters as metric.",
     "The full spec JSON schema is in details.data.spec_schema; validate with qdash_plan_pipeline.",
   );
   return lines.join("\n");
@@ -408,7 +402,7 @@ const connectionParams = {
 // and a union-heavy schema here would be ignored by vLLM guided decoding anyway.
 const specParam = Type.Object({}, {
   additionalProperties: true,
-  description: "CalibrationPipelineSpec: {spec_version: 2, name?, targets: {qids} | {mux_ids, exclude_qids?}, steps: [{type, step_id?, tasks?: [{name, call_id?, run?, input?, update_calibration_parameters?, on_failure?}], ...}], default_run_parameters?, tags?}. Put per-call settings on each task call; task_parameters (per-task defaults) is deprecated and only kept so existing specs still run. Get step types and tasks from qdash_get_pipeline_catalog.",
+  description: "CalibrationPipelineSpec: {spec_version: 3, name?, targets: {qids} | {mux_ids, exclude_qids?}, steps: [{type, step_id?, tasks?: [{name, call_id?, run?, input?, update_calibration_parameters?, on_failure?}] (required on OneQubit and TwoQubit), ...}], default_run_parameters?, tags?}. Put per-call settings on each task call; task_parameters (per-task defaults) is deprecated and only kept so existing specs still run. Get step types and tasks from qdash_get_pipeline_catalog.",
 });
 
 export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registerTool">, deps: CalibrationPipelineDependencies): void {
@@ -451,7 +445,7 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
     promptSnippet: "Validate a QDash calibration pipeline spec and preview the tasks it will run",
     promptGuidelines: [
       "Use qdash_plan_pipeline after composing a spec and after every edit; a spec with problems is not an error, fix it and plan again.",
-      "When the plan returns migrated_spec, the spec was version 1; plan the migrated spec instead of editing the old shape.",
+      "QDash accepts only spec_version 3 and does not convert older specs; when the plan reports a removed step type or an old spec_version, rewrite the spec with OneQubit/TwoQubit steps as its problems describe.",
       "Show the user the resolved steps, their call ids and settings, and any warnings before running.",
     ],
     parameters: Type.Object({

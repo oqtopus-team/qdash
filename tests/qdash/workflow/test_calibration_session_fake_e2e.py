@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 FLOW_NAME = "session_two_runs"
 SESSION_NAME = "Qubit 0 bring-up check"
 FLOW_SOURCE = f"""
-from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -69,8 +69,8 @@ def {FLOW_NAME}(
     first = session.run(
         targets=targets,
         steps=[
-            CustomOneQubit(
-                step_name="bringup",
+            OneQubit(
+                step_id="bringup",
                 tasks=[TaskCall(name="FakeBringUp")],
                 execution_mode="sequential",
             )
@@ -81,8 +81,8 @@ def {FLOW_NAME}(
     second = session.run(
         targets=targets,
         steps=[
-            CustomOneQubit(
-                step_name="rabi",
+            OneQubit(
+                step_id="rabi",
                 tasks=[TaskCall(name="CheckRabi")],
                 execution_mode="sequential",
             )

@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 # Task facts a decision's snapshot keeps per cited run.
 MAX_SNAPSHOT_TASKS = 50
-PAIR_STEP_TYPES = frozenset({"TwoQubitCalibration", "CustomTwoQubit", "GenerateCRSchedule"})
+PAIR_STEP_TYPES = frozenset({"TwoQubit", "GenerateCRSchedule"})
 
 
 def conflict(detail: str) -> HTTPException:

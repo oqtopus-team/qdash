@@ -15,7 +15,7 @@ const root = (from, name) => realpathSync(join(from, "node_modules", name));
 const pi = fileURLToPath(new URL("..", import.meta.url));
 
 test("the SDK is self-contained: its own errors and generated client, no dependency on the client", () => {
-  for (const name of ["QDash", "QDashConfig", "QDashApiClient", "QDashApi", "Chip", "CalibrationRun", "Pipelines", "PipelineRun", "Workflows", "Workflow", "WorkflowRun", "Run", "runStatus", "sweep", "qubitTargets", "muxTargets", "customOneQubit", "calibrationSpec"]) {
+  for (const name of ["QDash", "QDashConfig", "QDashApiClient", "QDashApi", "Chip", "CalibrationRun", "Pipelines", "PipelineRun", "Workflows", "Workflow", "WorkflowRun", "Run", "runStatus", "sweep", "qubitTargets", "muxTargets", "oneQubit", "calibrationSpec"]) {
     assert.ok(name in sdk, `${name} must be exported from @oqtopus-team/qdash-sdk`);
   }
   for (const name of ["QDashApiError", "QDashAuthError", "QDashConfigError", "QDashConflictError", "QDashNotFoundError", "QDashTimeoutError", "QDashTransportError", "QDashValidationError"]) {
@@ -30,7 +30,7 @@ test("the SDK is self-contained: its own errors and generated client, no depende
 
 test("the SDK publishes its calibration builders as @oqtopus-team/qdash-sdk/calibration, with no runtime imports", async () => {
   const calibration = await import("@oqtopus-team/qdash-sdk/calibration");
-  for (const name of ["taskCall", "qubitTargets", "muxTargets", "couplingTargets", "customOneQubit", "customTwoQubit", "calibrationStep", "calibrationSpec", "sweep", "calibrationDefinitionsSource"]) {
+  for (const name of ["taskCall", "qubitTargets", "muxTargets", "couplingTargets", "oneQubit", "twoQubit", "calibrationStep", "calibrationSpec", "sweep", "calibrationDefinitionsSource"]) {
     assert.ok(name in calibration, `${name} must be exported from @oqtopus-team/qdash-sdk/calibration`);
     // The same functions as the package root.
     assert.equal(calibration[name], sdk[name], name);

@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, Path, status
 
 from qdash.api.lib.auth import get_current_active_user
+from qdash.api.lib.auth_cache import cached_membership_role, cached_project
 from qdash.api.schemas.auth import User
 from qdash.datamodel.project import ProjectPermission, ProjectRole, role_has_permission
 from qdash.dbmodel.project import ProjectDocument
@@ -73,11 +74,16 @@ def _resolve_project_id(
     )
 
 
-def _get_membership(
-    project_id: str, username: str, user_id: str | None
-) -> ProjectMembershipDocument | None:
-    """Get active membership for user in project."""
-    return ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
+def _get_membership_role(project_id: str, username: str, user_id: str | None) -> ProjectRole | None:
+    """Get the user's role from an active membership in the project."""
+    if user_id is None or user_id == "":
+        return None
+
+    def load() -> ProjectRole | None:
+        membership = ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
+        return membership.role if membership is not None else None
+
+    return cached_membership_role(project_id, user_id, load)
 
 
 def _check_permission(
@@ -99,7 +105,7 @@ def _check_permission(
         HTTPException: If project not found or user lacks permission
     """
     # Find project
-    project = ProjectDocument.find_by_id(project_id)
+    project = cached_project(project_id, lambda: ProjectDocument.find_by_id(project_id))
     if project is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -107,8 +113,8 @@ def _check_permission(
         )
 
     # Check membership
-    membership = _get_membership(project_id, user.username, user.user_id)
-    if membership is None:
+    role = _get_membership_role(project_id, user.username, user.user_id)
+    if role is None:
         if user.user_id and project.owner_user_id == user.user_id:
             logger.debug("User %s is owner of project %s", user.username, project_id)
             if not role_has_permission(ProjectRole.OWNER, required_permission):
@@ -122,13 +128,13 @@ def _check_permission(
             detail=f"You do not have access to project '{project_id}'",
         )
 
-    if not role_has_permission(membership.role, required_permission):
+    if not role_has_permission(role, required_permission):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Insufficient permissions. Required: {required_permission.value}",
         )
 
-    return project, membership.role
+    return project, role
 
 
 def get_project_context(

@@ -258,9 +258,9 @@ test("the driver hands the whole stored-plan review to the approval policy, whic
     expires_at: "2026-11-28T00:00:00",
     expired: false,
     review_digest: digest,
-    spec: { targets: { qids: ["4"] }, steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }] },
+    spec: { targets: { qids: ["4"] }, steps: [{ type: "OneQubit", tasks: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }] },
     target_qids: ["4"],
-    steps: [{ index: 1, type: "CustomOneQubit", kind: "calibration", calls: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }],
+    steps: [{ index: 1, type: "OneQubit", kind: "calibration", calls: [{ name: "CheckT1" }, { name: "CheckT2Echo" }] }],
     task_run_count: 2,
   };
   // The text pi-qdash's write gate sends the RPC client for this call (fake-pi-rpc.mjs's args).
@@ -842,7 +842,7 @@ test("every scenario runs in a fixed order and is listed in the validation guide
   assert.deepEqual([...SCENARIO_IDS], ["stored-t1", "t1-rerun", "dependent-commit", "unknown-failure", "purpose-pipeline", "stored-plan-pipeline"]);
   assert.deepEqual(selectScenarios("all").map((item) => item.id), [...SCENARIO_IDS]);
   assert.deepEqual(selectScenarios("stored-plan-pipeline,stored-t1").map((item) => item.id), ["stored-t1", "stored-plan-pipeline"]);
-  const guide = readFileSync(fileURLToPath(new URL("../../docs/developer-guide/agent/agent-validation.md", import.meta.url)), "utf8");
+  const guide = readFileSync(fileURLToPath(new URL("../../docs/src/content/docs/developer-guide/agent/agent-validation.mdx", import.meta.url)), "utf8");
   for (const id of SCENARIO_IDS) assert.match(guide, new RegExp(`^\\| \`${id}\` \\|`, "m"), id);
   // Only the calibration scenarios approve a pipeline run, and only the stored-plan one needs a plan.
   for (const id of SCENARIO_IDS) {

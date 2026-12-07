@@ -55,7 +55,7 @@ from prefect import flow
 
 from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService, resolve_calib_context
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import QubitTargets
 
 
@@ -74,13 +74,13 @@ def two_step_fake(
     return cal.run(
         QubitTargets(qids=qids or ["0"]),
         steps=[
-            CustomOneQubit(
-                step_name="bringup",
+            OneQubit(
+                step_id="bringup",
                 tasks=[TaskCall(name="FakeBringUp")],
                 execution_mode="sequential",
             ),
-            CustomOneQubit(
-                step_name="second",
+            OneQubit(
+                step_id="second",
                 tasks=[TaskCall(name=second_task)],
                 execution_mode="sequential",
             ),

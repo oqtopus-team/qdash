@@ -33,8 +33,6 @@ from qdash.analysis.spectroscopy.estimate_resonator_frequency import (
     GroupPeaksConfig,
     GroupResonancesConfig,
     Resonance,
-    annotate_resonator_assignments,
-    create_marked_figure,
     estimate_and_mark_figure,
     estimate_local_bare_shift_boundary,
     estimate_minimum_usable_power,
@@ -71,6 +69,10 @@ from qdash.analysis.spectroscopy.representative_y import (
     HorizontalRunLengthEstimator,
     PeakRepresentativeYStrategy,
     WidthEstimator,
+)
+from qdash.analysis.spectroscopy.resonator_frequency_figure import (
+    annotate_resonator_assignments,
+    create_marked_figure,
 )
 from qdash.analysis.spectroscopy.resonator_qubit_mapping import (
     DEFAULT_MIN_MARGIN_RATIO,

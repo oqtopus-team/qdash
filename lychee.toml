@@ -1,4 +1,4 @@
-# Check web links and local links resolved through the VitePress-compatible root prepared by CI.
+# Check web links, and local links resolved against the built docs site prepared by CI.
 scheme = ["http", "https", "file"]
 
 # Retry transient failures without treating timeouts or rate limits as success.
@@ -11,9 +11,11 @@ max_concurrency = 16
 host_concurrency = 4
 host_request_interval = "100ms"
 
-# VitePress-generated HTML is checked separately for local anchors.
+# The generated site HTML is checked separately for local anchors.
 include_fragments = "none"
-fallback_extensions = ["md"]
+# Site pages are directories (`/user-guide/setup/`): resolve them to their index.html so
+# fragments are checked; `.` keeps plain directory links in repository Markdown valid.
+index_files = ["index.html", "."]
 exclude_all_private = true
 include_mail = false
 

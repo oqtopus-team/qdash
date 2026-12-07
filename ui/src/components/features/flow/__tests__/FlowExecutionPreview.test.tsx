@@ -23,7 +23,7 @@ const state: FlowExecutionPlanState = {
         steps: [
           {
             index: 1,
-            type: "CustomTwoQubit",
+            type: "TwoQubit",
             name: "cr",
             scope: "coupling",
             execution_mode: "manual",
@@ -39,7 +39,7 @@ const state: FlowExecutionPlanState = {
           },
           {
             index: 2,
-            type: "TwoQubitCalibration",
+            type: "TwoQubit",
             name: "two_qubit_calibration",
             scope: "coupling",
             execution_mode: "automatic",
