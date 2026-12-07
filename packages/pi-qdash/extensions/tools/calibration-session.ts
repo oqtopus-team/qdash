@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import type { QDashApi } from "@oqtopus-team/qdash-sdk";
 type AgentAuditEvent = QDashApi.AgentAuditEvent;
 type CalibrationAgentSessionChild = QDashApi.CalibrationAgentSessionChild;
@@ -15,10 +15,10 @@ type RecordCalibrationDecisionRequest = QDashApi.RecordCalibrationDecisionReques
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 
-import { hostModelIdentity, type HostModelContext } from "../lib/host-model.js";
-import { toTextToolResult } from "../lib/results.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { hostModelIdentity, type HostModelContext } from "../lib/connection/host-model.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 /**
  * Calibration sessions: one calibration objective on one chip, and the pipeline

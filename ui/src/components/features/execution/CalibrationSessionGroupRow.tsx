@@ -15,7 +15,7 @@ import {
   runDisplayName,
   runKindLabel,
   runTriggerLabel,
-} from "@/lib/chatCalibrationSession";
+} from "@/lib/agentChat/chatCalibrationSession";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { type SessionReturnContext, calibrationSessionDetailHref } from "@/lib/executionArea";
 import { formatDateTime } from "@/lib/utils/datetime";

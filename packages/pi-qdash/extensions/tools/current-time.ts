@@ -1,8 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { DEFAULT_HOST_NAME, HOST_NAME_KEY } from "../lib/host-model.js";
-import { toTextToolResult } from "../lib/results.js";
+import { DEFAULT_HOST_NAME, HOST_NAME_KEY } from "../lib/connection/host-model.js";
+import { toTextToolResult } from "../lib/query/results.js";
 
 /**
  * The current time, read when the tool runs.
@@ -18,7 +18,7 @@ import { toTextToolResult } from "../lib/results.js";
  * not the QDash API server's clock and not a measurement time, and this tool
  * does not check it against any time service; a result's own timestamps say
  * when it was measured, and QDash timestamps without an offset are UTC (see
- * lib/server-time.ts).
+ * lib/connection/server-time.ts).
  *
  * The user's time zone is never inferred: not from their language, and not
  * from the process's `TZ` or the container's zone, which are deployment

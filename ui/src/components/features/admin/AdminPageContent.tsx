@@ -39,7 +39,7 @@ import { BulkImportUsersModal } from "@/components/features/admin/BulkImportUser
 import { CreateUserModal } from "@/components/features/admin/CreateUserModal";
 import { EditUserModal } from "@/components/features/admin/EditUserModal";
 import { MembersModal } from "@/components/features/admin/ProjectMembersModal";
-import { SettingsCard } from "@/components/features/settings/SettingsCard";
+import { SettingsCard } from "@/components/features/admin/SettingsCard";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdminPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";

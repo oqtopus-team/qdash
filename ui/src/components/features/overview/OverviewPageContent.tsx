@@ -22,7 +22,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useMetricsUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
+import { useMetricsUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import {
   getStoredColorRanges,
   setStoredColorRanges,

@@ -2,13 +2,11 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
-import Select from "react-select";
-
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { TagSelector } from "@/components/selectors/TagSelector";
+import { Combobox } from "@/components/ui/Combobox";
 import type { MetricConfig } from "@/hooks/useMetricsConfig";
 import type { ChartTheme } from "@/lib/chartTheme";
-import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 
 interface ParameterOption {
   value: string;
@@ -121,41 +119,16 @@ export function TimeSeriesParameterPanel({
             <span className="ml-1 text-xs text-primary">(Left Y)</span>
           </label>
           <div className="space-y-1">
-            <Select<ParameterOption, false>
+            <Combobox
               options={availableParameters}
-              value={
-                currentMetricConfig
-                  ? {
-                      value: currentMetricConfig.key,
-                      label: currentMetricConfig.title,
-                    }
-                  : null
-              }
-              onChange={(option) => {
-                if (option) {
-                  onPrimaryParameterChange(option.value);
-                }
+              value={currentMetricConfig?.key ?? null}
+              onValueChange={(parameter) => {
+                if (parameter) onPrimaryParameterChange(parameter);
               }}
               placeholder="Select parameter"
-              className="text-base-content"
-              styles={{
-                control: (base) => ({
-                  ...base,
-                  minHeight: SELECT_CONTROL_HEIGHT,
-                  height: SELECT_CONTROL_HEIGHT,
-                  borderRadius: "0.5rem",
-                  borderColor: palette.accent,
-                  borderWidth: "2px",
-                }),
-                valueContainer: (base) => ({
-                  ...base,
-                  padding: "0 0.75rem",
-                }),
-                menu: (base) => ({
-                  ...base,
-                  zIndex: 50,
-                }),
-              }}
+              aria-label="Parameter (left Y axis)"
+              className="border-2"
+              style={{ borderColor: palette.accent }}
             />
           </div>
         </div>
@@ -183,77 +156,29 @@ export function TimeSeriesParameterPanel({
               </span>
             </label>
             {!showSecondaryAxis ? (
-              <Select<ParameterOption, false>
+              <Combobox
                 options={availableSecondaryParameters}
                 value={null}
-                onChange={(option) => {
-                  if (option) {
-                    onAddSecondaryAxis(option.value);
-                  }
+                onValueChange={(parameter) => {
+                  if (parameter) onAddSecondaryAxis(parameter);
                 }}
                 placeholder="+ Add to compare..."
-                className="text-base-content"
-                isClearable={false}
-                styles={{
-                  control: (base) => ({
-                    ...base,
-                    minHeight: SELECT_CONTROL_HEIGHT,
-                    height: SELECT_CONTROL_HEIGHT,
-                    borderRadius: "0.5rem",
-                    borderStyle: "dashed",
-                    borderColor: palette.secondary,
-                  }),
-                  valueContainer: (base) => ({
-                    ...base,
-                    padding: "0 0.75rem",
-                  }),
-                  menu: (base) => ({
-                    ...base,
-                    zIndex: 50,
-                  }),
-                  placeholder: (base) => ({
-                    ...base,
-                    color: palette.secondary,
-                  }),
-                }}
+                aria-label="Secondary parameter (right Y axis)"
+                className="border-dashed"
+                style={{ borderColor: palette.secondary }}
               />
             ) : (
               <div className="flex items-center gap-2">
-                <Select<ParameterOption, false>
+                <Combobox
                   options={availableSecondaryParameters}
-                  value={
-                    secondaryMetricConfig
-                      ? {
-                          value: secondaryMetricConfig.key,
-                          label: secondaryMetricConfig.title,
-                        }
-                      : null
-                  }
-                  onChange={(option) => {
-                    if (option) {
-                      onAddSecondaryAxis(option.value);
-                    }
+                  value={secondaryMetricConfig?.key ?? null}
+                  onValueChange={(parameter) => {
+                    if (parameter) onAddSecondaryAxis(parameter);
                   }}
                   placeholder="Select parameter"
-                  className="text-base-content flex-1"
-                  styles={{
-                    control: (base) => ({
-                      ...base,
-                      minHeight: SELECT_CONTROL_HEIGHT,
-                      height: SELECT_CONTROL_HEIGHT,
-                      borderRadius: "0.5rem",
-                      borderColor: palette.secondary,
-                      borderWidth: "2px",
-                    }),
-                    valueContainer: (base) => ({
-                      ...base,
-                      padding: "0 0.75rem",
-                    }),
-                    menu: (base) => ({
-                      ...base,
-                      zIndex: 50,
-                    }),
-                  }}
+                  aria-label="Secondary parameter (right Y axis)"
+                  className="flex-1 border-2"
+                  style={{ borderColor: palette.secondary }}
                 />
                 <button
                   type="button"

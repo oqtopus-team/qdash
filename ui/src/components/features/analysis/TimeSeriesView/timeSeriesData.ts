@@ -3,13 +3,11 @@ import type { ChartTheme } from "@/lib/chartTheme";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { Layout } from "plotly.js";
 
+import type { RawTimeSeriesPoint } from "./displayPoint";
 import { plotSeries, tableFields, toDisplayPoint } from "./displayPoint";
 
-interface TimeSeriesDataPoint {
+interface TimeSeriesApiPoint extends RawTimeSeriesPoint {
   calibrated_at: string;
-  value: number | string;
-  error?: number;
-  unit?: string;
   description?: string;
 }
 
@@ -56,7 +54,7 @@ export function buildAxisSeries(
   const tableRows: TimeSeriesTableRow[] = [];
   Object.entries(data).forEach(([qid, dataPoints]) => {
     if (Array.isArray(dataPoints)) {
-      (dataPoints as TimeSeriesDataPoint[]).forEach((point) => {
+      (dataPoints as TimeSeriesApiPoint[]).forEach((point) => {
         tableRows.push({
           qid,
           time: formatDateTime(point.calibrated_at),
@@ -71,7 +69,7 @@ export function buildAxisSeries(
   const qidData: Record<string, { x: string[]; y: number[]; error: number[] }> = {};
   Object.entries(data).forEach(([qid, dataPoints]) => {
     if (Array.isArray(dataPoints)) {
-      const series = plotSeries(dataPoints as TimeSeriesDataPoint[], metricConfig);
+      const series = plotSeries(dataPoints as TimeSeriesApiPoint[], metricConfig);
       if (series) qidData[qid] = series;
     }
   });
@@ -115,7 +113,7 @@ export function buildAxisSeries(
   const firstEntry = Object.entries(data)[0];
   let metadata = EMPTY_METADATA;
   if (firstEntry && Array.isArray(firstEntry[1]) && firstEntry[1].length > 0) {
-    const firstPoint = firstEntry[1][0] as TimeSeriesDataPoint;
+    const firstPoint = firstEntry[1][0] as TimeSeriesApiPoint;
     metadata = {
       unit: firstPoint.unit || "a.u.",
       description: firstPoint.description || "",

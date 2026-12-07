@@ -7,8 +7,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineTool, Harness, MemoryStorage } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
-import { toNdjsonEvents } from "../src/events.ts";
-import { ViewEventStream, ViewEventTranslator } from "../src/view-events.ts";
+import { toNdjsonEvents } from "../src/presentation/events.ts";
+import { ViewEventStream, ViewEventTranslator } from "../src/presentation/view-events.ts";
 
 const RUN = { taskId: 7, inputs: [1], turns: 0 };
 

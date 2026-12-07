@@ -3,15 +3,15 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/abort.js";
-import { qdashWebBaseUrl } from "../lib/links.js";
-import { EXECUTIONS_MAX_PAGE_SIZE } from "../lib/qdash-connection.js";
-import { qdashContext } from "../lib/qdash-context.js";
-import { defaultChipId, makeClient } from "../lib/qdash-client.js";
-import { boxed } from "../lib/render.js";
-import { toTextToolResult } from "../lib/results.js";
-import { chipScopedParams, connectionParams } from "../lib/tool-params.js";
-import { WAIT_EXECUTION } from "../lib/waits.js";
+import { withAbort } from "../lib/connection/abort.js";
+import { qdashWebBaseUrl } from "../lib/render/links.js";
+import { EXECUTIONS_MAX_PAGE_SIZE } from "../lib/connection/qdash-connection.js";
+import { qdashContext } from "../lib/context/qdash-context.js";
+import { defaultChipId, makeClient } from "../lib/connection/qdash-client.js";
+import { boxed } from "../lib/render/render.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { chipScopedParams, connectionParams } from "../lib/query/tool-params.js";
+import { WAIT_EXECUTION } from "../lib/session/waits.js";
 import { registerQueryTool } from "./query.js";
 import { registerTimeseriesComparisonTool } from "./timeseries.js";
 

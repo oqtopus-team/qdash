@@ -16,7 +16,7 @@ import { QuantumLoader } from "@/components/ui/QuantumLoader";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useTimeRange } from "@/hooks/useTimeRange";
-import { useAnalysisUrlState } from "@/hooks/useUrlState";
+import { useAnalysisUrlState } from "@/hooks/url-state";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 

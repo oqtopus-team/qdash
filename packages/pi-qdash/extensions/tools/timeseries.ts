@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
 import {
@@ -11,11 +11,11 @@ import {
   type CsvTimeFormat,
   type ExternalCsvSpec,
   type NumericTimeseries,
-} from "../lib/timeseries-analysis.js";
-import type { TimeseriesInvestigationContext } from "../lib/investigation-context.js";
-import { toTextToolResult } from "../lib/results.js";
-import { timeseriesPoints } from "../lib/timeseries-points.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+} from "../lib/analysis/timeseries-analysis.js";
+import type { TimeseriesInvestigationContext } from "../lib/context/investigation-context.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { timeseriesPoints } from "../lib/analysis/timeseries-points.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 type ComparisonToolParams = {
   profile?: string;

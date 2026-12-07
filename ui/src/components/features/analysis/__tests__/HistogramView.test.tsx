@@ -44,7 +44,7 @@ vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({ data: undefined }),
 }));
 
-vi.mock("@/hooks/useUrlState", () => ({
+vi.mock("@/hooks/url-state", () => ({
   useHistogramUrlState: () => ({
     selectedChip: "chip-1",
     selectionMode: "latest",

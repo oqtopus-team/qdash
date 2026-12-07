@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { hasBearerToken, readJsonBody, RequestError, runtimeToken } from "../src/http.ts";
+import { hasBearerToken, readJsonBody, RequestError, runtimeToken } from "../src/server/http.ts";
 
 async function* chunks(...values) {
   for (const value of values) yield Buffer.from(value);

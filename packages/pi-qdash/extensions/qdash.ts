@@ -6,19 +6,19 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { withAbort } from "./lib/abort.js";
-import { usesContextConnection } from "./lib/connection.js";
-import { installQDashGuidance } from "./lib/guidance-hook.js";
-import { qdashWebUrl } from "./lib/links.js";
-import { resolvePipelinePlanPreview } from "./lib/pipeline-plan-preview.js";
-import { installQcalHydration } from "./lib/qcal-hydration-hook.js";
-import type { TaskKnowledgeLike } from "./lib/qcal-hydration.js";
-import type { QDashConnection } from "./lib/qdash-connection.js";
-import { adoptContextFromToolInput, CONTEXT_ENTRY_TYPE, isQDashContextState, loadGlobalContext, qdashContext, setQDashContext } from "./lib/qdash-context.js";
-import { createQDashContextSync } from "./lib/qdash-context-sync.js";
-import { defaultChipId, makeClient } from "./lib/qdash-client.js";
-import { installQDashToolPolicy } from "./lib/script-policy.js";
-import { installQDashWriteGate } from "./lib/write-gate.js";
+import { withAbort } from "./lib/connection/abort.js";
+import { usesContextConnection } from "./lib/connection/connection.js";
+import { installQDashGuidance } from "./lib/guidance/guidance-hook.js";
+import { qdashWebUrl } from "./lib/render/links.js";
+import { resolvePipelinePlanPreview } from "./lib/approval/pipeline-plan-preview.js";
+import { installQcalHydration } from "./lib/qcal/qcal-hydration-hook.js";
+import type { TaskKnowledgeLike } from "./lib/qcal/qcal-hydration.js";
+import type { QDashConnection } from "./lib/connection/qdash-connection.js";
+import { adoptContextFromToolInput, CONTEXT_ENTRY_TYPE, isQDashContextState, loadGlobalContext, qdashContext, setQDashContext } from "./lib/context/qdash-context.js";
+import { createQDashContextSync } from "./lib/context/qdash-context-sync.js";
+import { defaultChipId, makeClient } from "./lib/connection/qdash-client.js";
+import { installQDashToolPolicy } from "./lib/scripts/script-policy.js";
+import { installQDashWriteGate } from "./lib/approval/write-gate.js";
 import { registerAgentLoopTools } from "./tools/agent-loop.js";
 import { registerAgentSessionEndTool } from "./tools/agent-session-end.js";
 import { registerAgentCandidateCommitTools, registerAgentSessionTools } from "./tools/agent-sessions.js";

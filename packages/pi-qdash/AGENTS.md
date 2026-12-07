@@ -15,3 +15,7 @@ for development and releases.
 - Never print tokens, passwords, or Cloudflare Access secrets in tool output.
 - Update `../../docs/src/content/docs/reference/pi-qdash.mdx` when tools or commands change.
 - Keep `extensions/qdash.ts` thin; helpers live in `extensions/lib/`, domain tools in `extensions/tools/`.
+- Put a helper in the `extensions/lib/` subdirectory for its concern: `connection/`, `context/`,
+  `query/`, `render/`, `guidance/`, `policy/`, `approval/`, `scripts/`, `session/`, `qcal/`,
+  `figures/`, `forum/`, `analysis/`, or `reports/`. Do not add files directly under `lib/`.
+  The QDash Agent Runtime imports some helpers by path, so update its imports when moving one.

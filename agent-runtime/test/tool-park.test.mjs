@@ -24,7 +24,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
-import { modelOnly, toolPolicyExtension } from "../src/codemode.ts";
+import { modelOnly, toolPolicyExtension } from "../src/tools/codemode.ts";
 
 const context = BACKGROUND_CONTEXT;
 

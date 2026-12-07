@@ -13,7 +13,7 @@ import {
 import { useGetAgentConfig } from "@/client/agent/agent";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
-import { buildEvaluationModelOptions, type ModelOverride } from "@/lib/agentModels";
+import { buildEvaluationModelOptions, type ModelOverride } from "@/lib/agentChat/agentModels";
 import type { CreateEvaluationRunRequest, KnowledgeDraftResponse, Task } from "@/schemas";
 
 import { examplesLabel, modeLabel } from "./evaluationDisplay";
