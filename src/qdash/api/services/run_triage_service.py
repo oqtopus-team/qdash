@@ -189,6 +189,7 @@ class RunTriageService:
                 stack_trace=doc.stack_trace,
                 warnings=doc.warnings,
                 start_at=doc.start_at,
+                execution_id=doc.execution_id,
             )
             for doc in docs
         ]

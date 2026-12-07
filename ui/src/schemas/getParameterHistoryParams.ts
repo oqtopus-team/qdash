@@ -21,4 +21,8 @@ qid: string;
  * @maximum 100
  */
 limit?: number;
+/**
+ * Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
+ */
+chip_id?: string | null;
 };

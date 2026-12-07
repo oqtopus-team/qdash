@@ -12,10 +12,12 @@ Extracted from TaskExecutor to isolate MUX distribution concerns.
 """
 
 import logging
+import traceback
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
+from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -31,6 +33,22 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
+
+
+def _reject_validation_error(validation_error: str | None) -> None:
+    """Raise when postprocess rejected the result for one distributed qid.
+
+    Raised, not just recorded, so the failure carries the same
+    ``PostprocessValidationError`` traceback as a ``TaskExecutor`` rejection and
+    run triage classifies it as a validation failure.
+
+    Raises
+    ------
+    PostprocessValidationError
+        If ``validation_error`` is set.
+    """
+    if validation_error is not None and validation_error != "":
+        raise PostprocessValidationError(validation_error)
 
 
 class MuxDistributor:
@@ -223,20 +241,19 @@ class MuxDistributor:
                 if not rejected:
                     self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)
 
-            if rejected:
-                logger.warning(
-                    "MUX result rejected for qid=%s (task=%s): %s",
-                    target_qid,
-                    task_name,
-                    validation_error,
-                )
-                self._state_manager.update_task_status_to_failed(
-                    task_name, validation_error, task_type, target_qid
-                )
-            else:
-                self._state_manager.update_task_status_to_completed(
-                    task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
-                )
+            _reject_validation_error(validation_error)
+            self._state_manager.update_task_status_to_completed(
+                task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
+            )
+
+        except PostprocessValidationError as e:
+            logger.warning(
+                "MUX result rejected for qid=%s (task=%s): %s",
+                target_qid,
+                task_name,
+                e,
+            )
+            self._record_failure(task_name, task_type, target_qid, e)
 
         except Exception as e:
             logger.warning(
@@ -245,9 +262,7 @@ class MuxDistributor:
                 e,
                 exc_info=True,
             )
-            self._state_manager.update_task_status_to_failed(
-                task_name, str(e), task_type, target_qid
-            )
+            self._record_failure(task_name, task_type, target_qid, e)
 
         finally:
             self._state_manager.end_task(task_name, task_type, target_qid)
@@ -255,3 +270,19 @@ class MuxDistributor:
             self._history_recorder.record_task_result(
                 executed_task, execution_record.to_datamodel()
             )
+
+    def _record_failure(
+        self, task_name: str, task_type: str, target_qid: str, error: Exception
+    ) -> None:
+        """Mark one distributed qid as failed, matching ``TaskExecutor._record_failure``.
+
+        Must be called from the ``except`` block handling ``error`` so the active
+        traceback is recorded.
+        """
+        self._state_manager.update_task_status_to_failed(
+            task_name,
+            str(error),
+            task_type,
+            target_qid,
+            truncate_stack_trace(traceback.format_exc()),
+        )

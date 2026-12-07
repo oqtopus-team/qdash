@@ -433,6 +433,61 @@ def test_rejected_sibling_is_failed_while_other_siblings_publish() -> None:
     assert saved["6"] == "figure:6"
 
 
+def _failed_stack_traces(executor: TaskExecutor) -> dict[str, str]:
+    """qid -> recorded stack trace for each failed status update."""
+    calls = cast("MagicMock", executor.state_manager).update_task_status_to_failed.call_args_list
+    return {call.args[3]: call.args[4] for call in calls}
+
+
+def test_rejected_sibling_records_the_executor_validation_contract() -> None:
+    """A distributed rejection is recorded like a TaskExecutor rejection, so triage sees it."""
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected={"6"})
+
+    _execute(executor, task, "4")
+
+    [stack_trace] = _failed_stack_traces(executor).values()
+    assert stack_trace.rstrip().splitlines()[-1] == (
+        "qdash.workflow.engine.task.types.PostprocessValidationError: "
+        "mapping is ambiguous for qid=6"
+    )
+
+
+def test_rejected_representative_and_sibling_share_the_validation_contract() -> None:
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected={"4", "6"})
+
+    with pytest.raises(ValueError, match="mapping is ambiguous for qid=4"):
+        _execute(executor, task, "4")
+
+    traces = _failed_stack_traces(executor)
+    assert set(traces) == {"4", "6"}
+    for qid, trace in traces.items():
+        assert f"PostprocessValidationError: mapping is ambiguous for qid={qid}" in trace
+
+
+def test_sibling_code_error_records_its_traceback() -> None:
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected=set())
+    original = task.postprocess
+
+    def postprocess(
+        backend: object, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        if qid == "5":
+            raise KeyError("fig")
+        return original(backend, execution_id, run_result, qid)
+
+    task.postprocess = postprocess  # ty: ignore[invalid-assignment]
+
+    _execute(executor, task, "4")
+
+    traces = _failed_stack_traces(executor)
+    assert set(traces) == {"5"}
+    assert traces["5"].rstrip().splitlines()[-1] == "KeyError: 'fig'"
+    assert "PostprocessValidationError" not in traces["5"]
+
+
 def test_rejected_representative_still_fans_out_and_then_fails() -> None:
     executor = _per_qid_executor()
     task = _PerQidProbeTask(rejected={"4"})
