@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   CircleHelp,
   Clock,
@@ -15,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
+import { ARCHIVED_READ_ONLY_REASON } from "@/lib/flowArchive";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 /** The editor actions on the active pane's workflow, shared by the header and the mobile menu. */
@@ -35,6 +38,85 @@ export interface WorkflowEditorActionsProps {
   onCancel: () => void;
   onDelete: () => void;
   onSave: () => void;
+  /** The active pane's workflow is archived, so it is read-only until restored. */
+  isArchived: boolean;
+  /** The user may archive and restore workflows; the actions are hidden otherwise. */
+  canArchive: boolean;
+  isArchiving: boolean;
+  /** Why Archive is unavailable, or null when the workflow can be archived. */
+  archiveDisabledReason: string | null;
+  onArchive: () => void;
+  onRestore: () => void;
+}
+
+/** Archive for an active workflow, Restore for an archived one. */
+function ArchiveToggleButton({
+  ready,
+  isArchived,
+  isArchiving,
+  archiveDisabledReason,
+  onArchive,
+  onRestore,
+}: Pick<
+  WorkflowEditorActionsProps,
+  "ready" | "isArchived" | "isArchiving" | "archiveDisabledReason" | "onArchive" | "onRestore"
+>) {
+  const disabled = !ready || isArchiving || (!isArchived && archiveDisabledReason !== null);
+  return (
+    <button
+      type="button"
+      onClick={isArchived ? onRestore : onArchive}
+      className="btn btn-sm btn-ghost"
+      disabled={disabled}
+      title={
+        isArchived ? "Restore this workflow" : (archiveDisabledReason ?? "Archive this workflow")
+      }
+    >
+      {isArchiving ? (
+        <span data-icon="inline-start" className="loading loading-spinner loading-xs"></span>
+      ) : isArchived ? (
+        <ArchiveRestore data-icon="inline-start" />
+      ) : (
+        <Archive data-icon="inline-start" />
+      )}
+      <span>{isArchived ? "Restore" : "Archive"}</span>
+    </button>
+  );
+}
+
+/** Says the active pane's workflow is archived and read-only, with Restore for editors. */
+export function ArchivedFlowBanner({
+  archivedAt,
+  canRestore,
+  isRestoring,
+  onRestore,
+}: {
+  archivedAt: string | null | undefined;
+  canRestore: boolean;
+  isRestoring: boolean;
+  onRestore: () => void;
+}) {
+  return (
+    <div role="status" className="alert alert-warning alert-soft mx-4 mt-2 gap-2 px-3 py-2">
+      <Archive size={16} className="shrink-0" aria-hidden="true" />
+      <span className="min-w-0 text-sm">
+        This workflow is archived and read-only.
+        {archivedAt && (
+          <span className="text-base-content/70"> Archived {formatDateTime(archivedAt)}.</span>
+        )}
+      </span>
+      {canRestore && (
+        <button type="button" className="btn btn-sm" onClick={onRestore} disabled={isRestoring}>
+          {isRestoring ? (
+            <span data-icon="inline-start" className="loading loading-spinner loading-xs"></span>
+          ) : (
+            <ArchiveRestore data-icon="inline-start" />
+          )}
+          Restore
+        </button>
+      )}
+    </div>
+  );
 }
 
 interface WorkflowEditorHeaderProps extends WorkflowEditorActionsProps {
@@ -68,6 +150,7 @@ export function WorkflowEditorHeader({
     isCancelling,
     canCancel,
     executeDisabledReason,
+    isArchived,
   } = actions;
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between px-2 sm:px-4 py-2 bg-base-200 border-b border-base-300 gap-2">
@@ -100,6 +183,12 @@ export function WorkflowEditorHeader({
           </span>
           {splitPaneLabel && (
             <span className="badge badge-sm badge-ghost">{splitPaneLabel} pane</span>
+          )}
+          {isArchived && (
+            <span className="badge badge-sm badge-warning gap-1">
+              <Archive size={12} aria-hidden="true" />
+              Archived
+            </span>
           )}
           {activeScheduleCount > 0 && (
             <span
@@ -143,7 +232,14 @@ export function WorkflowEditorHeader({
         <button
           onClick={actions.onToggleLock}
           className={`btn btn-sm ${isEditorLocked ? "btn-outline" : "btn-warning"}`}
-          title={isEditorLocked ? "Click to edit" : "Currently editing"}
+          disabled={isArchived}
+          title={
+            isArchived
+              ? ARCHIVED_READ_ONLY_REASON
+              : isEditorLocked
+                ? "Click to edit"
+                : "Currently editing"
+          }
         >
           <Pencil data-icon="inline-start" />
           <span>{isEditorLocked ? "Edit" : "Editing"}</span>
@@ -179,6 +275,7 @@ export function WorkflowEditorHeader({
             <span>Cancel</span>
           </button>
         )}
+        {actions.canArchive && <ArchiveToggleButton {...actions} />}
         <button
           onClick={actions.onDelete}
           className="btn btn-sm btn-error"
@@ -191,6 +288,7 @@ export function WorkflowEditorHeader({
           onClick={actions.onSave}
           className={`btn btn-sm ${isEditorLocked ? "btn-outline" : "btn-success"}`}
           disabled={isSaving || isDeleting || isEditorLocked || !ready}
+          title={isArchived ? ARCHIVED_READ_ONLY_REASON : undefined}
         >
           {isSaving ? (
             <span data-icon="inline-start" className="loading loading-spinner loading-xs"></span>
@@ -221,6 +319,12 @@ export function WorkflowEditorMobileActions({
   onCancel,
   onDelete,
   onSave,
+  isArchived,
+  canArchive,
+  isArchiving,
+  archiveDisabledReason,
+  onArchive,
+  onRestore,
 }: WorkflowEditorActionsProps) {
   return (
     <div className="fab fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-30 sm:hidden">
@@ -266,6 +370,7 @@ export function WorkflowEditorMobileActions({
           onClick={onToggleLock}
           className={`btn btn-circle shadow-lg ${isEditorLocked ? "btn-outline bg-base-100" : "btn-warning"}`}
           aria-label={isEditorLocked ? "Edit" : "Editing"}
+          disabled={isArchived}
         >
           <Pencil size={20} />
         </button>
@@ -323,6 +428,21 @@ export function WorkflowEditorMobileActions({
           )}
         </button>
       </div>
+      {canArchive && (
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium bg-base-100 px-2 py-1 rounded shadow">
+            {isArchived ? "Restore" : "Archive"}
+          </span>
+          <button
+            onClick={isArchived ? onRestore : onArchive}
+            className="btn btn-circle btn-outline bg-base-100 shadow-lg"
+            aria-label={isArchived ? "Restore" : "Archive"}
+            disabled={!ready || isArchiving || (!isArchived && archiveDisabledReason !== null)}
+          >
+            {isArchived ? <ArchiveRestore size={20} /> : <Archive size={20} />}
+          </button>
+        </div>
+      )}
       {/* Delete Button */}
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium bg-base-100 px-2 py-1 rounded shadow">Delete</span>

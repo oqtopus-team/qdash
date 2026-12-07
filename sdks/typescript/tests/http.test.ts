@@ -227,8 +227,8 @@ describe("request headers", () => {
     });
     await qdash.workflows.list();
     // A call's undefined project leaves the session's; a defined one overrides it for that call.
-    await qdash.api.flow.listFlows({ projectId: undefined });
-    await qdash.api.flow.listFlows({ projectId: "p9" });
+    await qdash.api.flow.listFlows({}, { projectId: undefined });
+    await qdash.api.flow.listFlows({}, { projectId: "p9" });
     const [first, second, third] = seen;
     expect(first!.headers.get("Authorization")).toBe("Bearer token");
     expect(first!.headers.get("CF-Access-Client-Id")).toBe("cid");
@@ -399,7 +399,7 @@ describe("username and password sign-in", () => {
     });
     const { qdash } = session(fetch, password, { env });
     // A generated call takes its token, then waits in an async header supplier before fetch.
-    const paused = qdash.api.flow.listFlows({ headers: { "X-Trace": () => gate } }).catch((caught: unknown) => caught);
+    const paused = qdash.api.flow.listFlows({}, { headers: { "X-Trace": () => gate } }).catch((caught: unknown) => caught);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(logins(seen)).toBe(1);
     expect(seen.filter((request) => request.path === "/flows")).toHaveLength(0);
@@ -429,7 +429,7 @@ describe("username and password sign-in", () => {
       "GET /flows": [() => json({ detail: "bad" }, 401), () => json({ flows: [] })],
     });
     const { qdash } = session(fetch, password, { env });
-    const raw = await qdash.api.flow.listFlows({ headers: { Authorization: "Bearer mine" } }).catch((caught: unknown) => caught);
+    const raw = await qdash.api.flow.listFlows({}, { headers: { Authorization: "Bearer mine" } }).catch((caught: unknown) => caught);
     expect(raw).toMatchObject({ statusCode: 401 });
     await qdash.workflows.list();
     expect(seen.filter((request) => request.path === "/flows").map(bearer)).toEqual(["Bearer mine", "Bearer t1"]);
@@ -448,7 +448,7 @@ describe("username and password sign-in", () => {
     flows.push(() => json({ flows: [] }), () => json({ detail: "expired" }, 401));
     const { fetch, seen } = server({ "POST /auth/login": logins401, "GET /flows": flows });
     const { qdash } = session(fetch, password, { env });
-    const paused = qdash.api.flow.listFlows({ headers: { "X-Trace": () => gate } }).catch((caught: unknown) => caught);
+    const paused = qdash.api.flow.listFlows({}, { headers: { "X-Trace": () => gate } }).catch((caught: unknown) => caught);
     await new Promise((resolve) => setTimeout(resolve, 0));
     // Each 401 drops the current sign-in and the next request signs in again.
     for (let index = 0; index < cycles; index += 1) {
@@ -473,12 +473,12 @@ describe("username and password sign-in", () => {
     const { qdash } = session(fetch, password, { env });
     for (let index = 0; index < 20; index += 1) {
       const failed = await qdash.api.flow
-        .listFlows({ headers: { "X-Trace": () => Promise.reject(new Error("no trace")) } })
+        .listFlows({}, { headers: { "X-Trace": () => Promise.reject(new Error("no trace")) } })
         .catch((caught: unknown) => caught);
       expect((failed as Error).message).toMatch(/no trace/);
       const controller = new AbortController();
       const aborted = qdash.api.flow
-        .listFlows({
+        .listFlows({}, {
           abortSignal: controller.signal,
           headers: {
             "X-Trace": () =>

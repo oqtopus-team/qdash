@@ -62,4 +62,14 @@ class FlowSummary(UniversalBaseModel):
     Whether the flow source file exists
     """
 
+    is_archived: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the flow is archived (read-only)
+    """
+
+    archived_at: typing.Optional[dt.datetime] = pydantic.Field(default=None)
+    """
+    When the flow was archived
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

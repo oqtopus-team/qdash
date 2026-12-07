@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
 import { deleteFlow, listFlows } from "@/client/flow/flow";
+import { ArchiveFlowsDialog } from "@/components/features/workflow/ArchiveFlowsDialog";
 import {
   FlowFolderSection,
   type FlowSelection,
 } from "@/components/features/workflow/FlowFolderTree";
 import { FlowSchedulesSection } from "@/components/features/workflow/FlowSchedulesSection";
+import { useFlowArchiveBatch } from "@/components/features/workflow/useFlowArchiveBatch";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -20,24 +22,39 @@ import { WorkflowListPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons
 import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { workflowCount } from "@/lib/flowArchive";
 import { deleteFlowsSequentially, type FlowDeletionFailure } from "@/lib/flowDeletion";
 import { groupFlowsByCreator } from "@/lib/flowFolders";
 
-function workflowCount(count: number): string {
-  return `${count} ${count === 1 ? "workflow" : "workflows"}`;
-}
+type FlowView = "active" | "archived";
+
+const VIEW_LABEL: Record<FlowView, string> = { active: "Active", archived: "Archived" };
 
 export function WorkflowPageContent() {
   const { username } = useAuth();
   const { canEdit } = useProject();
   const toast = useToast();
   const queryClient = useQueryClient();
+  // Both tabs come from one list; archived flows are filtered here, not on the server.
   const { data, isLoading, error } = useQuery({
-    queryKey: ["flows"],
-    queryFn: () => listFlows(),
+    queryKey: ["flows", { include_archived: true }],
+    queryFn: () => listFlows({ include_archived: true }),
   });
 
+  const [view, setView] = useState<FlowView>("active");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  // Flows waiting for confirmation in the archive dialog.
+  const [archiveTargets, setArchiveTargets] = useState<string[] | null>(null);
+  const archiveBatch = useFlowArchiveBatch({
+    onDone: (changed) => {
+      setArchiveTargets(null);
+      setSelected((current) => {
+        const next = new Set(current);
+        for (const name of changed) next.delete(name);
+        return next;
+      });
+    },
+  });
   // Flows waiting for confirmation in the delete dialog.
   const [confirmTargets, setConfirmTargets] = useState<string[] | null>(null);
   const [progress, setProgress] = useState(0);
@@ -81,8 +98,14 @@ export function WorkflowPageContent() {
     },
   });
   const deleting = deleteMutation.isPending;
+  const busy = deleting || archiveBatch.pending !== undefined;
 
-  const flows = useMemo(() => data?.data?.flows ?? [], [data]);
+  const allFlows = useMemo(() => data?.data?.flows ?? [], [data]);
+  const archivedCount = allFlows.filter((flow) => flow.is_archived === true).length;
+  const flows = useMemo(
+    () => allFlows.filter((flow) => (flow.is_archived === true) === (view === "archived")),
+    [allFlows, view],
+  );
   const flowNames = useMemo(() => flows.map((flow) => flow.name), [flows]);
   // Only flows still listed count as selected, so a flow removed elsewhere drops out.
   const selectedNames = useMemo(
@@ -110,7 +133,7 @@ export function WorkflowPageContent() {
   const selection: FlowSelection | undefined = canEdit
     ? {
         selected,
-        disabled: deleting,
+        disabled: busy,
         onToggle: (name) =>
           setSelected((current) => {
             const next = new Set(current);
@@ -128,8 +151,20 @@ export function WorkflowPageContent() {
             return next;
           }),
         onDelete: (name) => setConfirmTargets([name]),
+        onArchive: (name) => setArchiveTargets([name]),
+        onRestore: (name) => archiveBatch.restore([name]),
       }
     : undefined;
+
+  const switchView = (next: FlowView) => {
+    if (next === view) return;
+    setView(next);
+    setSelected(new Set());
+  };
+  const viewCounts: Record<FlowView, number> = {
+    active: allFlows.length - archivedCount,
+    archived: archivedCount,
+  };
 
   const closeConfirm = () => {
     if (!deleting) setConfirmTargets(null);
@@ -148,12 +183,37 @@ export function WorkflowPageContent() {
         }
       />
 
+      {allFlows.length > 0 && (
+        <div role="tablist" aria-label="Workflow status" className="tabs tabs-box mb-4 w-fit">
+          {(["active", "archived"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              id={`workflow-tab-${tab}`}
+              aria-selected={view === tab}
+              aria-controls="workflow-tabpanel"
+              className={`tab gap-2 ${view === tab ? "tab-active" : ""}`}
+              disabled={busy}
+              onClick={() => switchView(tab)}
+            >
+              {VIEW_LABEL[tab]}
+              <span className="badge badge-sm badge-ghost">{viewCounts[tab]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {flows.length > 0 && (
         <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
           <div className="stat bg-base-200 rounded-box p-4">
-            <div className="stat-title text-sm">Workflows</div>
+            <div className="stat-title text-sm">
+              {view === "archived" ? "Archived workflows" : "Workflows"}
+            </div>
             <div className="stat-value">{flows.length}</div>
-            <div className="stat-desc text-xs">Defined for this project</div>
+            <div className="stat-desc text-xs">
+              {view === "archived" ? "Read-only until restored" : "Active in this project"}
+            </div>
           </div>
           <div className="stat bg-base-200 rounded-box p-4">
             <div className="stat-title text-sm">Creators</div>
@@ -168,7 +228,7 @@ export function WorkflowPageContent() {
         </div>
       )}
 
-      {flows.length === 0 ? (
+      {allFlows.length === 0 ? (
         <div className="card bg-base-200 shadow-sm">
           <div className="card-body">
             <EmptyState
@@ -187,8 +247,29 @@ export function WorkflowPageContent() {
         </div>
       ) : (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0 space-y-4">
-            {canEdit && (
+          <div
+            role="tabpanel"
+            id="workflow-tabpanel"
+            aria-labelledby={`workflow-tab-${view}`}
+            className="min-w-0 space-y-4"
+          >
+            {flows.length === 0 && (
+              <div className="card bg-base-200 shadow-sm">
+                <div className="card-body">
+                  <EmptyState
+                    title={view === "archived" ? "No archived workflows" : "No active workflows"}
+                    description={
+                      view === "archived"
+                        ? "Workflows you archive appear here, read-only, until you restore them."
+                        : "Every workflow in this project is archived. Restore one from the Archived tab or create a new flow."
+                    }
+                    size="md"
+                  />
+                </div>
+              </div>
+            )}
+
+            {canEdit && flows.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-box bg-base-200 px-4 py-3 sm:px-6">
                 <span className="text-sm text-base-content/70" aria-live="polite">
                   {selectedNames.length} selected
@@ -198,17 +279,45 @@ export function WorkflowPageContent() {
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      disabled={deleting}
+                      disabled={busy}
                       onClick={() => setSelected(new Set())}
                     >
                       <X data-icon="inline-start" />
                       Clear
                     </button>
                   )}
+                  {view === "active" ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy || selectedNames.length === 0}
+                      onClick={() => setArchiveTargets(selectedNames)}
+                    >
+                      <Archive data-icon="inline-start" />
+                      Archive selected
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy || selectedNames.length === 0}
+                      onClick={() => archiveBatch.restore(selectedNames)}
+                    >
+                      {archiveBatch.pending?.archived === false ? (
+                        <span
+                          data-icon="inline-start"
+                          className="loading loading-spinner loading-xs"
+                        />
+                      ) : (
+                        <ArchiveRestore data-icon="inline-start" />
+                      )}
+                      Restore selected
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-error btn-sm"
-                    disabled={deleting || selectedNames.length === 0}
+                    disabled={busy || selectedNames.length === 0}
                     onClick={() => setConfirmTargets(selectedNames)}
                   >
                     <Trash2 data-icon="inline-start" />
@@ -236,12 +345,12 @@ export function WorkflowPageContent() {
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={deleting}
+                    disabled={busy}
                     onClick={() =>
                       setConfirmTargets(
                         failures
                           .map((failure) => failure.name)
-                          .filter((name) => flowNames.includes(name)),
+                          .filter((name) => allFlows.some((flow) => flow.name === name)),
                       )
                     }
                   >
@@ -266,6 +375,16 @@ export function WorkflowPageContent() {
           </div>
           <FlowSchedulesSection />
         </div>
+      )}
+
+      {archiveTargets && (
+        <ArchiveFlowsDialog
+          names={archiveTargets}
+          pending={archiveBatch.pending?.archived === true}
+          progress={archiveBatch.progress}
+          onCancel={() => setArchiveTargets(null)}
+          onConfirm={() => archiveBatch.archive(archiveTargets)}
+        />
       )}
 
       {confirmTargets && (

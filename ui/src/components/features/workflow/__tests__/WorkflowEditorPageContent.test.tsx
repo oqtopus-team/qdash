@@ -41,7 +41,12 @@ const mocks = vi.hoisted(() => ({
   flowCode: {} as Record<string, string>,
   // Workflows whose source fails to load.
   failingFlows: new Set<string>(),
+  // Workflows that load as archived.
+  archivedFlows: new Set<string>(),
   getFlow: vi.fn(),
+  archiveFlow: vi.fn(),
+  // The page the editor registered with the chat dock, to send it proposed edits.
+  chatPage: null as null | { applyCode?: (code: string) => void | boolean },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -132,7 +137,13 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 
 vi.mock("@/contexts/ChatDockContext", () => ({
-  useChatDock: () => ({ registerPage: () => () => undefined, refreshPage: () => undefined }),
+  useChatDock: () => ({
+    registerPage: (page: { applyCode?: (code: string) => void | boolean }) => {
+      mocks.chatPage = page;
+      return () => undefined;
+    },
+    refreshPage: () => undefined,
+  }),
 }));
 
 vi.mock("@/components/ui/Toast", () => ({
@@ -191,6 +202,8 @@ mocks.getFlow.mockImplementation((flowName: string) =>
           default_run_parameters: {},
           tags: [],
           folder: "",
+          is_archived: mocks.archivedFlows.has(flowName),
+          archived_at: mocks.archivedFlows.has(flowName) ? "2026-10-03T00:00:00Z" : null,
         },
       }),
 );
@@ -201,6 +214,7 @@ vi.mock("@/client/flow/flow", () => ({
   saveFlow: vi.fn(),
   deleteFlow: vi.fn(),
   executeFlow: mocks.executeFlow,
+  archiveFlow: (flowName: string, body: { archived: boolean }) => mocks.archiveFlow(flowName, body),
   useListFlows: () => ({ data: { data: { flows: [] } } }),
   listFlowSchedules: () => Promise.resolve({ data: { schedules: [] } }),
   formatFlowSource: (body: { source: string }) =>
@@ -1072,5 +1086,130 @@ describe("WorkflowEditorPageContent editor settings", () => {
 
     expect(getOption).toHaveBeenCalledWith(mocks.monaco.editor.EditorOption.minimap);
     expect(updateOptions).toHaveBeenLastCalledWith({ minimap: { enabled: false } });
+  });
+});
+
+describe("WorkflowEditorPageContent archive", () => {
+  beforeEach(() => {
+    mocks.projectId = "project-1";
+    mocks.disabledReason = null;
+    mocks.editorCommands.clear();
+    window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-1");
+    mocks.archiveFlow.mockImplementation(async (flowName: string, body: { archived: boolean }) => {
+      if (body.archived) mocks.archivedFlows.add(flowName);
+      else mocks.archivedFlows.delete(flowName);
+      return {
+        data: {
+          name: flowName,
+          is_archived: body.archived,
+          paused_schedules: body.archived ? 1 : 0,
+          message: "ok",
+        },
+      };
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    mocks.archivedFlows.clear();
+    window.localStorage.clear();
+  });
+
+  it("opens an archived workflow read-only with a banner that restores it", async () => {
+    mocks.archivedFlows.add("first_calibration");
+    renderEditor();
+    const banner = await screen.findByText("This workflow is archived and read-only.");
+    expect(screen.getByTestId("editor")).toHaveAttribute("readonly");
+    expect(screen.getAllByText("Archived").length).toBeGreaterThan(0);
+    // Edit and Save both say why they are unavailable.
+    const readOnlyControls = screen.getAllByTitle(
+      "This workflow is archived. Restore it to make changes.",
+    );
+    expect(readOnlyControls.map((control) => control.textContent)).toEqual(["Edit", "Save"]);
+    for (const control of readOnlyControls) expect(control).toBeDisabled();
+    expect(screen.getByTitle("This workflow is archived. Restore it to run it.")).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: "Save" })[0]).toBeDisabled();
+    await expectNoA11yViolations();
+
+    await pressSaveShortcut();
+    expect(saveFlow).not.toHaveBeenCalled();
+
+    const status = banner.closest("[role=status]");
+    if (!(status instanceof HTMLElement)) throw new Error("banner not found");
+    fireEvent.click(within(status).getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(mocks.archiveFlow).toHaveBeenCalledWith("first_calibration", { archived: false }),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Restored first_calibration", {
+      description: undefined,
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("This workflow is archived and read-only.")).toBeNull(),
+    );
+    expect(screen.getByTestId("editor")).toHaveAttribute("readonly");
+    expect(screen.getByTitle("Click to edit")).toBeEnabled();
+  });
+
+  it("archives the open workflow after confirming that its schedules pause", async () => {
+    renderEditor();
+    await screen.findByTestId("editor");
+
+    fireEvent.click(screen.getByTitle("Archive this workflow"));
+    const dialog = await screen.findByRole("dialog", { name: "Archive workflow" });
+    expect(dialog).toHaveTextContent(/cron schedules are paused automatically/);
+    await expectNoA11yViolations();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+
+    await waitFor(() =>
+      expect(mocks.archiveFlow).toHaveBeenCalledWith("first_calibration", { archived: true }),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Archived first_calibration", {
+      description: "Paused 1 active cron schedule",
+    });
+    await screen.findByText("This workflow is archived and read-only.");
+    expect(screen.queryByRole("dialog", { name: "Archive workflow" })).toBeNull();
+  });
+
+  it("does not archive a workflow with unsaved changes", async () => {
+    renderEditor();
+    await unlockEditor();
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "# edited\n" } });
+
+    expect(screen.getByTitle("Save or discard your changes before archiving.")).toBeDisabled();
+  });
+
+  it("refuses a chat edit proposal for an archived workflow and accepts one after restore", async () => {
+    mocks.archivedFlows.add("first_calibration");
+    renderEditor();
+    await screen.findByText("This workflow is archived and read-only.");
+    const editor = screen.getByTestId("editor");
+
+    let applied: void | boolean = undefined;
+    act(() => {
+      applied = mocks.chatPage?.applyCode?.("# from chat\n");
+    });
+    expect(applied).toBe(false);
+    expect(editor).toHaveValue("from prefect import flow\n");
+    expect(editor).toHaveAttribute("readonly");
+    expect(screen.queryByTitle("Unsaved changes")).toBeNull();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Restore" })[0]!);
+    await waitFor(() =>
+      expect(screen.queryByText("This workflow is archived and read-only.")).toBeNull(),
+    );
+    act(() => {
+      applied = mocks.chatPage?.applyCode?.("# from chat\n");
+    });
+    expect(applied).toBe(true);
+    expect(screen.getByTestId("editor")).toHaveValue("# from chat\n");
+  });
+
+  it("offers Archive and Restore in the command palette", async () => {
+    renderEditor();
+    await screen.findByTestId("editor");
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.click(await screen.findByRole("option", { name: /Archive Flow/ }));
+    expect(await screen.findByRole("dialog", { name: "Archive workflow" })).toBeInTheDocument();
   });
 });

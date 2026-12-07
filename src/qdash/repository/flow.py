@@ -37,28 +37,34 @@ class MongoFlowRepository:
         """
         return FlowDocument.find_by_project_and_name(project_id, name)
 
-    def list_by_user(self, username: str, project_id: str) -> list[FlowDocument]:
-        """List all flows for a user, sorted by update time (newest first).
+    def list_by_user(
+        self, username: str, project_id: str, *, include_archived: bool = False
+    ) -> list[FlowDocument]:
+        """List the flows of a user, sorted by update time (newest first).
 
         Args:
             username: Username of the flow owner
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_user(username, project_id)
+        return FlowDocument.list_by_user(username, project_id, include_archived=include_archived)
 
-    def list_by_project(self, project_id: str) -> list[FlowDocument]:
-        """List all flows for a project, sorted by update time (newest first).
+    def list_by_project(
+        self, project_id: str, *, include_archived: bool = False
+    ) -> list[FlowDocument]:
+        """List the flows of a project, sorted by update time (newest first).
 
         Args:
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_project(project_id)
+        return FlowDocument.list_by_project(project_id, include_archived=include_archived)
 
     def insert(self, flow: FlowDocument) -> None:
         """Insert a new flow document.
@@ -202,6 +208,30 @@ class MongoFlowRepository:
         if folder is not None:
             flow.folder = folder
         flow.updated_at = now()
+        flow.save()
+        return flow
+
+    def set_archived(self, flow: FlowDocument, *, is_archived: bool) -> FlowDocument:
+        """Archive or restore a flow.
+
+        Archiving keeps the first ``archived_at`` when the flow is already archived;
+        restoring clears it.
+
+        Args:
+            flow: Flow document to update
+            is_archived: Whether the flow should be archived
+
+        Returns:
+            Updated FlowDocument
+        """
+        timestamp = now()
+        if is_archived:
+            if not flow.is_archived or flow.archived_at is None:
+                flow.archived_at = timestamp
+        else:
+            flow.archived_at = None
+        flow.is_archived = is_archived
+        flow.updated_at = timestamp
         flow.save()
         return flow
 

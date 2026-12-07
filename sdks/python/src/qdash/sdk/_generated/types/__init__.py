@@ -91,6 +91,7 @@ from .agent_skill import AgentSkill
 from .agent_skill_list import AgentSkillList
 from .agent_system_prompt import AgentSystemPrompt
 from .all_config_response import AllConfigResponse
+from .archive_flow_response import ArchiveFlowResponse
 from .artifact_preview_response import ArtifactPreviewResponse
 from .artifact_preview_response_rows_item_value import ArtifactPreviewResponseRowsItemValue
 from .backend_config_response import BackendConfigResponse
@@ -668,6 +669,7 @@ __all__ = [
     "AgentSkillList",
     "AgentSystemPrompt",
     "AllConfigResponse",
+    "ArchiveFlowResponse",
     "ArtifactPreviewResponse",
     "ArtifactPreviewResponseRowsItemValue",
     "BackendConfigResponse",

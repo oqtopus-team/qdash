@@ -210,6 +210,10 @@ class ExecutionCoordinator:
         """Drop the Prefect deployment of a flow that is being deleted."""
         await self._prefect.delete_deployment(deployment_id)
 
+    async def pause_deployment_schedules(self, deployment_id: str) -> int:
+        """Pause the active cron schedules of a flow being archived; return how many."""
+        return await self._prefect.pause_deployment_schedules(deployment_id)
+
     def _claim(
         self,
         *,

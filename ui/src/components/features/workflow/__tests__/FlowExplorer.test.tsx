@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FlowExplorer } from "@/components/features/workflow/FlowExplorer";
+import { expectNoA11yViolations } from "@/test/a11y";
 import type { PierreFileTree } from "@/components/ui/PierreFileTree";
 import type { FlowSummary } from "@/schemas";
 
@@ -15,7 +16,7 @@ type TreeNode = TreeProps["nodes"][number];
 
 const mockMoveFlow = vi.hoisted(() => vi.fn());
 const mockInvalidate = vi.hoisted(() => vi.fn());
-const mockToast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const mockToast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 /** The props the last render handed to the (mocked) tree. */
 const treeProps = vi.hoisted(() => ({ current: null as TreeProps | null }));
 
@@ -119,6 +120,7 @@ beforeEach(() => {
   mockInvalidate.mockReset();
   mockToast.success.mockReset();
   mockToast.error.mockReset();
+  mockToast.info.mockReset();
 });
 afterEach(() => cleanup());
 
@@ -308,5 +310,59 @@ describe("FlowExplorer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rename folder" }));
     expect(startRenaming).toHaveBeenCalledWith("daily");
     expect(close).toHaveBeenCalled();
+  });
+
+  describe("archived flows", () => {
+    const withArchived = [
+      ...flows,
+      {
+        ...flow("old_flow", "mia", "daily"),
+        is_archived: true,
+        archived_at: "2026-10-03T00:00:00Z",
+      },
+    ];
+    const toggle = () => screen.getByRole("button", { name: "Show archived workflows" });
+
+    it("hides archived flows until Show archived is on, then marks them", async () => {
+      renderExplorer({ flows: withArchived });
+      expect(paths(children(tree().nodes[0]))).not.toContain("daily/old_flow.py");
+      expect(toggle()).toHaveAttribute("aria-pressed", "false");
+
+      fireEvent.click(toggle());
+      expect(toggle()).toHaveAttribute("aria-pressed", "true");
+      const old = children(tree().nodes[0]).find((n) => n.path === "daily/old_flow.py");
+      expect(old?.decoration?.text).toBe("archived");
+      await expectNoA11yViolations();
+    });
+
+    it("always shows the open flow, even when it is archived", () => {
+      renderExplorer({ flows: withArchived, currentName: "old_flow", isDirty: false });
+      expect(paths(children(tree().nodes[0]))).toContain("daily/old_flow.py");
+      expect(tree().selectedPath).toBe("daily/old_flow.py");
+    });
+
+    it("never moves an archived flow and says why", async () => {
+      renderExplorer({ flows: withArchived });
+      fireEvent.click(toggle());
+      tree().dnd.onDropComplete?.({
+        draggedPaths: ["daily/old_flow.py", "root_flow.py"],
+        target: target("daily/t1"),
+        operation: "batch",
+      });
+      await waitFor(() => expect(mockMoveFlow).toHaveBeenCalledTimes(1));
+      expect(mockMoveFlow).toHaveBeenCalledWith("root_flow", { folder: "daily/t1" });
+      expect(mockToast.info).toHaveBeenCalledWith(
+        "Archived workflows stay where they are until they are restored",
+      );
+
+      const menu = tree().menu(
+        { kind: "file", name: "old_flow.py", path: "daily/old_flow.py" },
+        menuContext,
+        menuModel,
+      );
+      cleanup();
+      render(<>{menu}</>);
+      expect(screen.getByText("Restore it to move it")).toBeInTheDocument();
+    });
   });
 });

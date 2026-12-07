@@ -6,12 +6,12 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from prefect.client.orchestration import get_client
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from uuid import UUID
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -19,6 +19,17 @@ logger = logging.getLogger("uvicorn.app")
 # retries, so an unresponsive server fails the dispatch (releasing its lock claim) well
 # before reconciliation would treat the claim as orphaned (ORPHAN_LOCK_GRACE_SECONDS).
 DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS = 30.0
+
+
+HTTP_NOT_FOUND = 404
+
+
+class SchedulePauseError(RuntimeError):
+    """Raised when Prefect could not confirm that a deployment's schedules are paused."""
+
+    def __init__(self, deployment_id: str) -> None:
+        super().__init__(deployment_id)
+        self.deployment_id = deployment_id
 
 
 class SystemDeploymentUnavailable(LookupError):
@@ -129,3 +140,67 @@ class PrefectGateway:
             logger.warning("Failed to delete Prefect deployment (may not exist): %s", exc)
             return
         logger.info("Deleted Prefect deployment: %s", deployment_id)
+
+    async def pause_deployment_schedules(self, deployment_id: UUID | str) -> int:
+        """Deactivate a deployment's active cron schedules and return how many were paused.
+
+        A deployment Prefect does not know (or an ID that is not a UUID) has no schedules to
+        pause and returns zero. Any other Prefect failure raises ``SchedulePauseError``, so the
+        caller can refuse to archive a flow whose schedules may still be active. A retry
+        converges: schedules paused by an earlier attempt are already inactive and skipped.
+        """
+        try:
+            deployment_uuid = _as_uuid(deployment_id)
+        except ValueError:
+            logger.warning("Not pausing schedules of non-UUID deployment ID %s", deployment_id)
+            return 0
+
+        paused = 0
+        try:
+            async with self._client_factory() as client:
+                try:
+                    deployment = await client.read_deployment(deployment_uuid)
+                except Exception as exc:
+                    if not _is_not_found(exc):
+                        raise
+                    logger.warning(
+                        "Prefect deployment %s not found; no schedules to pause", deployment_id
+                    )
+                    return 0
+                for sched in deployment.schedules or []:
+                    if not (hasattr(sched.schedule, "cron") and sched.active):
+                        continue
+                    try:
+                        await client.update_deployment_schedule(
+                            deployment_uuid, sched.id, active=False
+                        )
+                    except Exception as exc:
+                        if not _is_not_found(exc):
+                            raise
+                        # Deleted since the read: nothing left to pause.
+                        continue
+                    paused += 1
+        except Exception as exc:
+            logger.exception("Failed to pause schedules of Prefect deployment %s", deployment_id)
+            raise SchedulePauseError(str(deployment_id)) from exc
+        if paused:
+            logger.info("Paused %s schedule(s) of Prefect deployment %s", paused, deployment_id)
+        return paused
+
+
+def _is_not_found(exc: Exception) -> bool:
+    """Whether a Prefect client error says the object does not exist (ObjectNotFound or 404).
+
+    Matched by name and status rather than by class, so a stubbed ``prefect.exceptions``
+    does not break the check.
+    """
+    if type(exc).__name__ == "ObjectNotFound":
+        return True
+    response = getattr(exc, "response", None)
+    statuses = (getattr(exc, "status_code", None), getattr(response, "status_code", None))
+    return HTTP_NOT_FOUND in statuses
+
+
+def _as_uuid(value: UUID | str) -> UUID:
+    """Return a deployment ID as a UUID."""
+    return value if isinstance(value, UUID) else UUID(str(value))

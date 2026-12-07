@@ -1138,6 +1138,44 @@ class ApplyAgentCandidateRequest(BaseModel):
     """
 
 
+class ArchiveFlowRequest(BaseModel):
+    """
+    Request to archive or restore a Flow.
+    """
+
+    archived: Annotated[bool, Field(title="Archived")]
+    """
+    True archives the flow; false restores it
+    """
+
+
+class ArchiveFlowResponse(BaseModel):
+    """
+    Response after archiving or restoring a flow.
+    """
+
+    name: Annotated[str, Field(title="Name")]
+    """
+    Flow name
+    """
+    is_archived: Annotated[bool, Field(title="Is Archived")]
+    """
+    Whether the flow is now archived
+    """
+    archived_at: Annotated[AwareDatetime | None, Field(title="Archived At")] = None
+    """
+    When the flow was archived
+    """
+    paused_schedules: Annotated[int, Field(title="Paused Schedules")] = 0
+    """
+    Number of active cron schedules paused by this archive
+    """
+    message: Annotated[str, Field(title="Message")]
+    """
+    Success message
+    """
+
+
 class ArtifactPreviewResponse(BaseModel):
     """
     Tabular preview of a NetCDF calibration artifact.
@@ -2991,6 +3029,14 @@ class FlowSummary(BaseModel):
     """
     Whether the flow source file exists
     """
+    is_archived: Annotated[bool, Field(title="Is Archived")] = False
+    """
+    Whether the flow is archived (read-only)
+    """
+    archived_at: Annotated[AwareDatetime | None, Field(title="Archived At")] = None
+    """
+    When the flow was archived
+    """
 
 
 class MuxId(RootModel[int]):
@@ -3742,6 +3788,14 @@ class GetFlowResponse(BaseModel):
     folder: Annotated[str, Field(title="Folder")] = ""
     """
     Folder path inside the creator's space, e.g. "daily/t1" (empty = root)
+    """
+    is_archived: Annotated[bool, Field(title="Is Archived")] = False
+    """
+    Whether the flow is archived (read-only)
+    """
+    archived_at: Annotated[AwareDatetime | None, Field(title="Archived At")] = None
+    """
+    When the flow was archived
     """
 
 

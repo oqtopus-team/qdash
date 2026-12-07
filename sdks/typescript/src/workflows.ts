@@ -93,7 +93,7 @@ export class Workflows {
 
   /** Summaries of the workflows registered in the session's project. */
   async list(): Promise<FlowSummary[]> {
-    return (await read(this.context.reads, (requestOptions) => this.context.api.flow.listFlows(requestOptions))).flows;
+    return (await read(this.context.reads, (requestOptions) => this.context.api.flow.listFlows({}, requestOptions))).flows;
   }
 
   /** The registered workflow `name`; `QDashNotFoundError` when there is none. */

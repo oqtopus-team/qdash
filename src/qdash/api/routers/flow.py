@@ -13,6 +13,8 @@ from qdash.api.dependencies import (
 from qdash.api.lib.project import ProjectContext, get_project_context, get_project_context_editor
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.flow import (
+    ArchiveFlowRequest,
+    ArchiveFlowResponse,
     DeleteScheduleResponse,
     ExecuteFlowRequest,
     ExecuteFlowResponse,
@@ -104,9 +106,10 @@ def format_flow_source(
 def list_flows(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     service: Annotated[FlowService, Depends(get_flow_service)],
+    include_archived: Annotated[bool, Query(description="Include archived flows")] = False,
 ) -> ListFlowsResponse:
-    """List all Flows for the current project."""
-    return service.list_flows(ctx.user.username, ctx.project_id)
+    """List the Flows of the current project; archived Flows only with ``include_archived``."""
+    return service.list_flows(ctx.user.username, ctx.project_id, include_archived=include_archived)
 
 
 # Flow Templates Endpoints (static paths - before /flow/{name})
@@ -348,6 +351,41 @@ def move_flow(
 ) -> MoveFlowResponse:
     """Change the folder a Flow is filed under; its code and deployment are untouched."""
     return service.move_flow(name, ctx.project_id, request.folder)
+
+
+@router.patch(
+    "/flows/{name}/archive",
+    summary="Archive or restore a flow",
+    operation_id="archiveFlow",
+    responses={
+        404: {"model": Detail, "description": "The flow is not found"},
+        503: {
+            "model": Detail,
+            "description": (
+                "The flow's active cron schedules could not be paused in Prefect;"
+                " the flow is not archived"
+            ),
+        },
+    },
+)
+async def archive_flow(
+    name: str,
+    request: ArchiveFlowRequest,
+    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    service: Annotated[FlowService, Depends(get_flow_service)],
+) -> ArchiveFlowResponse:
+    """Archive or restore a Flow.
+
+    An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+    moved, executed or scheduled until it is restored. Archiving pauses the active cron
+    schedules of its deployment before the archive is recorded; if they cannot be paused, the
+    request fails with 503 and the Flow stays active. Archiving an archived Flow pauses its
+    active cron schedules again and keeps its ``archived_at``, so a retry converges. Restoring
+    does not resume paused schedules, and restoring an active Flow changes nothing.
+    """
+    return await service.archive_flow(
+        name, ctx.user.username, ctx.project_id, archived=request.archived
+    )
 
 
 @router.delete(

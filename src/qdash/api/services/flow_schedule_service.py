@@ -98,6 +98,15 @@ def _one_time_summaries(
             )
 
 
+def _refuse_activating_archived(flow: FlowDocument, *, active: bool) -> None:
+    """Refuse to activate a schedule of an archived flow; pausing one is still allowed."""
+    if flow.is_archived and active:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Flow '{flow.name}' is archived. Restore it before activating its schedules.",
+        )
+
+
 class FlowScheduleService:
     """Service for flow schedule management (cron and one-time)."""
 
@@ -152,6 +161,12 @@ class FlowScheduleService:
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+
+        if flow.is_archived:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Flow '{name}' is archived. Restore it before scheduling it.",
+            )
 
         if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
@@ -223,7 +238,8 @@ class FlowScheduleService:
 
         """
         limit = min(limit, 100)
-        flows = self._flow_repo.list_by_project(project_id)
+        # Archived flows keep their (paused) schedules visible so they can be deleted.
+        flows = self._flow_repo.list_by_project(project_id, include_archived=True)
 
         all_schedules: list[FlowScheduleSummary] = []
 
@@ -373,9 +389,10 @@ class FlowScheduleService:
         """
         async with get_client() as client:
             try:
-                _flow, deployment_uuid, schedule = await self._require_cron_schedule(
+                flow, deployment_uuid, schedule = await self._require_cron_schedule(
                     client, schedule_id, project_id
                 )
+                _refuse_activating_archived(flow, active=request.active)
 
                 if request.cron is not None and request.cron != "":
                     from prefect.client.schemas.schedules import CronSchedule
@@ -507,7 +524,7 @@ class FlowScheduleService:
         except ValueError:
             return None
 
-        for flow in self._flow_repo.list_by_project(project_id):
+        for flow in self._flow_repo.list_by_project(project_id, include_archived=True):
             if flow.deployment_id is None or flow.deployment_id == "":
                 continue
             try:

@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowPageContent } from "@/components/features/workflow/WorkflowPageContent";
 import { expectNoA11yViolations } from "@/test/a11y";
 
-function flow(name: string, created_by: string, folder = "", tags: string[] = []) {
+function flow(
+  name: string,
+  created_by: string,
+  folder = "",
+  tags: string[] = [],
+  is_archived = false,
+) {
   return {
     name,
     created_by,
@@ -16,6 +22,8 @@ function flow(name: string, created_by: string, folder = "", tags: string[] = []
     updated_at: "2026-10-02T00:00:00Z",
     tags,
     folder,
+    is_archived,
+    archived_at: is_archived ? "2026-10-03T00:00:00Z" : null,
   };
 }
 
@@ -23,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   flows: [] as ReturnType<typeof flow>[],
   listFlows: vi.fn(),
   deleteFlow: vi.fn(),
+  archiveFlow: vi.fn(),
   canEdit: true,
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -31,6 +40,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/client/flow/flow", () => ({
   listFlows: mocks.listFlows,
   deleteFlow: mocks.deleteFlow,
+  archiveFlow: mocks.archiveFlow,
+  getListFlowsQueryKey: () => ["/flows"],
 }));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ username: "mia" }),
@@ -93,6 +104,25 @@ beforeEach(() => {
   mocks.deleteFlow.mockImplementation(async (name: string) => {
     mocks.flows = mocks.flows.filter((item) => item.name !== name);
     return { data: { message: "ok" } };
+  });
+  mocks.archiveFlow.mockImplementation(async (name: string, body: { archived: boolean }) => {
+    mocks.flows = mocks.flows.map((item) =>
+      item.name === name
+        ? {
+            ...item,
+            is_archived: body.archived,
+            archived_at: body.archived ? "2026-10-04T00:00:00Z" : null,
+          }
+        : item,
+    );
+    return {
+      data: {
+        name,
+        is_archived: body.archived,
+        paused_schedules: body.archived ? 2 : 0,
+        message: "ok",
+      },
+    };
   });
 });
 
@@ -361,5 +391,113 @@ describe("WorkflowPageContent", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(deleteButton("zoe_flow")).toBeEnabled();
     expect(folderBox("zoe")).toBeEnabled();
+  });
+
+  describe("archive", () => {
+    function archiveButton(name: string) {
+      return first(screen.getAllByRole("button", { name: `Archive workflow ${name}` }));
+    }
+
+    it("lists archived workflows in their own tab with counts, badges and Restore", async () => {
+      mocks.flows = [...mocks.flows, flow("old_flow", "mia", "", [], true)];
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+      expect(mocks.listFlows).toHaveBeenCalledWith({ include_archived: true });
+
+      const tabs = screen.getByRole("tablist", { name: "Workflow status" });
+      const activeTab = within(tabs).getByRole("tab", { name: /Active/ });
+      const archivedTab = within(tabs).getByRole("tab", { name: /Archived/ });
+      expect(activeTab).toHaveAttribute("aria-selected", "true");
+      expect(activeTab).toHaveTextContent("3");
+      expect(archivedTab).toHaveTextContent("1");
+      expect(screen.queryAllByRole("link", { name: "old_flow" })).toHaveLength(0);
+
+      fireEvent.click(selectBox("my_flow"));
+      fireEvent.click(archivedTab);
+      expect(archivedTab).toHaveAttribute("aria-selected", "true");
+      // Switching tabs clears the selection.
+      expect(screen.getByText("0 selected")).toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "old_flow" }).length).toBeGreaterThan(0);
+      expect(screen.queryAllByRole("link", { name: "my_flow" })).toHaveLength(0);
+      expect(screen.getAllByText("Archived").length).toBeGreaterThan(1);
+      expect(
+        screen.getAllByRole("button", { name: "Restore workflow old_flow" }).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryAllByRole("button", { name: /Archive workflow/ })).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Restore selected" })).toBeDisabled();
+      await expectNoA11yViolations();
+    });
+
+    it("shows an empty archived tab", async () => {
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+      fireEvent.click(screen.getByRole("tab", { name: /Archived/ }));
+      expect(screen.getByText("No archived workflows")).toBeInTheDocument();
+    });
+
+    it("confirms an archive, explains it and reports paused schedules", async () => {
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+
+      fireEvent.click(archiveButton("my_flow"));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Archive workflow")).toBeInTheDocument();
+      expect(dialog).toHaveTextContent(/read-only/);
+      expect(dialog).toHaveTextContent(/cron schedules are paused automatically/);
+      await expectNoA11yViolations();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(mocks.archiveFlow).toHaveBeenCalledWith("my_flow", { archived: true });
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Archived my_flow", {
+        description: "Paused 2 active cron schedules",
+      });
+      await waitFor(() =>
+        expect(screen.queryAllByRole("link", { name: "my_flow" })).toHaveLength(0),
+      );
+      expect(screen.getByRole("tab", { name: /Archived/ })).toHaveTextContent("1");
+    });
+
+    it("archives the selected workflows and restores them from the archived tab", async () => {
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+
+      fireEvent.click(selectBox("my_flow"));
+      fireEvent.click(selectBox("zoe_flow"));
+      fireEvent.click(screen.getByRole("button", { name: "Archive selected" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Archive 2 workflows" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(mocks.archiveFlow.mock.calls.map(([name]) => name)).toEqual(["zoe_flow", "my_flow"]);
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Archived 2 workflows", {
+        description: "Paused 4 active cron schedules",
+      });
+
+      fireEvent.click(screen.getByRole("tab", { name: /Archived/ }));
+      await waitFor(() =>
+        expect(screen.getAllByRole("link", { name: "my_flow" }).length).toBeGreaterThan(0),
+      );
+      fireEvent.click(selectBox("my_flow"));
+      fireEvent.click(screen.getByRole("button", { name: "Restore selected" }));
+      await waitFor(() =>
+        expect(mocks.archiveFlow).toHaveBeenCalledWith("my_flow", { archived: false }),
+      );
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Restored my_flow", {
+        description: undefined,
+      });
+      await waitFor(() =>
+        expect(screen.queryAllByRole("link", { name: "my_flow" })).toHaveLength(0),
+      );
+    });
+
+    it("hides archive controls from users who cannot edit", async () => {
+      mocks.canEdit = false;
+      mocks.flows = [...mocks.flows, flow("old_flow", "mia", "", [], true)];
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+      expect(screen.queryAllByRole("button", { name: /Archive workflow/ })).toHaveLength(0);
+      fireEvent.click(screen.getByRole("tab", { name: /Archived/ }));
+      expect(screen.queryAllByRole("button", { name: /Restore workflow/ })).toHaveLength(0);
+    });
   });
 });
