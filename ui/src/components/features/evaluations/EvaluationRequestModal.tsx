@@ -10,10 +10,10 @@ import {
   getListEvaluationsQueryKey,
   useCreateEvaluationRun,
 } from "@/client/evaluation/evaluation";
-import { useGetAgentConfig } from "@/client/agent/agent";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
-import { buildEvaluationModelOptions, type ModelOverride } from "@/lib/agentChat/agentModels";
+import { useEvaluationModelSelection } from "@/hooks/useEvaluationModelSelection";
+import { resolveEvaluationModelOption, type ModelOverride } from "@/lib/agentChat/agentModels";
 import type { CreateEvaluationRunRequest, KnowledgeDraftResponse, Task } from "@/schemas";
 
 import { examplesLabel, modeLabel } from "./evaluationDisplay";
@@ -338,19 +338,23 @@ export function EvaluationRequestModal({
   const [mode, setMode] = useState<EvaluationMode>("direct");
   const [withExamples, setWithExamples] = useState(false);
   const [draft, setDraft] = useState<KnowledgeDraftResponse | null>(null);
-  const [evaluationModelKey, setEvaluationModelKey] = useState("");
+  // A model picked for this request only; null keeps the Settings default.
+  const [evaluationModelKey, setEvaluationModelKey] = useState<string | null>(null);
   // Targets the person unticked; empty means the whole chip view, as before.
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const create = useCreateEvaluationRun();
-  const { data: agentConfigResponse, isLoading: modelsLoading } = useGetAgentConfig();
-  const evaluationModelOptions = useMemo(
-    () => buildEvaluationModelOptions(agentConfigResponse?.data ?? null),
-    [agentConfigResponse?.data],
-  );
+  const evaluationModels = useEvaluationModelSelection();
   const evaluationModel =
-    evaluationModelOptions.find((option) => option.key === evaluationModelKey) ??
-    evaluationModelOptions[0] ??
-    null;
+    evaluationModelKey === null
+      ? evaluationModels.selected
+      : resolveEvaluationModelOption(evaluationModels.options, evaluationModelKey);
+  // The model the run is judged by. Sent explicitly, so the user's Settings default
+  // is what runs, not the server's own default for a request without a model.
+  const resolvedEvaluationModel = evaluationModel.resolvedModel ?? null;
+  const noEvaluationModel = evaluationModels.status === "none";
+  // Wait for the list so the Settings default is what gets sent; a failed load
+  // leaves the server's default in force.
+  const evaluationBlocked = noEvaluationModel || evaluationModels.status === "loading";
   const isSubmitting = create.isPending;
   const targets = scope.targets;
   const evaluable = useMemo(
@@ -364,16 +368,19 @@ export function EvaluationRequestModal({
     ? `${chosen.length} of ${evaluable.length} ${entityNoun(scope)} on ${scope.chipId}`
     : scopeLabel;
 
+  // The modal stays mounted between requests, so every way out clears the
+  // per-request choices: a reopened request starts from the Settings default.
   const close = () => {
     if (isSubmitting) return;
     setExcluded(new Set());
+    setEvaluationModelKey(null);
     onClose();
   };
 
   const submit = async () => {
     if (chatting) {
       onChat?.();
-      onClose();
+      close();
       return;
     }
     try {
@@ -384,14 +391,16 @@ export function EvaluationRequestModal({
           withExamples,
           narrowed ? chosen : undefined,
           draft?.draft_id,
-          evaluationModel?.model ?? undefined,
+          resolvedEvaluationModel ?? undefined,
         ),
       });
       const created = response.data;
       const runId = created.run.run_id;
       const queued = created.task_ids.length;
       const skipped = Object.keys(created.skipped ?? {}).length;
-      queryClient.invalidateQueries({ queryKey: getListEvaluationRunsQueryKey() });
+      queryClient.invalidateQueries({
+        queryKey: getListEvaluationRunsQueryKey(),
+      });
       for (const taskId of created.task_ids) {
         queryClient.invalidateQueries({
           queryKey: getListEvaluationsQueryKey({ task_id: taskId }),
@@ -401,11 +410,15 @@ export function EvaluationRequestModal({
         `Evaluation started (${settingsLabel(mode, withExamples)}): ${queued} task result${queued === 1 ? "" : "s"} queued`,
         {
           description: skipped ? `${skipped} skipped (no evaluable result)` : undefined,
-          action: { label: "Open run", onClick: () => router.push(`/evaluations/${runId}`) },
+          action: {
+            label: "Open run",
+            onClick: () => router.push(`/evaluations/${runId}`),
+          },
         },
       );
       setDraft(null);
       setExcluded(new Set());
+      setEvaluationModelKey(null);
       onRequested?.();
       onClose();
     } catch (error) {
@@ -495,24 +508,36 @@ export function EvaluationRequestModal({
                 disabled={isSubmitting}
               />
 
-              {evaluationModelOptions.length > 0 && (
+              {evaluationModels.status === "ready" && (
                 <fieldset className="fieldset min-w-0">
                   <legend className="fieldset-legend">Evaluation model</legend>
                   <select
                     className="select w-full min-w-0 max-w-full"
-                    value={evaluationModel?.key ?? ""}
+                    value={evaluationModel.key}
                     onChange={(event) => setEvaluationModelKey(event.target.value)}
-                    disabled={isSubmitting || modelsLoading}
+                    disabled={isSubmitting}
                     aria-label="Evaluation model"
                   >
-                    {evaluationModelOptions.map((option) => (
+                    {evaluationModels.options.map((option) => (
                       <option key={option.key} value={option.key}>
-                        {option.label}
+                        {option.isConfiguredDefault ? `${option.label} (default)` : option.label}
                       </option>
                     ))}
                   </select>
-                  <p className="label">This model judges every selected figure in the run.</p>
+                  <p className="label">
+                    This model judges every selected figure in the run. Your default is set in
+                    Settings.
+                  </p>
                 </fieldset>
+              )}
+              {noEvaluationModel && (
+                <div role="status" className="alert alert-warning alert-soft text-sm">
+                  <span>
+                    No evaluation model is available: none of the models in evaluation_models has
+                    its API key set. An operator sets one in .env and recreates the agent-runtime
+                    container.
+                  </span>
+                </div>
               )}
 
               <RadioCards
@@ -552,10 +577,10 @@ export function EvaluationRequestModal({
               <>
                 Will evaluate <strong>{targetLabel}</strong> with{" "}
                 <strong>{settingsLabel(mode, withExamples)}</strong>
-                {evaluationModel ? (
+                {resolvedEvaluationModel ? (
                   <>
                     {" "}
-                    using <strong>{evaluationModel.model?.name}</strong>
+                    using <strong>{resolvedEvaluationModel.name}</strong>
                   </>
                 ) : null}
                 {draft ? (
@@ -584,7 +609,7 @@ export function EvaluationRequestModal({
             type="button"
             className="btn btn-sm btn-primary"
             onClick={submit}
-            disabled={isSubmitting || (!chatting && nothingChosen)}
+            disabled={isSubmitting || (!chatting && (nothingChosen || evaluationBlocked))}
           >
             {isSubmitting ? (
               <span data-icon="inline-start" className="loading loading-spinner loading-xs" />

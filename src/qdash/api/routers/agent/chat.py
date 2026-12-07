@@ -17,6 +17,7 @@ from qdash.agent.config import (
     AgentConfig,
     NoChatModelAvailableError,
     available_chat_models,
+    available_evaluation_models,
     load_agent_config,
     select_chat_model,
 )
@@ -92,6 +93,21 @@ async def _available_chat_models(config: AgentConfig) -> set[tuple[str, str]] | 
         return None
 
 
+async def _available_evaluation_models(config: AgentConfig) -> set[tuple[str, str]] | None:
+    """The evaluation models the runtime has credentials for, or ``None`` when it cannot say.
+
+    As for chat models, every configured model is kept when the runtime cannot be asked
+    or predates evaluation model availability.
+    """
+    if not config.evaluation_models:
+        return None
+    try:
+        return await pi_chat.available_evaluation_models()
+    except Exception as exc:
+        logger.warning("evaluation model availability unavailable: %s", exc)
+        return None
+
+
 async def _config_with_chat_model(config: AgentConfig, request: ChatRequest) -> AgentConfig:
     """Resolve the planner for a general chat into ``config.model``.
 
@@ -114,7 +130,7 @@ async def get_agent_config() -> dict[str, Any]:
     Retrieves the Agent configuration from YAML, including:
     - enabled: Whether Agent is enabled
     - chat_models: The planner models the UI offers
-    - evaluation_models: The calibration evaluation model
+    - evaluation_models: The calibration evaluation models the UI offers
 
     Returns
     -------
@@ -124,13 +140,21 @@ async def get_agent_config() -> dict[str, Any]:
     """
     config = load_agent_config()
     data = dict(config.model_dump())
-    available = await _available_chat_models(config)
+    available, available_evaluation = await asyncio.gather(
+        _available_chat_models(config), _available_evaluation_models(config)
+    )
     if available is not None:
         # Only models the runtime has a credential for are offered, in declared order;
         # the first of them is the default a chat without a choice runs.
         models = available_chat_models(config, available)
         data["chat_models"] = [model.model_dump() for model in models]
         data["model"] = models[0].model_dump() if models else None
+    if available_evaluation is not None:
+        # The first available evaluation model is the default the evaluation dialog offers.
+        data["evaluation_models"] = [
+            model.model_dump()
+            for model in available_evaluation_models(config, available_evaluation)
+        ]
     return data
 
 

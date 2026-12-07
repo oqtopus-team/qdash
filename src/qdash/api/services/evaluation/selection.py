@@ -19,6 +19,8 @@ from qdash.dbmodel.evaluation_run import EvaluationRunDocument
 from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from qdash.api.services.knowledge_draft_service import KnowledgeDraft
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.chip import MongoChipRepository
@@ -89,6 +91,7 @@ class RunSelector:
         evaluation_model: dict[str, str] | None,
         with_examples: bool,
         requested_by: str,
+        available_evaluation_models: Collection[tuple[str, str]] | None = None,
     ) -> RunSelection:
         """Create and store a run; see `EvaluationService.request_run`."""
         _validate_request(
@@ -102,7 +105,9 @@ class RunSelector:
         if mode == "planner":
             model, _ = planner_model_config()
             planner_model = f"{model['provider']}/{model['name']}"
-        selected_evaluation_model = evaluation_model_config(evaluation_model)
+        selected_evaluation_model = evaluation_model_config(
+            evaluation_model, available_evaluation_models
+        )
         # Taken before `qids` is rebound to the chip's entity ids below.
         chosen = set(qids or [])
         is_latest = date is None or date == "latest"

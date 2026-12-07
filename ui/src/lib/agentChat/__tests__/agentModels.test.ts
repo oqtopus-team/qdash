@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildChatModelOptions,
   buildEvaluationModelOptions,
+  evaluationModelIdentityOfKey,
   hasNoChatModel,
+  hasNoEvaluationModel,
   resolveChatModelOption,
+  resolveEvaluationModelOption,
 } from "../agentModels";
 
 describe("buildChatModelOptions", () => {
@@ -46,33 +49,55 @@ describe("buildChatModelOptions", () => {
 });
 
 describe("buildEvaluationModelOptions", () => {
-  it("keeps configured order and removes invalid or duplicate models", () => {
-    expect(
-      buildEvaluationModelOptions({
-        evaluation_models: [
-          { provider: "openai-compatible-evaluation", name: "ising" },
-          { provider: "openai-compatible-chat", name: "qwen", reasoning_effort: "medium" },
-          { provider: "openai-compatible-evaluation", name: "ising" },
-          { provider: "missing-name" },
-        ],
-      }),
-    ).toEqual([
+  const ising = { provider: "openai-compatible-evaluation", name: "ising" };
+  const qwen = { provider: "openai-compatible-chat", name: "qwen", reasoning_effort: "medium" };
+
+  it("puts the first available model behind the default and removes invalid or duplicates", () => {
+    const options = buildEvaluationModelOptions({
+      evaluation_models: [ising, qwen, ising, { provider: "missing-name" }],
+    });
+    expect(options).toEqual([
       {
-        key: "evaluation-openai-compatible-evaluation:ising",
+        key: "default",
         label: "ising",
-        model: { provider: "openai-compatible-evaluation", name: "ising" },
+        model: null,
+        isConfiguredDefault: true,
+        resolvedModel: ising,
         reasoningEffort: null,
       },
       {
-        key: "evaluation-openai-compatible-chat:qwen",
+        key: "model:openai-compatible-chat:qwen",
         label: "qwen",
-        model: {
-          provider: "openai-compatible-chat",
-          name: "qwen",
-          reasoning_effort: "medium",
-        },
+        model: qwen,
+        resolvedModel: qwen,
         reasoningEffort: "medium",
       },
+    ]);
+  });
+
+  it("keeps a choice by identity when the config is reordered", () => {
+    const options = buildEvaluationModelOptions({ evaluation_models: [qwen, ising] });
+    const chosen = resolveEvaluationModelOption(
+      options,
+      "model:openai-compatible-evaluation:ising",
+    );
+    expect(chosen.resolvedModel).toEqual(ising);
+    expect(evaluationModelIdentityOfKey(chosen.key)).toBe("openai-compatible-evaluation:ising");
+    expect(evaluationModelIdentityOfKey("default")).toBeNull();
+  });
+
+  it("resolves an unavailable choice to the default and tells none from loading", () => {
+    const options = buildEvaluationModelOptions({ evaluation_models: [qwen] });
+    expect(resolveEvaluationModelOption(options, "model:google:gemini-4-neon").key).toBe("default");
+    expect(hasNoEvaluationModel(options)).toBe(false);
+
+    const none = buildEvaluationModelOptions({ evaluation_models: [] });
+    expect(none).toEqual([
+      expect.objectContaining({ label: "No evaluation model available", resolvedModel: null }),
+    ]);
+    expect(hasNoEvaluationModel(none)).toBe(true);
+    expect(buildEvaluationModelOptions(null)).toEqual([
+      expect.objectContaining({ key: "default", label: "Configured default", model: null }),
     ]);
   });
 });

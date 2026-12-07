@@ -48,7 +48,7 @@ class AgentClient:
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
@@ -770,7 +770,7 @@ class AsyncAgentClient:
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------

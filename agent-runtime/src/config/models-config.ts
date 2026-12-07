@@ -32,6 +32,7 @@ const OPENAI_COMPATIBLE_PROVIDER_PREFIX = "openai-compatible";
 export const NATIVE_API_KEY_ENV: Readonly<Record<string, string>> = {
   openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
+  google: "GEMINI_API_KEY",
 };
 
 /** The thinking levels a chat turn may ask for (the chat's Thinking menu). */
@@ -65,9 +66,9 @@ export function missingCredentialMessage(providerId: string, modelId: string, ha
   );
 }
 
-/** Whether one chat.yaml model can run, as the API and the chat's model menus see it. */
+/** Whether one chat.yaml or evaluation.yaml model can run, as the API and the model menus see it. */
 export interface ChatModelAvailability {
-  /** The provider as chat.yaml names it (before aliases such as bedrock). */
+  /** The provider as the YAML names it (before aliases such as bedrock). */
   provider: string;
   name: string;
   available: boolean;
@@ -84,15 +85,31 @@ export function chatModelAvailability(
   chatYaml: string,
   available: ReadonlySet<string>,
 ): ChatModelAvailability[] {
+  return modelAvailability(chatYaml, "chat_models", available);
+}
+
+/** evaluation.yaml's `evaluation_models` in their declared order, marked as chatModelAvailability does. */
+export function evaluationModelAvailability(
+  evaluationYaml: string | undefined,
+  available: ReadonlySet<string>,
+): ChatModelAvailability[] {
+  return modelAvailability(evaluationYaml, "evaluation_models", available);
+}
+
+function modelAvailability(
+  yaml: string | undefined,
+  key: string,
+  available: ReadonlySet<string>,
+): ChatModelAvailability[] {
   const result: ChatModelAvailability[] = [];
   const seen = new Set<string>();
-  for (const model of readModels(chatYaml, "chat_models")) {
+  for (const model of readModels(yaml, key)) {
     const name = asString(model.name);
     const provider = asString(model.provider);
     if (!name || !provider) continue;
-    const key = `${provider}/${name}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const identity = `${provider}/${name}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     const providerId = PROVIDER_ALIASES[provider] ?? provider;
     result.push({ provider, name, available: available.has(`${providerId}/${name}`) });
   }

@@ -6,7 +6,12 @@ the bodies a chat turn sends, ``catalog`` what the runtime offers a chat,
 and ``planner`` one-off turns in throwaway conversations.
 """
 
-from qdash.api.services.pi_chat.catalog import available_chat_models, skills, system_prompt
+from qdash.api.services.pi_chat.catalog import (
+    available_chat_models,
+    available_evaluation_models,
+    skills,
+    system_prompt,
+)
 from qdash.api.services.pi_chat.config import (
     RUNTIME_URL,
     QDashAuth,
@@ -54,6 +59,7 @@ __all__ = [
     "active_runtime_turn",
     "approval_payload",
     "available_chat_models",
+    "available_evaluation_models",
     "complete_once",
     "delete_runtime_session_state",
     "ensure_agent_session",
