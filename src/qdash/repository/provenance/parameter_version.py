@@ -175,6 +175,7 @@ class MongoParameterVersionRepository:
         parameter_name: str,
         qid: str,
         limit: int = 100,
+        chip_id: str | None = None,
     ) -> list[ParameterVersionDocument]:
         """Get version history for a parameter.
 
@@ -188,6 +189,9 @@ class MongoParameterVersionRepository:
             Qubit or coupling identifier
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            When set, only versions recorded on this chip. Qubit ids repeat across
+            chips, so an unscoped history mixes values from different devices.
 
         Returns
         -------
@@ -195,14 +199,15 @@ class MongoParameterVersionRepository:
             List of versions, newest first
 
         """
+        query: dict[str, str] = {
+            "project_id": project_id,
+            "parameter_name": parameter_name,
+            "qid": qid,
+        }
+        if chip_id is not None:
+            query["chip_id"] = chip_id
         return list(
-            ParameterVersionDocument.find(
-                {
-                    "project_id": project_id,
-                    "parameter_name": parameter_name,
-                    "qid": qid,
-                }
-            )
+            ParameterVersionDocument.find(query)
             .sort([("version", SortDirection.DESCENDING)])
             .limit(limit)
             .run()

@@ -58,8 +58,11 @@ explains when to override it, so read it before a chip type runs for the first t
 
 ## Move on or stop
 
-After each run, use `qdash_wait_execution`, then inspect failed tasks with
-`qdash_get_task_result` and `qdash_get_task_figures`.
+After each run, use `qdash_wait_execution`, then call
+`qdash_build_execution_triage_context` with the execution ID. It returns the failed and warned
+tasks per qubit with their upstream tasks, MUX siblings, unclaimed resonator candidates,
+downstream skips, chip-scoped provenance history, wiring, and figure handles in one call. Read
+single results further with `qdash_get_task_result` and `qdash_get_task_figures`.
 
 - Move on to the next template, and finally to the coarse stage, only for qubits whose tasks
   completed with values that the task knowledge accepts.
@@ -72,6 +75,32 @@ After each run, use `qdash_wait_execution`, then inspect failed tasks with
   and request guidance when the evidence does not support a next step.
 
 Report each MUX and qubit as ready, failed at a named task, or not run, with execution links.
+
+## Qubit without a response
+
+When `CheckResonatorQubitMapping` or a qubit spectroscopy finds no response for one qubit while
+its MUX siblings map, separate the causes in this order before calling the qubit `DEAD`. Take
+each piece from `qdash_build_execution_triage_context`.
+
+1. Resonator punch-out: evaluate the upstream `CheckResonatorSpectroscopy` figure of the MUX.
+   A resonator of this qubit that shifts with power (punches out) shows that its readout couples
+   to a qubit. When no resonator punches out for this slot, the readout basis is missing, not the
+   qubit.
+2. Mapping crosstalk or control line: look at `mux.unclaimed_candidates` and the siblings'
+   claimed frequencies. An unclaimed candidate that punched out, next to a qubit with no
+   response, points to drive crosstalk, a swapped or broken control line, or a wiring anomaly
+   (see the `cooldown.wiring` entries), rather than a dead qubit. A response seen only when a
+   sibling is driven is crosstalk.
+3. Chip-scoped history: read the qubit's `provenance.parameter_history`, which holds only this
+   chip's versions. A qubit that responded on this chip before, near the unclaimed candidate,
+   is unlikely to be dead. Never compare against another chip's history of the same qid.
+4. Multiplexed or single pair: when the mapping ran with `multiplex_readout`, propose (or, in an
+   approved recovery, run) the same qubit with the unclaimed candidate as a single pair. A
+   response in the single pair only is a multiplexing effect, not the qubit.
+5. Classify: `RECOVERED` when a retry maps it, `REANALYZED` when offline reanalysis finds the
+   feature, `CODE_BUG` for an analysis error, `NEEDS_HUMAN` when the evidence points to wiring
+   or conflicts, and `DEAD` only when no resonator punches out for it, no candidate is left, the
+   chip's history shows no earlier response, and the single-pair check shows nothing.
 
 ## Triage, offline reanalysis, and recovery
 

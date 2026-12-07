@@ -429,6 +429,8 @@ export class ProvenanceClient {
      *     Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
      * limit : int
      *     Maximum number of versions to return
+     * chip_id : str | None
+     *     Chip to scope the history to, or None for every chip
      *
      * Returns
      * -------
@@ -459,11 +461,12 @@ export class ProvenanceClient {
         request: QDashApi.GetParameterHistoryRequest,
         requestOptions?: ProvenanceClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ParameterHistoryResponse>> {
-        const { parameter_name: parameterName, qid, limit } = request;
+        const { parameter_name: parameterName, qid, limit, chip_id: chipId } = request;
         const _queryParams: Record<string, unknown> = {
             parameter_name: parameterName,
             qid,
             limit,
+            chip_id: chipId,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(

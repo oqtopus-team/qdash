@@ -197,7 +197,7 @@ export function WorkflowPropertiesDialog({
 
           {/* Flow Schedules Section */}
           <div className="divider my-2"></div>
-          <FlowSchedulePanel flowName={name} />
+          <FlowSchedulePanel flowName={name} archived={doc.flow?.is_archived === true} />
         </div>
 
         <div className="modal-action">

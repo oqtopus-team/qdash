@@ -26,6 +26,8 @@ import {
 
 interface FlowSchedulePanelProps {
   flowName: string;
+  /** The flow is archived: no new schedules, and paused ones cannot be resumed. */
+  archived?: boolean;
 }
 
 const SCHEDULED_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -72,7 +74,7 @@ const SCHEDULE_FORM_DEFAULTS: ScheduleFormInput = {
 /**
  * Schedule panel for a single flow: create cron or one-time schedules and list them by next run time.
  */
-export function FlowSchedulePanel({ flowName }: FlowSchedulePanelProps) {
+export function FlowSchedulePanel({ flowName, archived = false }: FlowSchedulePanelProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [scheduleToDeleteId, setScheduleToDeleteId] = useState<string | null>(null);
@@ -217,7 +219,14 @@ export function FlowSchedulePanel({ flowName }: FlowSchedulePanelProps) {
     <div className="space-y-4">
       <h3 className="text-sm font-medium">Schedule</h3>
 
+      {archived && (
+        <p className="rounded bg-base-200 p-3 text-xs text-base-content/70">
+          This workflow is archived. Restore it to add or resume schedules.
+        </p>
+      )}
+
       <form
+        hidden={archived}
         className="space-y-4"
         onSubmit={handleSubmit(handleCreateSchedule, handleInvalidSchedule)}
         noValidate
@@ -443,7 +452,14 @@ export function FlowSchedulePanel({ flowName }: FlowSchedulePanelProps) {
                         aria-label="Schedule active"
                         checked={schedule.active}
                         onChange={() => handleToggleActive(schedule)}
-                        disabled={updateScheduleMutation.isPending}
+                        disabled={
+                          updateScheduleMutation.isPending || (archived && !schedule.active)
+                        }
+                        title={
+                          archived && !schedule.active
+                            ? "Restore the workflow to resume this schedule"
+                            : undefined
+                        }
                       />
                     </label>
                   )}
@@ -469,7 +485,7 @@ export function FlowSchedulePanel({ flowName }: FlowSchedulePanelProps) {
       )}
 
       {/* Cron Expression Helper */}
-      {scheduleType === "cron" && (
+      {scheduleType === "cron" && !archived && (
         <div className="bg-base-200 rounded p-3 mt-4">
           <h5 className="text-xs font-medium text-base-content/60 mb-2">Cron Examples</h5>
           <div className="space-y-1 text-xs text-base-content/50">

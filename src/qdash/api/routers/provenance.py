@@ -232,6 +232,15 @@ def get_parameter_history(
         int,
         Query(description="Maximum number of versions", ge=1, le=100),
     ] = 50,
+    chip_id: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Restrict the history to versions recorded on this chip. "
+                "Omit to include versions from every chip."
+            ),
+        ),
+    ] = None,
 ) -> ParameterHistoryResponse:
     """Get version history for a parameter.
 
@@ -250,6 +259,8 @@ def get_parameter_history(
         Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
     limit : int
         Maximum number of versions to return
+    chip_id : str | None
+        Chip to scope the history to, or None for every chip
 
     Returns
     -------
@@ -262,6 +273,7 @@ def get_parameter_history(
         parameter_name=parameter_name,
         qid=qid,
         limit=limit,
+        chip_id=chip_id,
     )
 
 

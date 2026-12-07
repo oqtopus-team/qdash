@@ -5,6 +5,8 @@ import type React from "react";
 import { useEffect, useRef } from "react";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   CalendarClock,
   ChevronRight,
   Cpu,
@@ -22,17 +24,21 @@ import { countFlows, type FlowFolder, type FlowTreeNode } from "@/lib/flowFolder
 import { formatDateTime } from "@/lib/utils/datetime";
 
 /**
- * Selection and deletion controls for the listed flows. Absent for users who
- * cannot delete flows, in which case the list renders read-only.
+ * Selection, archive and deletion controls for the listed flows. Absent for users
+ * who cannot edit flows, in which case the list renders read-only.
  */
 export interface FlowSelection {
   selected: ReadonlySet<string>;
-  /** True while a deletion is in progress; every control is disabled. */
+  /** True while a deletion or an archive change is in progress; every control is disabled. */
   disabled: boolean;
   onToggle: (name: string) => void;
   /** Select (true) or deselect (false) every named flow, leaving the rest of the selection as is. */
   onSetMany: (names: readonly string[], selected: boolean) => void;
   onDelete: (name: string) => void;
+  /** Archive an active flow; its button is shown on active flows only. */
+  onArchive: (name: string) => void;
+  /** Restore an archived flow; its button is shown on archived flows only. */
+  onRestore: (name: string) => void;
 }
 
 function FlowSelectCheckbox({ flow, selection }: { flow: FlowSummary; selection: FlowSelection }) {
@@ -95,6 +101,49 @@ function FlowDeleteButton({ flow, selection }: { flow: FlowSummary; selection: F
   );
 }
 
+/** Archive for an active flow, Restore for an archived one. */
+function FlowArchiveButton({ flow, selection }: { flow: FlowSummary; selection: FlowSelection }) {
+  const archived = flow.is_archived === true;
+  const label = archived ? `Restore workflow ${flow.name}` : `Archive workflow ${flow.name}`;
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost btn-xs btn-square"
+      aria-label={label}
+      title={archived ? `Restore ${flow.name}` : `Archive ${flow.name}`}
+      disabled={selection.disabled}
+      onClick={() => (archived ? selection.onRestore(flow.name) : selection.onArchive(flow.name))}
+    >
+      {archived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+    </button>
+  );
+}
+
+function FlowRowActions({ flow, selection }: { flow: FlowSummary; selection: FlowSelection }) {
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <FlowArchiveButton flow={flow} selection={selection} />
+      <FlowDeleteButton flow={flow} selection={selection} />
+    </span>
+  );
+}
+
+/** Marks an archived flow, with when it was archived when known. */
+function FlowArchivedBadge({ flow, size }: { flow: FlowSummary; size: "xs" | "sm" }) {
+  if (flow.is_archived !== true) return null;
+  const archivedAt = flow.archived_at ? formatDateTime(flow.archived_at) : null;
+  return (
+    <span
+      className={`badge badge-ghost ${size === "xs" ? "badge-xs" : "badge-sm"} shrink-0 gap-1`}
+      title={archivedAt ? `Archived ${archivedAt}` : "Archived"}
+    >
+      <Archive className="h-3 w-3" aria-hidden="true" />
+      Archived
+      {archivedAt && <span className="sr-only"> {archivedAt}</span>}
+    </span>
+  );
+}
+
 function FlowMetaItem({
   icon,
   label,
@@ -137,9 +186,10 @@ function FlowCard({ flow, selection }: { flow: FlowSummary; selection?: FlowSele
             Missing
           </span>
         )}
+        <FlowArchivedBadge flow={flow} size="sm" />
         {selection && (
           <span className="relative z-10 ml-auto shrink-0">
-            <FlowDeleteButton flow={flow} selection={selection} />
+            <FlowRowActions flow={flow} selection={selection} />
           </span>
         )}
       </div>
@@ -159,6 +209,13 @@ function FlowCard({ flow, selection }: { flow: FlowSummary; selection?: FlowSele
           label="Function"
           value={flow.flow_function_name}
         />
+        {flow.is_archived === true && flow.archived_at && (
+          <FlowMetaItem
+            icon={<Archive className="h-3.5 w-3.5" />}
+            label="Archived"
+            value={formatDateTime(flow.archived_at)}
+          />
+        )}
       </div>
 
       <div className="mt-4 flex min-h-6 flex-wrap gap-1.5">
@@ -196,7 +253,7 @@ function FlowTable({ flows, selection }: { flows: FlowSummary[]; selection?: Flo
             <th>Tags</th>
             <th className="whitespace-nowrap text-right">Updated</th>
             {selection && (
-              <th className="w-8">
+              <th className="w-16">
                 <span className="sr-only">Actions</span>
               </th>
             )}
@@ -217,6 +274,11 @@ function FlowTable({ flows, selection }: { flows: FlowSummary[]; selection?: Flo
                 >
                   {flow.name}
                 </Link>
+                {flow.is_archived === true && (
+                  <div className="mt-1">
+                    <FlowArchivedBadge flow={flow} size="xs" />
+                  </div>
+                )}
                 {flow.file_exists === false && (
                   <div className="mt-1">
                     <span
@@ -253,8 +315,8 @@ function FlowTable({ flows, selection }: { flows: FlowSummary[]; selection?: Flo
                 {formatDateTime(flow.updated_at)}
               </td>
               {selection && (
-                <td className="text-right">
-                  <FlowDeleteButton flow={flow} selection={selection} />
+                <td className="whitespace-nowrap text-right">
+                  <FlowRowActions flow={flow} selection={selection} />
                 </td>
               )}
             </tr>

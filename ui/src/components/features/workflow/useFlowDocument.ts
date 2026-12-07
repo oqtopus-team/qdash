@@ -30,6 +30,12 @@ const EMPTY_PROPERTIES: FlowPropertiesFormInput = {
   default_interval: "",
 };
 
+const PROPERTY_FIELDS = Object.keys(EMPTY_PROPERTIES) as FlowPropertyField[];
+
+function samePropertyValues(a: FlowPropertiesFormInput, b: FlowPropertiesFormInput): boolean {
+  return PROPERTY_FIELDS.every((field) => a[field] === b[field]);
+}
+
 /**
  * One workflow open in an editor pane: its saved source, the draft being edited, its
  * properties, and the save that writes them back. The workflow editor holds one per pane,
@@ -68,6 +74,8 @@ export interface FlowDocument {
   propertyErrors: FieldErrors<FlowPropertiesFormInput>;
   /** The draft differs from the saved source. */
   isDirty: boolean;
+  /** The properties differ from the ones last loaded or saved. */
+  arePropertiesDirty: boolean;
   /**
    * Validate the properties and save them with the draft under `name`. Invalid properties are
    * not saved; `onInvalid` receives their errors. Does nothing while no workflow is ready or a
@@ -141,6 +149,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
     handleSubmit,
     reset,
     setValue,
+    getValues,
     formState: { errors: propertyErrors },
   } = useForm<FlowPropertiesFormInput, unknown, FlowPropertiesFormData>({
     resolver: zodResolver(flowPropertiesSchema),
@@ -156,6 +165,8 @@ export function useFlowDocument(name: string | null): FlowDocument {
   const { field: defaultIntervalField } = useController({ control, name: "default_interval" });
   const username = usernameField.value;
   const chipId = chipIdField.value;
+  // The properties as last loaded or saved, the baseline of `arePropertiesDirty`.
+  const [savedProperties, setSavedProperties] = useState<FlowPropertiesFormInput>(EMPTY_PROPERTIES);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["flow", name],
@@ -191,7 +202,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
     const runParams = flow.default_run_parameters as
       | Record<string, { value?: string | number }>
       | undefined;
-    reset({
+    const loaded: FlowPropertiesFormInput = {
       description: flow.description,
       flow_function_name: flow.flow_function_name,
       username: flowUsername || currentUsername.current || "",
@@ -199,7 +210,9 @@ export function useFlowDocument(name: string | null): FlowDocument {
       tags: flow.tags?.join(", ") || "",
       folder: flow.folder ?? "",
       default_interval: runParams?.interval?.value != null ? String(runParams.interval.value) : "",
-    });
+    };
+    reset(loaded);
+    setSavedProperties(loaded);
     openCountRef.current += 1;
     loadedNameRef.current = name;
     setLoadedName(name);
@@ -239,8 +252,9 @@ export function useFlowDocument(name: string | null): FlowDocument {
       request: SaveFlowRequest;
       context: JourneyContext;
       openCount: number;
+      properties: FlowPropertiesFormInput;
     }) => saveFlow(request),
-    onSuccess: (response, { request, context, openCount }) => {
+    onSuccess: (response, { request, context, openCount, properties }) => {
       if (!context.isCurrent()) return;
       queryClient.invalidateQueries({ queryKey: ["flow", request.name] });
       // The Workflow page lists under ["flows"]; the editor's Explorer uses the generated key.
@@ -250,6 +264,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
       if (loadedNameRef.current === request.name && openCountRef.current === openCount) {
         const stored = response.data?.code ?? request.code;
         setOriginalCode(stored);
+        setSavedProperties(properties);
         if (stored !== request.code) {
           setCode((current) => (current === request.code ? stored : current));
         }
@@ -270,6 +285,8 @@ export function useFlowDocument(name: string | null): FlowDocument {
       void handleSubmit(async (values) => {
         if (preparingRef.current) return;
         const openCount = openCountRef.current;
+        // The form input these validated values came from, the baseline once they are saved.
+        const properties = getValues();
         let source = code;
         if (prepare) {
           preparingRef.current = true;
@@ -286,10 +303,15 @@ export function useFlowDocument(name: string | null): FlowDocument {
           if (loadedNameRef.current !== name || openCountRef.current !== openCount) return;
           if (!context.isCurrent()) return;
         }
-        mutateSave({ request: buildSaveRequest(name, source, values), context, openCount });
+        mutateSave({
+          request: buildSaveRequest(name, source, values),
+          context,
+          openCount,
+          properties,
+        });
       }, onInvalid)();
     },
-    [name, isReady, isMutating, code, handleSubmit, mutateSave],
+    [name, isReady, isMutating, code, handleSubmit, getValues, mutateSave],
   );
 
   return {
@@ -316,6 +338,20 @@ export function useFlowDocument(name: string | null): FlowDocument {
     setDefaultInterval: defaultIntervalField.onChange,
     propertyErrors,
     isDirty: isReady && code !== originalCode,
+    arePropertiesDirty:
+      isReady &&
+      !samePropertyValues(
+        {
+          description: descriptionField.value,
+          flow_function_name: flowFunctionNameField.value,
+          username,
+          chip_id: chipId,
+          tags: tagsField.value,
+          folder: folderField.value,
+          default_interval: defaultIntervalField.value,
+        },
+        savedProperties,
+      ),
     save,
     isSaving: isPreparing || saveMutation.isPending,
     saveError: saveMutation.error,

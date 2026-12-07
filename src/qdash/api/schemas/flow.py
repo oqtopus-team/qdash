@@ -103,6 +103,8 @@ class FlowSummary(BaseModel):
         "", description='Folder path inside the creator\'s space, e.g. "daily/t1" (empty = root)'
     )
     file_exists: bool = Field(True, description="Whether the flow source file exists")
+    is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
 
 
 class ListFlowsResponse(BaseModel):
@@ -143,6 +145,8 @@ class GetFlowResponse(BaseModel):
     folder: str = Field(
         "", description='Folder path inside the creator\'s space, e.g. "daily/t1" (empty = root)'
     )
+    is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
 
 
 class ExecutionPlanIssue(BaseModel):
@@ -245,6 +249,28 @@ class MoveFlowResponse(BaseModel):
 
     name: str = Field(..., description="Flow name")
     folder: str = Field(..., description="The folder the flow now sits in")
+    message: str = Field(..., description="Success message")
+
+
+class ArchiveFlowRequest(BaseModel):
+    """Request to archive or restore a Flow."""
+
+    archived: bool = Field(..., description="True archives the flow; false restores it")
+
+
+class ArchiveFlowResponse(BaseModel):
+    """Response after archiving or restoring a flow."""
+
+    name: str = Field(..., description="Flow name")
+    is_archived: bool = Field(..., description="Whether the flow is now archived")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
+    paused_schedules: int = Field(
+        0,
+        description=(
+            "Number of schedules stopped by this archive: active cron schedules paused plus"
+            " scheduled one-time runs cancelled"
+        ),
+    )
     message: str = Field(..., description="Success message")
 
 

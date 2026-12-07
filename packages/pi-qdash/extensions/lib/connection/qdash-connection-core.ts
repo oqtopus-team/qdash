@@ -311,7 +311,7 @@ export class QDashConnectionCore {
   }
 
   listFlows(): Promise<QDashApi.ListFlowsResponse> {
-    return this.read((o) => this.api.flow.listFlows(o));
+    return this.read((o) => this.api.flow.listFlows({}, o));
   }
 
   getFlow(name: string): Promise<QDashApi.GetFlowResponse> {

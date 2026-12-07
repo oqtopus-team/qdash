@@ -10,6 +10,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+from qdash.api.services.flow.prefect_gateway import SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.flow import FlowDocument
@@ -1143,3 +1144,122 @@ class TestFlowSourceFailures:
         fetched = test_client.get("/flows/first_calibration", headers=auth_headers)
         assert fetched.status_code == 200
         assert fetched.json()["code"] == FLOW_SOURCE
+
+
+PAUSE_SCHEDULES = (
+    "qdash.api.services.flow.prefect_gateway.PrefectGateway.pause_deployment_schedules"
+)
+
+
+class TestFlowArchive:
+    """Tests for PATCH /flows/{name}/archive and the archive filter of GET /flows."""
+
+    def _archive(self, test_client, headers, archived: bool = True, name: str = "test_flow"):
+        return test_client.patch(
+            f"/flows/{name}/archive", headers=headers, json={"archived": archived}
+        )
+
+    def test_archive_hides_the_flow_and_pauses_its_schedules(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        with patch(PAUSE_SCHEDULES, new=AsyncMock(return_value=2)) as pause:
+            response = self._archive(test_client, auth_headers)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["is_archived"] is True
+        assert body["archived_at"] is not None
+        assert body["paused_schedules"] == 2
+        pause.assert_awaited_once_with("test-deployment-id")
+
+        assert test_client.get("/flows", headers=auth_headers).json()["flows"] == []
+        listed = test_client.get(
+            "/flows", headers=auth_headers, params={"include_archived": True}
+        ).json()["flows"]
+        assert [(flow["name"], flow["is_archived"]) for flow in listed] == [("test_flow", True)]
+
+    def test_restore_returns_the_flow_to_the_default_list(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        with patch(PAUSE_SCHEDULES, new=AsyncMock(return_value=0)):
+            self._archive(test_client, auth_headers)
+        response = self._archive(test_client, auth_headers, archived=False)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["is_archived"] is False
+        assert response.json()["archived_at"] is None
+        listed = test_client.get("/flows", headers=auth_headers).json()["flows"]
+        assert [flow["name"] for flow in listed] == ["test_flow"]
+        assert listed[0]["is_archived"] is False
+
+    def test_archive_twice_keeps_the_first_timestamp_and_pauses_again(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        with patch(PAUSE_SCHEDULES, new=AsyncMock(return_value=0)) as pause:
+            first = self._archive(test_client, auth_headers).json()
+            second = self._archive(test_client, auth_headers)
+
+        assert second.status_code == 200
+        assert second.json()["archived_at"] == first["archived_at"]
+        assert pause.await_count == 2
+
+    def test_archive_fails_and_keeps_the_flow_active_when_pausing_fails(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        failure = AsyncMock(side_effect=SchedulePauseError("test-deployment-id"))
+        with patch(PAUSE_SCHEDULES, new=failure):
+            response = self._archive(test_client, auth_headers)
+
+        assert response.status_code == 503
+        stored = FlowDocument.find_by_project_and_name("test_project", "test_flow")
+        assert stored is not None
+        assert stored.is_archived is False
+        assert stored.archived_at is None
+
+    def test_archived_flow_is_read_only(self, test_client, test_project, auth_headers, sample_flow):
+        with patch(PAUSE_SCHEDULES, new=AsyncMock(return_value=0)):
+            self._archive(test_client, auth_headers)
+
+        moved = test_client.patch(
+            "/flows/test_flow/folder", headers=auth_headers, json={"folder": "weekly"}
+        )
+        executed = test_client.post(
+            "/flows/test_flow/execute", headers=auth_headers, json={"parameters": {}}
+        )
+        scheduled = test_client.post(
+            "/flows/test_flow/schedule", headers=auth_headers, json={"cron": "0 2 * * *"}
+        )
+
+        assert moved.status_code == 400
+        assert executed.status_code == 400
+        assert scheduled.status_code == 400
+        assert "archived" in executed.json()["detail"]
+
+    def test_archive_not_found(self, test_client, test_project, auth_headers):
+        assert self._archive(test_client, auth_headers, name="missing").status_code == 404
+
+    def test_archive_requires_an_editor(self, test_client, test_project, sample_flow):
+        response = self._archive(test_client, _viewer_headers())
+
+        assert response.status_code == 403
+        stored = FlowDocument.find_by_project_and_name("test_project", "test_flow")
+        assert stored is not None
+        assert stored.is_archived is False
+
+    def test_flows_stored_without_the_field_are_active(
+        self, test_client, test_project, auth_headers
+    ):
+        FlowDocument.get_collection().insert_one(
+            {
+                "project_id": "test_project",
+                "name": "legacy_flow",
+                "username": "test_user",
+                "chip_id": "chip",
+                "flow_function_name": "legacy_flow",
+                "file_path": "/app/flows/legacy_flow.py",
+            }
+        )
+
+        listed = test_client.get("/flows", headers=auth_headers).json()["flows"]
+
+        assert [(flow["name"], flow["is_archived"]) for flow in listed] == [("legacy_flow", False)]

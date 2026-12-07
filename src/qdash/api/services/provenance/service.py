@@ -138,10 +138,18 @@ class ProvenanceService:
         parameter_name: str,
         qid: str,
         limit: int = 50,
+        chip_id: str | None = None,
     ) -> ParameterHistoryResponse:
-        """Up to ``limit`` versions of one parameter of one qubit or coupling."""
+        """Up to ``limit`` versions of one parameter of one qubit or coupling.
+
+        ``chip_id`` restricts the history to one chip; ``None`` keeps every chip.
+        """
         versions = self.parameter_version_repo.get_version_history(
-            project_id=project_id, parameter_name=parameter_name, qid=qid, limit=limit
+            project_id=project_id,
+            parameter_name=parameter_name,
+            qid=qid,
+            limit=limit,
+            chip_id=chip_id,
         )
         version_responses = [serialization.build_version_response(v) for v in versions]
         return ParameterHistoryResponse(

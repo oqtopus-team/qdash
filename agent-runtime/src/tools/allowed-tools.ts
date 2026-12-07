@@ -6,6 +6,7 @@
  */
 export const ALLOWED_TOOL_NAMES = [
   "qdash_analyze_figure_json",
+  "qdash_build_execution_triage_context",
   "qdash_build_qcal_evidence",
   "qdash_compare_calibration",
   "qdash_compare_executions",

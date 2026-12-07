@@ -99,6 +99,7 @@ export const SESSION_GRANTED_WRITE_TOOL_NAMES = [
  */
 export const NESTED_READ_TOOL_NAMES = [
   "qdash_analyze_figure_json",
+  "qdash_build_execution_triage_context",
   "qdash_compare_calibration",
   "qdash_compare_executions",
   "qdash_current_time",

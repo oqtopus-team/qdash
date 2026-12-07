@@ -22,6 +22,14 @@ VALIDATION_TRACE = (
     "    raise PostprocessValidationError(validation_error)\n"
     "qdash.workflow.engine.task.types.PostprocessValidationError: Chevron RMS 3.1 < 5.0\n"
 )
+# What MuxDistributor records for a MUX member whose postprocess rejected the result.
+MUX_VALIDATION_TRACE = (
+    "Traceback (most recent call last):\n"
+    '  File "qdash/workflow/engine/task/mux_distributor.py", line 228, in _distribute_to_qid\n'
+    "    raise PostprocessValidationError(validation_error)\n"
+    "qdash.workflow.engine.task.types.PostprocessValidationError: "
+    "no resonator candidate left for qid=46\n"
+)
 KEY_ERROR_TRACE = (
     "Traceback (most recent call last):\n"
     '  File "qdash/workflow/calibtasks/qubex/one_qubit_coarse/create_drag_pi_pulse.py", '
@@ -103,6 +111,27 @@ class TestFailures:
         assert flag.do_not_retry is False
         assert flag.warning_code is None
         assert gate.recoverable_qids == ["5"]
+
+    def test_mux_distributed_validation_is_recoverable(self):
+        """A MUX member rejected during fan-out is a validation failure, not a code bug."""
+        gate = evaluate_triage_gate(
+            [
+                _result(
+                    "CheckResonatorQubitMapping",
+                    "46",
+                    0,
+                    status="failed",
+                    message="no resonator candidate left for qid=46",
+                    stack_trace=MUX_VALIDATION_TRACE,
+                )
+            ]
+        )
+
+        [flag] = gate.flags
+        assert flag.reason == TriageReason.TASK_FAILED_VALIDATION
+        assert flag.detail == "no resonator candidate left for qid=46"
+        assert flag.do_not_retry is False
+        assert gate.recoverable_qids == ["46"]
 
     def test_code_exception_is_do_not_retry(self):
         gate = evaluate_triage_gate(

@@ -25,6 +25,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ArchiveFlowRequest,
+  ArchiveFlowResponse,
   DeleteFlow200,
   DeleteScheduleResponse,
   Detail,
@@ -42,6 +44,7 @@ import type {
   ListFlowSchedulesParams,
   ListFlowSchedulesResponse,
   ListFlowTemplatesParams,
+  ListFlowsParams,
   ListFlowsResponse,
   MoveFlowRequest,
   MoveFlowResponse,
@@ -146,17 +149,18 @@ export const useSaveFlow = <TError = Detail | HTTPValidationError | OperationErr
       return useMutation(getSaveFlowMutationOptions(options), queryClient);
     }
     /**
- * List all Flows for the current project.
+ * List the Flows of the current project; archived Flows only with ``include_archived``.
  * @summary List all flows
  */
 export const listFlows = (
-
+    params?: ListFlowsParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<ListFlowsResponse>(
-      {url: `/flows`, method: 'GET', signal
+      {url: `/flows`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -164,23 +168,23 @@ export const listFlows = (
 
 
 
-export const getListFlowsQueryKey = () => {
+export const getListFlowsQueryKey = (params?: ListFlowsParams,) => {
     return [
-    `/flows`
+    `/flows`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListFlowsQueryOptions = <TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListFlowsQueryOptions = <TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListFlowsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListFlowsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFlows>>> = ({ signal }) => listFlows(requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFlows>>> = ({ signal }) => listFlows(params, requestOptions, signal);
 
 
 
@@ -194,7 +198,7 @@ export type ListFlowsQueryError = HTTPValidationError
 
 
 export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>> & Pick<
+ params: undefined |  ListFlowsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlows>>,
           TError,
@@ -204,7 +208,7 @@ export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>> & Pick<
+ params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlows>>,
           TError,
@@ -214,7 +218,7 @@ export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -222,11 +226,11 @@ export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TErr
  */
 
 export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListFlowsQueryOptions(options)
+  const queryOptions = getListFlowsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1301,6 +1305,80 @@ export const useMoveFlow = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getMoveFlowMutationOptions(options), queryClient);
+    }
+    /**
+ * Archive or restore a Flow.
+ *
+ * An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+ * moved, executed or scheduled until it is restored. Archiving records the archive, then
+ * pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+ * if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+ * archive state is preserved. Archiving an archived Flow stops its schedules again
+ * and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+ * schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+ * @summary Archive or restore a flow
+ */
+export const archiveFlow = (
+    name: string,
+    archiveFlowRequest: ArchiveFlowRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ArchiveFlowResponse>(
+      {url: `/flows/${name}/archive`, method: 'PATCH',
+      headers: {'Content-Type': 'application/json', },
+      data: archiveFlowRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getArchiveFlowMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveFlow>>, TError,{name: string;data: ArchiveFlowRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof archiveFlow>>, TError,{name: string;data: ArchiveFlowRequest}, TContext> => {
+
+const mutationKey = ['archiveFlow'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof archiveFlow>>, {name: string;data: ArchiveFlowRequest}> = (props) => {
+          const {name,data} = props ?? {};
+
+          return  archiveFlow(name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ArchiveFlowMutationResult = NonNullable<Awaited<ReturnType<typeof archiveFlow>>>
+    export type ArchiveFlowMutationBody = ArchiveFlowRequest
+    export type ArchiveFlowMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Archive or restore a flow
+ */
+export const useArchiveFlow = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveFlow>>, TError,{name: string;data: ArchiveFlowRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof archiveFlow>>,
+        TError,
+        {name: string;data: ArchiveFlowRequest},
+        TContext
+      > => {
+      return useMutation(getArchiveFlowMutationOptions(options), queryClient);
     }
     /**
  * Schedule a Flow execution with cron or one-time schedule.

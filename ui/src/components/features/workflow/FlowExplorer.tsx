@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
-import { FolderInput, FolderPlus, Pencil } from "lucide-react";
+import { Archive, FolderInput, FolderPlus, Pencil } from "lucide-react";
 
 import type { FlowSummary } from "@/schemas";
 
@@ -50,14 +50,17 @@ function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
+const isArchived = (flow: FlowSummary) => flow.is_archived === true;
+
 /**
  * The editor's Explorer: one creator's space as `<folder>/<name>.py`, with a
  * selector to look at another creator's. Dragging a row onto a folder (or the
  * empty area for the top), renaming a folder, or picking a folder from a row's
- * menu re-files the flows through the move API.
+ * menu re-files the flows through the move API. Archived flows are hidden unless
+ * "Show archived" is on (the open flow is always shown) and are never moved.
  */
 export function FlowExplorer({
-  flows,
+  flows: allFlows,
   username,
   currentName,
   isDirty,
@@ -67,6 +70,19 @@ export function FlowExplorer({
 }: FlowExplorerProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedCount = useMemo(() => allFlows.filter(isArchived).length, [allFlows]);
+  const flows = useMemo(
+    () =>
+      showArchived
+        ? allFlows
+        : allFlows.filter((flow) => !isArchived(flow) || flow.name === currentName),
+    [allFlows, showArchived, currentName],
+  );
+  const archivedNames = useMemo(
+    () => new Set(allFlows.filter(isArchived).map((flow) => flow.name)),
+    [allFlows],
+  );
 
   const spaces = useMemo(() => {
     const names = new Set(flows.map(flowSpace));
@@ -101,6 +117,17 @@ export function FlowExplorer({
     queryClient.invalidateQueries({ queryKey: getListFlowsQueryKey() });
     queryClient.invalidateQueries({ queryKey: ["flows"] });
   }, [queryClient]);
+
+  // Archived flows are read-only; a drag or rename moves only the active flows it covers.
+  const runMoves = (moves: FlowMove[] | null) => {
+    if (moves === null) return;
+    const movable = moves.filter((move) => !archivedNames.has(move.name));
+    if (movable.length < moves.length) {
+      toast.info("Archived workflows stay where they are until they are restored");
+      resetTree();
+    }
+    if (movable.length > 0) moveMutation.mutate(movable);
+  };
 
   const moveMutation = useMutation({
     mutationFn: async (moves: FlowMove[]) => {
@@ -189,7 +216,13 @@ export function FlowExplorer({
                 text: "missing",
                 title: "Missing source file",
               }
-            : undefined;
+            : flow && isArchived(flow)
+              ? {
+                  color: "color-mix(in oklab, var(--color-base-content) 55%, transparent)",
+                  text: "archived",
+                  title: "Archived (read-only)",
+                }
+              : undefined;
       return {
         ...node,
         ...(decoration ? { decoration } : {}),
@@ -249,6 +282,19 @@ export function FlowExplorer({
         );
       }
       const name = location.name!;
+      if (archivedNames.has(name)) {
+        return (
+          <ul className="menu menu-sm w-56 rounded-box border border-base-300 bg-base-100 p-1 shadow-xl">
+            <li className="menu-title flex-row items-center gap-1">
+              <Archive className="h-3.5 w-3.5" />
+              {name} is archived
+            </li>
+            <li className="disabled">
+              <span>Restore it to move it</span>
+            </li>
+          </ul>
+        );
+      }
       const targets = [
         { label: "Top of the space", folder: "" },
         ...folders.map((folder) => ({ label: folder, folder })),
@@ -276,7 +322,7 @@ export function FlowExplorer({
         </ul>
       );
     },
-    [folders, busy, moveMutation],
+    [folders, busy, moveMutation, archivedNames],
   );
 
   return (
@@ -298,6 +344,17 @@ export function FlowExplorer({
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className={`btn btn-ghost btn-xs btn-square ${showArchived ? "btn-active" : ""}`}
+          title={showArchived ? "Hide archived workflows" : "Show archived workflows"}
+          aria-label="Show archived workflows"
+          aria-pressed={showArchived}
+          onClick={() => setShowArchived((shown) => !shown)}
+        >
+          <Archive size={14} />
+          {archivedCount > 0 && <span className="sr-only">({archivedCount} archived)</span>}
+        </button>
         <button
           type="button"
           className="btn btn-ghost btn-xs btn-square"
@@ -333,10 +390,8 @@ export function FlowExplorer({
               canDrag: () => !busy,
               canDrop: ({ draggedPaths, target }) =>
                 dropMoves(spaceFlows, draggedPaths, target.directoryPath) !== null,
-              onDropComplete: ({ draggedPaths, target }) => {
-                const moves = dropMoves(spaceFlows, draggedPaths, target.directoryPath);
-                if (moves && moves.length > 0) moveMutation.mutate(moves);
-              },
+              onDropComplete: ({ draggedPaths, target }) =>
+                runMoves(dropMoves(spaceFlows, draggedPaths, target.directoryPath)),
               onDropError: (error) => toast.error(error),
             }}
             renaming={{
@@ -356,7 +411,7 @@ export function FlowExplorer({
                 }
                 renameEmptyFolders(from.folder, to.folder);
                 if (moves.length === 0) addEmptyFolder(to.folder);
-                else moveMutation.mutate(moves);
+                else runMoves(moves);
               },
               onError: (error) => toast.error(error),
             }}

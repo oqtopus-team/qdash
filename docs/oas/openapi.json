@@ -13939,7 +13939,7 @@
           "flow"
         ],
         "summary": "List all flows",
-        "description": "List all Flows for the current project.",
+        "description": "List the Flows of the current project; archived Flows only with ``include_archived``.",
         "operationId": "listFlows",
         "security": [
           {
@@ -13947,6 +13947,18 @@
           }
         ],
         "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include archived flows",
+              "default": false,
+              "title": "Include Archived"
+            },
+            "description": "Include archived flows"
+          },
           {
             "name": "X-Project-Id",
             "in": "header",
@@ -14906,6 +14918,100 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MoveFlowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/flows/{name}/archive": {
+      "patch": {
+        "tags": [
+          "flow"
+        ],
+        "summary": "Archive or restore a flow",
+        "description": "Archive or restore a Flow.\n\nAn archived Flow is hidden from the default list and is read-only: it cannot be saved,\nmoved, executed or scheduled until it is restored. Archiving records the archive, then\npauses the active cron schedules of its deployment and cancels its scheduled one-time runs;\nif Prefect fails while stopping them, the request fails with 503 and the Flow's existing\narchive state is preserved. Archiving an archived Flow stops its schedules again\nand keeps its ``archived_at``, so a retry converges. Restoring does not resume paused\nschedules or recreate cancelled runs, and restoring an active Flow changes nothing.",
+        "operationId": "archiveFlow",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveFlowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveFlowResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The flow is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The flow's schedules could not be stopped in Prefect; the flow's existing archive state is preserved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -21079,7 +21185,7 @@
           "provenance"
         ],
         "summary": "Get version history for a parameter",
-        "description": "Get version history for a parameter.\n\nReturns all versions of a parameter for a specific qubit,\nsorted by version number (newest first).\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : ProvenanceService\n    Provenance service instance\nparameter_name : str\n    Name of the parameter (e.g., \"qubit_frequency\")\nqid : str\n    Qubit or coupling identifier (e.g., \"Q0\", \"Q0-Q1\")\nlimit : int\n    Maximum number of versions to return\n\nReturns\n-------\nParameterHistoryResponse\n    List of parameter versions",
+        "description": "Get version history for a parameter.\n\nReturns all versions of a parameter for a specific qubit,\nsorted by version number (newest first).\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : ProvenanceService\n    Provenance service instance\nparameter_name : str\n    Name of the parameter (e.g., \"qubit_frequency\")\nqid : str\n    Qubit or coupling identifier (e.g., \"Q0\", \"Q0-Q1\")\nlimit : int\n    Maximum number of versions to return\nchip_id : str | None\n    Chip to scope the history to, or None for every chip\n\nReturns\n-------\nParameterHistoryResponse\n    List of parameter versions",
         "operationId": "getParameterHistory",
         "security": [
           {
@@ -21122,6 +21228,24 @@
               "title": "Limit"
             },
             "description": "Maximum number of versions"
+          },
+          {
+            "name": "chip_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Restrict the history to versions recorded on this chip. Omit to include versions from every chip.",
+              "title": "Chip Id"
+            },
+            "description": "Restrict the history to versions recorded on this chip. Omit to include versions from every chip."
           },
           {
             "name": "X-Project-Id",
@@ -26683,6 +26807,67 @@
         ],
         "title": "ApplyAgentCandidateRequest",
         "description": "Dispatch a committed candidate for worker-side backend application."
+      },
+      "ArchiveFlowRequest": {
+        "properties": {
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "description": "True archives the flow; false restores it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archived"
+        ],
+        "title": "ArchiveFlowRequest",
+        "description": "Request to archive or restore a Flow."
+      },
+      "ArchiveFlowResponse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Flow name"
+          },
+          "is_archived": {
+            "type": "boolean",
+            "title": "Is Archived",
+            "description": "Whether the flow is now archived"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At",
+            "description": "When the flow was archived"
+          },
+          "paused_schedules": {
+            "type": "integer",
+            "title": "Paused Schedules",
+            "description": "Number of schedules stopped by this archive: active cron schedules paused plus scheduled one-time runs cancelled",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Success message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "is_archived",
+          "message"
+        ],
+        "title": "ArchiveFlowResponse",
+        "description": "Response after archiving or restoring a flow."
       },
       "ArtifactPreviewResponse": {
         "properties": {
@@ -35477,6 +35662,25 @@
             "title": "File Exists",
             "description": "Whether the flow source file exists",
             "default": true
+          },
+          "is_archived": {
+            "type": "boolean",
+            "title": "Is Archived",
+            "description": "Whether the flow is archived (read-only)",
+            "default": false
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At",
+            "description": "When the flow was archived"
           }
         },
         "type": "object",
@@ -36819,6 +37023,25 @@
             "title": "Folder",
             "description": "Folder path inside the creator's space, e.g. \"daily/t1\" (empty = root)",
             "default": ""
+          },
+          "is_archived": {
+            "type": "boolean",
+            "title": "Is Archived",
+            "description": "Whether the flow is archived (read-only)",
+            "default": false
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At",
+            "description": "When the flow was archived"
           }
         },
         "type": "object",
