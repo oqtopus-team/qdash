@@ -13,7 +13,7 @@ import asyncio
 import base64
 import logging
 import os
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
@@ -48,7 +48,7 @@ from qdash.dbmodel.evaluation_run import EvaluationRunDocument
 from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Generator
 
     from qdash.api.schemas.evaluation import EvaluationItem, EvaluationRunSummary
     from qdash.api.services.chat_types import JsonObject
@@ -90,6 +90,8 @@ class EvaluationService:
         self._evaluate = evaluate
         # Background runs, referenced so the event loop does not drop them.
         self._background: dict[str, asyncio.Task[None]] = {}
+        # Runs between a relaunch request and the launch of their task.
+        self._launching: set[str] = set()
 
     def request_run(
         self,
@@ -510,20 +512,45 @@ class EvaluationService:
         if run.status != "running":
             return self.summarize(run)
         completed_at = now()
-        for doc in EvaluationDocument.find({"run_id": run_id}).to_list():
-            if doc.status in {"pending", "running"}:
-                doc.status = "cancelled"
-                doc.error = "cancelled by user"
-                doc.completed_at = completed_at
-                doc.save()
+        # One conditional update: an evaluation that finishes while this runs keeps its
+        # result instead of being overwritten from a stale read.
+        EvaluationDocument.find(
+            {"run_id": run_id, "status": {"$in": ["pending", "running"]}}
+        ).update_many(
+            {
+                "$set": {
+                    "status": "cancelled",
+                    "error": "cancelled by user",
+                    "completed_at": completed_at,
+                }
+            }
+        ).run()
         run.status = "cancelled"
         run.completed_at = completed_at
         run.save()
         task = self._background.get(run_id)
         if task is not None:
-            task.cancel()
+            # The API calls this from a worker thread; a task is cancelled on its own loop.
+            task.get_loop().call_soon_threadsafe(task.cancel)
         lifecycle.refresh_run(run_id)
         return self.summarize(run)
+
+    @contextmanager
+    def reserve_relaunch(self, run_id: str) -> Generator[None]:
+        """Hold ``run_id`` from its relaunch request until its task is launched.
+
+        Enter on the event loop before handing the retry to a worker thread and call
+        ``launch`` inside the block. A second relaunch of the same run, or one of a run
+        that is still executing, is refused with 409 until the block exits.
+        """
+        active = self._background.get(run_id)
+        if run_id in self._launching or (active is not None and not active.done()):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="run is still active")
+        self._launching.add(run_id)
+        try:
+            yield
+        finally:
+            self._launching.discard(run_id)
 
     def retry_run(self, *, project_id: str, run_id: str) -> tuple[EvaluationRunSummary, int]:
         """Reset failed, interrupted or cancelled items so the caller can relaunch the run."""

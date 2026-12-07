@@ -147,7 +147,7 @@ def test_bringupv2_documents_that_batch_mode_cannot_run_its_tasks() -> None:
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]
 
-    assert unsupported == ["CheckResonatorQubitMapping", "CheckControlAmplitude"]
+    assert unsupported == ["CheckResonatorQubitMapping"]
     docstring = bringupv2_module.bringupv2.__doc__ or ""
     batch_note = docstring.split('"simultaneous_spectroscopy"', 1)[1]
     assert all(name in batch_note for name in unsupported)

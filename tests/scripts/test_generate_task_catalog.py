@@ -115,13 +115,13 @@ def _used_task_names() -> set[str]:
         BRINGUP_TASKS,
         CHECK_1Q_TASKS,
         CONFIGURE_ALL_CALL,
-        CONFIGURE_CALL,
         FULL_1Q_TASKS,
         FULL_2Q_TASKS,
     )
 
     defaults = [*BRINGUP_TASKS, *CHECK_1Q_TASKS, *FULL_1Q_TASKS, *FULL_2Q_TASKS]
-    names = {call.name for call in defaults} | {CONFIGURE_CALL.name, CONFIGURE_ALL_CALL.name}
+    # Configure is a TaskCall a step lists, and ConfigureAll the call of its own step.
+    names = {call.name for call in defaults} | {"Configure", CONFIGURE_ALL_CALL.name}
     for path in TEMPLATE_DIR.glob("*.py"):
         names |= _template_task_names(path.read_text(encoding="utf-8"))
     words: set[str] = set()

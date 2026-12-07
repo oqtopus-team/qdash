@@ -78,7 +78,7 @@ def test_structured_calls_reach_the_step_unchanged(contract: dict[str, Any], tem
     # written; the worker's step normalizes them exactly as before.
     assert result["validated"] == contract["calls"]
     # The same task twice in one step, each call with its own id and settings.
-    assert result["step_type"] in {"CustomOneQubit", "CustomTwoQubit"}
+    assert result["step_type"] in {"OneQubit", "TwoQubit"}
     assert result["step_calls"] == expected
 
 

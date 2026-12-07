@@ -168,7 +168,7 @@ class ExecutionPlanStep(BaseModel):
     """One step of a CalibrationSession.run call, as the saved source states it."""
 
     index: int = Field(..., description="1-based position within its run")
-    type: str = Field(..., description="Step class, e.g. CustomOneQubit")
+    type: str = Field(..., description="Step class, e.g. OneQubit")
     name: str = Field(..., description="Step name and step_id")
     scope: Literal["qubit", "coupling", "none"] = Field(
         ..., description="What one target of the step is"
