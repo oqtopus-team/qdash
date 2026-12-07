@@ -5,6 +5,11 @@ report kept is everything from the first of those headings on, so the explanatio
 dropped; the Agent's working notes before it are left in the chat. The evidence tasks are the
 execution's task results the report cites by ID, then the flagged ones, so the UI can link each
 one and preview its figures.
+
+Models sometimes put invisible Unicode format characters (category ``Cf``, such as U+200C) in a
+link destination, which turns a root-relative ``/task-results/...`` into a broken relative URL.
+The kept report drops them from link destinations (see ``markdown_link_destinations``); code and
+prose are stored as written.
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
 from qdash.datamodel.execution_triage import ExecutionTriageEvidenceTask
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
@@ -26,9 +32,12 @@ _REPORT_HEADING = re.compile(
 
 
 def execution_triage_summary(answer: str) -> str:
-    """The answer's report, from its Triage Summary or Detailed Findings on, else the answer."""
+    """The answer's report, from its Triage Summary or Detailed Findings on, else the answer.
+
+    Link destinations lose any invisible format characters; code and prose are kept as written.
+    """
     match = _REPORT_HEADING.search(answer)
-    report = (answer[match.start() :] if match else answer).strip()
+    report = sanitize_link_destinations((answer[match.start() :] if match else answer).strip())
     if len(report) > REPORT_LIMIT:
         report = report[:REPORT_LIMIT].rstrip() + "\n\n[... clipped]"
     return report

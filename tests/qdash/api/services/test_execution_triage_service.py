@@ -1157,6 +1157,125 @@ class TestReport:
         assert clipped.endswith("[... clipped]")
         assert len(clipped) < REPORT_LIMIT + 20
 
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("[spec](\u200c/task-results/spec-12)", "[spec](/task-results/spec-12)"),
+            ("![fig](\ufeff/fig/a.png\u200b)", "![fig](/fig/a.png)"),
+            ("[doc](<\u2060/a b>)", "[doc](</a b>)"),
+            ("[web](https://qdash.example/\u202ex)", "[web](https://qdash.example/x)"),
+            ("[ref]: \u00ad/task-results/a", "[ref]: /task-results/a"),
+            ("[nested](/a(\u200cb))", "[nested](/a(b))"),
+            ('[x]( \u200c/x "title\u200c")', '[x]( /x "title\u200c")'),
+            ("[x](/a(b(c\u200c)))", "[x](/a(b(c)))"),
+            ('[x]: </a b\u200c> "title\u200c"', '[x]: </a b> "title\u200c"'),
+            ("[x]:\n  \u200c/a", "[x]:\n  /a"),
+            ("[x]: /a\n[y]: \u200c/b", "[x]: /a\n[y]: /b"),
+            ("[x](\n\u200c/a\n'title\u200c')", "[x](\n/a\n'title\u200c')"),
+            ("\\\\[x](\u200c/a)", "\\\\[x](/a)"),
+            ("[a `]` b](\u200c/a)", "[a `]` b](/a)"),
+            ("para\n    [x](\u200c/a)", "para\n    [x](/a)"),
+            ("    ```\n[x](\u200c/a)", "    ```\n[x](/a)"),
+            ("```\ncode\n```\n    [x](\u200c/a)", "```\ncode\n```\n    [x](\u200c/a)"),
+            (
+                "- ```\n  [code](\u200c/a)\n  ```\n\n[real](\u200c/b)",
+                "- ```\n  [code](\u200c/a)\n  ```\n\n[real](/b)",
+            ),
+            (
+                "> ```\n> [code](\u200c/a)\n\n[real](\u200c/b)",
+                "> ```\n> [code](\u200c/a)\n\n[real](/b)",
+            ),
+            (
+                "1. ~~~\n   [code](\u200c/a)\n\n   [code](\u200c/b)\n[real](\u200c/c)",
+                "1. ~~~\n   [code](\u200c/a)\n\n   [code](\u200c/b)\n[real](/c)",
+            ),
+            ("```\n[code](\u200c/a)\n> ```\n[code](\u200c/b)", None),
+            (
+                "- item\n\n  ```\n  [code](\u200c/a)\n\n[real](\u200c/b)",
+                "- item\n\n  ```\n  [code](\u200c/a)\n\n[real](/b)",
+            ),
+            (
+                "- > ```\n  > [code](\u200c/a)\n  > ```\n\n[real](\u200c/b)",
+                "- > ```\n  > [code](\u200c/a)\n  > ```\n\n[real](/b)",
+            ),
+            (
+                "> - ```\n>   [code](\u200c/a)\n> [real](\u200c/b)",
+                "> - ```\n>   [code](\u200c/a)\n> [real](/b)",
+            ),
+            ("- item\nlazy\n\n  ```\n  [code](\u200c/a)\n  ```", None),
+            (
+                "- a\n- ```\n  [code](\u200c/a)\n- [real](\u200c/b)",
+                "- a\n- ```\n  [code](\u200c/a)\n- [real](/b)",
+            ),
+            ("* * *\n    [code](\u200c/a)", None),
+            ("-     ```\n[real](\u200c/a)", "-     ```\n[real](/a)"),
+            ('[ref]: /a\n  "title [literal](\u200c/b)"', None),
+            ("[ref]: /a\n  'title'\n[real](\u200c/b)", "[ref]: /a\n  'title'\n[real](/b)"),
+            ("[ref]: \u200c/a\n(title)", "[ref]: /a\n(title)"),
+        ],
+    )
+    def test_link_destinations_lose_invisible_format_characters(self, answer, expected):
+        from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
+
+        # None marks Markdown whose invisible characters all sit in code or titles.
+        assert sanitize_link_destinations(answer) == (answer if expected is None else expected)
+
+    def test_code_and_prose_keep_invisible_format_characters(self):
+        from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
+
+        untouched = [
+            "Q12\u200c is pinned at the window edge.",
+            "Use `[spec](\u200c/task-results/a)` or ``[x](\u200c/b)``.",
+            "```markdown\n[spec](\u200c/task-results/a)\n```",
+            "~~~\n[spec](\u200c/task-results/a)\n~~~",
+            '[spec](/task-results/a "Q12\u200c")',
+            "    [x](\u200c/a)",
+            "para\n\n    [x](\u200c/a)\n\n    [y](\u200c/b)",
+            "# Heading\n    [x](\u200c/a)",
+            "    ```\n    [x](\u200c/a)",
+            "\t~~~\n\t[x](\u200c/a)",
+            "\\[x](\u200c/a)",
+            "\\\\\\[x](\u200c/a)",
+            "[x]\\(\u200c/a)",
+            "[x] (\u200c/a)",
+            "[x](\u200c/a b c)",
+            "[x]: \u200c/a trailing",
+            "text\n[x]: \u200c/a",
+            "`` [x](\u200c/a) ``",
+            "> ```\n> [x](\u200c/a)\n> ```",
+        ]
+        for markdown in untouched:
+            assert sanitize_link_destinations(markdown) == markdown
+
+        mixed = "```\n[a](\u200c/x)\n```\n\n[b](\u200c/y) `[c](\u200c/z)`"
+        assert sanitize_link_destinations(mixed) == (
+            "```\n[a](\u200c/x)\n```\n\n[b](/y) `[c](\u200c/z)`"
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_stored_report_and_bundle_keep_clean_link_destinations(self):
+        _execution()
+        _flagged_tasks()
+        answer = (
+            "## Triage Summary\n\n"
+            "The [mapping](\u200c/task-results/spec-12) failed after its "
+            "[upstream resonator](\u200c/task-results/chevron-12) scan.\n\n"
+            "```text\n[raw](\u200c/task-results/drag-14)\n```"
+        )
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat(answer=answer)))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.summary == (
+            "## Triage Summary\n\n"
+            "The [mapping](/task-results/spec-12) failed after its "
+            "[upstream resonator](/task-results/chevron-12) scan.\n\n"
+            "```text\n[raw](\u200c/task-results/drag-14)\n```"
+        )
+        bundle = ExecutionTriageService().bundle("lab-a", response.evaluation_id)
+        assert bundle.summary == doc.summary
+
     @pytest.mark.asyncio
     async def test_the_completed_diagnosis_cites_tasks_with_their_figures(self):
         _execution()
