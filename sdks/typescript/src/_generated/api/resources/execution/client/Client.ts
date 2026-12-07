@@ -953,6 +953,182 @@ export class ExecutionClient {
     }
 
     /**
+     * Return the execution's recent diagnoses, newest first, of every scope.
+     *
+     * ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a
+     * qubit or task result is only in ``evaluations``.
+     *
+     * @param {QDashApi.GetExecutionTriageRequest} request
+     * @param {ExecutionClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.execution.getExecutionTriage({
+     *         execution_id: "execution_id"
+     *     })
+     */
+    public getExecutionTriage(
+        request: QDashApi.GetExecutionTriageRequest,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionTriagesResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getExecutionTriage(request, requestOptions));
+    }
+
+    private async __getExecutionTriage(
+        request: QDashApi.GetExecutionTriageRequest,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionTriagesResponse>> {
+        const { execution_id: executionId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `executions/${core.url.encodePathParam(executionId, errors.ApiError)}/triage`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ExecutionTriagesResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/executions/{execution_id}/triage",
+        );
+    }
+
+    /**
+     * Diagnose the execution's failed and warned task results with the Agent, read-only.
+     *
+     * The deterministic gate runs in this request. When it flags nothing, the diagnosis is
+     * returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
+     * one read-only Agent turn runs in the background in a chat of the caller; it never runs a
+     * task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
+     * task result. Poll ``GET /executions/{execution_id}/triage`` for its progress.
+     *
+     * @param {QDashApi.TriageExecutionBody} request
+     * @param {ExecutionClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.ConflictError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.execution.triageExecution({
+     *         execution_id: "execution_id",
+     *         body: {}
+     *     })
+     */
+    public triageExecution(
+        request: QDashApi.TriageExecutionBody,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionTriageResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__triageExecution(request, requestOptions));
+    }
+
+    private async __triageExecution(
+        request: QDashApi.TriageExecutionBody,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionTriageResponse>> {
+        const { execution_id: executionId, body: _body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `executions/${core.url.encodePathParam(executionId, errors.ApiError)}/triage`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ExecutionTriageResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 409:
+                    throw new QDashApi.ConflictError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/executions/{execution_id}/triage",
+        );
+    }
+
+    /**
      * Cancel a running or scheduled execution via Prefect.
      *
      * Sends a cancellation request to Prefect for the specified flow run.

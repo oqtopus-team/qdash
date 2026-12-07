@@ -6806,6 +6806,35 @@ class TransformStepRecord(BaseModel):
     """
 
 
+class Qid1(RootModel[str]):
+    root: Annotated[str, Field(min_length=1, title="Qid")]
+    """
+    Only this qubit or coupling of the execution
+    """
+
+
+class TaskId2(RootModel[str]):
+    root: Annotated[str, Field(min_length=1, title="Task Id")]
+    """
+    Only this task result of the execution
+    """
+
+
+class TriageExecutionRequest(BaseModel):
+    """
+    What part of an execution to diagnose; both unset diagnoses the whole execution.
+    """
+
+    qid: Annotated[Qid1 | None, Field(title="Qid")] = None
+    """
+    Only this qubit or coupling of the execution
+    """
+    task_id: Annotated[TaskId2 | None, Field(title="Task Id")] = None
+    """
+    Only this task result of the execution
+    """
+
+
 class UITaskFilesSettings(BaseModel):
     """
     Task files editor settings.
@@ -9248,6 +9277,72 @@ class ExecutionResponseSummary(BaseModel):
     """
 
 
+class ExecutionTriageResponse(BaseModel):
+    """
+    One read-only Agent diagnosis of an execution.
+    """
+
+    evaluation_id: Annotated[str, Field(title="Evaluation Id")]
+    """
+    Diagnosis identifier (etr_<hex>)
+    """
+    project_id: Annotated[str, Field(title="Project Id")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    execution_name: Annotated[str, Field(title="Execution Name")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Only this qubit or coupling, when set
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    Only this task result, when set
+    """
+    mode: RunTriageMode = RunTriageMode.triage_only
+    """
+    Always triage_only: a diagnosis reads and never measures
+    """
+    status: RunTriageStatus = RunTriageStatus.pending
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's final triage summary
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session of triggered_by the diagnosis ran in
+    """
+    triggered_by: Annotated[str, Field(title="Triggered By")]
+    """
+    The user the diagnosis runs as
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+
+
+class ExecutionTriagesResponse(BaseModel):
+    """
+    The diagnoses of one execution, newest first.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    latest: ExecutionTriageResponse | None = None
+    """
+    The newest diagnosis of the whole execution, if any
+    """
+    evaluations: Annotated[list[ExecutionTriageResponse] | None, Field(title="Evaluations")] = None
+    """
+    Recent diagnoses of every scope, newest first
+    """
+
+
 class FlowExecutionPlanResponse(BaseModel):
     """
     What the saved source of a flow states about its execution, without running it.
@@ -9645,6 +9740,30 @@ class ListEvaluationsResponse(BaseModel):
     """
 
     evaluations: Annotated[list[EvaluationItem], Field(title="Evaluations")]
+
+
+class ListExecutionTriagesResponse(BaseModel):
+    """
+    One page of execution diagnoses of the project, newest first.
+    """
+
+    evaluations: Annotated[list[ExecutionTriageResponse], Field(title="Evaluations")]
+    skip: Annotated[int, Field(title="Skip")]
+    """
+    Newer diagnoses skipped before this page
+    """
+    limit: Annotated[int, Field(title="Limit")]
+    """
+    Most diagnoses this page could hold
+    """
+    has_more: Annotated[bool, Field(title="Has More")]
+    """
+    Older diagnoses follow this page
+    """
+    total: Annotated[int, Field(title="Total")]
+    """
+    Diagnoses matching the filters across every page
+    """
 
 
 class ListExecutionsResponse(BaseModel):

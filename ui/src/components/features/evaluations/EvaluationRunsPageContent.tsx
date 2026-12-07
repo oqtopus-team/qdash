@@ -14,8 +14,9 @@ import { PageContainer } from "@/components/ui/PageContainer";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RefreshErrorAlert } from "@/components/ui/RefreshErrorAlert";
+import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useProject } from "@/contexts/ProjectContext";
-import { useEvaluationRunsUrlState } from "@/hooks/url-state";
+import { type EvaluationScope, useEvaluationRunsUrlState } from "@/hooks/url-state";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { EvaluationRunSummary, TaskInfo } from "@/schemas";
 
@@ -31,10 +32,15 @@ import {
   triggerLabel,
 } from "./evaluationDisplay";
 import { lastRunsPage, runsPage, runsPageParams } from "./evaluationRunsPaging";
+import { ExecutionDiagnosesList } from "./ExecutionDiagnosesList";
 
 const EMPTY_TASKS: TaskInfo[] = [];
 /** Runs compared at once: the compare page is A against B. */
 const COMPARE_SLOTS = 2;
+const SCOPE_ITEMS: { value: EvaluationScope; label: string }[] = [
+  { value: "tasks", label: "Task Evaluations" },
+  { value: "executions", label: "Execution Diagnoses" },
+];
 
 function RunProgress({ run }: { run: EvaluationRunSummary }) {
   const done = runDone(run);
@@ -246,7 +252,9 @@ export function EvaluationRunsPageContent() {
   const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
   const { data: taskInfoData } = useListTaskInfo({ backend: defaultBackend });
   const { projectId } = useProject();
-  const { chipId, taskName, page, setChipId, setTaskName, setPage } = useEvaluationRunsUrlState();
+  const { scope, chipId, taskName, page, setScope, setChipId, setTaskName, setPage } =
+    useEvaluationRunsUrlState();
+  const taskScope = scope === "tasks";
 
   // Runs picked for comparison, in pick order (A, then B). The summaries are kept, not only the
   // IDs, so a pick stays visible in the compare bar while another page or filter is shown. A
@@ -287,6 +295,7 @@ export function EvaluationRunsPageContent() {
     refetch,
   } = useListEvaluationRuns(params, {
     query: {
+      enabled: taskScope,
       refetchInterval: (query) => (query.state.data?.data.runs.some(runIsActive) ? 10_000 : false),
     },
   });
@@ -300,7 +309,7 @@ export function EvaluationRunsPageContent() {
 
   // A page past the end (an old link, or runs removed since) moves to the last page with runs,
   // replacing the URL; the spinner stays up until that page loads.
-  const correctedPage = paging?.correctedPage ?? null;
+  const correctedPage = taskScope ? (paging?.correctedPage ?? null) : null;
   useEffect(() => {
     if (correctedPage !== null && correctedPage !== page) setPage(correctedPage, { replace: true });
   }, [correctedPage, page, setPage]);
@@ -315,10 +324,18 @@ export function EvaluationRunsPageContent() {
     <PageContainer maxWidth>
       <PageHeader
         title="AI Evaluations"
-        description="Runs of the evaluation model over task results, with your agreement recorded per evaluation"
+        description="Runs of the evaluation model over task results, and read-only AI diagnoses of executions"
       />
 
-      {picked.length > 0 && (
+      <ViewSwitch
+        ariaLabel="Evaluations to list"
+        className="mb-4"
+        value={scope}
+        onValueChange={setScope}
+        items={SCOPE_ITEMS}
+      />
+
+      {taskScope && picked.length > 0 && (
         <CompareBar
           picked={picked}
           onRemove={(runId) => setPicked((current) => current.filter((r) => r.run_id !== runId))}
@@ -346,28 +363,41 @@ export function EvaluationRunsPageContent() {
                 )}
               </div>
             </PageFiltersBar.Item>
-            <PageFiltersBar.Item label="Task" className="sm:w-80">
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <TaskSelector tasks={tasks} selectedTask={taskName} onTaskSelect={setTaskName} />
+            {taskScope && (
+              <PageFiltersBar.Item label="Task" className="sm:w-80">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <TaskSelector
+                      tasks={tasks}
+                      selectedTask={taskName}
+                      onTaskSelect={setTaskName}
+                    />
+                  </div>
+                  {taskName && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm btn-square"
+                      onClick={() => setTaskName("")}
+                      title="Clear task filter"
+                    >
+                      <XCircle className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
-                {taskName && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm btn-square"
-                    onClick={() => setTaskName("")}
-                    title="Clear task filter"
-                  >
-                    <XCircle className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </PageFiltersBar.Item>
+              </PageFiltersBar.Item>
+            )}
           </PageFiltersBar.Group>
         </PageFiltersBar>
       </div>
 
-      {(isLoading && !retryingFirstLoad) || correcting ? (
+      {!taskScope ? (
+        <ExecutionDiagnosesList
+          chipId={chipId}
+          page={page}
+          setPage={setPage}
+          onClearChip={() => setChipId("")}
+        />
+      ) : (isLoading && !retryingFirstLoad) || correcting ? (
         <div className="flex justify-center py-16">
           <span className="loading loading-spinner loading-lg" />
         </div>

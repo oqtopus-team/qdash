@@ -42,6 +42,7 @@ from qdash.api.services.device_topology_service import DeviceTopologyService
 from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import ExecutionGroupService
+from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.file_service import FileService
 from qdash.api.services.forum import ForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
@@ -312,6 +313,11 @@ def get_evaluation_service() -> EvaluationService:
         chip_repository=get_chip_repository(),
         task_result_repository=get_task_result_repository(),
     )
+
+
+def get_execution_triage_service() -> ExecutionTriageService:
+    """Get the service of read-only Agent diagnoses of executions."""
+    return ExecutionTriageService()
 
 
 @cached_dependency_provider

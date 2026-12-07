@@ -21,6 +21,18 @@ vi.mock("@/components/features/task-history/ExecutionHistoryModalContent", () =>
   ),
 }));
 vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
+vi.mock("@/components/features/execution/DiagnoseTaskWithAi", () => ({
+  DiagnoseTaskWithAi: (props: {
+    qid: string;
+    taskId: string;
+    flagged: boolean;
+    executionStatus?: string;
+  }) => (
+    <div data-testid="task-diagnosis">
+      {`${props.qid}/${props.taskId}/${props.flagged}/${props.executionStatus}`}
+    </div>
+  ),
+}));
 vi.mock("@/components/features/evaluations/AskAiButton", () => ({ AskAiButton: () => null }));
 vi.mock("@/components/features/evaluations/TaskResultEvaluations", () => ({
   TaskResultEvaluations: () => null,
@@ -33,12 +45,13 @@ afterEach(() => {
   investigate.mockClear();
 });
 
-function renderModal(tasks: Task[]) {
+function renderModal(tasks: Task[], executionStatus = "completed") {
   render(
     <ExecutionTaskDetailModal
       isOpen
       chipId="64Q"
       executionId="exec-1"
+      executionStatus={executionStatus}
       qid="3"
       tasks={tasks}
       onClose={() => {}}
@@ -63,6 +76,39 @@ describe("ExecutionTaskDetailModal investigation", () => {
     renderModal([{ name: "CheckRabi", status: "completed", task_id: "t1", message: "done" }]);
 
     expect(screen.queryByRole("button", { name: "Investigate with AI" })).toBeNull();
+  });
+});
+
+describe("ExecutionTaskDetailModal AI diagnosis", () => {
+  it("offers a diagnosis of a task result that reported warnings", () => {
+    renderModal([
+      {
+        name: "CheckQubitSpectroscopy",
+        status: "completed",
+        task_id: "t1",
+        warnings: [{ code: "low_quality_level", message: "f01_quality_level=1 (<= 2)" }],
+      },
+    ]);
+
+    expect(screen.getByTestId("task-diagnosis").textContent).toBe("3/t1/true/completed");
+  });
+
+  it("marks a clean result as having nothing to diagnose", () => {
+    renderModal([{ name: "CheckRabi", status: "completed", task_id: "t1" }]);
+
+    expect(screen.getByTestId("task-diagnosis").textContent).toBe("3/t1/false/completed");
+  });
+
+  it("passes the execution's status so a running execution is not diagnosed", () => {
+    renderModal([{ name: "CheckRabi", status: "failed", task_id: "t1" }], "running");
+
+    expect(screen.getByTestId("task-diagnosis").textContent).toBe("3/t1/true/running");
+  });
+
+  it("offers no diagnosis for a task without a task result", () => {
+    renderModal([{ name: "CheckRabi", status: "failed", message: "boom" }]);
+
+    expect(screen.queryByTestId("task-diagnosis")).toBeNull();
   });
 });
 

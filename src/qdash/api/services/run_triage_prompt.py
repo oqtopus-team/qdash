@@ -7,6 +7,7 @@ handle them, and what the mode lets it do. It carries identifiers, never credent
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from qdash.datamodel.run_triage import RunTriageMode
@@ -20,6 +21,20 @@ if TYPE_CHECKING:
 MAX_LISTED_QIDS = 24
 
 TRIAGE_CHAT_MESSAGE = "Triage the flagged tasks of run {run}"
+EXECUTION_TRIAGE_CHAT_MESSAGE = "Diagnose the flagged tasks of execution {execution}"
+
+
+@dataclass(frozen=True)
+class ExecutionTriageSubject:
+    """What an execution diagnosis opening names of the execution and its scope."""
+
+    execution_id: str
+    execution_name: str
+    chip_id: str
+    status: str
+    qid: str | None = None
+    task_id: str | None = None
+
 
 _PRIORITY = """\
 ## How to triage
@@ -78,7 +93,6 @@ def build_triage_opening(
     language_instruction: str,
 ) -> str:
     """The first message of the triage chat, from the gate's result and the run's record."""
-    recoverable = set(gate.recoverable_qids)
     sections: list[str] = [
         "# Post-run triage",
         "",
@@ -93,9 +107,26 @@ def build_triage_opening(
         f"- Mode: `{config.mode.value}`",
         f"- Flagged: {gate.flagged_count} task results on {len(gate.flagged_qids)} qubits",
         "",
-        "## Flagged tasks, per qubit in the order they ran",
-        "",
     ]
+    sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+
+    if config.mode == RunTriageMode.AUTO_RECOVER and agent_session_id is not None:
+        retry = _RETRY_AUTO_RECOVER.format(
+            agent_session=agent_session_id,
+            per_qubit=_times(config.max_retries_per_qubit),
+            total=_times(config.max_total_retries),
+        )
+    elif config.mode == RunTriageMode.AUTO_RECOVER:
+        retry = _RETRY_NO_SESSION
+    else:
+        retry = _RETRY_TRIAGE_ONLY
+    sections += [_PRIORITY.format(retry=retry), "", _SUMMARY]
+    return "\n".join(sections)
+
+
+def flagged_sections(gate: TriageGateResult, *, recoverable: set[str]) -> list[str]:
+    """The gate's flags as markdown, one section per qubit in the order its tasks ran."""
+    sections = ["## Flagged tasks, per qubit in the order they ran", ""]
     for cascade in gate.cascades[:MAX_LISTED_QIDS]:
         marker = "recoverable" if cascade.qid in recoverable else "do not retry"
         sections.append(f"### Qubit `{cascade.qid}` ({marker})")
@@ -116,18 +147,47 @@ def build_triage_opening(
     if hidden:
         names = ", ".join(f"`{cascade.qid}`" for cascade in hidden)
         sections += [f"Also flagged (look them up by run): {names}.", ""]
+    return sections
 
-    if config.mode == RunTriageMode.AUTO_RECOVER and agent_session_id is not None:
-        retry = _RETRY_AUTO_RECOVER.format(
-            agent_session=agent_session_id,
-            per_qubit=_times(config.max_retries_per_qubit),
-            total=_times(config.max_total_retries),
-        )
-    elif config.mode == RunTriageMode.AUTO_RECOVER:
-        retry = _RETRY_NO_SESSION
-    else:
-        retry = _RETRY_TRIAGE_ONLY
-    sections += [_PRIORITY.format(retry=retry), "", _SUMMARY]
+
+def execution_triage_chat_message(execution_name: str, execution_id: str) -> str:
+    """The short message an execution diagnosis chat shows as the user's."""
+    return EXECUTION_TRIAGE_CHAT_MESSAGE.format(execution=execution_name or execution_id)
+
+
+def build_execution_triage_opening(
+    *,
+    execution: ExecutionTriageSubject,
+    gate: TriageGateResult,
+    language_instruction: str,
+) -> str:
+    """The first message of a read-only diagnosis of one execution, from the gate's result.
+
+    Always ``triage_only``: the Agent may read, evaluate, and reanalyze offline, and proposes
+    the retries it would run instead of running them.
+    """
+    scope = []
+    if execution.qid is not None:
+        scope.append(f"- Scope: qubit `{execution.qid}` only")
+    if execution.task_id is not None:
+        scope.append(f"- Scope: task result `{execution.task_id}` only")
+    sections: list[str] = [
+        "# Execution diagnosis",
+        "",
+        language_instruction,
+        "",
+        "## Execution",
+        "",
+        f"- Execution: `{execution.execution_id}` ({execution.execution_name or 'unnamed'})",
+        f"- Chip: `{execution.chip_id}`",
+        f"- Execution status: {execution.status}",
+        *scope,
+        f"- Mode: `{RunTriageMode.TRIAGE_ONLY.value}`",
+        f"- Flagged: {gate.flagged_count} task results on {len(gate.flagged_qids)} qubits",
+        "",
+    ]
+    sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+    sections += [_PRIORITY.format(retry=_RETRY_TRIAGE_ONLY), "", _SUMMARY]
     return "\n".join(sections)
 
 
@@ -139,4 +199,11 @@ def _times(count: int) -> str:
     return "1 retry" if count == 1 else f"{count} retries"
 
 
-__all__ = ["build_triage_opening", "triage_chat_message"]
+__all__ = [
+    "ExecutionTriageSubject",
+    "build_execution_triage_opening",
+    "build_triage_opening",
+    "execution_triage_chat_message",
+    "flagged_sections",
+    "triage_chat_message",
+]

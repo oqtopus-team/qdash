@@ -23,7 +23,9 @@ from ..types.evaluation_run_summary import EvaluationRunSummary
 from ..types.knowledge_draft_response import KnowledgeDraftResponse
 from ..types.list_evaluation_runs_response import ListEvaluationRunsResponse
 from ..types.list_evaluations_response import ListEvaluationsResponse
+from ..types.list_execution_triages_response import ListExecutionTriagesResponse
 from ..types.retry_evaluation_run_response import RetryEvaluationRunResponse
+from ..types.run_triage_status import RunTriageStatus
 from ..types.task_knowledge_response import TaskKnowledgeResponse
 from .types.create_evaluation_run_request_mode import CreateEvaluationRunRequestMode
 from .types.create_evaluation_run_request_trigger import CreateEvaluationRunRequestTrigger
@@ -377,6 +379,89 @@ class RawEvaluationClient:
                     EvaluationRunSummary,
                     parse_obj_as(
                         type_=EvaluationRunSummary,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def list_execution_triages(
+        self,
+        *,
+        chip_id: typing.Optional[str] = None,
+        execution_id: typing.Optional[str] = None,
+        status: typing.Optional[RunTriageStatus] = None,
+        limit: typing.Optional[int] = None,
+        skip: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ListExecutionTriagesResponse]:
+        """
+        List the project's read-only AI diagnoses of executions, newest first.
+
+        Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+        `limit` neither repeats nor drops one.
+
+        Parameters
+        ----------
+        chip_id : typing.Optional[str]
+            Only diagnoses on this chip
+
+        execution_id : typing.Optional[str]
+            Only diagnoses of this execution
+
+        status : typing.Optional[RunTriageStatus]
+            Only diagnoses in this state
+
+        limit : typing.Optional[int]
+            Diagnoses to return
+
+        skip : typing.Optional[int]
+            Newer diagnoses to skip first
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ListExecutionTriagesResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "evaluations/executions",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "execution_id": execution_id,
+                "status": status,
+                "limit": limit,
+                "skip": skip,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ListExecutionTriagesResponse,
+                    parse_obj_as(
+                        type_=ListExecutionTriagesResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1168,6 +1253,89 @@ class AsyncRawEvaluationClient:
                     EvaluationRunSummary,
                     parse_obj_as(
                         type_=EvaluationRunSummary,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def list_execution_triages(
+        self,
+        *,
+        chip_id: typing.Optional[str] = None,
+        execution_id: typing.Optional[str] = None,
+        status: typing.Optional[RunTriageStatus] = None,
+        limit: typing.Optional[int] = None,
+        skip: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ListExecutionTriagesResponse]:
+        """
+        List the project's read-only AI diagnoses of executions, newest first.
+
+        Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+        `limit` neither repeats nor drops one.
+
+        Parameters
+        ----------
+        chip_id : typing.Optional[str]
+            Only diagnoses on this chip
+
+        execution_id : typing.Optional[str]
+            Only diagnoses of this execution
+
+        status : typing.Optional[RunTriageStatus]
+            Only diagnoses in this state
+
+        limit : typing.Optional[int]
+            Diagnoses to return
+
+        skip : typing.Optional[int]
+            Newer diagnoses to skip first
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ListExecutionTriagesResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "evaluations/executions",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "execution_id": execution_id,
+                "status": status,
+                "limit": limit,
+                "skip": skip,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ListExecutionTriagesResponse,
+                    parse_obj_as(
+                        type_=ListExecutionTriagesResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

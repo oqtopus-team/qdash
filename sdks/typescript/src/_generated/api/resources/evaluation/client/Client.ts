@@ -402,6 +402,90 @@ export class EvaluationClient {
     }
 
     /**
+     * List the project's read-only AI diagnoses of executions, newest first.
+     *
+     * Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+     * `limit` neither repeats nor drops one.
+     *
+     * @param {QDashApi.ListExecutionTriagesRequest} request
+     * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.evaluation.listExecutionTriages()
+     */
+    public listExecutionTriages(
+        request: QDashApi.ListExecutionTriagesRequest = {},
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ListExecutionTriagesResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__listExecutionTriages(request, requestOptions));
+    }
+
+    private async __listExecutionTriages(
+        request: QDashApi.ListExecutionTriagesRequest = {},
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ListExecutionTriagesResponse>> {
+        const { chip_id: chipId, execution_id: executionId, status, limit, skip } = request;
+        const _queryParams: Record<string, unknown> = {
+            chip_id: chipId,
+            execution_id: executionId,
+            status: status !== undefined ? status : undefined,
+            limit,
+            skip,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "evaluations/executions",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ListExecutionTriagesResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/evaluations/executions");
+    }
+
+    /**
      * Every evaluation of one task result across runs, newest first.
      *
      * @param {QDashApi.ListEvaluationsRequest} request

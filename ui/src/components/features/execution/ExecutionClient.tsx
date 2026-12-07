@@ -19,6 +19,7 @@ import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime as formatDateTimeUtil, normalizeUtcInput } from "@/lib/utils/datetime";
 
 import { ExecutionAgentSessionNotice } from "./ExecutionAgentSessionNotice";
+import { ExecutionAiDiagnosisPanel } from "./ExecutionAiDiagnosis";
 import { ExecutionBreadcrumbs } from "./ExecutionAreaNav";
 import { ExecutionCalibrationNotice, ReportedOriginBadge } from "./ExecutionCalibrationContext";
 import { ExecutionDAG } from "./ExecutionDAG";
@@ -339,6 +340,12 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             startAt={execution.start_at}
             elapsedTime={execution.elapsed_time}
           />
+          {!transformStep && (
+            <ExecutionAiDiagnosisPanel
+              executionId={executionId}
+              executionStatus={execution.status}
+            />
+          )}
           {execution.status === "failed" && (
             <TaskMessagePanel
               status="failed"
@@ -478,6 +485,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
               chipId={chipId}
               executionId={executionId}
               executionName={execution.name}
+              executionStatus={execution.status}
               tasks={execution.task || []}
               topologyMode={topologyMode}
               filterTaskName={filterTaskName}
