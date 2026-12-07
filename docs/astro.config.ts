@@ -10,8 +10,10 @@ import { skillsBase } from "./src/integrations/skills-base";
 import { apiOverview } from "./src/lib/api-overview";
 import { markdownComponents } from "./src/lib/markdown-components";
 import { mermaidFences } from "./src/lib/mermaid-fences";
+import { docsVersions } from "./src/lib/versions";
 
 const SITE = "https://oqtopus-team.github.io";
+const DOCS_VERSIONS = docsVersions();
 const BASE = "/qdash";
 
 /**
@@ -126,11 +128,12 @@ const nimbusConfig = defineNimbusConfig({
   socialImageAlt: "QDash documentation",
   head: [{ tag: "meta", attrs: { name: "theme-color", content: "#1f1fdd" } }],
   // `latest` is src/content/docs/, built from develop. Each older version is a
-  // frozen snapshot in src/content/docs-<version>/, served under /<version>/
+  // snapshot of a release tag that `docs:prepare-versions` generates in
+  // src/content/docs-<version>/, served under /<version>/
   // (developer-guide/docs-guidelines, Versions).
   versions: {
     current: "latest",
-    others: ["v1.11"],
+    others: DOCS_VERSIONS,
   },
   // github.io/.well-known belongs to the organization, not this project site.
   // Agent Skills from skills/ still publish, under /qdash/.well-known/agent-skills/.
@@ -445,7 +448,7 @@ export default defineConfig({
     }),
     // Old page paths as redirect pages, with targets under the resolved base
     // (a `--base` override included).
-    legacyRedirects({ redirects: REDIRECTS, exclude: ["api", "v1.11"] }),
+    legacyRedirects({ redirects: REDIRECTS, exclude: ["api", ...DOCS_VERSIONS] }),
     // Agent Skills from skills/, served under the base (no origin root on GitHub Pages).
     skillsBase(),
   ],

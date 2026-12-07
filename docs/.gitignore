@@ -4,6 +4,11 @@ dist/
 .wrangler/
 .nimbus/
 
+# Docs versions generated from release tags by scripts/prepare-versions.ts.
+/.generated-versions.json
+/src/content/docs-v[0-9]*/
+/src/pages/v[0-9]*/
+
 .env
 .env.local
 .env.*.local

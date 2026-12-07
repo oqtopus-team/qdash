@@ -1,7 +1,8 @@
 // Selects the Markdown files that the documentation workflow passes to lychee: the site's
-// pages under docs/src/content/docs/ (latest) and docs/src/content/docs-<version>/ (frozen
-// versions), plus the repository-only Markdown that the site links to
-// on GitHub (the community health files and the demo READMEs).
+// pages under docs/src/content/docs/ (latest), plus the repository-only Markdown that the site
+// links to on GitHub (the community health files and the demo READMEs). The frozen versions in
+// docs/src/content/docs-<version>/ are generated from release tags and untracked, so only the
+// check of the built site covers them.
 //
 // Usage: node .github/scripts/docs-link-inputs.mjs <output-file>
 //
@@ -17,7 +18,7 @@ import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const DOCS_DIR = "docs";
-// `docs` is latest; `docs-<version>` holds each frozen docs version.
+// `docs` is latest; `docs-<version>` holds each generated docs version.
 const CONTENT_PAGE = /^docs\/src\/content\/docs(?:-[^/]+)?\//;
 const DEMOS_DIR = `${DOCS_DIR}/demos`;
 const COMMUNITY_FILES = new Set(

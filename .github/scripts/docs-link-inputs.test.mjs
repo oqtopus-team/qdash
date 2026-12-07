@@ -26,8 +26,8 @@ test("site pages and repository-only docs Markdown are link-check inputs", () =>
   for (const path of [
     `${PAGES}/index.mdx`,
     `${PAGES}/user-guide/setup/index.mdx`,
-    "docs/src/content/docs-v1.11/index.mdx",
-    "docs/src/content/docs-v1.11/user-guide/setup/index.md",
+    "docs/src/content/docs-v1.12/index.mdx",
+    "docs/src/content/docs-v1.12/user-guide/setup/index.md",
     "docs/demos/README.md",
     "docs/demos/video/README.md",
     "docs/CONTRIBUTING.md",
@@ -45,7 +45,7 @@ test("site pages and repository-only docs Markdown are link-check inputs", () =>
     "docs/oas/openapi.json",
     `${PAGES}/notes.txt`,
     "docs/src/content/partials/note.mdx",
-    "docs/src/content/docs-v1.11.md",
+    "docs/src/content/docs-v1.12.md",
   ]) {
     assert.equal(isDocsMarkdown(path), false, path);
   }
