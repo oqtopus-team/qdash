@@ -17,11 +17,11 @@ an existing file. For `QDash.fromEnv()`, set `QDASH_BASE_URL`, `QDASH_API_TOKEN`
 `QDASH_PROJECT_ID` instead.
 
 ```ts
-import { QDash, customOneQubit, qubitTargets } from "@oqtopus-team/qdash-sdk";
+import { QDash, oneQubit, qubitTargets } from "@oqtopus-team/qdash-sdk";
 
 const qdash = QDash.fromEnv(); // or await QDash.fromProfile("local")
 const chip = qdash.chip("64Qv3");
-const steps = [customOneQubit({ step_name: "t1", tasks: [{ name: "CheckT1" }] })];
+const steps = [oneQubit({ step_id: "t1", tasks: [{ name: "CheckT1" }] })];
 
 const check = await chip.validateCalibration(qubitTargets(["0", "1"]), steps); // nothing runs
 if (!check.valid) throw new Error("Invalid calibration spec");

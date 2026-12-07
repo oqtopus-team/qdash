@@ -196,7 +196,9 @@ def test_a_mixed_change_runs_each_check_once() -> None:
     ]
 
 
-@pytest.mark.parametrize("files", [[], ["docs/developer-guide/development-flow.md", "README.md"]])
+@pytest.mark.parametrize(
+    "files", [[], ["docs/src/content/docs/developer-guide/development-flow.mdx", "README.md"]]
+)
 def test_changes_without_code_plan_nothing(files: list[str]) -> None:
     plan = _plan(files)
 

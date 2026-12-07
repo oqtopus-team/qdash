@@ -24,17 +24,14 @@ from qdash.datamodel.calibration_pipeline import (
     BringUpStep,
     CalibrationPipelineSpec,
     ConfigureAllStep,
-    CustomOneQubitStep,
-    CustomTwoQubitStep,
     FilterByMetricStep,
     FilterByStatusStep,
     GenerateCRScheduleStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
+    OneQubitStep,
     PipelineStep,
     PipelineTargets,
-    TwoQubitCalibrationStep,
-    migrate_pipeline_spec,
+    TwoQubitStep,
+    check_spec_version,
     step_id,
 )
 from qdash.datamodel.calibration_plan import (
@@ -57,15 +54,12 @@ from qdash.workflow.service.plan_approval import ApprovedPlanCheck, check_dispat
 from qdash.workflow.service.steps import (
     BringUp,
     ConfigureAll,
-    CustomOneQubit,
-    CustomTwoQubit,
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     Step,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTargets, Target
 
@@ -110,7 +104,7 @@ def _qubit_rounds(rounds: list[list[str]] | None) -> list[list[str]] | None:
     return [list(round_) for round_ in rounds] if rounds is not None else None
 
 
-def _two_qubit_mode(step: TwoQubitCalibrationStep | CustomTwoQubitStep) -> dict[str, Any]:
+def _two_qubit_mode(step: TwoQubitStep) -> dict[str, Any]:
     """Mode arguments: manual rounds as tuples, or the automatic group cap."""
     if step.execution_mode == "manual":
         rounds = [[(pair[0], pair[1]) for pair in round_] for round_ in step.rounds or []]
@@ -136,29 +130,13 @@ def build_step(step: PipelineStep) -> Step:
                 tasks=list(step.tasks), execution_mode=step.execution_mode, step_id=step.step_id
             )
         return BringUp(execution_mode=step.execution_mode, step_id=step.step_id)
-    if isinstance(step, OneQubitCheckStep):
-        return OneQubitCheck(
-            execution_mode=step.execution_mode,
-            tasks=list(step.tasks) if step.tasks is not None else None,
-            configure=step.configure,
-            rounds=_qubit_rounds(step.rounds),
-            step_id=step.step_id,
-        )
-    if isinstance(step, OneQubitFineTuneStep):
-        return OneQubitFineTune(
-            execution_mode=step.execution_mode,
-            tasks=list(step.tasks) if step.tasks is not None else None,
-            configure=step.configure,
-            rounds=_qubit_rounds(step.rounds),
-            step_id=step.step_id,
-        )
-    if isinstance(step, CustomOneQubitStep):
-        return CustomOneQubit(
-            step_name=step.step_name,
+    if isinstance(step, OneQubitStep):
+        return OneQubit(
             tasks=list(step.tasks),
             execution_mode=step.execution_mode,
-            continue_on_failure=step.continue_on_failure,
             rounds=_qubit_rounds(step.rounds),
+            continue_on_failure=step.continue_on_failure,
+            step_id=step.step_id,
         )
     if isinstance(step, FilterByStatusStep):
         return FilterByStatus(step=step.step, call_id=step.call_id)
@@ -171,18 +149,12 @@ def build_step(step: PipelineStep) -> Step:
         )
     if isinstance(step, GenerateCRScheduleStep):
         return GenerateCRSchedule(max_parallel_ops=step.max_parallel_ops, inverse=step.inverse)
-    if isinstance(step, TwoQubitCalibrationStep):
-        return TwoQubitCalibration(
-            tasks=list(step.tasks) if step.tasks is not None else None,
-            **_two_qubit_mode(step),
-            step_id=step.step_id,
-        )
-    if isinstance(step, CustomTwoQubitStep):
-        return CustomTwoQubit(
-            step_name=step.step_name,
+    if isinstance(step, TwoQubitStep):
+        return TwoQubit(
             tasks=list(step.tasks),
             **_two_qubit_mode(step),
             continue_on_failure=step.continue_on_failure,
+            step_id=step.step_id,
         )
     raise ValueError(f"unsupported pipeline step: {step!r}")
 
@@ -223,22 +195,20 @@ def pipeline_note(spec: CalibrationPipelineSpec, steps: list[Step]) -> dict[str,
 
 
 def parse_dispatched_spec(spec: dict[str, Any], logger: _FlowLogger) -> CalibrationPipelineSpec:
-    """Parse a spec handed to the worker, converting a queued version 1 request.
+    """Parse a spec handed to the worker.
 
-    The API only dispatches version 2 specs. A run queued before the upgrade can
-    still carry a version 1 spec; it is converted here, at the flow boundary,
-    with :func:`migrate_pipeline_spec` (the same conversion the API offers), and
-    the conversion is logged. Nothing else accepts version 1. A queued spec that
-    still uses the removed one-qubit ``mode`` raises
-    :class:`~qdash.datamodel.calibration_pipeline.LegacyExecutionModeError`.
+    The API only dispatches version 3 specs. A run queued before the upgrade can
+    still carry an older spec; it is not converted. The run fails before any
+    step starts with
+    :class:`~qdash.datamodel.calibration_pipeline.UnsupportedPipelineSpecError`,
+    which names every change the spec needs.
     """
-    migration = migrate_pipeline_spec(spec)
-    if migration.changed:
-        logger.warning(
-            "Converted a queued version 1 calibration pipeline spec to version 2: %s",
-            "; ".join(migration.notes or ["task names became TaskCall entries"]),
-        )
-    return CalibrationPipelineSpec.model_validate(migration.spec)
+    try:
+        check_spec_version(spec)
+    except ValueError:
+        logger.warning("Refusing a calibration pipeline spec older than version %s", SPEC_VERSION)
+        raise
+    return CalibrationPipelineSpec.model_validate(spec)
 
 
 def _parse_approved_plan(approved_plan: dict[str, Any] | None) -> ApprovedPipelinePlan | None:

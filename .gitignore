@@ -219,7 +219,6 @@ docker_node_modules/
 log/
 .pnpm-store/
 qpu_data/
-docs/.vitepress/cache/
 ui/.vite/
 ui/tsconfig.tsbuildinfo
 src/qdash/workflow/images/*

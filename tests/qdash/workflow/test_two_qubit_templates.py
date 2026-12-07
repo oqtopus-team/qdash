@@ -5,7 +5,7 @@ import importlib
 import pytest
 
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps import CustomTwoQubit, TwoQubitCalibration
+from qdash.workflow.service.steps import TwoQubit
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -32,6 +32,7 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
     )
 
     assert names(result["steps"][1].tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
+    assert result["steps"][1].step_id == "two_qubit_calibration"
     # The CR search example is commented out, so every call uses the task defaults.
     assert all(call.effective_settings({}) == settings() for call in result["steps"][1].tasks)
     assert "task_parameters" not in result["kwargs"]
@@ -48,6 +49,7 @@ def test_two_qubit_template_keeps_custom_tasks(monkeypatch) -> None:
     )
 
     assert names(result["steps"][1].tasks) == ["CheckCrossResonance"]
+    assert result["steps"][1].resolved_step_id == "two_qubit"
 
 
 def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None:
@@ -60,7 +62,7 @@ def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None
     )
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubitCalibration)
+    assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "automatic" and step.max_parallel_ops == 10
     assert names(step.tasks) == names(two_qubit_pairs_module.TWO_QUBIT_PAIRS_TASKS)
     assert step.tasks is not None
@@ -80,7 +82,8 @@ def test_two_qubit_pairs_template_keeps_custom_tasks(monkeypatch) -> None:
     )
 
     [step] = result["steps"]
-    assert isinstance(step, CustomTwoQubit) and step.max_parallel_ops == 3
+    assert isinstance(step, TwoQubit) and step.max_parallel_ops == 3
+    assert step.step_id == "two_qubit_pairs"
     assert names(step.tasks) == ["CheckCrossResonance"]
 
 
@@ -140,7 +143,7 @@ def test_two_qubit_manual_rounds_template_runs_its_rounds(monkeypatch) -> None:
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubitCalibration)
+    assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "manual"
     assert step.rounds == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == names(two_qubit_manual_module.TWO_QUBIT_MANUAL_ROUNDS_TASKS)
@@ -157,7 +160,8 @@ def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> Non
     )
 
     [step] = result["steps"]
-    assert isinstance(step, CustomTwoQubit) and step.execution_mode == "manual"
+    assert isinstance(step, TwoQubit) and step.execution_mode == "manual"
+    assert step.step_id == "two_qubit_manual_rounds"
     assert step.rounds == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == ["CheckCrossResonance"]
 

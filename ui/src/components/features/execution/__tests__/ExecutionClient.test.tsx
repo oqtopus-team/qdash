@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as rtlRender, screen } from "@testing-library/react";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,7 @@ vi.mock("@/components/features/execution/ExecutionTopologyView", () => ({
 afterEach(() => {
   cleanup();
   investigate.mockClear();
+  vi.useRealTimers();
 });
 
 /** Renders the page as opened with `searchParams`, the Executions view it links back to. */
@@ -68,6 +69,7 @@ describe("ExecutionDetailClient failure investigation", () => {
     render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     expect(screen.queryByRole("button", { name: "Investigate with AI" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 });
 
@@ -302,5 +304,55 @@ describe("ExecutionDetailClient calibration session", () => {
     expect(screen.getByTestId("reported-origin-badge").textContent).toBe("Agent tool, reported");
     expect(screen.queryByText("Agent")).toBeNull();
     expect(screen.queryByRole("link", { name: "Open calibration session" })).toBeNull();
+  });
+});
+
+describe("ExecutionDetailClient duration", () => {
+  it("counts up while the execution runs without a recorded duration", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T00:02:15Z"));
+    execution = {
+      name: "Daily run",
+      status: "running",
+      chip_id: "64Q",
+      start_at: "2026-12-06T00:00:00Z",
+      task: [],
+    };
+    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    const trigger = screen.getByText("Duration:").parentElement!;
+    const duration = screen.getByText("Duration:").nextElementSibling;
+    expect(duration).toHaveTextContent("0:02:15");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(duration).toHaveTextContent("0:02:16");
+
+    act(() => {
+      trigger.focus();
+    });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("2 minutes, 16 seconds");
+  });
+
+  it("shows the recorded duration of a finished execution", () => {
+    vi.useFakeTimers();
+    execution = {
+      name: "Daily run",
+      status: "completed",
+      chip_id: "64Q",
+      start_at: "2026-12-06T00:00:00",
+      end_at: "2026-12-06T00:05:00Z",
+      elapsed_time: "0:05:00",
+      task: [],
+    };
+    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    const trigger = screen.getByText("Duration:").parentElement!;
+    expect(screen.getByText("Duration:").nextElementSibling).toHaveTextContent("0:05:00");
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      trigger.focus();
+    });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("5 minutes");
   });
 });

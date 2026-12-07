@@ -167,9 +167,6 @@ class PipelineResultsDict(_PipelineCandidatesDict, total=False):
     and ``transforms`` each transform step's key to its recorded outcome, in plan order.
     """
 
-    one_qubit_check: OneQubitResult
-    one_qubit_fine_tune: OneQubitResult
-    two_qubit: TwoQubitResult
     filters: list[FilterResult]
     metadata: dict[str, Any]
     steps: dict[str, OneQubitResult | TwoQubitResult]

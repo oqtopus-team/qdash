@@ -23,8 +23,8 @@ Request a feature with the [Feature Request Template](https://github.com/oqtopus
 
 ## Coding Guidelines
 
-Follow [Development Flow](./developer-guide/development-flow.md) for branches and pre-push checks.
+Follow [Development Flow](./src/content/docs/developer-guide/development-flow.mdx) for branches and pre-push checks.
 
 ## Commit Message Guidelines
 
-For how to write commit messages, see [Conventional Commits](./developer-guide/development-flow.md#conventional-commits).
+For how to write commit messages, see [Conventional Commits](./src/content/docs/developer-guide/development-flow.mdx#conventional-commits).

@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Pencil } from "lucide-react";
 
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { formatRelativeTime } from "@/lib/utils/datetime";
 import type { ForumPostResponse } from "@/schemas";
@@ -103,7 +104,10 @@ export function ForumDetailHeader({
             </Tooltip>
           )}
           {!editingTitle && (
-            <ForumThreadDownloadButton post={post} replies={replies} disabled={repliesLoading} />
+            <>
+              <CopyLinkButton className="btn btn-ghost btn-sm shrink-0" />
+              <ForumThreadDownloadButton post={post} replies={replies} disabled={repliesLoading} />
+            </>
           )}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-base-content/50">

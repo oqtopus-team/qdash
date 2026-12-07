@@ -22,7 +22,7 @@ Load the `qdash` skill first for execution paths and approval scope, and use
 
 | Available | Not available |
 | --- | --- |
-| `qdash_plan_pipeline` and `qdash_run_pipeline` with a `CustomTwoQubit` step in `manual` mode for the one pair | A QDash optimizer, flow, or scheduler that runs this search; anything that acts after your turn ends or the runtime stops |
+| `qdash_plan_pipeline` and `qdash_run_pipeline` with a `TwoQubit` step in `manual` mode for the one pair | A QDash optimizer, flow, or scheduler that runs this search; anything that acts after your turn ends or the runtime stops |
 | `CheckCrossResonance` run keys `adiabatic_safe_factor`, `max_amplitude`, `max_time_range` as the search keys | qubex arguments QDash does not pass: CheckCR `cr_amplitude`, `time_range`, `n_iterations`, `tolerance`; CreateZX90 `initial_state`, `degree`, `n_repetitions`, `duration_unit` |
 | Other CR controls this search leaves unset: CheckCR `ramptime`; CreateZX90 `duration`, `ramptime`, `amplitude_range`, `adiabatic_safe_factor`, `max_amplitude`, `rotary_multiple`, `duration_buffer` | A search over those controls; it needs its own approved scope and design |
 | `qdash_wait_execution`, `qdash_get_execution`, `qdash_list_executions`, task results, figures, task knowledge | A tool that cancels an execution; restoring an earlier pair state; saving a candidate without making it the current calibration |
@@ -281,13 +281,13 @@ CheckCR.
 
 ```json
 {
-  "spec_version": 2,
+  "spec_version": 3,
   "name": "zx90_q0_q1_c03",
   "targets": {"qids": ["0", "1"]},
   "steps": [
     {
-      "type": "CustomTwoQubit",
-      "step_name": "zx90_screen_c03",
+      "type": "TwoQubit",
+      "step_id": "zx90_screen_c03",
       "execution_mode": "manual",
       "rounds": [[["0", "1"]]],
       "tasks": [

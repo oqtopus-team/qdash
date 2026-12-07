@@ -19,7 +19,7 @@ from qdash.datamodel.calibration_plan import (
     review_digest,
     review_steps,
 )
-from qdash.datamodel.task_call import TaskCall
+from qdash.datamodel.task_call import TaskCall, calls_json
 from qdash.workflow.service import pipeline_flow
 from qdash.workflow.service.pipeline_flow import build_steps, build_targets
 from qdash.workflow.service.plan_approval import (
@@ -28,8 +28,9 @@ from qdash.workflow.service.plan_approval import (
     check_dispatched_plan,
     observed_review_steps,
 )
-from qdash.workflow.service.steps import GenerateCRSchedule, OneQubitFineTune
+from qdash.workflow.service.steps import BringUp, GenerateCRSchedule
 from qdash.workflow.service.targets import QubitTargets
+from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS, FULL_2Q_TASKS
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     chips_without_topology,
     clear_session_state,
@@ -39,17 +40,22 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
 from tests.qdash.workflow.service.test_pipeline_flow import EVERY_STEP
 from tests.qdash.workflow.service.test_transform_step_executions import _owner
 
-# Steps that run their catalog defaults until the plan writes them out.
+# BringUp runs its catalog defaults until the plan writes them out; the other
+# steps list the standard task lists themselves.
 DEFAULT_STEPS: list[dict[str, Any]] = [
     {"type": "ConfigureAll"},
     {"type": "BringUp", "step_id": "bringup_default"},
-    {"type": "OneQubitCheck", "step_id": "check_default", "configure": True},
-    {"type": "OneQubitFineTune", "step_id": "fine_default"},
-    {"type": "GenerateCRSchedule"},
-    {"type": "TwoQubitCalibration", "step_id": "two_default"},
     {
-        "type": "CustomTwoQubit",
-        "step_name": "manual_zx",
+        "type": "OneQubit",
+        "step_id": "check_default",
+        "tasks": [{"name": "Configure"}, *calls_json(list(CHECK_1Q_TASKS))],
+    },
+    {"type": "OneQubit", "step_id": "fine_default", "tasks": calls_json(list(FULL_1Q_TASKS))},
+    {"type": "GenerateCRSchedule"},
+    {"type": "TwoQubit", "step_id": "two_default", "tasks": calls_json(list(FULL_2Q_TASKS))},
+    {
+        "type": "TwoQubit",
+        "step_id": "manual_zx",
         "tasks": [{"name": "CreateZX90"}],
         "execution_mode": "manual",
         "rounds": [[["0", "1"]]],
@@ -60,7 +66,7 @@ DEFAULT_STEPS: list[dict[str, Any]] = [
 def _spec(steps: list[dict[str, Any]], **fields: Any) -> CalibrationPipelineSpec:
     return materialize_default_tasks(
         CalibrationPipelineSpec.model_validate(
-            {"spec_version": 2, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
+            {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
         )
     )
 
@@ -83,14 +89,14 @@ def _check(approved: ApprovedPipelinePlan, spec: CalibrationPipelineSpec, **obse
 
 MANUAL_STEPS: list[dict[str, Any]] = [
     {
-        "type": "CustomOneQubit",
-        "step_name": "manual_t1",
+        "type": "OneQubit",
+        "step_id": "manual_t1",
         "tasks": [{"name": "CheckT1", "on_failure": "continue"}],
         "execution_mode": "manual",
         "rounds": [["0"], ["1"]],
     },
     {"type": "FilterByStatus", "step": "manual_t1"},
-    {"type": "OneQubitCheck", "execution_mode": "sequential"},
+    {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "execution_mode": "sequential"},
 ]
 
 
@@ -111,7 +117,7 @@ def test_materialized_defaults_name_every_call() -> None:
         for step in spec.steps
         if step.type not in ("GenerateCRSchedule", "ConfigureAll")
     )
-    # The implicit Configure call stays implicit, so the call ids do not change.
+    # The explicit Configure call keeps its default call id and appears once.
     check = review_steps(spec)[2]
     assert check["kind"] == "calibration"
     assert check["calls"][0]["call_id"] == "Configure"
@@ -121,9 +127,9 @@ def test_materialized_defaults_name_every_call() -> None:
 def test_a_worker_default_that_differs_is_refused() -> None:
     spec = _spec(DEFAULT_STEPS)
     steps = build_steps(spec)
-    # A worker whose default fine-tune list differs from the one approved.
-    steps[3] = OneQubitFineTune(tasks=[TaskCall(name="CheckRabi")], step_id="fine_default")
-    with pytest.raises(PlanApprovalMismatch, match=r"steps \(first at step 4\)"):
+    # A worker whose default bring-up list differs from the one approved.
+    steps[1] = BringUp(tasks=[TaskCall(name="CheckRabi")], step_id="bringup_default")
+    with pytest.raises(PlanApprovalMismatch, match=r"steps \(first at step 2\)"):
         _check(_approved(spec, ["0", "1"]), spec, steps=steps)
 
 
@@ -265,7 +271,7 @@ def cr_scheduler(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 def _transform_plan(qids: list[str]) -> ApprovedPlanCheck:
     spec = CalibrationPipelineSpec.model_validate(
-        {"spec_version": 2, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
+        {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
     )
     review = review_content(chip_id="chip-1", backend_name="fake", spec=spec, target_qids=qids)
     return ApprovedPlanCheck(

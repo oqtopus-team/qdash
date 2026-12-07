@@ -22,6 +22,7 @@ import {
 } from "@/components/features/agent-session/useLinkedProject";
 import { TaskResultPreviewSidebar } from "@/components/features/task-results/TaskResultPreviewSidebar";
 import { PageContainer } from "@/components/ui/PageContainer";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -570,6 +571,7 @@ export function AgentSessionGraphPageContent({
             </span>
           </span>
         }
+        actions={<CopyLinkButton />}
       />
       {/* A new project or session starts with nothing selected. */}
       <GraphBody

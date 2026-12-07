@@ -14,8 +14,8 @@ from qdash.sdk._generated import _authoring
 from qdash.sdk.dashboard import Dashboard, Script
 from qdash.sdk.pipeline import (
     CalibrationPipelineSpec,
-    CustomOneQubit,
-    OneQubitCheckStep,
+    OneQubit,
+    OneQubitStep,
     Pipeline,
     QubitTargets,
     TaskCall,
@@ -26,36 +26,47 @@ def test_unknown_fields_are_rejected_at_every_level() -> None:
     with pytest.raises(ValidationError, match="extra"):
         TaskCall(name="CheckT1", updte_calibration_parameters=False)  # ty: ignore[unknown-argument]
     with pytest.raises(ValidationError, match="extra"):
-        Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "OneQubitCheck", "taks": []}])
+        Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit", "taks": []}])
     with pytest.raises(ValidationError, match="extra"):
-        Pipeline(targets={"qids": ["0"], "qubits": ["1"]}, steps=[{"type": "OneQubitCheck"}])
+        Pipeline(targets={"qids": ["0"], "qubits": ["1"]}, steps=[{"type": "BringUp"}])
     with pytest.raises(ValidationError, match="extra"):
         CalibrationPipelineSpec.model_validate(
-            {"spec_version": 2, "targets": {"qids": ["0"]}, "steps": [], "nmae": "x"}
+            {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [], "nmae": "x"}
         )
 
 
 def test_patterns_constants_and_defaults_are_kept() -> None:
     with pytest.raises(ValidationError, match="pattern"):
         Pipeline(name="has space", targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
-    with pytest.raises(ValidationError, match="spec_version"):
-        CalibrationPipelineSpec.model_validate(
-            {"spec_version": 1, "targets": {"qids": ["0"]}, "steps": [{"type": "BringUp"}]}
-        )
+    for version in (1, 2):
+        with pytest.raises(ValidationError, match="spec_version"):
+            CalibrationPipelineSpec.model_validate(
+                {
+                    "spec_version": version,
+                    "targets": {"qids": ["0"]},
+                    "steps": [{"type": "BringUp"}],
+                }
+            )
+    with pytest.raises(ValidationError, match="tasks"):
+        Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit"}])
     pipeline = Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
 
-    assert pipeline.spec_version == 2
+    assert pipeline.spec_version == 3
     # The name is optional: unset it is left out, and a given name is sent as given.
     assert pipeline.name is None
     assert "name" not in pipeline.to_spec()
     named = Pipeline(name="pipeline", targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
     assert named.to_spec()["name"] == "pipeline"
-    assert CustomOneQubit(tasks=[TaskCall(name="CheckT1")]).step_name == "custom_one_qubit"
+    # An unset step_id is left out; the server defaults it to "one_qubit".
+    assert OneQubit(tasks=[TaskCall(name="CheckT1")]).to_spec() == {
+        "type": "OneQubit",
+        "tasks": [{"name": "CheckT1"}],
+    }
 
 
 def test_explicit_null_is_sent_and_unset_is_omitted() -> None:
     call = TaskCall(name="CheckT1", update_calibration_parameters=None, on_failure="stop")
-    spec = Pipeline(targets=QubitTargets(["0"]), steps=[CustomOneQubit(tasks=[call])]).to_spec()
+    spec = Pipeline(targets=QubitTargets(["0"]), steps=[OneQubit(tasks=[call])]).to_spec()
 
     assert spec["steps"][0]["tasks"] == [
         {"name": "CheckT1", "update_calibration_parameters": None, "on_failure": "stop"}
@@ -66,21 +77,21 @@ def test_dict_steps_become_the_discriminated_union() -> None:
     pipeline = Pipeline(
         targets={"mux_ids": [0]},
         steps=[
-            {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"},
-            {"type": "CustomOneQubit", "tasks": [{"name": "CheckT1"}]},
+            {"type": "BringUp", "execution_mode": "parallel_by_mux"},
+            {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]},
             {"type": "FilterByStatus"},
         ],
     )
 
     assert [type(step).__name__ for step in pipeline.steps] == [
-        "OneQubitCheckStep",
-        "CustomOneQubitStep",
+        "BringUpStep",
+        "OneQubitStep",
         "FilterByStatusStep",
     ]
-    assert isinstance(pipeline.steps[0], OneQubitCheckStep)
+    assert isinstance(pipeline.steps[1], OneQubitStep)
     assert pipeline.to_spec()["steps"] == [
-        {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"},
-        {"type": "CustomOneQubit", "tasks": [{"name": "CheckT1"}]},
+        {"type": "BringUp", "execution_mode": "parallel_by_mux"},
+        {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]},
         {"type": "FilterByStatus"},
     ]
 
@@ -100,8 +111,8 @@ def test_execute_sends_the_nested_spec_unchanged() -> None:
         name="nested",
         targets=QubitTargets(["0", "1"]),
         steps=[
-            CustomOneQubit(
-                step_name="t1",
+            OneQubit(
+                step_id="t1",
                 tasks=[TaskCall(name="CheckT1", call_id="t1_a", run={"shots": 128})],
             ),
             {"type": "FilterByStatus"},
@@ -113,8 +124,8 @@ def test_execute_sends_the_nested_spec_unchanged() -> None:
     body = json.loads(server.requests[0].content)
     assert body == {"chip_id": CHIP, "spec": pipeline.to_spec()}
     assert body["spec"]["steps"][0] == {
-        "type": "CustomOneQubit",
-        "step_name": "t1",
+        "type": "OneQubit",
+        "step_id": "t1",
         "tasks": [{"name": "CheckT1", "call_id": "t1_a", "run": {"shots": 128}}],
     }
 
