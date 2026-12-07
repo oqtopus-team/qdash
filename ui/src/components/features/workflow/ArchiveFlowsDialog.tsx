@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Archive } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
@@ -21,9 +23,23 @@ export function ArchiveFlowsDialog({
   onConfirm: () => void;
 }) {
   const single = names.length === 1;
+  // The dialog opens without a Radix trigger, so remember what had focus (the archive button)
+  // before the dialog takes it, and hand focus back there when the dialog closes.
+  const [returnFocus] = useState(() =>
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+  );
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        className="max-w-md"
+        onCloseAutoFocus={(event) => {
+          if (!returnFocus?.isConnected) return;
+          event.preventDefault();
+          returnFocus.focus({ preventScroll: true });
+        }}
+      >
         <DialogTitle>
           {single ? "Archive workflow" : `Archive ${workflowCount(names.length)}`}
         </DialogTitle>

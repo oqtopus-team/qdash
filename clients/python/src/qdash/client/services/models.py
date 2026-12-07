@@ -1168,7 +1168,7 @@ class ArchiveFlowResponse(BaseModel):
     """
     paused_schedules: Annotated[int, Field(title="Paused Schedules")] = 0
     """
-    Number of active cron schedules paused by this archive
+    Number of schedules stopped by this archive: active cron schedules paused plus scheduled one-time runs cancelled
     """
     message: Annotated[str, Field(title="Message")]
     """

@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from qdash.api.services.flow.deployment_client import DeploymentServiceClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.api.services.flow.source_store import FlowSourceStore
+    from qdash.dbmodel.flow import FlowDocument
     from qdash.repository import MongoFlowRepository
 
 logger = logging.getLogger("uvicorn.app")
@@ -306,40 +307,57 @@ class FlowLibrary:
     async def archive_flow(
         self, name: str, username: str, project_id: str, *, archived: bool
     ) -> ArchiveFlowResponse:
-        """Archive or restore a flow; archiving pauses its active cron schedules first.
+        """Archive or restore a flow; archiving also stops its scheduled runs.
 
-        The schedules are paused before the archive is recorded, so a Prefect failure (503)
-        leaves the flow active rather than archived with schedules still running. Archiving
-        an archived flow pauses again and keeps its ``archived_at``, so a retry converges.
+        The archive is recorded first and the deployment's schedules are stopped after it
+        (active cron schedules paused, scheduled one-time runs deleted). A schedule written
+        before the archive is recorded is therefore found and stopped here, and one written
+        after it sees the archive on its own re-check and is undone there. If Prefect fails
+        (503), an archive this call recorded is rolled back, so the archive state is left as
+        it was. Archiving an archived flow stops its schedules again and keeps its
+        ``archived_at``, so a retry converges.
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+
+        was_archived = flow.is_archived
+        if was_archived == archived and not archived:
+            return ArchiveFlowResponse(
+                name=name,
+                is_archived=False,
+                archived_at=None,
+                paused_schedules=0,
+                message=f"Flow '{name}' is already active",
+            )
+        if was_archived != archived:
+            self._flow_repo.set_archived(flow, is_archived=archived)
 
         paused = 0
         if archived and flow.deployment_id is not None and flow.deployment_id != "":
             try:
                 paused = await self._coordinator.pause_deployment_schedules(str(flow.deployment_id))
             except SchedulePauseError as exc:
+                unchanged = self._roll_back_archive(flow, was_archived=was_archived)
+                outcome = (
+                    "so its archive state was not changed"
+                    if unchanged
+                    else "and the flow stays archived"
+                )
                 raise HTTPException(
                     status_code=503,
-                    detail=(
-                        f"Could not pause the schedules of flow '{name}', so it was not"
-                        " archived. Try again."
-                    ),
+                    detail=f"Could not stop the schedules of flow '{name}', {outcome}. Try again.",
                 ) from exc
 
-        if flow.is_archived == archived:
-            state = "archived" if archived else "active"
+        if was_archived == archived:
             return ArchiveFlowResponse(
                 name=name,
                 is_archived=flow.is_archived,
                 archived_at=flow.archived_at,
                 paused_schedules=paused,
-                message=f"Flow '{name}' is already {state}",
+                message=f"Flow '{name}' is already archived",
             )
 
-        self._flow_repo.set_archived(flow, is_archived=archived)
         action = "archived" if archived else "restored"
         logger.info(
             "Flow '%s' in project '%s' %s by user '%s' (paused %s schedule(s))",
@@ -356,6 +374,21 @@ class FlowLibrary:
             paused_schedules=paused,
             message=f"Flow '{name}' {action} successfully",
         )
+
+    def _roll_back_archive(self, flow: FlowDocument, *, was_archived: bool) -> bool:
+        """Undo an archive this request recorded; return whether the state is as it was.
+
+        A flow that was already archived stays archived. A failed rollback is logged and the
+        flow stays archived; it is read-only, which is safer than leaving it schedulable.
+        """
+        if was_archived:
+            return True
+        try:
+            self._flow_repo.set_archived(flow, is_archived=False)
+        except Exception:
+            logger.exception("Failed to roll back the archive of flow '%s'", flow.name)
+            return False
+        return True
 
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
         """Delete a flow's deployment, source file and metadata."""

@@ -107,6 +107,14 @@ def _refuse_activating_archived(flow: FlowDocument, *, active: bool) -> None:
         )
 
 
+def _flow_archived_for_scheduling(name: str) -> HTTPException:
+    """The refusal of a new or reactivated schedule for an archived flow."""
+    return HTTPException(
+        status_code=400,
+        detail=f"Flow '{name}' is archived. Restore it before scheduling it.",
+    )
+
+
 class FlowScheduleService:
     """Service for flow schedule management (cron and one-time)."""
 
@@ -163,10 +171,7 @@ class FlowScheduleService:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
 
         if flow.is_archived:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Flow '{name}' is archived. Restore it before scheduling it.",
-            )
+            raise _flow_archived_for_scheduling(name)
 
         if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
@@ -204,12 +209,19 @@ class FlowScheduleService:
         logger.info("Scheduling flow '%s' with parameters: %s", name, parameters)
 
         if request.cron is not None and request.cron != "":
-            return await self._schedule_cron(name, request, flow.deployment_id, parameters)
+            response = await self._schedule_cron(name, request, flow.deployment_id, parameters)
+        elif request.scheduled_time is not None and request.scheduled_time != "":
+            response = await self._schedule_one_time(name, request, flow.deployment_id, parameters)
+        else:
+            raise HTTPException(status_code=500, detail="Unexpected error in schedule creation")
 
-        if request.scheduled_time is not None and request.scheduled_time != "":
-            return await self._schedule_one_time(name, request, flow.deployment_id, parameters)
-
-        raise HTTPException(status_code=500, detail="Unexpected error in schedule creation")
+        # An archive records itself before it stops the flow's schedules, so one this re-read
+        # misses stops the new schedule itself; one it sees may have stopped them before this
+        # write, so remove the new schedule and refuse.
+        if self._archived_meanwhile(project_id, name):
+            await self._remove_new_schedule(name, flow.deployment_id, response)
+            raise _flow_archived_for_scheduling(name)
+        return response
 
     async def list_all_schedules(
         self,
@@ -412,6 +424,11 @@ class FlowScheduleService:
                         active=request.active,
                     )
 
+                if request.active:
+                    await self._pause_if_archived_meanwhile(
+                        client, project_id, flow.name, deployment_uuid, schedule.id
+                    )
+
                 logger.info("Updated schedule: %s", schedule_id)
                 return UpdateScheduleResponse(
                     message="Schedule updated successfully",
@@ -488,6 +505,71 @@ class FlowScheduleService:
                 raise HTTPException(status_code=404, detail="Schedule not found") from e
 
     # --- Private helpers ---
+
+    def _archived_meanwhile(self, project_id: str, name: str) -> bool:
+        """Whether the flow, read again now, has been archived."""
+        current = self._flow_repo.find_by_project_and_name(project_id, name)
+        return current is not None and current.is_archived
+
+    async def _pause_if_archived_meanwhile(
+        self,
+        client: Any,
+        project_id: str,
+        name: str,
+        deployment_uuid: uuid.UUID,
+        schedule_id: uuid.UUID,
+    ) -> None:
+        """Pause a just-activated schedule again, and refuse, if the flow was archived meanwhile.
+
+        An archive records itself before it stops the flow's schedules, so an archive this
+        re-read does not see stops this schedule itself, and one it does see may have read the
+        schedules before this activation; pausing again covers that case.
+        """
+        if not self._archived_meanwhile(project_id, name):
+            return
+        try:
+            await client.update_deployment_schedule(deployment_uuid, schedule_id, active=False)
+        except Exception as exc:
+            logger.exception("Failed to pause schedule %s of archived flow '%s'", schedule_id, name)
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Flow '{name}' was archived while its schedule was being activated, and"
+                    " the schedule could not be paused again; it may still be active."
+                    " Archive the flow again to stop it."
+                ),
+            ) from exc
+        raise _flow_archived_for_scheduling(name)
+
+    @staticmethod
+    async def _remove_new_schedule(
+        name: str, deployment_id: str, response: ScheduleFlowResponse
+    ) -> None:
+        """Delete a schedule just created for a flow that was archived meanwhile."""
+        try:
+            async with get_client() as client:
+                if response.schedule_type == "cron":
+                    await client.delete_deployment_schedule(
+                        uuid.UUID(deployment_id), uuid.UUID(response.schedule_id)
+                    )
+                else:
+                    await client.delete_flow_run(uuid.UUID(response.schedule_id))
+        except Exception as exc:
+            logger.exception(
+                "Failed to remove schedule %s of archived flow '%s'", response.schedule_id, name
+            )
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Flow '{name}' was archived while it was being scheduled, and the new"
+                    " schedule could not be removed. Archive the flow again to stop it."
+                ),
+            ) from exc
+        logger.info(
+            "Removed schedule %s of flow '%s', archived while scheduling",
+            response.schedule_id,
+            name,
+        )
 
     async def _require_cron_schedule(
         self,

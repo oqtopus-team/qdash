@@ -1165,11 +1165,12 @@ class RawFlowClient:
         Archive or restore a Flow.
 
         An archived Flow is hidden from the default list and is read-only: it cannot be saved,
-        moved, executed or scheduled until it is restored. Archiving pauses the active cron
-        schedules of its deployment before the archive is recorded; if they cannot be paused, the
-        request fails with 503 and the Flow stays active. Archiving an archived Flow pauses its
-        active cron schedules again and keeps its ``archived_at``, so a retry converges. Restoring
-        does not resume paused schedules, and restoring an active Flow changes nothing.
+        moved, executed or scheduled until it is restored. Archiving records the archive, then
+        pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+        if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+        archive state is preserved. Archiving an archived Flow stops its schedules again
+        and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+        schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
 
         Parameters
         ----------
@@ -2527,11 +2528,12 @@ class AsyncRawFlowClient:
         Archive or restore a Flow.
 
         An archived Flow is hidden from the default list and is read-only: it cannot be saved,
-        moved, executed or scheduled until it is restored. Archiving pauses the active cron
-        schedules of its deployment before the archive is recorded; if they cannot be paused, the
-        request fails with 503 and the Flow stays active. Archiving an archived Flow pauses its
-        active cron schedules again and keeps its ``archived_at``, so a retry converges. Restoring
-        does not resume paused schedules, and restoring an active Flow changes nothing.
+        moved, executed or scheduled until it is restored. Archiving records the archive, then
+        pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+        if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+        archive state is preserved. Archiving an archived Flow stops its schedules again
+        and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+        schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
 
         Parameters
         ----------

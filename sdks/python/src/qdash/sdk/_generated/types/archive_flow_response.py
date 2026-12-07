@@ -29,7 +29,7 @@ class ArchiveFlowResponse(UniversalBaseModel):
 
     paused_schedules: typing.Optional[int] = pydantic.Field(default=None)
     """
-    Number of active cron schedules paused by this archive
+    Number of schedules stopped by this archive: active cron schedules paused plus scheduled one-time runs cancelled
     """
 
     message: str = pydantic.Field()

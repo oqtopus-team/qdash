@@ -265,7 +265,11 @@ class ArchiveFlowResponse(BaseModel):
     is_archived: bool = Field(..., description="Whether the flow is now archived")
     archived_at: datetime | None = Field(None, description="When the flow was archived")
     paused_schedules: int = Field(
-        0, description="Number of active cron schedules paused by this archive"
+        0,
+        description=(
+            "Number of schedules stopped by this archive: active cron schedules paused plus"
+            " scheduled one-time runs cancelled"
+        ),
     )
     message: str = Field(..., description="Success message")
 

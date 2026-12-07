@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { archiveFlow } from "@/client/flow/flow";
 import { useToast } from "@/components/ui/Toast";
+import { getProjectId } from "@/lib/auth/session";
 import { invalidateArchivedFlows, pausedSchedulesMessage, workflowCount } from "@/lib/flowArchive";
 import { runFlowsSequentially } from "@/lib/flowDeletion";
 
@@ -16,7 +17,7 @@ interface ArchiveBatch {
 
 /**
  * Archive or restore workflows one at a time, then refresh every view of them. Each outcome is
- * reported in a toast, with the count of cron schedules an archive paused.
+ * reported in a toast, with the count of schedules an archive stopped.
  */
 export function useFlowArchiveBatch({ onDone }: { onDone?: (changed: string[]) => void } = {}) {
   const queryClient = useQueryClient();
@@ -26,9 +27,15 @@ export function useFlowArchiveBatch({ onDone }: { onDone?: (changed: string[]) =
   const mutation = useMutation({
     mutationFn: ({ names, archived }: ArchiveBatch) => {
       setProgress(0);
+      // Pin the batch to the project selected when it started, so switching projects while it
+      // runs cannot archive a same-named workflow in the other project.
+      const projectId = getProjectId();
+      const request = projectId
+        ? { headers: { "Content-Type": "application/json", "X-Project-Id": projectId } }
+        : undefined;
       return runFlowsSequentially(
         names,
-        async (name) => (await archiveFlow(name, { archived })).data,
+        async (name) => (await archiveFlow(name, { archived }, request)).data,
         setProgress,
       );
     },
@@ -55,8 +62,9 @@ export function useFlowArchiveBatch({ onDone }: { onDone?: (changed: string[]) =
           },
         );
       }
-      onDone?.(changed);
+      // Refresh first, so a view closed by onDone never shows the stale archive state.
       await invalidateArchivedFlows(queryClient, names);
+      onDone?.(changed);
     },
   });
 

@@ -1566,7 +1566,7 @@ async def test_restore_of_an_active_flow_changes_nothing(tmp_path: Path) -> None
 
 @pytest.mark.asyncio
 async def test_archive_flow_is_refused_when_schedules_cannot_be_paused(tmp_path: Path) -> None:
-    """A Prefect failure while pausing leaves the flow active and answers 503."""
+    """A Prefect failure while pausing rolls the recorded archive back and answers 503."""
     repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
     coordinator = _StubCoordinator()
     coordinator.pause_failure = SchedulePauseError("deployment-1")
@@ -1576,9 +1576,11 @@ async def test_archive_flow_is_refused_when_schedules_cannot_be_paused(tmp_path:
         await service.archive_flow("my_flow", "operator", "project-1", archived=True)
 
     assert exc_info.value.status_code == 503
-    assert repo.archived_calls == []
+    assert "archive state was not changed" in str(exc_info.value.detail)
+    assert repo.archived_calls == [True, False]
     assert repo.flow is not None
     assert repo.flow.is_archived is False
+    assert repo.flow.archived_at is None
 
 
 @pytest.mark.asyncio
@@ -1639,3 +1641,97 @@ def test_archived_flow_cannot_be_executed(tmp_path: Path) -> None:
 
     assert exc_info.value.status_code == 400
     assert "archived" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_flow_archived_after_preparation_is_not_dispatched(tmp_path: Path) -> None:
+    """An archive that lands between preparing and launching the run stops the launch."""
+    flow = _make_flow(Path("/tmp/my_flow.py"))
+    repo = _FakeFlowRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+    prepared = service.prepare_flow_run(
+        "my_flow", ExecuteFlowRequest(parameters={}), "operator", "project-1"
+    )
+    flow.is_archived = True
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.dispatch_flow_run(prepared)
+
+    assert exc_info.value.status_code == 400
+    assert "archived" in str(exc_info.value.detail)
+    assert coordinator.run_calls == []
+
+
+@pytest.mark.asyncio
+async def test_archive_retry_failure_keeps_an_archived_flow_archived(tmp_path: Path) -> None:
+    """A Prefect failure on a retried archive answers 503 and leaves the archive as it was."""
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True, archived_at=TIMESTAMP)
+    repo = _FakeFlowRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    coordinator.pause_failure = SchedulePauseError("deployment-1")
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert exc_info.value.status_code == 503
+    assert "archive state was not changed" in str(exc_info.value.detail)
+    assert repo.archived_calls == []
+    assert flow.is_archived is True
+    assert flow.archived_at == TIMESTAMP
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_records_the_archive_before_stopping_schedules(tmp_path: Path) -> None:
+    """Schedules are stopped only once the archive is stored.
+
+    A schedule written just before the archive is stored is still stopped by the pause that
+    follows, and one written after it sees the archive on its own re-check.
+    """
+    flow = _make_flow(Path("/tmp/my_flow.py"))
+    repo = _FakeFlowRepository(flow=flow)
+    archived_when_paused: list[bool] = []
+
+    class _OrderCoordinator(_StubCoordinator):
+        @override
+        async def pause_deployment_schedules(self, deployment_id: str) -> int:
+            archived_when_paused.append(flow.is_archived)
+            return 1
+
+    service = _service(tmp_path, repo=repo, coordinator=_OrderCoordinator())
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert archived_when_paused == [True]
+    assert repo.archived_calls == [True]
+    assert response.is_archived is True
+    assert response.paused_schedules == 1
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_stays_archived_when_the_rollback_fails(tmp_path: Path) -> None:
+    """A rollback that cannot be stored leaves the flow archived and says so in the 503."""
+    flow = _make_flow(Path("/tmp/my_flow.py"))
+    calls: list[bool] = []
+
+    class _NoRollbackRepository(_FakeFlowRepository):
+        @override
+        def set_archived(self, flow: SimpleNamespace, *, is_archived: bool) -> SimpleNamespace:
+            calls.append(is_archived)
+            if not is_archived:
+                raise RuntimeError("mongo down")
+            return super().set_archived(flow, is_archived=is_archived)
+
+    repo = _NoRollbackRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    coordinator.pause_failure = SchedulePauseError("deployment-1")
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert exc_info.value.status_code == 503
+    assert "stays archived" in str(exc_info.value.detail)
+    assert calls == [True, False]
+    assert flow.is_archived is True

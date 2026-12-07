@@ -14612,7 +14612,7 @@
           "flow"
         ],
         "summary": "Archive or restore a flow",
-        "description": "Archive or restore a Flow.\n\nAn archived Flow is hidden from the default list and is read-only: it cannot be saved,\nmoved, executed or scheduled until it is restored. Archiving pauses the active cron\nschedules of its deployment before the archive is recorded; if they cannot be paused, the\nrequest fails with 503 and the Flow stays active. Archiving an archived Flow pauses its\nactive cron schedules again and keeps its ``archived_at``, so a retry converges. Restoring\ndoes not resume paused schedules, and restoring an active Flow changes nothing.",
+        "description": "Archive or restore a Flow.\n\nAn archived Flow is hidden from the default list and is read-only: it cannot be saved,\nmoved, executed or scheduled until it is restored. Archiving records the archive, then\npauses the active cron schedules of its deployment and cancels its scheduled one-time runs;\nif Prefect fails while stopping them, the request fails with 503 and the Flow's existing\narchive state is preserved. Archiving an archived Flow stops its schedules again\nand keeps its ``archived_at``, so a retry converges. Restoring does not resume paused\nschedules or recreate cancelled runs, and restoring an active Flow changes nothing.",
         "operationId": "archiveFlow",
         "security": [
           {
@@ -14678,7 +14678,7 @@
             }
           },
           "503": {
-            "description": "The flow's active cron schedules could not be paused in Prefect; the flow is not archived",
+            "description": "The flow's schedules could not be stopped in Prefect; the flow's existing archive state is preserved",
             "content": {
               "application/json": {
                 "schema": {
@@ -26504,7 +26504,7 @@
           "paused_schedules": {
             "type": "integer",
             "title": "Paused Schedules",
-            "description": "Number of active cron schedules paused by this archive",
+            "description": "Number of schedules stopped by this archive: active cron schedules paused plus scheduled one-time runs cancelled",
             "default": 0
           },
           "message": {

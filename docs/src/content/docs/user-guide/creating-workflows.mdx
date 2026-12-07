@@ -177,6 +177,7 @@ An archived workflow is read-only. You can open it and read its code, but editin
 moving, executing, and scheduling are refused until you restore it. In the editor, **Explorer**
 hides archived workflows until you turn on **Show archived workflows**.
 
-Archiving pauses the workflow's active cron schedules. If they cannot be paused, the workflow
-is not archived; try again. Restoring does not resume them: turn each one back on under
-**Schedule** in **Properties**.
+Archiving pauses the workflow's active cron schedules and cancels its scheduled one-time runs.
+If QDash cannot stop them, the archive state does not change; try again. Restoring does not
+resume paused schedules or bring back cancelled runs: turn each cron schedule back on under
+**Schedule** in **Properties**, and schedule one-time runs again.

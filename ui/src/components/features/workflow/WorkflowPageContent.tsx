@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, RotateCcw, Trash2, X } from "lucide-react";
@@ -28,6 +28,25 @@ import { groupFlowsByCreator } from "@/lib/flowFolders";
 
 type FlowView = "active" | "archived";
 
+const VIEWS: readonly FlowView[] = ["active", "archived"];
+
+/** The tab a roving-focus key moves to from `current`, or undefined for any other key. */
+function tabForKey(key: string, current: FlowView): FlowView | undefined {
+  const index = VIEWS.indexOf(current);
+  switch (key) {
+    case "ArrowRight":
+      return VIEWS[(index + 1) % VIEWS.length];
+    case "ArrowLeft":
+      return VIEWS[(index - 1 + VIEWS.length) % VIEWS.length];
+    case "Home":
+      return VIEWS[0];
+    case "End":
+      return VIEWS[VIEWS.length - 1];
+    default:
+      return undefined;
+  }
+}
+
 const VIEW_LABEL: Record<FlowView, string> = { active: "Active", archived: "Archived" };
 
 export function WorkflowPageContent() {
@@ -42,6 +61,7 @@ export function WorkflowPageContent() {
   });
 
   const [view, setView] = useState<FlowView>("active");
+  const tabRefs = useRef<Partial<Record<FlowView, HTMLButtonElement | null>>>({});
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   // Flows waiting for confirmation in the archive dialog.
   const [archiveTargets, setArchiveTargets] = useState<string[] | null>(null);
@@ -161,6 +181,13 @@ export function WorkflowPageContent() {
     setView(next);
     setSelected(new Set());
   };
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tab: FlowView) => {
+    const next = tabForKey(event.key, tab);
+    if (next === undefined) return;
+    event.preventDefault();
+    switchView(next);
+    tabRefs.current[next]?.focus();
+  };
   const viewCounts: Record<FlowView, number> = {
     active: allFlows.length - archivedCount,
     archived: archivedCount,
@@ -185,17 +212,22 @@ export function WorkflowPageContent() {
 
       {allFlows.length > 0 && (
         <div role="tablist" aria-label="Workflow status" className="tabs tabs-box mb-4 w-fit">
-          {(["active", "archived"] as const).map((tab) => (
+          {VIEWS.map((tab) => (
             <button
               key={tab}
+              ref={(element) => {
+                tabRefs.current[tab] = element;
+              }}
               type="button"
               role="tab"
               id={`workflow-tab-${tab}`}
               aria-selected={view === tab}
               aria-controls="workflow-tabpanel"
+              tabIndex={view === tab ? 0 : -1}
               className={`tab gap-2 ${view === tab ? "tab-active" : ""}`}
               disabled={busy}
               onClick={() => switchView(tab)}
+              onKeyDown={(event) => onTabKeyDown(event, tab)}
             >
               {VIEW_LABEL[tab]}
               <span className="badge badge-sm badge-ghost">{viewCounts[tab]}</span>

@@ -265,11 +265,17 @@ class _ScheduleClient:
         *,
         read_failure: Exception | None = None,
         update_failures: dict[Any, Exception] | None = None,
+        scheduled_runs: list[Any] | None = None,
+        run_delete_failures: dict[Any, Exception] | None = None,
     ) -> None:
         self.schedules = schedules
         self.read_failure = read_failure
         self.update_failures = update_failures or {}
         self.updates: list[tuple[Any, Any, bool]] = []
+        self.scheduled_runs = list(scheduled_runs or [])
+        self.run_delete_failures = run_delete_failures or {}
+        self.deleted_runs: list[Any] = []
+        self.run_filters: list[dict[str, Any]] = []
 
     async def read_deployment(self, deployment_id: Any) -> Any:
         """Return a stub deployment carrying the schedules."""
@@ -284,6 +290,22 @@ class _ScheduleClient:
         if schedule_id in self.update_failures:
             raise self.update_failures[schedule_id]
         self.updates.append((deployment_id, schedule_id, active))
+
+    async def read_flow_runs(self, **kwargs: Any) -> list[Any]:
+        """Return the scheduled runs not deleted yet, recording the filters."""
+        self.run_filters.append(kwargs)
+        return list(self.scheduled_runs)
+
+    async def delete_flow_run(self, flow_run_id: Any) -> None:
+        """Delete a scheduled run, or raise the failure configured for it."""
+        self.scheduled_runs = [run for run in self.scheduled_runs if run.id != flow_run_id]
+        if flow_run_id in self.run_delete_failures:
+            raise self.run_delete_failures[flow_run_id]
+        self.deleted_runs.append(flow_run_id)
+
+
+def _run(run_id: str, *, auto_scheduled: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(id=run_id, auto_scheduled=auto_scheduled)
 
 
 def _schedule_gateway(client: _ScheduleClient) -> PrefectGateway:
@@ -366,3 +388,70 @@ async def test_pause_deployment_schedules_raises_when_a_schedule_cannot_be_pause
         await _schedule_gateway(client).pause_deployment_schedules(str(deployment_id))
 
     assert client.updates == [(deployment_id, "a", False)]
+
+
+@pytest.mark.asyncio
+async def test_pause_deployment_schedules_deletes_scheduled_runs_and_counts_one_time_runs() -> None:
+    """Scheduled runs are deleted; only one-time runs are counted beside the paused crons."""
+    deployment_id = uuid.uuid4()
+    client = _ScheduleClient(
+        [_cron("a")],
+        scheduled_runs=[_run("one-time"), _run("from-cron", auto_scheduled=True)],
+    )
+
+    stopped = await _schedule_gateway(client).pause_deployment_schedules(str(deployment_id))
+
+    assert stopped == 2
+    assert client.updates == [(deployment_id, "a", False)]
+    assert client.deleted_runs == ["one-time", "from-cron"]
+    assert len(client.run_filters) == 1
+
+
+@pytest.mark.asyncio
+async def test_pause_deployment_schedules_skips_a_scheduled_run_deleted_meanwhile() -> None:
+    """A run another request already deleted is not counted and does not fail the pause."""
+    client = _ScheduleClient(
+        [],
+        scheduled_runs=[_run("gone"), _run("kept")],
+        run_delete_failures={"gone": ObjectNotFound("gone")},
+    )
+
+    stopped = await _schedule_gateway(client).pause_deployment_schedules(str(uuid.uuid4()))
+
+    assert stopped == 1
+    assert client.deleted_runs == ["kept"]
+
+
+@pytest.mark.asyncio
+async def test_pause_deployment_schedules_raises_when_a_scheduled_run_cannot_be_deleted() -> None:
+    """A one-time run that could still start fails the pause."""
+    client = _ScheduleClient(
+        [],
+        scheduled_runs=[_run("a")],
+        run_delete_failures={"a": RuntimeError("timeout")},
+    )
+
+    with pytest.raises(SchedulePauseError):
+        await _schedule_gateway(client).pause_deployment_schedules(str(uuid.uuid4()))
+
+
+@pytest.mark.asyncio
+async def test_pause_deployment_schedules_pages_through_scheduled_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A full page is followed by another read until a short page comes back."""
+    monkeypatch.setattr(prefect_gateway, "SCHEDULED_RUN_PAGE_SIZE", 2)
+
+    class _PagedClient(_ScheduleClient):
+        @override
+        async def read_flow_runs(self, **kwargs: Any) -> list[Any]:
+            self.run_filters.append(kwargs)
+            return list(self.scheduled_runs[: kwargs["limit"]])
+
+    paged = _PagedClient([], scheduled_runs=[_run(f"r{i}") for i in range(3)])
+
+    stopped = await _schedule_gateway(paged).pause_deployment_schedules(str(uuid.uuid4()))
+
+    assert stopped == 3
+    assert paged.deleted_runs == ["r0", "r1", "r2"]
+    assert len(paged.run_filters) == 2

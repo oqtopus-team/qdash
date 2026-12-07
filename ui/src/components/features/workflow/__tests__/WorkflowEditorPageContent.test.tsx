@@ -1157,7 +1157,9 @@ describe("WorkflowEditorPageContent archive", () => {
 
     fireEvent.click(screen.getByTitle("Archive this workflow"));
     const dialog = await screen.findByRole("dialog", { name: "Archive workflow" });
-    expect(dialog).toHaveTextContent(/cron schedules are paused automatically/);
+    expect(dialog).toHaveTextContent(
+      /cron schedules are paused and scheduled one-time runs are cancelled automatically/,
+    );
     await expectNoA11yViolations();
     fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
 
@@ -1165,7 +1167,7 @@ describe("WorkflowEditorPageContent archive", () => {
       expect(mocks.archiveFlow).toHaveBeenCalledWith("first_calibration", { archived: true }),
     );
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Archived first_calibration", {
-      description: "Paused 1 active cron schedule",
+      description: "Stopped 1 schedule",
     });
     await screen.findByText("This workflow is archived and read-only.");
     expect(screen.queryByRole("dialog", { name: "Archive workflow" })).toBeNull();
@@ -1177,6 +1179,53 @@ describe("WorkflowEditorPageContent archive", () => {
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: "# edited\n" } });
 
     expect(screen.getByTitle("Save or discard your changes before archiving.")).toBeDisabled();
+  });
+
+  it("does not archive a workflow with unsaved property edits", async () => {
+    renderEditor();
+    await screen.findByTestId("editor");
+    openPropertiesPanel();
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Edited" } });
+
+    expect(screen.getByTitle("Save or discard your changes before archiving.")).toBeDisabled();
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole("option", { name: /Archive Flow/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("refuses a chat edit proposal while the workflow is being archived", async () => {
+    const pending = deferred<{
+      data: { name: string; is_archived: boolean; paused_schedules: number; message: string };
+    }>();
+    mocks.archiveFlow.mockReturnValue(pending.promise);
+    renderEditor();
+    const editor = await screen.findByTestId("editor");
+    fireEvent.click(screen.getByTitle("Archive this workflow"));
+    const dialog = await screen.findByRole("dialog", { name: "Archive workflow" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+    await waitFor(() => expect(mocks.archiveFlow).toHaveBeenCalled());
+
+    let applied: void | boolean = undefined;
+    act(() => {
+      applied = mocks.chatPage?.applyCode?.("# from chat\n");
+    });
+    expect(applied).toBe(false);
+    expect(editor).toHaveValue("from prefect import flow\n");
+
+    mocks.archivedFlows.add("first_calibration");
+    await act(async () => {
+      pending.resolve({
+        data: {
+          name: "first_calibration",
+          is_archived: true,
+          paused_schedules: 0,
+          message: "ok",
+        },
+      });
+    });
+    await screen.findByText("This workflow is archived and read-only.");
   });
 
   it("refuses a chat edit proposal for an archived workflow and accepts one after restore", async () => {

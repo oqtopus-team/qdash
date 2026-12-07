@@ -10,7 +10,7 @@ export interface ArchiveFlowResponse {
     is_archived: boolean;
     /** When the flow was archived */
     archived_at?: (string | null) | undefined;
-    /** Number of active cron schedules paused by this archive */
+    /** Number of schedules stopped by this archive: active cron schedules paused plus scheduled one-time runs cancelled */
     paused_schedules?: number | undefined;
     /** Success message */
     message: string;

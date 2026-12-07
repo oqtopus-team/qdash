@@ -428,6 +428,36 @@ describe("WorkflowPageContent", () => {
       await expectNoA11yViolations();
     });
 
+    it("moves between the status tabs with the arrow, Home and End keys", async () => {
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+      const active = screen.getByRole("tab", { name: /Active/ });
+      const archived = screen.getByRole("tab", { name: /Archived/ });
+      expect(active).toHaveAttribute("tabindex", "0");
+      expect(archived).toHaveAttribute("tabindex", "-1");
+
+      active.focus();
+      fireEvent.keyDown(active, { key: "ArrowRight" });
+      expect(archived).toHaveFocus();
+      expect(archived).toHaveAttribute("aria-selected", "true");
+      expect(archived).toHaveAttribute("tabindex", "0");
+      expect(active).toHaveAttribute("tabindex", "-1");
+      expect(screen.getByText("No archived workflows")).toBeInTheDocument();
+
+      fireEvent.keyDown(archived, { key: "ArrowRight" });
+      expect(active).toHaveFocus();
+      expect(active).toHaveAttribute("aria-selected", "true");
+
+      fireEvent.keyDown(active, { key: "ArrowLeft" });
+      expect(archived).toHaveFocus();
+      fireEvent.keyDown(archived, { key: "Home" });
+      expect(active).toHaveFocus();
+      fireEvent.keyDown(active, { key: "End" });
+      expect(archived).toHaveFocus();
+      expect(archived).toHaveAttribute("aria-selected", "true");
+      await expectNoA11yViolations();
+    });
+
     it("shows an empty archived tab", async () => {
       renderPage();
       await screen.findByTestId("flow-folder-mia");
@@ -443,19 +473,36 @@ describe("WorkflowPageContent", () => {
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText("Archive workflow")).toBeInTheDocument();
       expect(dialog).toHaveTextContent(/read-only/);
-      expect(dialog).toHaveTextContent(/cron schedules are paused automatically/);
+      expect(dialog).toHaveTextContent(
+        /cron schedules are paused and scheduled one-time runs are cancelled automatically/,
+      );
       await expectNoA11yViolations();
       fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(mocks.archiveFlow).toHaveBeenCalledWith("my_flow", { archived: true });
+      expect(mocks.archiveFlow).toHaveBeenCalledWith("my_flow", { archived: true }, undefined);
       expect(mocks.toastSuccess).toHaveBeenCalledWith("Archived my_flow", {
-        description: "Paused 2 active cron schedules",
+        description: "Stopped 2 schedules",
       });
       await waitFor(() =>
         expect(screen.queryAllByRole("link", { name: "my_flow" })).toHaveLength(0),
       );
       expect(screen.getByRole("tab", { name: /Archived/ })).toHaveTextContent("1");
+    });
+
+    it("returns focus to the archive button when the dialog is cancelled", async () => {
+      renderPage();
+      await screen.findByTestId("flow-folder-mia");
+      const trigger = archiveButton("my_flow");
+      trigger.focus();
+      fireEvent.click(trigger);
+      const dialog = await screen.findByRole("dialog");
+      await expectNoA11yViolations();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(trigger).toHaveFocus());
     });
 
     it("archives the selected workflows and restores them from the archived tab", async () => {
@@ -470,7 +517,7 @@ describe("WorkflowPageContent", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(mocks.archiveFlow.mock.calls.map(([name]) => name)).toEqual(["zoe_flow", "my_flow"]);
       expect(mocks.toastSuccess).toHaveBeenCalledWith("Archived 2 workflows", {
-        description: "Paused 4 active cron schedules",
+        description: "Stopped 4 schedules",
       });
 
       fireEvent.click(screen.getByRole("tab", { name: /Archived/ }));
@@ -480,7 +527,7 @@ describe("WorkflowPageContent", () => {
       fireEvent.click(selectBox("my_flow"));
       fireEvent.click(screen.getByRole("button", { name: "Restore selected" }));
       await waitFor(() =>
-        expect(mocks.archiveFlow).toHaveBeenCalledWith("my_flow", { archived: false }),
+        expect(mocks.archiveFlow).toHaveBeenCalledWith("my_flow", { archived: false }, undefined),
       );
       expect(mocks.toastSuccess).toHaveBeenCalledWith("Restored my_flow", {
         description: undefined,

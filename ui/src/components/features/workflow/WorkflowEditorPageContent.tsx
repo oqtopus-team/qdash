@@ -171,6 +171,8 @@ export function WorkflowEditorPageContent() {
   const isArchived = active.flow?.is_archived === true;
   const editorLocked = isEditorLocked || isArchived;
   const archive = useEditorFlowArchive();
+  // Archiving makes the workflow read-only, so unsaved code or property edits would be stranded.
+  const hasUnsavedEdits = isDirty || active.arePropertiesDirty;
   // The run being confirmed belongs to the pane it was opened from.
   const execDoc = executeTarget ? docs[executeTarget] : active;
 
@@ -260,11 +262,32 @@ export function WorkflowEditorPageContent() {
   // Tell the chat sidebar what is open here: the active pane's flow and its current text, read
   // when a turn is sent; a proposed edit for that flow lands in the same pane, unlocked.
   const { registerPage, refreshPage } = useChatDock();
-  const pageState = useRef({ routeName, name, ready, isArchived, chipId, code, isDirty, setCode });
+  const archivePending = archive.isPending;
+  const pageState = useRef({
+    routeName,
+    name,
+    ready,
+    isArchived,
+    archivePending,
+    chipId,
+    code,
+    isDirty,
+    setCode,
+  });
   // Written after each commit, never during render; the provider below reads it when a turn is
   // sent, and the chat refreshes the page it shows (it rerenders only when that summary changes).
   useEffect(() => {
-    pageState.current = { routeName, name, ready, isArchived, chipId, code, isDirty, setCode };
+    pageState.current = {
+      routeName,
+      name,
+      ready,
+      isArchived,
+      archivePending,
+      chipId,
+      code,
+      isDirty,
+      setCode,
+    };
     refreshPage();
   });
   useEffect(
@@ -279,8 +302,10 @@ export function WorkflowEditorPageContent() {
           };
         },
         applyCode: (next) => {
-          // An archived workflow cannot be saved, so a proposal would only leave a stuck draft.
-          if (!pageState.current.ready || pageState.current.isArchived) return false;
+          // An archived workflow cannot be saved, so a proposal would only leave a stuck draft;
+          // the same holds while an archive or restore is still deciding the workflow's state.
+          const { ready, isArchived, archivePending } = pageState.current;
+          if (!ready || isArchived || archivePending) return false;
           pageState.current.setCode(next);
           setIsEditorLocked(false);
           return true;
@@ -413,7 +438,7 @@ export function WorkflowEditorPageContent() {
             shortcut: "",
             icon: isArchived ? ArchiveRestore : Archive,
             action: isArchived ? () => archive.restore(name) : () => archive.requestArchive(name),
-            enabled: ready && !archive.isPending && (isArchived || !isDirty),
+            enabled: ready && !archive.isPending && (isArchived || !hasUnsavedEdits),
           },
         ]
       : []),
@@ -632,7 +657,9 @@ export function WorkflowEditorPageContent() {
     isArchived,
     canArchive: canEdit,
     isArchiving: archive.isPending,
-    archiveDisabledReason: isDirty ? "Save or discard your changes before archiving." : null,
+    archiveDisabledReason: hasUnsavedEdits
+      ? "Save or discard your changes before archiving."
+      : null,
     onArchive: () => archive.requestArchive(name),
     onRestore: () => archive.restore(name),
   };

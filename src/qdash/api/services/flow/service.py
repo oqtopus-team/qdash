@@ -118,7 +118,7 @@ class FlowService:
     async def archive_flow(
         self, name: str, username: str, project_id: str, *, archived: bool
     ) -> ArchiveFlowResponse:
-        """Archive or restore a flow; archiving pauses its active cron schedules."""
+        """Archive or restore a flow; archiving stops its cron and one-time schedules."""
         return await self._library.archive_flow(name, username, project_id, archived=archived)
 
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
@@ -234,8 +234,18 @@ class FlowService:
         prepared: PreparedFlowRun,
         calibration_run: RunIdentity | None = None,
     ) -> ExecuteFlowResponse:
-        """Launch a prepared saved-flow run, handing the worker its calibration run."""
+        """Launch a prepared saved-flow run, handing the worker its calibration run.
+
+        The flow is read again just before the launch, so one archived after it was prepared
+        (while the run was being recorded) is refused rather than started.
+        """
         name = prepared.name
+        current = self._flow_repo.find_by_project_and_name(prepared.project_id, name)
+        if current is not None and current.is_archived:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Flow '{name}' is archived. Restore it before running it.",
+            )
         context = with_calibration_run(prepared.context, calibration_run)
         logger.info(
             "Executing flow '%s' (deployment=%s) with parameters: %s",
