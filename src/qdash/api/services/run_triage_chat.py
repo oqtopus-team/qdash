@@ -17,6 +17,8 @@ from uuid import uuid4
 from qdash.agent.config import load_agent_config
 
 if TYPE_CHECKING:
+    from qdash.agent.config import ModelConfig
+    from qdash.agent.contracts import ChatThinkingLevel
     from qdash.dbmodel.run import RunDocument
 
 logger = logging.getLogger("uvicorn.app")
@@ -35,6 +37,10 @@ class TriageChat:
     access_token: str = field(repr=False)
     # The runtime offers no QDash write tool to the turn, so it can never measure.
     read_only: bool = False
+    # An explicit planner, run as given; unset picks the first available chat model.
+    model: ModelConfig | None = None
+    # Unset keeps the planner's configured reasoning effort.
+    thinking: ChatThinkingLevel | None = None
 
 
 TriageChatRunner = Callable[[TriageChat], Awaitable[str]]
@@ -84,14 +90,15 @@ async def run_triage_chat(chat: TriageChat) -> str:
 
     config = load_agent_config()
     available: set[tuple[str, str]] | None = None
-    if config.chat_models:
+    # An explicit choice is never switched, so only a turn without one asks the runtime.
+    if chat.model is None and config.chat_models:
         try:
             available = await pi_chat.available_chat_models()
         except Exception as exc:
             logger.warning("chat model availability unavailable: %s", exc)
     try:
         chat_config = config.model_copy(
-            update={"model": select_chat_model(config, None, available)}
+            update={"model": select_chat_model(config, chat.model, available)}
         )
     except NoChatModelAvailableError as exc:
         raise RuntimeError(str(exc)) from exc
@@ -100,6 +107,7 @@ async def run_triage_chat(chat: TriageChat) -> str:
         session_id=chat.session_id,
         request_id=uuid4().hex,
         chip_id=chat.chip_id,
+        thinking_level=chat.thinking,
         turn_start=ChatTurnStart(
             index=0,
             digest=transcript_digest([AgentChatMessage(role="user", content=chat.message)]),

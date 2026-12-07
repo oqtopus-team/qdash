@@ -974,7 +974,9 @@ class RawExecutionClient:
         returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
         one read-only Agent turn runs in the background in a chat of the caller; it never runs a
         task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
-        task result. Poll ``GET /executions/{execution_id}/triage`` for its progress.
+        task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+        for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+        ``GET /executions/{execution_id}/triage`` for its progress.
 
         Parameters
         ----------
@@ -1063,6 +1065,17 @@ class RawExecutionClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 503:
+                raise ServiceUnavailableError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -2086,7 +2099,9 @@ class AsyncRawExecutionClient:
         returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
         one read-only Agent turn runs in the background in a chat of the caller; it never runs a
         task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
-        task result. Poll ``GET /executions/{execution_id}/triage`` for its progress.
+        task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+        for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+        ``GET /executions/{execution_id}/triage`` for its progress.
 
         Parameters
         ----------
@@ -2175,6 +2190,17 @@ class AsyncRawExecutionClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 503:
+                raise ServiceUnavailableError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

@@ -5,6 +5,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
 from .run_triage_mode import RunTriageMode
 from .run_triage_status import RunTriageStatus
 
@@ -48,7 +49,12 @@ class ExecutionTriageResponse(UniversalBaseModel):
     flagged_task_ids: typing.Optional[typing.List[str]] = None
     summary: typing.Optional[str] = pydantic.Field(default=None)
     """
-    The Agent's final triage summary
+    The Agent's report: the Triage Summary table and its Detailed Findings
+    """
+
+    evidence_tasks: typing.Optional[typing.List[ExecutionTriageEvidenceTask]] = pydantic.Field(default=None)
+    """
+    Task results the report cites, then the flagged ones, with their figures
     """
 
     chat_session_id: typing.Optional[str] = pydantic.Field(default=None)
@@ -59,6 +65,16 @@ class ExecutionTriageResponse(UniversalBaseModel):
     triggered_by: str = pydantic.Field()
     """
     The user the diagnosis runs as
+    """
+
+    model: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Agent model used for this diagnosis (provider/name); unset when none ran
+    """
+
+    thinking: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Thinking level requested for this diagnosis, when one was set
     """
 
     error: typing.Optional[str] = None

@@ -7,6 +7,6 @@
  */
 
 /**
- * The Agent's final triage summary
+ * The Agent's report: the Triage Summary table and its Detailed Findings
  */
 export type ExecutionTriageResponseSummary = string | null;

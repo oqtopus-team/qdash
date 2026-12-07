@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,7 @@ import type { ExecutionTriageResponse, ExecutionTriagesResponse } from "@/schema
 import { expectNoA11yViolations } from "@/test/a11y";
 
 import { DiagnoseTaskWithAi } from "../DiagnoseTaskWithAi";
-import { ExecutionAiDiagnosisPanel } from "../ExecutionAiDiagnosis";
+import { DiagnosisBody, ExecutionAiDiagnosisPanel } from "../ExecutionAiDiagnosis";
 
 const mocks = vi.hoisted(() => ({
   agentEnabled: true,
@@ -21,7 +21,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/client/agent/agent", () => ({
-  useGetAgentConfig: () => ({ data: { data: { enabled: mocks.agentEnabled } } }),
+  useGetAgentConfig: () => ({
+    data: {
+      data: {
+        enabled: mocks.agentEnabled,
+        chat_models: [{ provider: "openai-compatible-chat", name: "qwen" }],
+      },
+    },
+    isError: false,
+  }),
 }));
 vi.mock("@/client/execution/execution", () => ({
   getGetExecutionTriageQueryKey: (executionId: string) => [`/executions/${executionId}/triage`],
@@ -41,6 +49,28 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 }));
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+}));
+vi.mock("next/link", () => ({
+  default: ({
+    children,
+    href,
+    className,
+    ...rest
+  }: {
+    children: ReactNode;
+    href: string;
+    className?: string;
+    "aria-label"?: string;
+  }) => (
+    <a href={href} className={className} aria-label={rest["aria-label"]}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/components/charts/TaskFigure", () => ({
+  TaskFigure: ({ path, qid }: { path: string[]; qid: string }) => (
+    <span role="img" aria-label={`Figure of ${qid}`} data-src={path[0]} data-count={path.length} />
+  ),
 }));
 vi.mock("@/components/ui/MarkdownContent", () => ({
   MarkdownContent: ({ content }: { content: string }) => <div>{content}</div>,
@@ -85,18 +115,41 @@ afterEach(() => {
 });
 
 describe("ExecutionAiDiagnosisPanel", () => {
-  it("offers a read-only diagnosis of an ended execution", async () => {
+  it("offers a read-only diagnosis of an ended execution through the request modal", async () => {
     wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
 
     expect(screen.getByRole("heading", { name: "AI Diagnosis" })).toBeTruthy();
     expect(screen.getByText("Read-only")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "AI Diagnosis" }));
 
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Request AI diagnosis" });
+    expect(within(dialog).getByTestId("request-summary").textContent).toContain("Whole execution");
+    await expectNoA11yViolations();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start diagnosis" }));
+
     expect(mocks.mutate).toHaveBeenCalledWith(
-      { executionId: "exec-1", data: undefined },
+      {
+        executionId: "exec-1",
+        data: { chat_model: { provider: "openai-compatible-chat", name: "qwen" } },
+      },
       expect.any(Object),
     );
-    await expectNoA11yViolations();
+  });
+
+  it("names the model and thinking level the diagnosis ran with", () => {
+    const recorded = triage({
+      model: "openai-compatible-evaluation/nvidia/Ising",
+      thinking: "low",
+    });
+    mocks.triages = { execution_id: "exec-1", latest: recorded, evaluations: [recorded] };
+    wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
+
+    const meta = screen.getByTestId("diagnosis-model");
+    expect(meta.textContent).toBe("nvidia/Ising · thinking low");
+    expect(meta.getAttribute("title")).toBe(
+      "Agent model: openai-compatible-evaluation/nvidia/Ising",
+    );
   });
 
   it.each([
@@ -165,12 +218,13 @@ describe("DiagnoseTaskWithAi", () => {
     expect(mocks.enabled).toBe(false);
   });
 
-  it("diagnoses one task result of the execution", async () => {
+  it("diagnoses one task result of the execution through the request modal", async () => {
     wrap(
       <DiagnoseTaskWithAi
         executionId="exec-1"
         qid="12"
         taskId="spec-12"
+        taskName="CheckQubitSpectroscopy"
         executionStatus="completed"
         flagged
       />,
@@ -178,15 +232,34 @@ describe("DiagnoseTaskWithAi", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Diagnose with AI" }));
 
-    expect(mocks.mutate).toHaveBeenCalledWith(
-      { executionId: "exec-1", data: { qid: "12", task_id: "spec-12" } },
-      expect.any(Object),
+    const dialog = screen.getByRole("dialog", { name: "Request AI diagnosis" });
+    expect(within(dialog).getByTestId("request-summary").textContent).toContain(
+      "CheckQubitSpectroscopy · 12",
     );
     await expectNoA11yViolations();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start diagnosis" }));
+
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      {
+        executionId: "exec-1",
+        data: {
+          qid: "12",
+          task_id: "spec-12",
+          chat_model: { provider: "openai-compatible-chat", name: "qwen" },
+        },
+      },
+      expect.any(Object),
+    );
   });
 
   it("shows the newest diagnosis of exactly this result", () => {
-    const pending = triage({ qid: "12", task_id: "spec-12", status: "pending", summary: null });
+    const pending = triage({
+      qid: "12",
+      task_id: "spec-12",
+      status: "pending",
+      summary: null,
+      model: "openai/gpt-6",
+    });
     const whole = triage({ evaluation_id: "etr_0" });
     mocks.triages = { execution_id: "exec-1", latest: whole, evaluations: [pending, whole] };
     wrap(
@@ -200,6 +273,7 @@ describe("DiagnoseTaskWithAi", () => {
     );
 
     expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.getByTestId("diagnosis-model").textContent).toBe("gpt-6");
     expect(
       (screen.getByRole("button", { name: "Diagnose again" }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -254,5 +328,118 @@ describe("DiagnoseTaskWithAi", () => {
     );
 
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("DiagnosisBody", () => {
+  const cited = triage({
+    summary: "## Triage Summary\n\n| 12 |\n\n## Detailed Findings\n\n### Qubit 12\n\nwhy",
+    evidence_tasks: [
+      {
+        task_id: "chevron-12",
+        task_name: "CheckAdaptiveChevron",
+        qid: "12",
+        status: "failed",
+        figure_path: ["/fig/chevron-12.png", "/fig/chevron-12-b.png"],
+      },
+      { task_id: "drag-14", task_name: "CreateDRAGPIPulse", qid: "14", status: "failed" },
+    ],
+  });
+
+  it("shows the cited tasks with their figures and the full report", async () => {
+    const onSelectTask = vi.fn();
+    wrap(<DiagnosisBody triage={cited} onSelectTask={onSelectTask} />);
+
+    const [chevron, drag] = within(
+      screen.getByRole("list", { name: "Cited tasks and figures" }),
+    ).getAllByRole("listitem");
+    expect(within(chevron).getByText("CheckAdaptiveChevron")).toBeTruthy();
+    expect(within(chevron).getByText("12")).toBeTruthy();
+    expect(within(chevron).getByText("failed")).toBeTruthy();
+    const figure = within(chevron).getByRole("img", { name: "Figure of 12" });
+    expect(figure.getAttribute("data-src")).toBe("/fig/chevron-12.png");
+    expect(figure.getAttribute("data-count")).toBe("2");
+    expect(within(drag).getByText("No figure")).toBeTruthy();
+    expect(screen.getByText(/## Detailed Findings/)).toBeTruthy();
+
+    fireEvent.click(within(chevron).getByRole("button", { name: "chevron-12" }));
+    expect(onSelectTask).toHaveBeenCalledWith("chevron-12");
+    await expectNoA11yViolations();
+  });
+
+  it("shows task IDs as text when no task can be opened", () => {
+    wrap(<DiagnosisBody triage={cited} />);
+
+    expect(screen.queryByRole("button", { name: "chevron-12" })).toBeNull();
+    expect(screen.getByText("chevron-12")).toBeTruthy();
+  });
+
+  it("opens a cited task from the execution panel", () => {
+    mocks.triages = { execution_id: "exec-1", latest: cited, evaluations: [cited] };
+    const onSelectTask = vi.fn();
+    wrap(
+      <ExecutionAiDiagnosisPanel
+        executionId="exec-1"
+        executionStatus="failed"
+        onSelectTask={onSelectTask}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "drag-14" }));
+    expect(onSelectTask).toHaveBeenCalledWith("drag-14");
+  });
+});
+
+describe("Diagnosis reports", () => {
+  it("links the newest diagnosis to its report and lists every diagnosis", async () => {
+    const newest = triage({ evaluation_id: "etr_3", model: "openai/gpt-6-sol" });
+    const scoped = triage({ evaluation_id: "etr_2", qid: "12", model: "openai/gpt-6-astra" });
+    const older = triage({ evaluation_id: "etr_1", model: "anthropic/claude-opus-5-5" });
+    mocks.triages = {
+      execution_id: "exec-1",
+      latest: newest,
+      evaluations: [newest, scoped, older],
+    };
+    wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
+
+    const panel = screen.getByTestId("execution-ai-diagnosis");
+    expect(
+      within(panel).getAllByRole("link", { name: "Open report" })[0].getAttribute("href"),
+    ).toBe("/evaluations/executions/etr_3");
+    expect(screen.getByText("All diagnoses (3)")).toBeTruthy();
+    const history = screen.getByRole("list", { name: "All diagnoses of this execution" });
+    const rows = within(history).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getByText("Qubit 12")).toBeTruthy();
+    expect(within(rows[1]).getByText("gpt-6-astra")).toBeTruthy();
+    expect(
+      within(rows[2]).getByRole("link", { name: "Open report etr_1" }).getAttribute("href"),
+    ).toBe("/evaluations/executions/etr_1");
+    await expectNoA11yViolations();
+  });
+
+  it("lists no history for a single diagnosis", () => {
+    mocks.triages = { execution_id: "exec-1", latest: triage(), evaluations: [triage()] };
+    wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
+
+    expect(screen.queryByText(/All diagnoses/)).toBeNull();
+  });
+
+  it("links a task result's diagnosis to its report", () => {
+    const scoped = triage({ evaluation_id: "etr_9", qid: "12", task_id: "spec-12" });
+    mocks.triages = { execution_id: "exec-1", latest: null, evaluations: [scoped] };
+    wrap(
+      <DiagnoseTaskWithAi
+        executionId="exec-1"
+        qid="12"
+        taskId="spec-12"
+        executionStatus="completed"
+        flagged
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(
+      "/evaluations/executions/etr_9",
+    );
   });
 });

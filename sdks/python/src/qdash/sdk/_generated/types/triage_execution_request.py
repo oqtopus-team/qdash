@@ -4,6 +4,8 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .chat_model_selection import ChatModelSelection
+from .triage_execution_request_thinking import TriageExecutionRequestThinking
 
 
 class TriageExecutionRequest(UniversalBaseModel):
@@ -19,6 +21,16 @@ class TriageExecutionRequest(UniversalBaseModel):
     task_id: typing.Optional[str] = pydantic.Field(default=None)
     """
     Only this task result of the execution
+    """
+
+    chat_model: typing.Optional[ChatModelSelection] = pydantic.Field(default=None)
+    """
+    Configured chat model to diagnose with; defaults to the first chat model whose credential the agent runtime has (chat_models[0] when unknown)
+    """
+
+    thinking: typing.Optional[TriageExecutionRequestThinking] = pydantic.Field(default=None)
+    """
+    How much the Agent thinks; unset keeps the model's configured effort
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

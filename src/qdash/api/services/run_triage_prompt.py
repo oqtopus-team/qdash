@@ -101,6 +101,26 @@ columns `Qubit | Classification | Evidence | Next step`, one row per flagged qub
 nothing after the table. Keep each cell to one short sentence; cite task IDs, not figures."""
 
 
+_EXECUTION_REPORT = """\
+## Finish with a diagnosis report
+
+End your answer with these two sections, in this order, and nothing after them:
+
+1. `## Triage Summary`: one markdown table with the columns \
+`Qubit | Classification | Evidence | Next step`, one row per flagged qubit. Keep each cell to \
+one short sentence and cite task IDs.
+2. `## Detailed Findings`: one `### Qubit <qid>` subsection per flagged qubit that explains:
+   - **What failed and why**: the flagged task and the key upstream tasks, each cited by its \
+full task ID.
+   - **What the figures show**: for example a resonator punch-out or only a vertical bare \
+resonator, mapping scores or crosstalk, and how the qubit compares with its MUX siblings.
+   - **History**: the qubit's provenance history on this chip.
+   - **Why this classification**: the evidence that rules out the other classifications.
+   - **Next steps**: the concrete checks or retries you propose.
+
+Cite every task result by its full task ID so the report can link it."""
+
+
 def triage_chat_message(run: RunDocument) -> str:
     """The short message the chat shows as the user's; the opening carries the detail."""
     return TRIAGE_CHAT_MESSAGE.format(run=run.run_name or run.run_id)
@@ -211,7 +231,7 @@ def build_execution_triage_opening(
         "",
     ]
     sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
-    sections += [_PRIORITY.format(retry=_RETRY_TRIAGE_ONLY), "", _SUMMARY]
+    sections += [_PRIORITY.format(retry=_RETRY_TRIAGE_ONLY), "", _EXECUTION_REPORT]
     return "\n".join(sections)
 
 

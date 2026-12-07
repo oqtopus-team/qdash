@@ -527,6 +527,52 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     assert doc.messages[0].content == "Triage the flagged tasks of run bringup"
 
 
+@pytest.mark.asyncio
+async def test_an_explicit_model_and_thinking_level_run_as_given(monkeypatch):
+    from qdash.agent.config import ModelConfig
+    from qdash.api.lib.sse import sse_event
+    from qdash.api.services import pi_chat
+    from qdash.api.services import run_triage_chat as triage_chat_module
+    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+
+    chosen = ModelConfig(provider="openai", name="gpt-6")
+    config = AgentConfig(
+        enabled=True, chat_models=[ModelConfig(provider="anthropic", name="claude"), chosen]
+    )
+    sent: list[tuple[Any, Any]] = []
+
+    async def stream(request, config, **_: Any):
+        sent.append((request, config))
+        yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}]})
+
+    async def availability() -> set[tuple[str, str]]:
+        raise AssertionError("an explicit model must not ask the runtime")
+
+    monkeypatch.setattr(triage_chat_module, "load_agent_config", lambda: config)
+    monkeypatch.setattr(pi_chat, "available_chat_models", availability)
+    monkeypatch.setattr(pi_chat, "stream", stream)
+    create_chat_session("owner", "triage-chat-2", _run())
+
+    await run_triage_chat(
+        TriageChat(
+            username="owner",
+            project_id="lab-a",
+            session_id="triage-chat-2",
+            chip_id=CHIP,
+            message="Diagnose",
+            opening="# Execution diagnosis",
+            access_token="owner-token",
+            read_only=True,
+            model=chosen,
+            thinking="high",
+        )
+    )
+
+    [(request, chat_config)] = sent
+    assert chat_config.model == chosen
+    assert request.thinking_level == "high"
+
+
 def _submit_step(
     agent_session_id: str, task_name: str, qid: str, *, autonomous: bool = True
 ) -> Any:

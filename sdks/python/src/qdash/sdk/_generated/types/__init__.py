@@ -162,6 +162,7 @@ from .cell_assessment import CellAssessment
 from .cell_check import CellCheck
 from .cell_check_value import CellCheckValue
 from .cell_reference import CellReference
+from .chat_model_selection import ChatModelSelection
 from .chip_config_options import ChipConfigOptions
 from .chip_config_options_backend import ChipConfigOptionsBackend
 from .chip_config_options_preset import ChipConfigOptionsPreset
@@ -245,6 +246,7 @@ from .execution_plan_step_schedule import ExecutionPlanStepSchedule
 from .execution_plan_step_scope import ExecutionPlanStepScope
 from .execution_response_detail import ExecutionResponseDetail
 from .execution_response_summary import ExecutionResponseSummary
+from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
 from .execution_triage_response import ExecutionTriageResponse
 from .execution_triages_response import ExecutionTriagesResponse
 from .fidelity_condition import FidelityCondition
@@ -564,6 +566,7 @@ from .token_response import TokenResponse
 from .transform_step_record import TransformStepRecord
 from .transform_step_record_kind import TransformStepRecordKind
 from .triage_execution_request import TriageExecutionRequest
+from .triage_execution_request_thinking import TriageExecutionRequestThinking
 from .two_qubit_step import TwoQubitStep
 from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 from .ui_settings import UiSettings
@@ -742,6 +745,7 @@ __all__ = [
     "CellCheck",
     "CellCheckValue",
     "CellReference",
+    "ChatModelSelection",
     "ChipConfigOptions",
     "ChipConfigOptionsBackend",
     "ChipConfigOptionsPreset",
@@ -825,6 +829,7 @@ __all__ = [
     "ExecutionPlanStepScope",
     "ExecutionResponseDetail",
     "ExecutionResponseSummary",
+    "ExecutionTriageEvidenceTask",
     "ExecutionTriageResponse",
     "ExecutionTriagesResponse",
     "FidelityCondition",
@@ -1116,6 +1121,7 @@ __all__ = [
     "TransformStepRecord",
     "TransformStepRecordKind",
     "TriageExecutionRequest",
+    "TriageExecutionRequestThinking",
     "TwoQubitStep",
     "TwoQubitStepExecutionMode",
     "UiSettings",

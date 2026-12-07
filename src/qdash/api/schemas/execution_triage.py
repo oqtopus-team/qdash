@@ -2,7 +2,15 @@
 
 from pydantic import BaseModel, Field
 
+from qdash.agent.contracts import ChatThinkingLevel
 from qdash.datamodel.execution_triage import ExecutionTriageModel
+
+
+class ChatModelSelection(BaseModel):
+    """A configured chat model (one of ``chat_models``) selected to run a diagnosis."""
+
+    provider: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1)
 
 
 class TriageExecutionRequest(BaseModel):
@@ -13,6 +21,17 @@ class TriageExecutionRequest(BaseModel):
     )
     task_id: str | None = Field(
         default=None, min_length=1, description="Only this task result of the execution"
+    )
+    chat_model: ChatModelSelection | None = Field(
+        default=None,
+        description=(
+            "Configured chat model to diagnose with; defaults to the first chat model whose "
+            "credential the agent runtime has (chat_models[0] when unknown)"
+        ),
+    )
+    thinking: ChatThinkingLevel | None = Field(
+        default=None,
+        description="How much the Agent thinks; unset keeps the model's configured effort",
     )
 
 

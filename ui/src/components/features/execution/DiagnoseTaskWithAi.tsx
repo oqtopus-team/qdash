@@ -1,16 +1,19 @@
 "use client";
 
 import { Bot } from "lucide-react";
+import { useState } from "react";
 
 import { isExecutionTerminal } from "@/lib/executionStatus";
 
+import { ExecutionDiagnosisRequestModal } from "./ExecutionDiagnosisRequestModal";
 import {
   DiagnosisBody,
   DiagnosisChatLink,
+  DiagnosisModelMeta,
+  DiagnosisReportLink,
   ExecutionTriageStatusBadge,
   useAgentEnabled,
   useExecutionTriages,
-  useStartExecutionTriage,
 } from "./ExecutionAiDiagnosis";
 import { executionTriageActive, latestScopedTriage } from "./executionTriageDisplay";
 
@@ -26,6 +29,7 @@ export function DiagnoseTaskWithAi({
   taskId,
   flagged,
   executionStatus,
+  taskName,
 }: {
   executionId: string;
   qid: string;
@@ -34,11 +38,13 @@ export function DiagnoseTaskWithAi({
   flagged: boolean;
   /** The execution's status; only an execution that ended can be diagnosed. */
   executionStatus?: string | null;
+  /** The task's name, to label what the diagnosis covers. */
+  taskName?: string;
 }) {
   const agentEnabled = useAgentEnabled();
   const visible = agentEnabled && flagged && isExecutionTerminal(executionStatus);
   const { data } = useExecutionTriages(executionId, visible);
-  const { start, isPending } = useStartExecutionTriage(executionId);
+  const [requesting, setRequesting] = useState(false);
   if (!visible) return null;
 
   const latest = latestScopedTriage(data?.data, qid, taskId);
@@ -52,13 +58,15 @@ export function DiagnoseTaskWithAi({
         <span className="font-medium">AI Diagnosis</span>
         <span className="badge badge-ghost badge-sm">Read-only</span>
         {latest ? <ExecutionTriageStatusBadge triage={latest} /> : null}
+        {latest ? <DiagnosisModelMeta triage={latest} /> : null}
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          {latest ? <DiagnosisReportLink triage={latest} /> : null}
           {latest ? <DiagnosisChatLink triage={latest} /> : null}
           <button
             type="button"
             className="btn btn-xs"
-            disabled={isPending || active}
-            onClick={() => start({ qid, task_id: taskId })}
+            disabled={active}
+            onClick={() => setRequesting(true)}
           >
             <Bot data-icon="inline-start" aria-hidden="true" />
             {latest ? "Diagnose again" : "Diagnose with AI"}
@@ -66,6 +74,14 @@ export function DiagnoseTaskWithAi({
         </span>
       </div>
       {latest ? <DiagnosisBody triage={latest} /> : null}
+      <ExecutionDiagnosisRequestModal
+        isOpen={requesting}
+        onClose={() => setRequesting(false)}
+        executionId={executionId}
+        scopeLabel={`${taskName ?? taskId} · ${qid}`}
+        qid={qid}
+        taskId={taskId}
+      />
     </div>
   );
 }

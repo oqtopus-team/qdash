@@ -96,9 +96,10 @@ afterEach(() => {
 describe("ExecutionDiagnosesList", () => {
   it("lists each diagnosis with its execution, status, flagged qubits, and summary", async () => {
     mocks.response = list([
-      triage(),
+      triage({ model: "anthropic/claude-opus-5-5", thinking: "high" }),
       triage({
         evaluation_id: "etr_2",
+        model: "openai/gpt-6",
         execution_id: "exec-2",
         execution_name: "",
         status: "running",
@@ -118,12 +119,22 @@ describe("ExecutionDiagnosesList", () => {
     expect(within(first).getByText("Completed")).toBeTruthy();
     expect(within(first).getByText("Whole execution")).toBeTruthy();
     expect(within(first).getByText("12 · DEAD")).toBeTruthy();
+    expect(within(first).getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(
+      "/evaluations/executions/etr_1",
+    );
+    expect(within(first).getByTestId("diagnosis-model").textContent).toBe(
+      "claude-opus-5-5 · thinking high",
+    );
     fireEvent.click(within(first).getByRole("button", { name: "Open chat" }));
     expect(mocks.openMiniChatForSession).toHaveBeenCalledWith("triage-exec-1-abc");
 
     expect(within(second).getByRole("link", { name: "exec-2" })).toBeTruthy();
     expect(within(second).getByText("Diagnosing")).toBeTruthy();
     expect(within(second).getByText("Qubit 14")).toBeTruthy();
+    expect(within(second).getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(
+      "/evaluations/executions/etr_2",
+    );
+    expect(within(second).getByTestId("diagnosis-model").textContent).toBe("gpt-6");
     expect(within(second).getByText("Chat of colleague")).toBeTruthy();
     expect(screen.getByText("Diagnoses 1-2 of 2")).toBeTruthy();
     await expectNoA11yViolations();

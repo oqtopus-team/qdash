@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from qdash.agent.config import AgentConfig
+from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.datamodel.task import TaskWarning
 from tests.qdash.api.routers.test_calibration_sessions import (  # noqa: F401 - fixture
     CHIP,
@@ -39,10 +39,12 @@ def _post(
     body: dict[str, Any] | None = None,
     user: str = "owner",
     agent_enabled: bool = True,
+    config: AgentConfig | None = None,
 ):
     execute = AsyncMock(return_value=None)
+    agent_config = config or AgentConfig(enabled=agent_enabled)
     with (
-        patch(AGENT, new=lambda: AgentConfig(enabled=agent_enabled)),
+        patch(AGENT, new=lambda: agent_config),
         patch(EXECUTE, new=execute),
     ):
         response = test_client.post(
@@ -129,6 +131,56 @@ class TestTriageExecution:
         assert no_task.status_code == 404
         assert empty_qid.status_code == 422
 
+    def test_a_chosen_model_and_thinking_level_are_recorded(self, test_client):
+        _execution()
+        _warned()
+        config = AgentConfig(
+            enabled=True,
+            chat_models=[
+                ModelConfig(provider="anthropic", name="claude-opus-5-5"),
+                ModelConfig(provider="openai", name="gpt-6"),
+            ],
+        )
+
+        response, execute = _post(
+            test_client,
+            body={"chat_model": {"provider": "openai", "name": "gpt-6"}, "thinking": "minimal"},
+            config=config,
+        )
+        unknown, _ = _post(
+            test_client,
+            body={"qid": "12", "chat_model": {"provider": "openai", "name": "gpt-0"}},
+            config=config,
+        )
+        bad_level, _ = _post(test_client, body={"qid": "12", "thinking": "max"}, config=config)
+
+        assert response.status_code == 202, response.text
+        assert response.json()["model"] == "openai/gpt-6"
+        assert response.json()["thinking"] == "minimal"
+        [started] = execute.await_args.args
+        assert started.model.name == "gpt-6"
+        assert started.thinking == "minimal"
+        assert unknown.status_code == 400
+        assert "openai/gpt-0" in unknown.json()["detail"]
+        assert bad_level.status_code == 422
+
+    def test_no_available_chat_model_is_unavailable(self, test_client):
+        _execution()
+        _warned()
+        config = AgentConfig(
+            enabled=True, chat_models=[ModelConfig(provider="openai", name="gpt-6")]
+        )
+
+        with patch(
+            "qdash.api.services.pi_chat.available_chat_models",
+            new=AsyncMock(return_value=set()),
+        ):
+            response, execute = _post(test_client, config=config)
+
+        assert response.status_code == 503
+        assert "No chat model is available" in response.json()["detail"]
+        execute.assert_not_awaited()
+
     def test_every_conflict_is_documented(self, test_client):
         operation = test_client.get("/openapi.json").json()["paths"][
             "/executions/{execution_id}/triage"
@@ -136,9 +188,35 @@ class TestTriageExecution:
         described = operation["responses"]["409"]["description"]
         for case in ("has not ended", "already pending or running"):
             assert case in described
+        assert "chat_model" in operation["responses"]["400"]["description"]
+        assert "503" in operation["responses"]
 
 
 class TestReadDiagnoses:
+    def test_one_diagnosis_is_read_by_its_id_in_its_project(self, test_client):
+        _execution()
+        _warned()
+        started, _ = _post(test_client)
+        evaluation_id = started.json()["evaluation_id"]
+
+        found = test_client.get(
+            f"/evaluations/executions/{evaluation_id}", headers=_headers("viewer")
+        )
+        missing = test_client.get("/evaluations/executions/etr_missing", headers=_headers())
+        other = test_client.get(
+            f"/evaluations/executions/{evaluation_id}", headers=_headers(project_id="lab-b")
+        )
+
+        assert found.status_code == 200, found.text
+        assert found.json()["evaluation_id"] == evaluation_id
+        assert found.json()["evidence_tasks"] == []
+        assert missing.status_code == 404
+        assert other.status_code == 404
+        operation = test_client.get("/openapi.json").json()["paths"][
+            "/evaluations/executions/{evaluation_id}"
+        ]["get"]
+        assert operation["operationId"] == "getExecutionDiagnosis"
+
     def test_the_execution_returns_its_latest_whole_diagnosis(self, test_client):
         _execution()
         _warned()

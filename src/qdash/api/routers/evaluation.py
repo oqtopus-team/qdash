@@ -29,6 +29,7 @@ from qdash.api.lib.project import (
     get_project_context,
     get_project_context_editor,
 )
+from qdash.api.schemas.error import Detail
 from qdash.api.schemas.evaluation import (
     CreateEvaluationRunRequest,
     CreateEvaluationRunResponse,
@@ -41,7 +42,10 @@ from qdash.api.schemas.evaluation import (
     RetryEvaluationRunResponse,
     SetEvaluationVerdictRequest,
 )
-from qdash.api.schemas.execution_triage import ListExecutionTriagesResponse
+from qdash.api.schemas.execution_triage import (
+    ExecutionTriageResponse,
+    ListExecutionTriagesResponse,
+)
 from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
 from qdash.api.services.evaluation import (
     EvaluationService,
@@ -253,6 +257,25 @@ def list_execution_triages(
         skip=skip,
         limit=limit,
     )
+
+
+@router.get(
+    "/evaluations/executions/{evaluation_id}",
+    summary="Get one AI diagnosis of an execution",
+    operation_id="getExecutionDiagnosis",
+    response_model=ExecutionTriageResponse,
+    responses={404: {"model": Detail, "description": "No such diagnosis in this project"}},
+)
+def get_execution_diagnosis(
+    evaluation_id: str,
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+) -> ExecutionTriageResponse:
+    """One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+
+    A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+    """
+    return service.get(ctx.project_id, evaluation_id)
 
 
 @router.get(

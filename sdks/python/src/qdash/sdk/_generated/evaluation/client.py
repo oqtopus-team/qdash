@@ -10,6 +10,7 @@ from ..types.evaluation_item import EvaluationItem
 from ..types.evaluation_model_selection import EvaluationModelSelection
 from ..types.evaluation_run_detail_response import EvaluationRunDetailResponse
 from ..types.evaluation_run_summary import EvaluationRunSummary
+from ..types.execution_triage_response import ExecutionTriageResponse
 from ..types.knowledge_draft_response import KnowledgeDraftResponse
 from ..types.list_evaluation_runs_response import ListEvaluationRunsResponse
 from ..types.list_evaluations_response import ListEvaluationsResponse
@@ -358,6 +359,42 @@ class EvaluationClient:
             skip=skip,
             request_options=request_options,
         )
+        return _response.data
+
+    def get_execution_diagnosis(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionTriageResponse:
+        """
+        One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+
+        A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionTriageResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.evaluation.get_execution_diagnosis(
+            evaluation_id="evaluation_id",
+        )
+        """
+        _response = self._raw_client.get_execution_diagnosis(evaluation_id, request_options=request_options)
         return _response.data
 
     def list_evaluations(
@@ -1003,6 +1040,50 @@ class AsyncEvaluationClient:
             skip=skip,
             request_options=request_options,
         )
+        return _response.data
+
+    async def get_execution_diagnosis(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionTriageResponse:
+        """
+        One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+
+        A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionTriageResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.evaluation.get_execution_diagnosis(
+                evaluation_id="evaluation_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_execution_diagnosis(evaluation_id, request_options=request_options)
         return _response.data
 
     async def list_evaluations(

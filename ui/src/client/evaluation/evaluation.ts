@@ -28,9 +28,11 @@ import type {
   BodyCreateKnowledgeDraft,
   CreateEvaluationRunRequest,
   CreateEvaluationRunResponse,
+  Detail,
   EvaluationItem,
   EvaluationRunDetailResponse,
   EvaluationRunSummary,
+  ExecutionTriageResponse,
   HTTPValidationError,
   KnowledgeDraftResponse,
   ListEvaluationRunsParams,
@@ -543,6 +545,101 @@ export function useListExecutionTriages<TData = Awaited<ReturnType<typeof listEx
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListExecutionTriagesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+ *
+ * A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+ * @summary Get one AI diagnosis of an execution
+ */
+export const getExecutionDiagnosis = (
+    evaluationId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ExecutionTriageResponse>(
+      {url: `/evaluations/executions/${evaluationId}`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetExecutionDiagnosisQueryKey = (evaluationId: string,) => {
+    return [
+    `/evaluations/executions/${evaluationId}`
+    ] as const;
+    }
+
+
+export const getGetExecutionDiagnosisQueryOptions = <TData = Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError = Detail | HTTPValidationError>(evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetExecutionDiagnosisQueryKey(evaluationId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecutionDiagnosis>>> = ({ signal }) => getExecutionDiagnosis(evaluationId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: evaluationId !== null && evaluationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetExecutionDiagnosisQueryResult = NonNullable<Awaited<ReturnType<typeof getExecutionDiagnosis>>>
+export type GetExecutionDiagnosisQueryError = Detail | HTTPValidationError
+
+
+export function useGetExecutionDiagnosis<TData = Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionDiagnosis>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionDiagnosis>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionDiagnosis<TData = Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionDiagnosis>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionDiagnosis>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionDiagnosis<TData = Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get one AI diagnosis of an execution
+ */
+
+export function useGetExecutionDiagnosis<TData = Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError = Detail | HTTPValidationError>(
+ evaluationId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionDiagnosis>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetExecutionDiagnosisQueryOptions(evaluationId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

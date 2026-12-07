@@ -476,7 +476,12 @@ def get_execution(
     summary="Start a read-only AI diagnosis of an ended execution",
     operation_id="triageExecution",
     responses={
-        400: {"model": Detail, "description": "The Agent is disabled on this server"},
+        400: {
+            "model": Detail,
+            "description": (
+                "The Agent is disabled on this server, or chat_model is not a configured chat model"
+            ),
+        },
         403: {"model": Detail, "description": "The caller may not run the Agent's turn"},
         404: {
             "model": Detail,
@@ -488,6 +493,10 @@ def get_execution(
                 "The execution has not ended, or a diagnosis of the same execution, qubit, "
                 "and task result is already pending or running"
             ),
+        },
+        503: {
+            "model": Detail,
+            "description": "No chat model has its API key set in the agent runtime",
         },
     },
 )
@@ -503,7 +512,9 @@ async def triage_execution(
     returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
     one read-only Agent turn runs in the background in a chat of the caller; it never runs a
     task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
-    task result. Poll ``GET /executions/{execution_id}/triage`` for its progress.
+    task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+    for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+    ``GET /executions/{execution_id}/triage`` for its progress.
     """
     request = body or TriageExecutionRequest()
     try:
@@ -513,6 +524,8 @@ async def triage_execution(
             username=ctx.user.username,
             qid=request.qid,
             task_id=request.task_id,
+            chat_model=request.chat_model,
+            thinking=request.thinking,
         )
     except HTTPException:
         raise

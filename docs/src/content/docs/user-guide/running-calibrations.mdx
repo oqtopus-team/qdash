@@ -72,11 +72,26 @@ retries, but never runs a task or takes the execution lock.
 - In a task's detail view, select **Diagnose with AI** on a failed task or a task with warnings
   to diagnose only that task result.
 
+Either button opens a dialog where you choose the Agent model and thinking level for this
+diagnosis, then select **Start diagnosis**. The model starts at your **Default chat model** from
+Settings, and a different choice here applies to this diagnosis only. **Auto** thinking keeps the
+model's configured effort. Each diagnosis records the model and thinking level it ran with, so
+diagnoses by different models can be compared.
+
 An execution with nothing failed or warned is recorded **Nothing to triage** without a model
-call. Otherwise the panel shows the status, the flagged qubits, and the Agent's summary table
-(`Qubit | Classification | Evidence | Next step`); **Open chat** shows the conversation to the
-user who started it. Only one diagnosis of the same execution, qubit, and task result runs at a
-time. **AI Evaluations** lists every diagnosis of the project under **Execution Diagnoses**.
+call. Otherwise the panel shows the status, the flagged qubits, the task results the Agent cites
+with their figures, and its report: a **Triage Summary** table
+(`Qubit | Classification | Evidence | Next step`) followed by **Detailed Findings** that explain,
+per flagged qubit, what failed and why, what the figures show, and the proposed next steps. On
+the execution page, selecting a cited task ID opens that task's details. **Open chat** shows the
+conversation to the user who started it. Only one diagnosis of the same execution, qubit, and
+task result runs at a time.
+
+**Open report** opens a diagnosis on its own page, with the model, thinking level, timestamps,
+larger figures, and the full report; **Diagnose again** there starts a new diagnosis of the same
+scope. When an execution has more than one diagnosis, for example by different models,
+**All diagnoses** on the execution page links each one's report. **AI Evaluations** lists every
+diagnosis of the project under **Execution Diagnoses**, each with **Open report**.
 
 ## Schedule a Workflow
 
