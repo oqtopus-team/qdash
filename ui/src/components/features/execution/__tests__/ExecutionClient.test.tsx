@@ -27,6 +27,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("../ExecutionDAG", () => ({ ExecutionDAG: () => null }));
+vi.mock("../ExecutionAiDiagnosis", () => ({
+  ExecutionAiDiagnosisPanel: ({ executionStatus }: { executionStatus?: string }) => (
+    <div data-testid="ai-diagnosis-panel">{executionStatus}</div>
+  ),
+}));
 vi.mock("../ExecutionParameterChanges", () => ({
   ExecutionParameterChanges: () => <div>parameter changes body</div>,
 }));
@@ -67,6 +72,9 @@ describe("ExecutionDetailClient failure investigation", () => {
   it("offers nothing for an execution that did not fail", () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
     render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    // The read-only AI diagnosis panel decides for itself whether to offer a diagnosis.
+    expect(screen.getByTestId("ai-diagnosis-panel").textContent).toBe("completed");
 
     expect(screen.queryByRole("button", { name: "Investigate with AI" })).toBeNull();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
@@ -120,6 +128,7 @@ describe("ExecutionDetailClient transform step", () => {
     expect(screen.queryByRole("heading", { name: "Execution Flow" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Parameter changes" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Task Topology" })).toBeNull();
+    expect(screen.queryByTestId("ai-diagnosis-panel")).toBeNull();
   });
 });
 

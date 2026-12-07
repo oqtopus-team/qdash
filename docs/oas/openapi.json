@@ -2369,6 +2369,199 @@
         }
       }
     },
+    "/executions/{execution_id}/triage": {
+      "post": {
+        "tags": [
+          "execution"
+        ],
+        "summary": "Start a read-only AI diagnosis of an ended execution",
+        "description": "Diagnose the execution's failed and warned task results with the Agent, read-only.\n\nThe deterministic gate runs in this request. When it flags nothing, the diagnosis is\nreturned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and\none read-only Agent turn runs in the background in a chat of the caller; it never runs a\ntask or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one\ntask result. Poll ``GET /executions/{execution_id}/triage`` for its progress.",
+        "operationId": "triageExecution",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Execution Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TriageExecutionRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionTriageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The Agent is disabled on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not run the Agent's turn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The execution, or its qubit or task result in scope, does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The execution has not ended, or a diagnosis of the same execution, qubit, and task result is already pending or running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "execution"
+        ],
+        "summary": "Get the AI diagnoses of an execution",
+        "description": "Return the execution's recent diagnoses, newest first, of every scope.\n\n``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a\nqubit or task result is only in ``evaluations``.",
+        "operationId": "getExecutionTriage",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Execution Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionTriagesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/executions/{flow_run_id}/cancel": {
       "post": {
         "tags": [
@@ -11455,6 +11648,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EvaluationRunSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/evaluations/executions": {
+      "get": {
+        "tags": [
+          "evaluation"
+        ],
+        "summary": "List AI diagnoses of executions",
+        "description": "List the project's read-only AI diagnoses of executions, newest first.\n\nDiagnoses requested at the same instant are ordered by ID, so paging with `skip` and\n`limit` neither repeats nor drops one.",
+        "operationId": "listExecutionTriages",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chip_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only diagnoses on this chip",
+              "title": "Chip Id"
+            },
+            "description": "Only diagnoses on this chip"
+          },
+          {
+            "name": "execution_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only diagnoses of this execution",
+              "title": "Execution Id"
+            },
+            "description": "Only diagnoses of this execution"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RunTriageStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only diagnoses in this state",
+              "title": "Status"
+            },
+            "description": "Only diagnoses in this state"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "Diagnoses to return",
+              "default": 20,
+              "title": "Limit"
+            },
+            "description": "Diagnoses to return"
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Newer diagnoses to skip first",
+              "default": 0,
+              "title": "Skip"
+            },
+            "description": "Newer diagnoses to skip first"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListExecutionTriagesResponse"
                 }
               }
             }
@@ -34847,6 +35176,198 @@
         "title": "ExecutionResponseSummary",
         "description": "ExecutionResponseSummary is a Pydantic model that represents the summary of an execution response.\n\nAttributes\n----------\n    name (str): The name of the execution.\n    execution_id (str): The ID of the execution.\n    status (str): The current status of the execution.\n    start_at (datetime | None): The start time of the execution.\n    end_at (datetime | None): The end time of the execution.\n    elapsed_time (timedelta | None): The total elapsed time of the execution.\n    user_id (str | None): Internal ID of the user who started the execution.\n    username (str): Username snapshot of the user who started the execution.\n    tags (list[str]): Tags associated with the execution.\n    note (dict): Notes for the execution."
       },
+      "ExecutionTriageResponse": {
+        "properties": {
+          "evaluation_id": {
+            "type": "string",
+            "title": "Evaluation Id",
+            "description": "Diagnosis identifier (etr_<hex>)"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "execution_name": {
+            "type": "string",
+            "title": "Execution Name",
+            "default": ""
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Only this qubit or coupling, when set"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "Only this task result, when set"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RunTriageMode",
+            "description": "Always triage_only: a diagnosis reads and never measures",
+            "default": "triage_only"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunTriageStatus",
+            "default": "pending"
+          },
+          "flagged_count": {
+            "type": "integer",
+            "title": "Flagged Count",
+            "description": "Task results the gate flagged",
+            "default": 0
+          },
+          "flagged_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Qids"
+          },
+          "flagged_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Task Ids"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The Agent's final triage summary"
+          },
+          "chat_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Session Id",
+            "description": "The Agent chat session of triggered_by the diagnosis ran in"
+          },
+          "triggered_by": {
+            "type": "string",
+            "title": "Triggered By",
+            "description": "The user the diagnosis runs as"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluation_id",
+          "project_id",
+          "execution_id",
+          "chip_id",
+          "triggered_by",
+          "requested_at"
+        ],
+        "title": "ExecutionTriageResponse",
+        "description": "One read-only Agent diagnosis of an execution."
+      },
+      "ExecutionTriagesResponse": {
+        "properties": {
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionTriageResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest diagnosis of the whole execution, if any"
+          },
+          "evaluations": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionTriageResponse"
+            },
+            "type": "array",
+            "title": "Evaluations",
+            "description": "Recent diagnoses of every scope, newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "execution_id"
+        ],
+        "title": "ExecutionTriagesResponse",
+        "description": "The diagnoses of one execution, newest first."
+      },
       "FidelityCondition": {
         "properties": {
           "min": {
@@ -37517,6 +38038,47 @@
         ],
         "title": "ListExecutionGroupsResponse",
         "description": "A page of the Execution list with calibration and agent sessions grouped on the server.\n\nGrouping happens before pagination, so a session is one row on one page with all its\nexecutions, and no execution appears both in a group and as its own row. An agent session\nadmitted to a calibration session is nested in that session's row. ``total`` counts\nrows; ``total_executions`` counts real executions, the number the ungrouped list reports."
+      },
+      "ListExecutionTriagesResponse": {
+        "properties": {
+          "evaluations": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionTriageResponse"
+            },
+            "type": "array",
+            "title": "Evaluations"
+          },
+          "skip": {
+            "type": "integer",
+            "title": "Skip",
+            "description": "Newer diagnoses skipped before this page"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit",
+            "description": "Most diagnoses this page could hold"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More",
+            "description": "Older diagnoses follow this page"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Diagnoses matching the filters across every page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluations",
+          "skip",
+          "limit",
+          "has_more",
+          "total"
+        ],
+        "title": "ListExecutionTriagesResponse",
+        "description": "One page of execution diagnoses of the project, newest first."
       },
       "ListExecutionsResponse": {
         "properties": {
@@ -47965,6 +48527,39 @@
         ],
         "title": "TransformStepRecord",
         "description": "The outcome of one transform step, copied when the step ended.\n\nLists are snapshots: later steps never change a recorded outcome. Fields that do not\napply to a kind stay at their defaults (``None`` or empty)."
+      },
+      "TriageExecutionRequest": {
+        "properties": {
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Only this qubit or coupling of the execution"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "Only this task result of the execution"
+          }
+        },
+        "type": "object",
+        "title": "TriageExecutionRequest",
+        "description": "What part of an execution to diagnose; both unset diagnoses the whole execution."
       },
       "UISettings": {
         "properties": {

@@ -41,22 +41,31 @@ TriageChatRunner = Callable[[TriageChat], Awaitable[str]]
 
 
 def create_chat_session(username: str, session_id: str, run: RunDocument) -> None:
+    # Not a task chat (no taskName) or an investigation; the extra keys name the run.
+    create_triage_chat_session(
+        username,
+        session_id,
+        title=f"Triage: {run.run_name or run.run_id}",
+        context={"kind": "run_triage", "runId": run.run_id, "chipId": run.chip_id},
+    )
+
+
+def create_triage_chat_session(
+    username: str, session_id: str, *, title: str, context: dict[str, Any]
+) -> None:
+    """Create the chat of ``username`` a triage turn runs in, titled and tagged by ``context``."""
     from qdash.api.schemas.agent_chat_session import (
         AgentChatContext,
         CreateAgentChatSessionRequest,
     )
     from qdash.api.services.agent_chat import AgentChatSessionService
 
-    # Not a task chat (no taskName) or an investigation; the extra keys name the run.
-    context = AgentChatContext.model_validate(
-        {"kind": "run_triage", "runId": run.run_id, "chipId": run.chip_id}
-    )
     AgentChatSessionService().create_session(
         username=username,
         request=CreateAgentChatSessionRequest(
             session_id=session_id,
-            title=f"Triage: {run.run_name or run.run_id}"[:80],
-            context=context,
+            title=title[:80],
+            context=AgentChatContext.model_validate(context),
         ),
     )
 
@@ -130,4 +139,10 @@ async def run_triage_chat(chat: TriageChat) -> str:
     return answer
 
 
-__all__ = ["TriageChat", "TriageChatRunner", "create_chat_session", "run_triage_chat"]
+__all__ = [
+    "TriageChat",
+    "TriageChatRunner",
+    "create_chat_session",
+    "create_triage_chat_session",
+    "run_triage_chat",
+]

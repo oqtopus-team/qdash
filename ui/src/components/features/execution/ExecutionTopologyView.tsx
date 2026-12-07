@@ -38,6 +38,8 @@ interface ExecutionTopologyViewProps {
   chipId: string;
   executionId: string;
   executionName?: string;
+  /** The execution's status; a task result is diagnosed only once the execution ended. */
+  executionStatus?: string | null;
   tasks: Task[];
   topologyMode: "1q" | "2q";
   filterTaskName: string;
@@ -289,6 +291,7 @@ export function ExecutionTopologyView({
   chipId,
   executionId,
   executionName,
+  executionStatus,
   tasks,
   topologyMode,
   filterTaskName,
@@ -634,6 +637,7 @@ export function ExecutionTopologyView({
           chipId={chipId}
           executionId={executionId}
           executionName={executionName}
+          executionStatus={executionStatus}
           onClose={() => setSelectedEntityId(null)}
         />
       )}

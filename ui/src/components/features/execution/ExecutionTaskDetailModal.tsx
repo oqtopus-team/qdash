@@ -7,6 +7,7 @@ import { ChevronRight, FileText, GitBranch, History, ListTodo } from "lucide-rea
 import type { Task } from "@/schemas";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { DiagnoseTaskWithAi } from "@/components/features/execution/DiagnoseTaskWithAi";
 import { ExecutionTaskProgress } from "@/components/features/execution/ExecutionTaskProgress";
 import { distinctCallId } from "@/components/features/execution/executionTopologyTasks";
 import {
@@ -35,6 +36,8 @@ interface ExecutionTaskDetailModalProps {
   chipId: string;
   executionId: string;
   executionName?: string;
+  /** The execution's status; a task result is diagnosed only once the execution ended. */
+  executionStatus?: string | null;
   qid: string;
   tasks: Task[];
   initialTaskIndex?: number;
@@ -54,6 +57,7 @@ export function ExecutionTaskDetailModal({
   chipId,
   executionId,
   executionName,
+  executionStatus,
   qid,
   tasks,
   initialTaskIndex = 0,
@@ -314,6 +318,17 @@ export function ExecutionTaskDetailModal({
           showEmptyFallback
           className="mt-2"
           action={<InvestigateWithAiButton target={investigation} surface="mini" />}
+        />
+      )}
+
+      {selectedTask?.task_id && executionId && (
+        <DiagnoseTaskWithAi
+          key={selectedTask.task_id}
+          executionId={executionId}
+          qid={selectedTask.qid ?? qid}
+          taskId={selectedTask.task_id}
+          executionStatus={executionStatus}
+          flagged={selectedTask.status === "failed" || (selectedTask.warnings?.length ?? 0) > 0}
         />
       )}
 

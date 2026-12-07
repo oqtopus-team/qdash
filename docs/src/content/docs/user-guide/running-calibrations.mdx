@@ -61,6 +61,23 @@ shows the conversation to the user who started it. To triage a completed or fail
 or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this
 triage is read-only. Auto-Recover still leaves committing new calibration values to your review.
 
+## Diagnose an Execution with the Agent
+
+Use AI Diagnosis to have the Agent review the failed and warned task results of any execution
+that ended, whether or not a calibration session launched it. It is offered only when the Agent
+is enabled, and it is always read-only: the Agent reads results and figures and proposes
+retries, but never runs a task or takes the execution lock.
+
+- On the execution page, select **AI Diagnosis** to diagnose the whole execution.
+- In a task's detail view, select **Diagnose with AI** on a failed task or a task with warnings
+  to diagnose only that task result.
+
+An execution with nothing failed or warned is recorded **Nothing to triage** without a model
+call. Otherwise the panel shows the status, the flagged qubits, and the Agent's summary table
+(`Qubit | Classification | Evidence | Next step`); **Open chat** shows the conversation to the
+user who started it. Only one diagnosis of the same execution, qubit, and task result runs at a
+time. **AI Evaluations** lists every diagnosis of the project under **Execution Diagnoses**.
+
 ## Schedule a Workflow
 
 Save and test the workflow with its intended default targets first; schedules use those defaults.

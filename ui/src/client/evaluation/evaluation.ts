@@ -37,6 +37,8 @@ import type {
   ListEvaluationRunsResponse,
   ListEvaluationsParams,
   ListEvaluationsResponse,
+  ListExecutionTriagesParams,
+  ListExecutionTriagesResponse,
   RetryEvaluationRunResponse,
   SetEvaluationVerdictRequest,
   TaskKnowledgeResponse
@@ -456,6 +458,103 @@ export const useCancelEvaluationRun = <TError = HTTPValidationError,
       return useMutation(getCancelEvaluationRunMutationOptions(options), queryClient);
     }
     /**
+ * List the project's read-only AI diagnoses of executions, newest first.
+ *
+ * Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+ * `limit` neither repeats nor drops one.
+ * @summary List AI diagnoses of executions
+ */
+export const listExecutionTriages = (
+    params?: ListExecutionTriagesParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ListExecutionTriagesResponse>(
+      {url: `/evaluations/executions`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getListExecutionTriagesQueryKey = (params?: ListExecutionTriagesParams,) => {
+    return [
+    `/evaluations/executions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListExecutionTriagesQueryOptions = <TData = Awaited<ReturnType<typeof listExecutionTriages>>, TError = HTTPValidationError>(params?: ListExecutionTriagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExecutionTriages>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListExecutionTriagesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listExecutionTriages>>> = ({ signal }) => listExecutionTriages(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listExecutionTriages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListExecutionTriagesQueryResult = NonNullable<Awaited<ReturnType<typeof listExecutionTriages>>>
+export type ListExecutionTriagesQueryError = HTTPValidationError
+
+
+export function useListExecutionTriages<TData = Awaited<ReturnType<typeof listExecutionTriages>>, TError = HTTPValidationError>(
+ params: undefined |  ListExecutionTriagesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExecutionTriages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listExecutionTriages>>,
+          TError,
+          Awaited<ReturnType<typeof listExecutionTriages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListExecutionTriages<TData = Awaited<ReturnType<typeof listExecutionTriages>>, TError = HTTPValidationError>(
+ params?: ListExecutionTriagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExecutionTriages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listExecutionTriages>>,
+          TError,
+          Awaited<ReturnType<typeof listExecutionTriages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListExecutionTriages<TData = Awaited<ReturnType<typeof listExecutionTriages>>, TError = HTTPValidationError>(
+ params?: ListExecutionTriagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExecutionTriages>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List AI diagnoses of executions
+ */
+
+export function useListExecutionTriages<TData = Awaited<ReturnType<typeof listExecutionTriages>>, TError = HTTPValidationError>(
+ params?: ListExecutionTriagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listExecutionTriages>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListExecutionTriagesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
  * Every evaluation of one task result across runs, newest first.
  * @summary List evaluations of a task result
  */

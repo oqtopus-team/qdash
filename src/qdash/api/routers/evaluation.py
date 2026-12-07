@@ -18,7 +18,11 @@ from fastapi.security import (
     HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
 )
 
-from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_store
+from qdash.api.dependencies import (
+    get_evaluation_service,
+    get_execution_triage_service,
+    get_knowledge_draft_store,
+)
 from qdash.api.lib.auth import bearer_scheme
 from qdash.api.lib.project import (
     ProjectContext,
@@ -37,11 +41,13 @@ from qdash.api.schemas.evaluation import (
     RetryEvaluationRunResponse,
     SetEvaluationVerdictRequest,
 )
+from qdash.api.schemas.execution_triage import ListExecutionTriagesResponse
 from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
 from qdash.api.services.evaluation import (
     EvaluationService,
     RunSelection,
 )
+from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.knowledge_draft_service import (
     MAX_ZIP_BYTES,
     KnowledgeDraft,
@@ -49,6 +55,7 @@ from qdash.api.services.knowledge_draft_service import (
 )
 from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.task_service import knowledge_response
+from qdash.datamodel.run_triage import RunTriageStatus
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -207,6 +214,40 @@ async def cancel_evaluation_run(
 ) -> EvaluationRunSummary:
     """Cancel evaluations in this run that have not completed."""
     return await asyncio.to_thread(service.cancel_run, project_id=ctx.project_id, run_id=run_id)
+
+
+@router.get(
+    "/evaluations/executions",
+    summary="List AI diagnoses of executions",
+    operation_id="listExecutionTriages",
+    response_model=ListExecutionTriagesResponse,
+)
+def list_execution_triages(
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+    chip_id: Annotated[str | None, Query(description="Only diagnoses on this chip")] = None,
+    execution_id: Annotated[
+        str | None, Query(description="Only diagnoses of this execution")
+    ] = None,
+    triage_status: Annotated[
+        RunTriageStatus | None, Query(alias="status", description="Only diagnoses in this state")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200, description="Diagnoses to return")] = 20,
+    skip: Annotated[int, Query(ge=0, description="Newer diagnoses to skip first")] = 0,
+) -> ListExecutionTriagesResponse:
+    """List the project's read-only AI diagnoses of executions, newest first.
+
+    Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+    `limit` neither repeats nor drops one.
+    """
+    return service.list_page(
+        ctx.project_id,
+        chip_id=chip_id,
+        execution_id=execution_id,
+        triage_status=triage_status,
+        skip=skip,
+        limit=limit,
+    )
 
 
 @router.get(
