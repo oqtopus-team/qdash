@@ -1,15 +1,8 @@
-import {
-  createParser,
-  parseAsBoolean,
-  parseAsInteger,
-  parseAsString,
-  parseAsStringLiteral,
-} from "nuqs";
-
 /**
  * Links and URL state of the Execution area: the Executions list at `/execution` and the
  * calibration session list and pages at `/calibration-sessions`. The two lists keep their own
- * query parameters; only the chip and the project travel between them.
+ * query parameters; only the chip and the project travel between them. The `nuqs` parsers that
+ * read these query parameters live in `@/hooks/url-state/executionAreaParsers`.
  */
 
 /** Whether `value` is a calendar day written `YYYYMMDD`, the form the date selector uses. */
@@ -26,23 +19,6 @@ export function isExecutionDay(value: string): boolean {
     date.getUTCDate() === day
   );
 }
-
-/** A picked day of the Executions list; any other value reads as no day (the latest runs). */
-const parseAsExecutionDay = createParser({
-  parse: (value: string) => (isExecutionDay(value) ? value : null),
-  serialize: (value: string) => value,
-});
-
-/**
- * The Executions list's own view, as its URL holds it: a picked day (`date`, absent for the
- * latest runs), the flat list instead of grouped sessions (`flat=true`), and the page. An
- * absent or invalid value reads as the default, so an old link opens the grouped latest runs.
- */
-export const executionViewParsers = {
-  date: parseAsExecutionDay,
-  flat: parseAsBoolean.withDefault(false),
-  page: parseAsInteger.withDefault(1),
-};
 
 /** The Executions list's filters: its chip, and the view `executionViewParsers` reads. */
 export interface ExecutionListContext {
@@ -63,30 +39,8 @@ export const SESSION_ORIGIN_FILTERS = ["all", "manual", "automatic"] as const;
 type SessionStatusFilter = (typeof SESSION_STATUS_FILTERS)[number];
 type SessionOriginFilter = (typeof SESSION_ORIGIN_FILTERS)[number];
 
-/** The calibration session list's filters, as its URL holds them. */
-export const sessionListParsers = {
-  status: parseAsStringLiteral(SESSION_STATUS_FILTERS).withDefault("all"),
-  origin: parseAsStringLiteral(SESSION_ORIGIN_FILTERS).withDefault("all"),
-  mine: parseAsBoolean.withDefault(false),
-  chip: parseAsString,
-  page: parseAsInteger.withDefault(1),
-};
-
 /** The list a calibration session page was opened from. */
-const SESSION_RETURN_VIEWS = ["sessions", "executions"] as const;
-
-/**
- * What a calibration session page reads to link back: the list it came from and that list's
- * filters. A page opened without them (a bookmark, a chat or SDK link) links to the plain
- * session list. `page` is the page of whichever list `from` names; `date` and `flat` belong to
- * the Executions list only.
- */
-export const sessionReturnParsers = {
-  ...sessionListParsers,
-  date: executionViewParsers.date,
-  flat: executionViewParsers.flat,
-  from: parseAsStringLiteral(SESSION_RETURN_VIEWS).withDefault("sessions"),
-};
+export const SESSION_RETURN_VIEWS = ["sessions", "executions"] as const;
 
 /** The query state `sessionReturnParsers` reads. */
 export interface SessionReturnQuery {

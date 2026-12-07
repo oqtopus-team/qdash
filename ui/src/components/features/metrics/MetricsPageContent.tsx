@@ -25,7 +25,7 @@ import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { MetricsPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useMetricsUrlState } from "@/hooks/useUrlState";
+import { useMetricsUrlState } from "@/hooks/url-state";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";

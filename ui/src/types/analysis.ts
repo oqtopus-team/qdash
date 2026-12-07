@@ -26,18 +26,28 @@ export interface TimeRangeState {
   isEndAtLocked: boolean;
 }
 
+/**
+ * Parameter names the time-series API is queried with. The listed names are the common ones;
+ * any other metric name from the metrics config is accepted as well.
+ */
 export type ParameterKey =
   | "t1"
   | "t2_echo"
   | "t2_star"
   | "frequency"
+  | "qubit_anharmonicity"
   | "amplitude"
   | "phase"
   | "fidelity"
+  | "readout_fidelity"
+  | "gate_fidelity"
   | "gate_duration"
+  | "drag_coefficient"
+  | "pi_pulse_amplitude"
+  | "pi_pulse_duration"
   | (string & {});
 
-export type TagKey = "daily" | "weekly" | "monthly" | (string & {});
+export type TagKey = "latest" | "daily" | "weekly" | "monthly" | (string & {});
 
 export interface CSVExportOptions {
   filename: string;

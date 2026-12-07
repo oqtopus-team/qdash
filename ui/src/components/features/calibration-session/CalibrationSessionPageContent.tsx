@@ -36,7 +36,7 @@ import {
   runDisplayName,
   runKindLabel,
   runTriggerLabel,
-} from "@/lib/chatCalibrationSession";
+} from "@/lib/agentChat/chatCalibrationSession";
 import {
   type ExecutionCrumb,
   type SessionReturnContext,
@@ -45,8 +45,8 @@ import {
   runAnchorId,
   runIdFromHash,
   sessionReturnFromQuery,
-  sessionReturnParsers,
 } from "@/lib/executionArea";
+import { sessionReturnParsers } from "@/hooks/url-state";
 import { transformSummary } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";

@@ -42,7 +42,7 @@ vi.mock("@/hooks/useMetricsQueryParams", () => ({
     canFetch: true,
   }),
 }));
-vi.mock("@/hooks/useUrlState", () => ({
+vi.mock("@/hooks/url-state", () => ({
   useMetricsUrlState: () => ({
     selectedChip: urlState.chip,
     selectionMode: "latest",

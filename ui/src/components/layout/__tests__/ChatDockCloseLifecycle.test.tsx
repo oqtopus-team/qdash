@@ -9,7 +9,7 @@ import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 
 /*
  * The production composition of the in-app chat: the real AppLayout with its real
- * AgentChatSessionProvider, ChatDockProvider, ChatNotifier, ChatSidebar, MiniChatWindow,
+ * AgentChatSessionProvider, ChatDockProvider, ChatNotifier, AgentDockSidebar, MiniChatWindow,
  * DockedChatPanel, and ChatThread. Only the route, the signed-in user, the navigation chrome,
  * and the network are stubbed. Closing a surface with its X must hide it and nothing else.
  */

@@ -19,8 +19,8 @@ import {
   startTool,
   stoppedBlocks,
   toPersistedTrace,
-} from "@/lib/agentChatStream";
-import { buildHeaders, consumeSSEEvents, readErrorResponse } from "@/lib/sse-utils";
+} from "@/lib/agentChat/agentChatStream";
+import { buildHeaders, consumeSSEEvents, readErrorResponse } from "@/lib/agentChat/sseUtils";
 import { createRequestId } from "@/lib/utils/requestId";
 import {
   advanceSteer,
@@ -30,7 +30,7 @@ import {
   type PendingSteer,
   type SteerAnchor,
   type SteerReply,
-} from "@/lib/agentSteer";
+} from "@/lib/agentChat/agentSteer";
 import {
   forgetOtherOwners,
   forgetStoredSessions,
@@ -38,7 +38,7 @@ import {
   readStoredSteers,
   restoreSteer,
   storeSessionSteers,
-} from "@/lib/agentSteerStore";
+} from "@/lib/agentChat/agentSteerStore";
 import {
   forgetOtherTurnOwners,
   forgetStoredTurn,
@@ -47,8 +47,8 @@ import {
   readStoredTurns,
   storeTurn,
   type StoredTurn,
-} from "@/lib/agentTurnStore";
-import { activitySnapshot, sameActivity } from "@/lib/chatActivity";
+} from "@/lib/agentChat/agentTurnStore";
+import { activitySnapshot, sameActivity } from "@/lib/agentChat/chatActivity";
 import {
   observedTurnPlacement,
   parseRecordedTurn,
@@ -57,7 +57,7 @@ import {
   recordedTurnPlacement,
   type TurnStart,
   turnStartOf,
-} from "@/lib/agentObservedTurn";
+} from "@/lib/agentChat/agentObservedTurn";
 import type {
   TaskChatContext,
   AnswerFeedback,
