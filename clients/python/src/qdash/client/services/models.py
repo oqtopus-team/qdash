@@ -2925,6 +2925,42 @@ class ExecutionPlanStep(BaseModel):
     """
 
 
+class ExecutionTriageEvaluationSummary(BaseModel):
+    """
+    What one ``qcal_evaluate`` call of a diagnosis judged, read from its evaluation record.
+    """
+
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    The judging model (provider/name)
+    """
+    fallback: Annotated[bool | None, Field(title="Fallback")] = None
+    """
+    True when the conversation's model judged instead
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    The task result the figures came from
+    """
+    task_name: Annotated[str | None, Field(title="Task Name")] = None
+    status: Annotated[str | None, Field(title="Status")] = None
+    """
+    The calibration_diagnosis status code, such as SUCCESS
+    """
+    outcome: Annotated[str | None, Field(title="Outcome")] = None
+    """
+    The experimental_conclusion outcome (expected, suboptimal, anomalous, ...)
+    """
+    fit_reliability: Annotated[str | None, Field(title="Fit Reliability")] = None
+    """
+    The fit_reliability assessment (reliable, unreliable, no_fit)
+    """
+    success: Annotated[bool | None, Field(title="Success")] = None
+    """
+    The status is SUCCESS
+    """
+
+
 class ExecutionTriageEvidenceTask(BaseModel):
     """
     One task result of the execution a diagnosis cites or flagged, with its figures.
@@ -9473,10 +9509,44 @@ class ExecutionTriageResponse(BaseModel):
     """
     Tokens and cost of the Agent turn, when its provider reported them
     """
+    tool_call_count: Annotated[int | None, Field(title="Tool Call Count")] = None
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+    has_evidence_bundle: Annotated[bool, Field(title="Has Evidence Bundle")] = False
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
     error: Annotated[str | None, Field(title="Error")] = None
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
     completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+
+
+class ExecutionTriageToolStep(BaseModel):
+    """
+    One tool call of a diagnosis's Agent turn, in the order the calls started.
+    """
+
+    tool: Annotated[str, Field(title="Tool")]
+    label: Annotated[str, Field(title="Label")] = ""
+    args: Annotated[dict[str, Any] | None, Field(title="Args")] = None
+    """
+    The call's arguments, with secrets redacted and long values truncated
+    """
+    is_error: Annotated[bool, Field(title="Is Error")] = False
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    Milliseconds from the call's start to its end, when it ended
+    """
+    figures: Annotated[list[str] | None, Field(title="Figures")] = None
+    """
+    Figure paths the call fetched
+    """
+    evaluation: ExecutionTriageEvaluationSummary | None = None
+    """
+    What a qcal_evaluate call judged
+    """
 
 
 class ExecutionTriagesResponse(BaseModel):
@@ -11496,6 +11566,110 @@ class ExecuteFlowRequest(BaseModel):
     triage: RunTriageConfig | None = None
     """
     Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip.
+    """
+
+
+class ExecutionDiagnosisBundleResponse(BaseModel):
+    """
+    One diagnosis with the evidence its Agent turn worked from, for post-analysis.
+
+    Self-contained: the diagnosis's settings (model, evaluation model, thinking, provenance),
+    its duration, usage, flags, report, and cited tasks, plus the triage context the Agent
+    was given and the ordered trace of its tool calls.
+    """
+
+    evaluation_id: Annotated[str, Field(title="Evaluation Id")]
+    """
+    Diagnosis identifier (etr_<hex>)
+    """
+    project_id: Annotated[str, Field(title="Project Id")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    execution_name: Annotated[str, Field(title="Execution Name")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Only this qubit or coupling, when set
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    Only this task result, when set
+    """
+    mode: RunTriageMode = RunTriageMode.triage_only
+    """
+    Always triage_only: a diagnosis reads and never measures
+    """
+    status: RunTriageStatus = RunTriageStatus.pending
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's report: the Triage Summary table and its Detailed Findings
+    """
+    evidence_tasks: Annotated[
+        list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
+    ] = None
+    """
+    Task results the report cites, then the flagged ones, with their figures
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session of triggered_by the diagnosis ran in
+    """
+    triggered_by: Annotated[str, Field(title="Triggered By")]
+    """
+    The user the diagnosis runs as
+    """
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    Agent model used for this diagnosis (provider/name); unset when none ran
+    """
+    thinking: Annotated[str | None, Field(title="Thinking")] = None
+    """
+    Thinking level requested for this diagnosis, when one was set
+    """
+    evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+    include_provenance: Annotated[bool | None, Field(title="Include Provenance")] = None
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+    usage: ExecutionTriageUsage | None = None
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
+    """
+    tool_call_count: Annotated[int | None, Field(title="Tool Call Count")] = None
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+    has_evidence_bundle: Annotated[bool, Field(title="Has Evidence Bundle")] = False
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    bundle_version: Annotated[Literal[1], Field(title="Bundle Version")] = 1
+    """
+    Version of this bundle's shape
+    """
+    triage_context: Annotated[dict[str, Any] | None, Field(title="Triage Context")] = None
+    """
+    What qdash_build_execution_triage_context returned to the Agent: the Execution Tree, provenance, cooldown wiring, and figure handles of the flagged qubits. Unset when the tool did not run, failed, or its context exceeded the stored size bound
+    """
+    tool_trace: Annotated[list[ExecutionTriageToolStep] | None, Field(title="Tool Trace")] = None
+    """
+    The Agent turn's tool calls in the order they started
     """
 
 

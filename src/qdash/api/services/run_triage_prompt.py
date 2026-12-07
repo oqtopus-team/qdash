@@ -120,6 +120,13 @@ and the figures. Skip the chip-scoped provenance history step below, and under *
 in the report write that provenance was not consulted for this diagnosis."""
 
 
+_SHORTEST_PATH = """\
+## Take the shortest path
+
+When `qdash_build_execution_triage_context` and `qcal_evaluate` on this execution's figures \
+already give enough evidence for a qubit's classification, conclude from them. Do not make \
+extra tool calls to inspect older executions or past task results for that qubit."""
+
 _EXECUTION_REPORT = """\
 ## Finish with a diagnosis report
 
@@ -152,6 +159,9 @@ criterion, failure mode, or labeled example of a task's knowledge, link it: \
 lowercase with spaces as hyphens and punctuation dropped (`## Failure Modes` is \
 `#failure-modes`); `/knowledge/<TaskName>#example-<example_id>` for a labeled example; \
 `/knowledge/<TaskName>` when no section applies.
+
+Write each link without spaces inside its parentheses: \
+`[label](/task-results/<task_id>)`, never `[label]( /task-results/<task_id>)`.
 
 Use only task IDs, execution IDs, task names, headings, and example IDs you read in a tool \
 result or the task knowledge; never invent one, and leave a link out rather than guess it."""
@@ -279,6 +289,8 @@ def build_execution_triage_opening(
         _PRIORITY.format(
             retry=_RETRY_TRIAGE_ONLY, evaluation_model=_evaluation_model_line(evaluation_model)
         ),
+        "",
+        _SHORTEST_PATH,
         "",
         _EXECUTION_REPORT.format(chip_id=execution.chip_id),
     ]

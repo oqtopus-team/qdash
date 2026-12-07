@@ -209,3 +209,27 @@ def test_an_execution_diagnosis_links_task_results_executions_and_task_knowledge
     assert "never invent one" in links
     # The run triage keeps its short ending without report links.
     assert "/task-results/" not in _opening(_q46_mapping())
+
+
+def test_an_execution_diagnosis_stops_at_the_current_executions_evidence():
+    opening = _execution_opening(None)
+
+    shortest = opening[
+        opening.index("## Take the shortest path") : opening.index(
+            "## Finish with a diagnosis report"
+        )
+    ]
+    assert "`qdash_build_execution_triage_context` and `qcal_evaluate`" in shortest
+    assert "Do not make extra tool calls to inspect older executions or past task results" in (
+        " ".join(shortest.split())
+    )
+    assert opening.index("## How to triage") < opening.index("## Take the shortest path")
+    # The run triage, which may retry, keeps its own steps.
+    assert "## Take the shortest path" not in _opening(_q46_mapping())
+
+
+def test_an_execution_diagnosis_forbids_spaces_inside_link_parentheses():
+    links = _execution_opening(None)[_execution_opening(None).index("### Links in the report") :]
+
+    assert "`[label](/task-results/<task_id>)`" in links
+    assert "never `[label]( /task-results/<task_id>)`" in links

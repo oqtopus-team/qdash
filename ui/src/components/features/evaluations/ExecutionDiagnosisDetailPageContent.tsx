@@ -12,6 +12,10 @@ import {
   ExecutionTriageStatusBadge,
   useAgentEnabled,
 } from "@/components/features/execution/ExecutionAiDiagnosis";
+import {
+  DiagnosisBundleDownloadButton,
+  DiagnosisEvidenceBundle,
+} from "@/components/features/evaluations/ExecutionDiagnosisEvidenceBundle";
 import { DiagnosisEvidence } from "@/components/features/execution/ExecutionDiagnosisEvidence";
 import { ExecutionDiagnosisRequestModal } from "@/components/features/execution/ExecutionDiagnosisRequestModal";
 import {
@@ -111,7 +115,8 @@ function Breadcrumbs({
 
 /**
  * The report of one read-only AI diagnosis of an execution: its status, model, and scope, the
- * task results it cites with their figures, and the Agent's full report.
+ * task results it cites with their figures, the evidence its Agent turn worked from, and the
+ * Agent's full report.
  */
 export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluationId: string }) {
   const { projectId } = useProject();
@@ -187,6 +192,10 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
             Open execution
           </Link>
           <DiagnosisChatLink triage={triage} />
+          <DiagnosisBundleDownloadButton
+            evaluationId={triage.evaluation_id}
+            executionId={triage.execution_id}
+          />
           <CopyLinkButton />
           {canDiagnoseAgain ? (
             <button type="button" className="btn btn-sm" onClick={() => setRequesting(true)}>
@@ -290,6 +299,11 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
           </p>
         )}
       </section>
+
+      <DiagnosisEvidenceBundle
+        evaluationId={triage.evaluation_id}
+        toolCallCount={triage.tool_call_count ?? null}
+      />
 
       <ExecutionDiagnosisRequestModal
         isOpen={requesting}

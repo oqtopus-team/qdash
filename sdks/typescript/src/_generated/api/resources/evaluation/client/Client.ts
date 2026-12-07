@@ -565,6 +565,89 @@ export class EvaluationClient {
     }
 
     /**
+     * One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+     *
+     * Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+     * the Agent was given and the ordered trace of its tool calls, for post-analysis.
+     *
+     * @param {QDashApi.GetExecutionDiagnosisBundleRequest} request
+     * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.evaluation.getExecutionDiagnosisBundle({
+     *         evaluation_id: "evaluation_id"
+     *     })
+     */
+    public getExecutionDiagnosisBundle(
+        request: QDashApi.GetExecutionDiagnosisBundleRequest,
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionDiagnosisBundleResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getExecutionDiagnosisBundle(request, requestOptions));
+    }
+
+    private async __getExecutionDiagnosisBundle(
+        request: QDashApi.GetExecutionDiagnosisBundleRequest,
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionDiagnosisBundleResponse>> {
+        const { evaluation_id: evaluationId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `evaluations/executions/${core.url.encodePathParam(evaluationId, errors.ApiError)}/bundle`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ExecutionDiagnosisBundleResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/evaluations/executions/{evaluation_id}/bundle",
+        );
+    }
+
+    /**
      * Every evaluation of one task result across runs, newest first.
      *
      * @param {QDashApi.ListEvaluationsRequest} request

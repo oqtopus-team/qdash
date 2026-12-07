@@ -10,6 +10,7 @@ from ..types.evaluation_item import EvaluationItem
 from ..types.evaluation_model_selection import EvaluationModelSelection
 from ..types.evaluation_run_detail_response import EvaluationRunDetailResponse
 from ..types.evaluation_run_summary import EvaluationRunSummary
+from ..types.execution_diagnosis_bundle_response import ExecutionDiagnosisBundleResponse
 from ..types.execution_triage_response import ExecutionTriageResponse
 from ..types.knowledge_draft_response import KnowledgeDraftResponse
 from ..types.list_evaluation_runs_response import ListEvaluationRunsResponse
@@ -395,6 +396,43 @@ class EvaluationClient:
         )
         """
         _response = self._raw_client.get_execution_diagnosis(evaluation_id, request_options=request_options)
+        return _response.data
+
+    def get_execution_diagnosis_bundle(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionDiagnosisBundleResponse:
+        """
+        One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+        Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+        the Agent was given and the ordered trace of its tool calls, for post-analysis.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionDiagnosisBundleResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.evaluation.get_execution_diagnosis_bundle(
+            evaluation_id="evaluation_id",
+        )
+        """
+        _response = self._raw_client.get_execution_diagnosis_bundle(evaluation_id, request_options=request_options)
         return _response.data
 
     def list_evaluations(
@@ -1084,6 +1122,53 @@ class AsyncEvaluationClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_execution_diagnosis(evaluation_id, request_options=request_options)
+        return _response.data
+
+    async def get_execution_diagnosis_bundle(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionDiagnosisBundleResponse:
+        """
+        One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+        Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+        the Agent was given and the ordered trace of its tool calls, for post-analysis.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionDiagnosisBundleResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.evaluation.get_execution_diagnosis_bundle(
+                evaluation_id="evaluation_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_execution_diagnosis_bundle(
+            evaluation_id, request_options=request_options
+        )
         return _response.data
 
     async def list_evaluations(

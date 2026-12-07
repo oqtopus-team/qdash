@@ -18,6 +18,7 @@ import type { ExecutionTriageResponseStartedAt } from './executionTriageResponse
 import type { ExecutionTriageResponseSummary } from './executionTriageResponseSummary';
 import type { ExecutionTriageResponseTaskId } from './executionTriageResponseTaskId';
 import type { ExecutionTriageResponseThinking } from './executionTriageResponseThinking';
+import type { ExecutionTriageResponseToolCallCount } from './executionTriageResponseToolCallCount';
 import type { ExecutionTriageResponseUsage } from './executionTriageResponseUsage';
 import type { RunTriageMode } from './runTriageMode';
 import type { RunTriageStatus } from './runTriageStatus';
@@ -63,6 +64,10 @@ export interface ExecutionTriageResponse {
   duration_ms?: ExecutionTriageResponseDurationMs;
   /** Tokens and cost of the Agent turn, when its provider reported them */
   usage?: ExecutionTriageResponseUsage;
+  /** Tool calls the Agent turn made, when its trace was recorded */
+  tool_call_count?: ExecutionTriageResponseToolCallCount;
+  /** A triage context or tool trace was recorded; read it from the diagnosis bundle */
+  has_evidence_bundle?: boolean;
   error?: ExecutionTriageResponseError;
   requested_at: string;
   started_at?: ExecutionTriageResponseStartedAt;

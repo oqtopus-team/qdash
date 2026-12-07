@@ -1,4 +1,4 @@
-import { MAX_TOOL_OUTPUT_CHARS } from "../src/presentation/events.ts";
+import { MAX_TOOL_OUTPUT_CHARS, MAX_TRIAGE_CONTEXT_BYTES } from "../src/presentation/events.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -355,4 +355,33 @@ test("a successful qdash_create_calibration_session result carries the created s
     (line) => line.type === "tool_end",
   );
   assert.equal("calibrationSession" in other, false);
+});
+
+test("a successful qdash_build_execution_triage_context result carries its context for the diagnosis bundle", () => {
+  // The details pi-qdash's toTextToolResult writes (packages/pi-qdash/tests/execution-triage-tool.test.mjs).
+  const context = { execution: { execution_id: "e-1" }, flagged_qids: ["46"], qubits: [] };
+  const details = { tool: "qdash_build_execution_triage_context", webBaseUrl: "http://qdash.test", data: context };
+  const end = (event) =>
+    toNdjsonEvents({ type: "tool_execution_end", toolName: "qdash_build_execution_triage_context", ...event }).find(
+      (line) => line.type === "tool_end",
+    );
+  assert.deepEqual(end({ result: { details } }).triageContext, context);
+  assert.deepEqual(end({ entry: { model: [{ role: "toolResult", details }] }, entryId: "e1" }).triageContext, context);
+  // A failed call, details from another tool, or no object context carry nothing.
+  assert.equal("triageContext" in end({ isError: true, result: { details } }), false);
+  assert.equal("triageContext" in end({ result: { details: { ...details, tool: "qdash_query" } } }), false);
+  assert.equal("triageContext" in end({ result: { details: { ...details, data: [context] } } }), false);
+  const other = toNdjsonEvents({ type: "tool_execution_end", toolName: "qdash_query", result: { details } });
+  assert.equal("triageContext" in other[0], false);
+});
+
+test("a triage context larger than the bound is left out of the stream", () => {
+  const huge = { qubits: [{ note: "x".repeat(MAX_TRIAGE_CONTEXT_BYTES) }] };
+  const [line] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "qdash_build_execution_triage_context",
+    result: { details: { tool: "qdash_build_execution_triage_context", data: huge } },
+  });
+  assert.equal(line.type, "tool_end");
+  assert.equal("triageContext" in line, false);
 });

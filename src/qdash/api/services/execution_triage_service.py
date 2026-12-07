@@ -48,6 +48,7 @@ from qdash.agent.config import (
 )
 from qdash.api.schemas.execution_triage import (
     ChatModelSelection,
+    ExecutionDiagnosisBundleResponse,
     ExecutionTriageResponse,
     ExecutionTriagesResponse,
     ListExecutionTriagesResponse,
@@ -59,6 +60,7 @@ from qdash.api.services.execution_triage_report import (
 )
 from qdash.api.services.run_triage_chat import (
     TriageChat,
+    TriageChatResult,
     create_triage_chat_session,
     run_triage_chat,
     triage_chat_result,
@@ -76,10 +78,12 @@ from qdash.api.services.run_triage_service import (
     authorized_token,
     spawn,
 )
+from qdash.api.services.triage_tool_trace import bounded_tool_trace, bounded_triage_context
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.execution_triage import (
     ACTIVE_EXECUTION_TRIAGE_STATUSES,
+    ExecutionTriageModel,
     ExecutionTriageUsage,
     execution_triage_scope_key,
 )
@@ -365,6 +369,19 @@ class ExecutionTriageService:
         usage = _turn_usage(doc.evaluation_id, result.usage)
         summary = execution_triage_summary(result.answer)
         evidence = await asyncio.to_thread(evidence_tasks, doc, summary)
+        # Sanitized and bounded here, whatever runner produced it: the turn's own token and
+        # any credential it echoed never reach the stored evidence.
+        secrets = (started.access_token,)
+        tool_trace = bounded_tool_trace(result.tool_trace, secrets)
+        triage_context = bounded_triage_context(result.triage_context, secrets)
+        tool_call_count: int | None = None
+        # A runner that returned a bare answer recorded no trace to count.
+        if isinstance(outcome, TriageChatResult):
+            tool_call_count = (
+                result.tool_call_count
+                if result.tool_call_count is not None
+                else len(result.tool_trace)
+            )
         await asyncio.to_thread(
             self._repository.transition,
             doc.evaluation_id,
@@ -375,12 +392,25 @@ class ExecutionTriageService:
             completed_at=now(),
             duration_ms=duration_ms,
             usage=usage.model_dump() if usage is not None else None,
+            triage_context=triage_context,
+            tool_trace=[step.model_dump() for step in tool_trace],
+            tool_call_count=tool_call_count,
+            has_evidence_bundle=bool(tool_trace) or triage_context is not None,
         )
 
     # -- Reads ---------------------------------------------------------------------------
 
     def get(self, project_id: str, evaluation_id: str) -> ExecutionTriageResponse:
         """One diagnosis of the project, recorded ``failed`` first when it went stale."""
+        return _response(self._current(project_id, evaluation_id))
+
+    def bundle(self, project_id: str, evaluation_id: str) -> ExecutionDiagnosisBundleResponse:
+        """One diagnosis of the project with its triage context and tool trace."""
+        doc = self._current(project_id, evaluation_id)
+        return ExecutionDiagnosisBundleResponse.model_validate(doc, from_attributes=True)
+
+    def _current(self, project_id: str, evaluation_id: str) -> ExecutionTriageDocument:
+        """The stored diagnosis, recorded ``failed`` first when it went stale; 404 if none."""
         doc = self._repository.find(project_id, evaluation_id)
         if (
             doc is not None
@@ -393,7 +423,7 @@ class ExecutionTriageService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Execution diagnosis {evaluation_id} not found",
             )
-        return _response(doc)
+        return doc
 
     def for_execution(self, project_id: str, execution_id: str) -> ExecutionTriagesResponse:
         """The execution's recent diagnoses, and the newest of the whole execution."""
@@ -578,7 +608,7 @@ def _turn_usage(evaluation_id: str, reported: dict[str, Any] | None) -> Executio
         return None
 
 
-def _response(doc: ExecutionTriageDocument) -> ExecutionTriageResponse:
+def _response(doc: ExecutionTriageModel) -> ExecutionTriageResponse:
     return ExecutionTriageResponse.model_validate(doc, from_attributes=True)
 
 

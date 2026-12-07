@@ -1,0 +1,360 @@
+"""The evidence a diagnosis's Agent turn worked from, read off the turn's SSE events.
+
+A :class:`ToolTrace` folds the turn's ``tool_start`` and ``tool_end`` events into an ordered
+trace of tool calls, and keeps the context ``qdash_build_execution_triage_context`` returned
+(the runtime forwards it on that call's ``tool_end`` as ``triage_context``). It is also the
+turn's evaluation recorder: it stores nothing, but reads each ``qcal_evaluate`` record for the
+verdict the trace shows.
+
+Before the evidence is stored, :func:`bounded_triage_context` and :func:`bounded_tool_trace`
+sanitize it (secret-named keys, credentials inside strings, and the turn's own access token)
+and only then bound it, in UTF-8 bytes, so it can be stored with the diagnosis and downloaded
+for post-analysis whatever runner produced it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from pydantic import JsonValue, TypeAdapter, ValidationError
+
+from qdash.datamodel.execution_triage import (
+    ExecutionTriageEvaluationSummary,
+    ExecutionTriageToolStep,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+TRIAGE_CONTEXT_TOOL = "qdash_build_execution_triage_context"
+# Tool calls kept in one trace; a turn that makes more keeps its first ones and counts the rest.
+MAX_TOOL_STEPS = 200
+# Longest string argument kept; longer ones are cut and marked.
+MAX_ARG_STRING_CHARS = 2_000
+# Largest serialized arguments of one call kept in full, in UTF-8 bytes; larger keep a preview.
+MAX_ARGS_BYTES = 8_000
+# Largest serialized triage context kept, in UTF-8 bytes, as the runtime bounds it.
+MAX_TRIAGE_CONTEXT_BYTES = 200_000
+# Largest serialized trace kept, in UTF-8 bytes; the steps past it are dropped.
+MAX_TOOL_TRACE_BYTES = 1_000_000
+MAX_FIGURES_PER_STEP = 50
+MAX_FIGURE_PATH_CHARS = 1_000
+MAX_SHORT_TEXT_CHARS = 200
+REDACTED = "[redacted]"
+
+_SECRET_KEY = re.compile(
+    r"token|password|passwd|secret|authorization|api[_-]?key|credential|cookie", re.IGNORECASE
+)
+# Credentials written inside a string: headers, bearer tokens, and key=value pairs. Group 1 is
+# the kept prefix (the name and its separator); the value after it is replaced whole. A quoted
+# value is matched to its closing quote, so spaces and semicolons inside it are redacted too.
+_QUOTED = r"""(?:"[^"\r\n]*"?|'[^'\r\n]*'?)"""
+_BARE = r"""[^\s"',;&]+"""
+_SEPARATOR = r"""["']?\s*[:=]\s*"""
+_SECRET_PATTERNS = (
+    # A cookie header holds every cookie up to its closing quote or the end of the line.
+    re.compile(
+        rf"""(\b(?:set-)?cookie{_SEPARATOR})(?:{_QUOTED}|[^\r\n"']+)""",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"""(\b(?:proxy-)?authorization{_SEPARATOR})"""
+        rf"""(?:{_QUOTED}|(?:(?:bearer|basic|token|digest)\s+)?{_BARE})""",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
+    re.compile(
+        r"""(\b(?:x-api-key|x-qdash-token|cf-access-client-secret|cf-access-client-id)"""
+        rf"""{_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"""(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|"""
+        rf"""secret|client[_-]?secret){_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+        re.IGNORECASE,
+    ),
+)
+_JSON_OBJECT: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
+
+
+def _json_bytes(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def _redact_text(text: str, secrets: tuple[str, ...]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, REDACTED)
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(lambda match: f"{match.group(1)}{REDACTED}", text)
+    return text
+
+
+def sanitize(value: Any, secrets: Iterable[str] = ()) -> Any:
+    """``value`` with secret-named keys, credentials in strings, and ``secrets`` redacted."""
+    known = tuple(secret for secret in secrets if secret)
+
+    def walk(item: Any) -> Any:
+        if isinstance(item, dict):
+            return {
+                str(key): REDACTED if _SECRET_KEY.search(str(key)) else walk(child)
+                for key, child in item.items()
+            }
+        if isinstance(item, (list, tuple)):
+            return [walk(child) for child in item]
+        if isinstance(item, str):
+            return _redact_text(item, known)
+        return item
+
+    return walk(value)
+
+
+def _cut(value: Any) -> Any:
+    """``value`` with every string longer than ``MAX_ARG_STRING_CHARS`` cut and marked."""
+    if isinstance(value, dict):
+        return {key: _cut(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_cut(item) for item in value]
+    if isinstance(value, str) and len(value) > MAX_ARG_STRING_CHARS:
+        return f"{value[:MAX_ARG_STRING_CHARS]}… [truncated {len(value) - MAX_ARG_STRING_CHARS}]"
+    return value
+
+
+def _head_bytes(text: str, limit: int) -> str:
+    return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
+
+
+def bounded_args(args: Any, secrets: Iterable[str] = ()) -> dict[str, JsonValue] | None:
+    """A call's arguments as kept in the trace: sanitized first, then cut, and JSON only.
+
+    Arguments that are not an object are kept under ``value``; ones still over
+    ``MAX_ARGS_BYTES`` once cut keep a serialized preview instead.
+    """
+    if args is None:
+        return None
+    safe = _cut(sanitize(args if isinstance(args, dict) else {"value": args}, secrets))
+    try:
+        text = json.dumps(safe, ensure_ascii=False, default=str)
+        parsed = _JSON_OBJECT.validate_python(json.loads(text))
+    except (TypeError, ValueError, ValidationError):
+        return {"unreadable": True}
+    if len(text.encode("utf-8")) > MAX_ARGS_BYTES:
+        return {"truncated": True, "preview": _head_bytes(text, MAX_ARGS_BYTES)}
+    return parsed
+
+
+def bounded_triage_context(value: Any, secrets: Iterable[str] = ()) -> dict[str, Any] | None:
+    """The triage context as kept: sanitized, as a JSON object of at most 200 KB in UTF-8."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        text = json.dumps(sanitize(value, secrets), ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+    if len(text.encode("utf-8")) > MAX_TRIAGE_CONTEXT_BYTES:
+        return None
+    parsed = json.loads(text)
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _short(value: Any) -> str | None:
+    return value[:MAX_SHORT_TEXT_CHARS] if isinstance(value, str) and value else None
+
+
+def _bounded_evaluation(
+    evaluation: ExecutionTriageEvaluationSummary | None, secrets: tuple[str, ...]
+) -> ExecutionTriageEvaluationSummary | None:
+    if evaluation is None:
+        return None
+    fields = sanitize(evaluation.model_dump(), secrets)
+    return ExecutionTriageEvaluationSummary.model_validate(
+        {key: _short(item) if isinstance(item, str) else item for key, item in fields.items()}
+    )
+
+
+def _bounded_step(
+    step: ExecutionTriageToolStep, secrets: tuple[str, ...]
+) -> ExecutionTriageToolStep:
+    figures = [
+        _redact_text(path, secrets)[:MAX_FIGURE_PATH_CHARS]
+        for path in step.figures[:MAX_FIGURES_PER_STEP]
+        if path
+    ]
+    return ExecutionTriageToolStep(
+        tool=_short(_redact_text(step.tool, secrets)) or "unknown",
+        label=_short(_redact_text(step.label, secrets)) or "",
+        args=bounded_args(step.args, secrets),
+        is_error=step.is_error,
+        duration_ms=step.duration_ms,
+        figures=figures,
+        evaluation=_bounded_evaluation(step.evaluation, secrets),
+    )
+
+
+def bounded_tool_trace(
+    steps: Iterable[ExecutionTriageToolStep], secrets: Iterable[str] = ()
+) -> list[ExecutionTriageToolStep]:
+    """The trace as kept: each step sanitized then bounded, at most ``MAX_TOOL_STEPS`` steps
+    and ``MAX_TOOL_TRACE_BYTES`` serialized in UTF-8; the steps past either bound are dropped.
+    """
+    known = tuple(secret for secret in secrets if secret)
+    kept: list[ExecutionTriageToolStep] = []
+    total = 2  # the enclosing brackets
+    for step in steps:
+        if len(kept) >= MAX_TOOL_STEPS:
+            break
+        bounded = _bounded_step(step, known)
+        size = _json_bytes(bounded.model_dump(mode="json")) + 1
+        if total + size > MAX_TOOL_TRACE_BYTES:
+            break
+        kept.append(bounded)
+        total += size
+    return kept
+
+
+def evaluation_summary(
+    shown: dict[str, Any], record: dict[str, Any] | None
+) -> ExecutionTriageEvaluationSummary:
+    """What a ``qcal_evaluate`` call judged: the chat's summary, with its record's verdict."""
+    evaluation = record.get("evaluation") if isinstance(record, dict) else None
+    evaluation = evaluation if isinstance(evaluation, dict) else {}
+    diagnosis = evaluation.get("diagnosis")
+    diagnosis = diagnosis if isinstance(diagnosis, dict) else {}
+
+    def answer(question: str, key: str) -> str | None:
+        entry = diagnosis.get(question)
+        return _short(entry.get(key)) if isinstance(entry, dict) else None
+
+    fallback = shown.get("fallback", evaluation.get("fallback"))
+    success = diagnosis.get("success")
+    return ExecutionTriageEvaluationSummary(
+        model=_short(shown.get("model")) or _short(evaluation.get("model")),
+        fallback=fallback if isinstance(fallback, bool) else None,
+        task_id=_short(record.get("task_id")) if isinstance(record, dict) else None,
+        task_name=_short(record.get("task_name")) if isinstance(record, dict) else None,
+        status=answer("calibration_diagnosis", "status"),
+        outcome=answer("experimental_conclusion", "classification"),
+        fit_reliability=answer("fit_reliability", "assessment"),
+        success=success if isinstance(success, bool) else None,
+    )
+
+
+@dataclass
+class _Running:
+    index: int
+    call_id: str | None
+    tool: str
+    started: float
+
+
+class ToolTrace:
+    """The tool calls of one turn, in the order they started, and its triage context.
+
+    ``secrets`` (the turn's access token) are redacted from every argument kept.
+    ``call_count`` counts every call started, also those past ``MAX_TOOL_STEPS``.
+    """
+
+    def __init__(
+        self, clock: Callable[[], float] = time.monotonic, secrets: Iterable[str] = ()
+    ) -> None:
+        self._clock = clock
+        self._secrets = tuple(secret for secret in secrets if secret)
+        self.steps: list[ExecutionTriageToolStep] = []
+        self.call_count = 0
+        self.triage_context: dict[str, Any] | None = None
+        self._running: list[_Running] = []
+        # Evaluation records in the order the runtime reported them, each read by the next
+        # tool_end that shows an evaluation.
+        self._records: deque[dict[str, Any]] = deque()
+
+    # The turn's evaluation recorder (``pi_chat.EvaluationRecorder``): it reads, never stores.
+    def record(self, record: dict[str, Any], call: str | None = None) -> dict[str, str] | None:
+        del call
+        self._records.append(record)
+        return None
+
+    def finish(self, answer: str) -> None:
+        del answer
+
+    def apply(self, event: str, data: dict[str, Any]) -> None:
+        """Fold one SSE event of the turn; events other than tool calls are ignored."""
+        if event == "tool_start":
+            self._start(data)
+        elif event == "tool_end":
+            self._end(data)
+
+    def _start(self, data: dict[str, Any]) -> None:
+        tool = data.get("tool")
+        if not isinstance(tool, str):
+            return
+        self.call_count += 1
+        if len(self.steps) >= MAX_TOOL_STEPS:
+            return
+        label = data.get("label")
+        self.steps.append(
+            ExecutionTriageToolStep(
+                tool=tool,
+                label=label if isinstance(label, str) else "",
+                args=bounded_args(data.get("args"), self._secrets),
+            )
+        )
+        call_id = data.get("id")
+        self._running.append(
+            _Running(
+                index=len(self.steps) - 1,
+                call_id=call_id if isinstance(call_id, str) and call_id else None,
+                tool=tool,
+                started=self._clock(),
+            )
+        )
+
+    def _end(self, data: dict[str, Any]) -> None:
+        tool = data.get("tool")
+        shown = data.get("evaluation")
+        # Read even when the call is not traced, so later calls get their own record.
+        record = self._records.popleft() if isinstance(shown, dict) and self._records else None
+        if tool == TRIAGE_CONTEXT_TOOL and not data.get("is_error") and self.triage_context is None:
+            self.triage_context = bounded_triage_context(data.get("triage_context"), self._secrets)
+        running = self._match(data.get("id"), tool)
+        if running is None:
+            return
+        self._running.remove(running)
+        figures = [path for path in data.get("figures") or [] if isinstance(path, str) and path]
+        step = self.steps[running.index]
+        self.steps[running.index] = step.model_copy(
+            update={
+                "is_error": bool(data.get("is_error")),
+                "duration_ms": round((self._clock() - running.started) * 1000),
+                "figures": figures[:MAX_FIGURES_PER_STEP],
+                "evaluation": evaluation_summary(shown, record)
+                if isinstance(shown, dict)
+                else None,
+            }
+        )
+
+    def _match(self, call_id: Any, tool: Any) -> _Running | None:
+        """The open call a ``tool_end`` ends: by its ID when it has one, else by tool name.
+
+        An ID no open call holds (a call past ``MAX_TOOL_STEPS``, never traced) ends nothing.
+        """
+        if isinstance(call_id, str) and call_id:
+            return next((running for running in self._running if running.call_id == call_id), None)
+        return next((running for running in self._running if running.tool == tool), None)
+
+
+__all__ = [
+    "MAX_TOOL_STEPS",
+    "MAX_TOOL_TRACE_BYTES",
+    "MAX_TRIAGE_CONTEXT_BYTES",
+    "TRIAGE_CONTEXT_TOOL",
+    "ToolTrace",
+    "bounded_args",
+    "bounded_tool_trace",
+    "bounded_triage_context",
+    "evaluation_summary",
+    "sanitize",
+]

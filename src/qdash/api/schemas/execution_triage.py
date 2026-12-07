@@ -1,9 +1,11 @@
 """Schema definitions for read-only Agent diagnoses of executions."""
 
+from typing import Any, Literal
+
 from pydantic import BaseModel, Field
 
 from qdash.agent.contracts import ChatThinkingLevel
-from qdash.datamodel.execution_triage import ExecutionTriageModel
+from qdash.datamodel.execution_triage import ExecutionTriageModel, ExecutionTriageToolStep
 
 
 class ChatModelSelection(BaseModel):
@@ -57,6 +59,29 @@ class TriageExecutionRequest(BaseModel):
 
 class ExecutionTriageResponse(ExecutionTriageModel):
     """One read-only Agent diagnosis of an execution."""
+
+
+class ExecutionDiagnosisBundleResponse(ExecutionTriageModel):
+    """One diagnosis with the evidence its Agent turn worked from, for post-analysis.
+
+    Self-contained: the diagnosis's settings (model, evaluation model, thinking, provenance),
+    its duration, usage, flags, report, and cited tasks, plus the triage context the Agent
+    was given and the ordered trace of its tool calls.
+    """
+
+    bundle_version: Literal[1] = Field(default=1, description="Version of this bundle's shape")
+    triage_context: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "What qdash_build_execution_triage_context returned to the Agent: the Execution "
+            "Tree, provenance, cooldown wiring, and figure handles of the flagged qubits. Unset "
+            "when the tool did not run, failed, or its context exceeded the stored size bound"
+        ),
+    )
+    tool_trace: list[ExecutionTriageToolStep] = Field(
+        default_factory=list,
+        description="The Agent turn's tool calls in the order they started",
+    )
 
 
 class ExecutionTriagesResponse(BaseModel):

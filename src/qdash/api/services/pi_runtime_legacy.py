@@ -202,6 +202,13 @@ async def translate(
                         if calibration_session is not None
                         else {}
                     ),
+                    # What qdash_build_execution_triage_context gave the Agent, for a
+                    # diagnosis to keep with its report (the runtime bounds its size).
+                    **(
+                        {"triage_context": event["triageContext"]}
+                        if isinstance(event.get("triageContext"), dict)
+                        else {}
+                    ),
                     # What a workspace tool (bash, read, write, edit) answered.
                     **(
                         {"output": event["output"]}

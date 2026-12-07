@@ -187,7 +187,7 @@ describe("ExecutionAiDiagnosisPanel", () => {
       "gpt-6 · Provenance: Off · 1m 12s · 18.4k tokens",
     );
     expect(screen.getByTestId("diagnosis-meta-usage").getAttribute("title")).toBe(
-      "Input: 12,000\nOutput: 2,400\nCache read: 4,000\nTotal: 18,400\nCost: $0.08",
+      "Input: 16,000 (12,000 uncached, 4,000 cache read)\nOutput: 2,400\nTotal: 18,400\nCost: $0.08",
     );
   });
 

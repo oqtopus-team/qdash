@@ -82,12 +82,19 @@ type VersionSummary = {
   entity_id: string;
 };
 
-type ParameterHistory = Part<{
+/** A failed read names its parameter, so the error stays attributable in the compact output. */
+type ParameterHistory = { status: "failed"; parameter_name: string; error: string } | Part<{
   parameter_name: string;
   total_versions: number;
   versions: VersionSummary[];
   /** Versions the server returned for another chip, dropped here. */
   dropped_other_chip?: number;
+  /** The newest version's value. */
+  latest_value?: QDashApi.ParameterVersionResponseValue;
+  /** The second-newest version's value, when there are at least two. */
+  previous_value?: QDashApi.ParameterVersionResponseValue;
+  /** latest_value - previous_value, when both are finite numbers. */
+  delta_from_previous?: number;
 }>;
 
 type LineageSummary = Part<{
@@ -109,7 +116,10 @@ type LineageSummary = Part<{
 
 type ProvenanceSnapshot = Part<{
   chip_id: string;
+  /** Parameters with versions on this chip, and parameters whose read failed. */
   parameter_history: ParameterHistory[];
+  /** Parameters read successfully that have no version on this chip. */
+  missing_parameters?: string[];
   lineage: LineageSummary[];
 }>;
 
@@ -172,21 +182,44 @@ function summarizeVersion(version: QDashApi.ParameterVersionResponse): VersionSu
   };
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** The newest value, the one before it, and their difference, so a reader sees a drift without scanning versions. */
+function historySummary(versions: readonly VersionSummary[]): Pick<
+  Extract<ParameterHistory, { status: "ok" }>,
+  "latest_value" | "previous_value" | "delta_from_previous"
+> {
+  const [latest, previous] = versions;
+  if (!latest) return {};
+  if (!previous) return { latest_value: latest.value };
+  // Two finite numbers can still overflow (1e308 - -1e308), so the difference is checked too.
+  const delta = isFiniteNumber(latest.value) && isFiniteNumber(previous.value) ? latest.value - previous.value : Number.NaN;
+  return {
+    latest_value: latest.value,
+    previous_value: previous.value,
+    ...(Number.isFinite(delta) ? { delta_from_previous: delta } : {}),
+  };
+}
+
 async function parameterHistory(client: QDashConnection, chipId: string, qid: string, parameterName: string, limit: number): Promise<ParameterHistory> {
   try {
     const response = await client.getParameterHistory({ parameterName, qid, chipId, limit });
     // A server without the chip filter returns every chip: keep only this chip's versions.
     const own = response.versions.filter((version) => version.chip_id === chipId);
     const dropped = response.versions.length - own.length;
+    const versions = own.map(summarizeVersion);
     return {
       status: "ok",
       parameter_name: parameterName,
       total_versions: own.length,
-      versions: own.map(summarizeVersion),
+      versions,
       ...(dropped > 0 ? { dropped_other_chip: dropped } : {}),
+      ...historySummary(versions),
     };
   } catch (error) {
-    return { status: "failed", error: errorText(error) };
+    return { status: "failed", parameter_name: parameterName, error: errorText(error) };
   }
 }
 
@@ -241,7 +274,16 @@ async function provenanceSnapshot(
   }
   const traced = LINEAGE_PARAMETERS.filter((name) => newest.has(name)).slice(0, TRIAGE_BOUNDS.lineagePerQid);
   const lineage = await Promise.all(traced.map((name) => lineageOf(client, newest.get(name) ?? "", name)));
-  return { status: "ok", chip_id: chipId, parameter_history: histories, lineage };
+  // An empty history carries no signal beyond its name; a failed read stays in full so it is reported.
+  const shown = histories.filter((history) => history.status !== "ok" || history.versions.length > 0);
+  const missing = histories.flatMap((history) => (history.status === "ok" && history.versions.length === 0 ? [history.parameter_name] : []));
+  return {
+    status: "ok",
+    chip_id: chipId,
+    parameter_history: shown,
+    ...(missing.length ? { missing_parameters: missing } : {}),
+    lineage,
+  };
 }
 
 /** The cooldown of the chip that covers the execution's start: started before it, not ended before it. */
@@ -360,13 +402,23 @@ function formatGhz(value: number): string {
   return `${value.toFixed(4)} GHz`;
 }
 
+function formatDelta(delta: number): string {
+  const text = Number(delta.toPrecision(6)).toString();
+  return delta > 0 ? `+${text}` : text;
+}
+
 function historyLine(history: ParameterHistory): string | undefined {
-  if (history.status === "failed") return `  history: read failed (${history.error})`;
+  if (history.status === "failed") {
+    return `  history${"parameter_name" in history ? ` ${history.parameter_name}` : ""}: read failed (${history.error})`;
+  }
   if (history.status !== "ok") return undefined;
   const latest = history.versions[0];
   if (!latest) return `  history ${history.parameter_name}: no versions on this chip`;
   const unit = latest.unit ? ` ${latest.unit}` : "";
-  return `  history ${history.parameter_name}: ${history.total_versions} shown, newest ${JSON.stringify(latest.value)}${unit} (v${latest.version}, ${latest.task_name ?? "?"}, execution ${latest.execution_id})`;
+  const previous = history.previous_value !== undefined
+    ? `; previous ${JSON.stringify(history.previous_value)}${unit}${history.delta_from_previous !== undefined ? `, delta ${formatDelta(history.delta_from_previous)}${unit}` : ""}`
+    : "";
+  return `  history ${history.parameter_name}: ${history.total_versions} shown, newest ${JSON.stringify(latest.value)}${unit} (v${latest.version}, ${latest.task_name ?? "?"}, execution ${latest.execution_id})${previous}`;
 }
 
 function partReason(part: { status: string; reason?: string; error?: string }): string {
@@ -403,6 +455,9 @@ export function triageContextText(context: ExecutionTriageContext): string {
       for (const history of qubit.provenance.parameter_history) {
         const line = historyLine(history);
         if (line) lines.push(line);
+      }
+      if (qubit.provenance.missing_parameters) {
+        lines.push(`  no history on this chip: ${qubit.provenance.missing_parameters.join(", ")}`);
       }
     } else {
       lines.push(`  provenance: ${partReason(qubit.provenance)}`);

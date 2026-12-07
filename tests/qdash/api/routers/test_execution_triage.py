@@ -9,6 +9,7 @@ import pytest
 
 from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.datamodel.task import TaskWarning
+from qdash.dbmodel.execution_triage import ExecutionTriageDocument
 from tests.qdash.api.routers.test_calibration_sessions import (  # noqa: F401 - fixture
     CHIP,
     _headers,
@@ -311,6 +312,49 @@ class TestReadDiagnoses:
             "/evaluations/executions/{evaluation_id}"
         ]["get"]
         assert operation["operationId"] == "getExecutionDiagnosis"
+
+    def test_the_bundle_is_read_with_the_same_project_scope_as_the_diagnosis(self, test_client):
+        _execution()
+        _warned()
+        started, _ = _post(test_client)
+        evaluation_id = started.json()["evaluation_id"]
+        ExecutionTriageDocument.get_collection().update_one(
+            {"evaluation_id": evaluation_id},
+            {
+                "$set": {
+                    "triage_context": {"flagged_qids": ["12"]},
+                    "tool_trace": [{"tool": "qcal_evaluate", "duration_ms": 900}],
+                    "tool_call_count": 1,
+                    "has_evidence_bundle": True,
+                }
+            },
+        )
+        path = f"/evaluations/executions/{evaluation_id}/bundle"
+
+        found = test_client.get(path, headers=_headers("viewer"))
+        missing = test_client.get("/evaluations/executions/etr_missing/bundle", headers=_headers())
+        other = test_client.get(path, headers=_headers(project_id="lab-b"))
+        summary = test_client.get(f"/evaluations/executions/{evaluation_id}", headers=_headers())
+
+        assert found.status_code == 200, found.text
+        body = found.json()
+        assert body["bundle_version"] == 1
+        assert body["evaluation_id"] == evaluation_id
+        assert body["execution_id"] == "ex-1"
+        assert body["triage_context"] == {"flagged_qids": ["12"]}
+        assert body["tool_trace"][0]["tool"] == "qcal_evaluate"
+        assert body["tool_trace"][0]["duration_ms"] == 900
+        assert body["flagged_qids"] == ["12"]
+        assert missing.status_code == 404
+        assert other.status_code == 404
+        # The diagnosis itself stays light: it only says a bundle exists.
+        assert summary.json()["has_evidence_bundle"] is True
+        assert summary.json()["tool_call_count"] == 1
+        assert "triage_context" not in summary.json()
+        operation = test_client.get("/openapi.json").json()["paths"][
+            path.replace(evaluation_id, "{evaluation_id}")
+        ]["get"]
+        assert operation["operationId"] == "getExecutionDiagnosisBundle"
 
     def test_the_execution_returns_its_latest_whole_diagnosis(self, test_client):
         _execution()

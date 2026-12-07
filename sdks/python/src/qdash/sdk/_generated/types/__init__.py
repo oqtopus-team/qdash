@@ -234,6 +234,7 @@ from .execution_availability_response import ExecutionAvailabilityResponse
 from .execution_calibration_session_link import ExecutionCalibrationSessionLink
 from .execution_calibration_session_link_via import ExecutionCalibrationSessionLinkVia
 from .execution_comparison_response import ExecutionComparisonResponse
+from .execution_diagnosis_bundle_response import ExecutionDiagnosisBundleResponse
 from .execution_group_item import ExecutionGroupItem
 from .execution_group_item_kind import ExecutionGroupItemKind
 from .execution_id_response import ExecutionIdResponse
@@ -246,8 +247,10 @@ from .execution_plan_step_schedule import ExecutionPlanStepSchedule
 from .execution_plan_step_scope import ExecutionPlanStepScope
 from .execution_response_detail import ExecutionResponseDetail
 from .execution_response_summary import ExecutionResponseSummary
+from .execution_triage_evaluation_summary import ExecutionTriageEvaluationSummary
 from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
 from .execution_triage_response import ExecutionTriageResponse
+from .execution_triage_tool_step import ExecutionTriageToolStep
 from .execution_triage_usage import ExecutionTriageUsage
 from .execution_triages_response import ExecutionTriagesResponse
 from .fidelity_condition import FidelityCondition
@@ -279,6 +282,7 @@ from .impact_response import ImpactResponse
 from .input_parameter_model import InputParameterModel
 from .input_parameter_model_value import InputParameterModelValue
 from .input_parameter_model_value_zero_item import InputParameterModelValueZeroItem
+from .json_value import JsonValue
 from .knowledge_draft_response import KnowledgeDraftResponse
 from .knowledge_example_response import KnowledgeExampleResponse
 from .knowledge_figure_response import KnowledgeFigureResponse
@@ -818,6 +822,7 @@ __all__ = [
     "ExecutionCalibrationSessionLink",
     "ExecutionCalibrationSessionLinkVia",
     "ExecutionComparisonResponse",
+    "ExecutionDiagnosisBundleResponse",
     "ExecutionGroupItem",
     "ExecutionGroupItemKind",
     "ExecutionIdResponse",
@@ -830,8 +835,10 @@ __all__ = [
     "ExecutionPlanStepScope",
     "ExecutionResponseDetail",
     "ExecutionResponseSummary",
+    "ExecutionTriageEvaluationSummary",
     "ExecutionTriageEvidenceTask",
     "ExecutionTriageResponse",
+    "ExecutionTriageToolStep",
     "ExecutionTriageUsage",
     "ExecutionTriagesResponse",
     "FidelityCondition",
@@ -863,6 +870,7 @@ __all__ = [
     "InputParameterModel",
     "InputParameterModelValue",
     "InputParameterModelValueZeroItem",
+    "JsonValue",
     "KnowledgeDraftResponse",
     "KnowledgeExampleResponse",
     "KnowledgeFigureResponse",

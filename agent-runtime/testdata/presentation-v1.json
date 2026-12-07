@@ -214,6 +214,31 @@
       ]
     },
     {
+      "name": "execution_triage_context",
+      "description": "A successful execution triage context call carries the context it assembled, for a diagnosis to keep.",
+      "runtime_events": [
+        {"type": "tool_start", "name": "qdash_build_execution_triage_context", "id": "t1"},
+        {"type": "tool_end", "name": "qdash_build_execution_triage_context", "id": "t1", "isError": false, "triageContext": {"execution": {"execution_id": "ex-7", "chip_id": "144Qv2"}, "flagged_qids": ["46"], "qubits": [{"qid": "46", "provenance": {"status": "ok", "chip_id": "144Qv2", "parameter_history": [], "missing_parameters": ["t1"], "lineage": []}}]}},
+        {"type": "done", "text": "Diagnosed.", "entry_id": "3"}
+      ],
+      "presentation": [
+        {"v": 1, "event": "tool_start", "data": {"id": "t1", "tool": "qdash_build_execution_triage_context", "label": "Build execution triage context", "args": null}},
+        {"v": 1, "event": "status", "data": {"step": "tool_call", "tool": "qdash_build_execution_triage_context", "message": "Build execution triage context..."}},
+        {"v": 1, "event": "tool_end", "data": {"id": "t1", "tool": "qdash_build_execution_triage_context", "label": "Build execution triage context", "is_error": false, "triage_context": {"execution": {"execution_id": "ex-7", "chip_id": "144Qv2"}, "flagged_qids": ["46"], "qubits": [{"qid": "46", "provenance": {"status": "ok", "chip_id": "144Qv2", "parameter_history": [], "missing_parameters": ["t1"], "lineage": []}}]}}},
+        {"v": 1, "event": "status", "data": {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Build execution triage context"]}},
+        {"v": 1, "event": "status", "data": {"step": "complete", "message": "Done"}},
+        {"v": 1, "event": "result", "data": {"blocks": [{"type": "text", "content": "Diagnosed.", "chart": null}], "assessment": null, "entry_id": "3"}, "internal": {"answer": "Diagnosed."}}
+      ],
+      "sse": [
+        ["tool_start", {"id": "t1", "tool": "qdash_build_execution_triage_context", "label": "Build execution triage context", "args": null}],
+        ["status", {"step": "tool_call", "tool": "qdash_build_execution_triage_context", "message": "Build execution triage context..."}],
+        ["tool_end", {"id": "t1", "tool": "qdash_build_execution_triage_context", "label": "Build execution triage context", "is_error": false, "triage_context": {"execution": {"execution_id": "ex-7", "chip_id": "144Qv2"}, "flagged_qids": ["46"], "qubits": [{"qid": "46", "provenance": {"status": "ok", "chip_id": "144Qv2", "parameter_history": [], "missing_parameters": ["t1"], "lineage": []}}]}}],
+        ["status", {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Build execution triage context"]}],
+        ["status", {"step": "complete", "message": "Done"}],
+        ["result", {"blocks": [{"type": "text", "content": "Diagnosed.", "chart": null}], "assessment": null, "entry_id": "3"}]
+      ]
+    },
+    {
       "name": "noop",
       "description": "A continue found the last answer complete.",
       "runtime_events": [
