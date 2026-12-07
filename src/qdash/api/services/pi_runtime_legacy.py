@@ -294,6 +294,10 @@ async def translate(
             entry_id = event.get("entry_id")
             if isinstance(entry_id, str) and entry_id:
                 result["entry_id"] = entry_id
+            # The turn's tokens and cost, for a caller that reports them (a diagnosis).
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                result["usage"] = usage
             yield sse_event("status", {"step": "complete", "message": "Done"})
             yield sse_event("result", {**result, **(extra_result or {})})
             return

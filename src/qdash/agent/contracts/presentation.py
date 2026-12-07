@@ -23,6 +23,7 @@ from pydantic import (
     Field,
     JsonValue,
     StrictBool,
+    StrictFloat,
     StrictInt,
     StrictStr,
     TypeAdapter,
@@ -273,12 +274,24 @@ class _ErrorData(_StrictModel):
     code: StrictStr | None = None
 
 
+class _TurnUsage(_StrictModel):
+    """The tokens and cost of every model request a turn made, as its provider reported them."""
+
+    input_tokens: StrictInt = Field(ge=0)
+    output_tokens: StrictInt = Field(ge=0)
+    cache_read_tokens: StrictInt | None = Field(default=None, ge=0)
+    cache_write_tokens: StrictInt | None = Field(default=None, ge=0)
+    total_tokens: StrictInt = Field(ge=0)
+    cost_usd: StrictFloat | StrictInt | None = Field(default=None, ge=0)
+
+
 class _ResultData(_StrictModel):
     """The turn's final answer: never empty (an empty one is an ``error``)."""
 
     blocks: list[_Block] = Field(min_length=1)
     assessment: None
     entry_id: StrictStr | None = Field(default=None, min_length=1)
+    usage: _TurnUsage | None = None
 
 
 _EVENT_DATA: dict[str, TypeAdapter[Any]] = {

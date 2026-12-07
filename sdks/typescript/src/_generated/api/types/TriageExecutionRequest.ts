@@ -16,4 +16,6 @@ export interface TriageExecutionRequest {
     thinking?: (QDashApi.TriageExecutionRequestThinking | null) | undefined;
     /** Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model */
     evaluation_model?: (QDashApi.ChatModelSelection | null) | undefined;
+    /** Let the Agent read the chip-scoped parameter history and lineage of the flagged qubits; false diagnoses from the execution alone, to compare the two */
+    include_provenance?: boolean | undefined;
 }

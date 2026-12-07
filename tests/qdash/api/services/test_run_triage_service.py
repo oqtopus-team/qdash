@@ -501,7 +501,7 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     monkeypatch.setattr(pi_chat, "stream", stream)
     create_chat_session("owner", "triage-chat-1", _run())
 
-    answer = await run_triage_chat(
+    result = await run_triage_chat(
         TriageChat(
             username="owner",
             project_id="lab-a",
@@ -513,7 +513,8 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
         )
     )
 
-    assert answer == ANSWER
+    assert result.answer == ANSWER
+    assert result.usage is None
     [call] = sent
     assert call["opening"] == "# Post-run triage"
     assert call["headers"] == {"X-QDash-Token": "owner-token", "X-QDash-Project-Id": "lab-a"}
@@ -525,6 +526,42 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     assert doc.turn.status == "completed"
     assert [m.role for m in doc.messages] == ["user", "assistant"]
     assert doc.messages[0].content == "Triage the flagged tasks of run bringup"
+
+
+@pytest.mark.asyncio
+async def test_the_turns_usage_comes_back_with_its_answer(monkeypatch):
+    from qdash.api.lib.sse import sse_event
+    from qdash.api.services import pi_chat
+    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+
+    usage = {"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500, "cost_usd": 0.01}
+
+    async def stream(request, config, **_: Any):
+        yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}], "usage": usage})
+
+    monkeypatch.setattr(pi_chat, "stream", stream)
+    create_chat_session("owner", "triage-chat-usage", _run())
+
+    result = await run_triage_chat(
+        TriageChat(
+            username="owner",
+            project_id="lab-a",
+            session_id="triage-chat-usage",
+            chip_id=CHIP,
+            message="Diagnose",
+            opening="# Execution diagnosis",
+            access_token="owner-token",
+        )
+    )
+
+    assert result.answer == ANSWER
+    assert result.usage == usage
+    # The usage is reported, not shown: the saved answer carries none of it.
+    doc = AgentChatSessionDocument.find_one(
+        {"username": "owner", "session_id": "triage-chat-usage"}
+    ).run()
+    assert doc is not None
+    assert "usage" not in doc.messages[-1].content
 
 
 @pytest.mark.asyncio

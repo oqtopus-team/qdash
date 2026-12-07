@@ -40,11 +40,7 @@ import {
   isAgentDispatched,
   recordedUserLabel,
 } from "@/components/features/execution/ExecutionAttribution";
-import { ExecutionTaskDetailModal } from "@/components/features/execution/ExecutionTaskDetailModal";
-import {
-  distinctCallId,
-  taskDetailTarget,
-} from "@/components/features/execution/executionTopologyTasks";
+import { distinctCallId } from "@/components/features/execution/executionTopologyTasks";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
@@ -98,8 +94,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   // Folded by default; the comparison is fetched only once the user opens it.
   const [parameterChangesOpen, setParameterChangesOpen] = useState(false);
-  // A task result an AI diagnosis cites, opened from the diagnosis panel.
-  const [citedTaskId, setCitedTaskId] = useState<string | null>(null);
   const { isFullscreen, toggleFullscreen } = useFullscreenPanel();
 
   // The project the execution was read from; links to its calibration session stay in it.
@@ -225,7 +219,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   }
   if (isDetailError) return <div>Error loading execution details.</div>;
   if (!executionDetailData || !execution) return <div>No data found.</div>;
-  const citedTask = citedTaskId ? taskDetailTarget(execution.task ?? [], citedTaskId) : null;
 
   const executionChip = execution.chip_id || chipId;
   const calibration = execution.calibration_session;
@@ -351,7 +344,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             <ExecutionAiDiagnosisPanel
               executionId={executionId}
               executionStatus={execution.status}
-              onSelectTask={setCitedTaskId}
             />
           )}
           {execution.status === "failed" && (
@@ -503,21 +495,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           </div>
         )}
       </div>
-
-      {citedTask && (
-        <ExecutionTaskDetailModal
-          key={citedTaskId}
-          isOpen
-          tasks={citedTask.tasks}
-          initialTaskIndex={citedTask.index}
-          qid={citedTask.entityId}
-          chipId={chipId}
-          executionId={executionId}
-          executionName={execution.name}
-          executionStatus={execution.status}
-          onClose={() => setCitedTaskId(null)}
-        />
-      )}
 
       <CancelExecutionModal
         isOpen={showCancelConfirm}

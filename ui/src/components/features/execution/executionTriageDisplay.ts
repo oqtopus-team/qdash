@@ -1,4 +1,10 @@
-import type { ExecutionTriageResponse, ExecutionTriagesResponse, RunTriageStatus } from "@/schemas";
+import { qubitHref } from "@/components/layout/command-palette/qubitJump";
+import type {
+  ExecutionTriageResponse,
+  ExecutionTriagesResponse,
+  ExecutionTriageUsage,
+  RunTriageStatus,
+} from "@/schemas";
 
 /** How a read-only AI diagnosis of an execution is labeled, by its status. */
 export const EXECUTION_TRIAGE_STATUS: Record<RunTriageStatus, { label: string; badge: string }> = {
@@ -48,6 +54,21 @@ export function executionDiagnosisHref(evaluationId: string): string {
   return `/evaluations/executions/${encodeURIComponent(evaluationId)}`;
 }
 
+/** The page of one task result. */
+export function taskResultHref(taskId: string): string {
+  return `/task-results/${encodeURIComponent(taskId)}`;
+}
+
+/** A task's knowledge page (its task.md). */
+export function knowledgeHref(taskName: string): string {
+  return `/knowledge/${encodeURIComponent(taskName)}`;
+}
+
+/** The qubit page of a qubit on the chip; null for a coupling, which has no such page. */
+export function qubitPageHref(chipId: string, qid: string): string | null {
+  return /^\d+$/.test(qid) ? qubitHref(chipId, qid) : null;
+}
+
 /** What part of the execution a diagnosis covered, for a list row. */
 export function executionTriageScopeLabel(triage: ExecutionTriageResponse): string {
   if (triage.task_id) return `Task ${triage.task_id}`;
@@ -73,4 +94,58 @@ export function executionTriageSummaryPreview(summary: string | null | undefined
     return line;
   }
   return null;
+}
+
+/** "Provenance: On" or "Provenance: Off" when the diagnosis recorded the choice, else null. */
+export function provenanceLabel(triage: ExecutionTriageResponse): string | null {
+  if (triage.include_provenance == null) return null;
+  return triage.include_provenance ? "Provenance: On" : "Provenance: Off";
+}
+
+/** How long a diagnosis's Agent turn ran: "850ms", "24.3s", "1m 12s", "1h 5m". */
+export function formatDiagnosisDuration(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return null;
+  if (ms < 1_000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`;
+  const totalSeconds = Math.round(ms / 1_000);
+  const hours = Math.floor(totalSeconds / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m ${seconds}s`;
+}
+
+function withoutTrailingZero(value: string): string {
+  return value.endsWith(".0") ? value.slice(0, -2) : value;
+}
+
+/** A token count at a glance: "950", "18.4k", "1.2M". */
+export function formatTokenCount(count: number): string {
+  if (count < 1_000) return String(count);
+  if (count < 1_000_000) return `${withoutTrailingZero((count / 1_000).toFixed(1))}k`;
+  return `${withoutTrailingZero((count / 1_000_000).toFixed(1))}M`;
+}
+
+/** A cost in US dollars, with enough digits that a cheap turn does not show as $0.00. */
+export function formatCostUsd(cost: number): string {
+  return `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`;
+}
+
+/** "18.4k tokens": the turn's total. */
+export function diagnosisTokensLabel(usage: ExecutionTriageUsage): string {
+  return `${formatTokenCount(usage.total_tokens)} tokens`;
+}
+
+/** The turn's tokens by kind, and its cost when reported, one per line for a tooltip. */
+export function diagnosisUsageDetail(usage: ExecutionTriageUsage): string {
+  const count = (value: number) => value.toLocaleString("en-US");
+  return [
+    `Input: ${count(usage.input_tokens)}`,
+    `Output: ${count(usage.output_tokens)}`,
+    usage.cache_read_tokens != null ? `Cache read: ${count(usage.cache_read_tokens)}` : null,
+    usage.cache_write_tokens != null ? `Cache write: ${count(usage.cache_write_tokens)}` : null,
+    `Total: ${count(usage.total_tokens)}`,
+    usage.cost_usd != null ? `Cost: ${formatCostUsd(usage.cost_usd)}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }

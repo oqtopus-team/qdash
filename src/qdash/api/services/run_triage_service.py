@@ -45,6 +45,7 @@ from qdash.api.services.run_triage_chat import (
     TriageChatRunner,
     create_chat_session,
     run_triage_chat,
+    triage_chat_result,
 )
 from qdash.api.services.run_triage_gate import (
     GateTaskResult,
@@ -302,7 +303,7 @@ class RunTriageService:
             if agent_session_id is not None:
                 await self._close_agent_session(run, agent_session_id, username)
             return
-        answer = await (self._chat_runner or run_triage_chat)(
+        outcome = await (self._chat_runner or run_triage_chat)(
             TriageChat(
                 username=username,
                 project_id=run.project_id,
@@ -319,7 +320,7 @@ class RunTriageService:
             attempt.transition,
             RunTriageStatus.RUNNING,
             status=RunTriageStatus.COMPLETED,
-            summary=triage_summary(answer),
+            summary=triage_summary(triage_chat_result(outcome).answer),
             completed_at=now(),
         )
 

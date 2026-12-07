@@ -16,9 +16,15 @@ import { DiagnosisEvidence } from "@/components/features/execution/ExecutionDiag
 import { ExecutionDiagnosisRequestModal } from "@/components/features/execution/ExecutionDiagnosisRequestModal";
 import {
   EXECUTION_TRIAGE_POLL_MS,
+  diagnosisTokensLabel,
+  diagnosisUsageDetail,
   executionDiagnosisHref,
   executionTriageActive,
   executionTriageScopeLabel,
+  formatCostUsd,
+  formatDiagnosisDuration,
+  qubitPageHref,
+  taskResultHref,
 } from "@/components/features/execution/executionTriageDisplay";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
@@ -29,6 +35,38 @@ import { executionDetailHref } from "@/lib/executionArea";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 const EVALUATIONS_HREF = "/evaluations?scope=executions";
+
+/** A qubit tile linked to its qubit page; a coupling, which has none, stays a plain tile. */
+function LinkedQubit({ chipId, qid }: { chipId: string; qid: string }) {
+  const href = qubitPageHref(chipId, qid);
+  if (!href) return <QubitTile qid={qid} />;
+  return (
+    <Link href={href} aria-label={`Open qubit ${qid}`} className="rounded hover:opacity-80">
+      <QubitTile qid={qid} />
+    </Link>
+  );
+}
+
+/** What the diagnosis covered, linked to that task result or qubit when it is one. */
+function ScopeBadge({
+  chipId,
+  qid,
+  taskId,
+  label,
+}: {
+  chipId: string;
+  qid: string | null;
+  taskId: string | null;
+  label: string;
+}) {
+  const href = taskId ? taskResultHref(taskId) : qid ? qubitPageHref(chipId, qid) : null;
+  if (!href) return <span className="badge badge-outline badge-sm">{label}</span>;
+  return (
+    <Link href={href} className="badge badge-outline badge-sm link-hover">
+      {label}
+    </Link>
+  );
+}
 
 function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -134,7 +172,12 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
             <ExecutionTriageStatusBadge triage={triage} />
             <span className="badge badge-ghost badge-sm">Read-only</span>
-            <span className="badge badge-outline badge-sm">{scopeLabel}</span>
+            <ScopeBadge
+              chipId={triage.chip_id}
+              qid={triage.qid ?? null}
+              taskId={triage.task_id ?? null}
+              label={scopeLabel}
+            />
             <DiagnosisModelMeta triage={triage} />
           </div>
         </div>
@@ -161,6 +204,35 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
           label="Evaluation model"
           value={<span className="font-mono">{triage.evaluation_model ?? "-"}</span>}
         />
+        <Stat
+          label="Provenance"
+          value={triage.include_provenance == null ? "-" : triage.include_provenance ? "On" : "Off"}
+        />
+        <Stat label="Duration" value={formatDiagnosisDuration(triage.duration_ms) ?? "-"} />
+        <Stat
+          label="Tokens"
+          value={
+            triage.usage ? (
+              <span className="font-mono" title={diagnosisUsageDetail(triage.usage)}>
+                {diagnosisTokensLabel(triage.usage)}
+              </span>
+            ) : (
+              "-"
+            )
+          }
+        />
+        <Stat
+          label="Cost"
+          value={triage.usage?.cost_usd != null ? formatCostUsd(triage.usage.cost_usd) : "-"}
+        />
+        <Stat
+          label="Execution"
+          value={
+            <Link href={executionHref} className="link link-hover font-mono">
+              {triage.execution_id}
+            </Link>
+          }
+        />
         <Stat label="Chip" value={triage.chip_id} />
         <Stat label="Triggered by" value={triage.triggered_by} />
         <Stat label="Requested" value={formatDateTime(triage.requested_at)} />
@@ -175,7 +247,7 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
             (triage.flagged_qids ?? []).length > 0 ? (
               <span className="flex flex-wrap gap-1">
                 {(triage.flagged_qids ?? []).map((qid) => (
-                  <QubitTile key={qid} qid={qid} />
+                  <LinkedQubit key={qid} chipId={triage.chip_id} qid={qid} />
                 ))}
               </span>
             ) : (

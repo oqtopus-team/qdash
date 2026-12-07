@@ -8,14 +8,17 @@
 import type { ExecutionTriageEvidenceTask } from './executionTriageEvidenceTask';
 import type { ExecutionTriageResponseChatSessionId } from './executionTriageResponseChatSessionId';
 import type { ExecutionTriageResponseCompletedAt } from './executionTriageResponseCompletedAt';
+import type { ExecutionTriageResponseDurationMs } from './executionTriageResponseDurationMs';
 import type { ExecutionTriageResponseError } from './executionTriageResponseError';
 import type { ExecutionTriageResponseEvaluationModel } from './executionTriageResponseEvaluationModel';
+import type { ExecutionTriageResponseIncludeProvenance } from './executionTriageResponseIncludeProvenance';
 import type { ExecutionTriageResponseModel } from './executionTriageResponseModel';
 import type { ExecutionTriageResponseQid } from './executionTriageResponseQid';
 import type { ExecutionTriageResponseStartedAt } from './executionTriageResponseStartedAt';
 import type { ExecutionTriageResponseSummary } from './executionTriageResponseSummary';
 import type { ExecutionTriageResponseTaskId } from './executionTriageResponseTaskId';
 import type { ExecutionTriageResponseThinking } from './executionTriageResponseThinking';
+import type { ExecutionTriageResponseUsage } from './executionTriageResponseUsage';
 import type { RunTriageMode } from './runTriageMode';
 import type { RunTriageStatus } from './runTriageStatus';
 
@@ -54,6 +57,12 @@ export interface ExecutionTriageResponse {
   thinking?: ExecutionTriageResponseThinking;
   /** Evaluation model used for qcal_evaluate calls (provider/name) */
   evaluation_model?: ExecutionTriageResponseEvaluationModel;
+  /** Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran */
+  include_provenance?: ExecutionTriageResponseIncludeProvenance;
+  /** How long the Agent turn ran, in milliseconds */
+  duration_ms?: ExecutionTriageResponseDurationMs;
+  /** Tokens and cost of the Agent turn, when its provider reported them */
+  usage?: ExecutionTriageResponseUsage;
   error?: ExecutionTriageResponseError;
   requested_at: string;
   started_at?: ExecutionTriageResponseStartedAt;

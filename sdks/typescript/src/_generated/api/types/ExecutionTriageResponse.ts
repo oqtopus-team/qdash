@@ -37,6 +37,12 @@ export interface ExecutionTriageResponse {
     thinking?: (string | null) | undefined;
     /** Evaluation model used for qcal_evaluate calls (provider/name) */
     evaluation_model?: (string | null) | undefined;
+    /** Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran */
+    include_provenance?: (boolean | null) | undefined;
+    /** How long the Agent turn ran, in milliseconds */
+    duration_ms?: (number | null) | undefined;
+    /** Tokens and cost of the Agent turn, when its provider reported them */
+    usage?: (QDashApi.ExecutionTriageUsage | null) | undefined;
     error?: (string | null) | undefined;
     requested_at: string;
     started_at?: (string | null) | undefined;

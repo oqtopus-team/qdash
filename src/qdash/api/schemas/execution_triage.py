@@ -46,6 +46,13 @@ class TriageExecutionRequest(BaseModel):
             "none available, qcal_evaluate falls back to its own default model"
         ),
     )
+    include_provenance: bool = Field(
+        default=True,
+        description=(
+            "Let the Agent read the chip-scoped parameter history and lineage of the flagged "
+            "qubits; false diagnoses from the execution alone, to compare the two"
+        ),
+    )
 
 
 class ExecutionTriageResponse(ExecutionTriageModel):

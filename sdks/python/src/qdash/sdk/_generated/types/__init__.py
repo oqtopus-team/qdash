@@ -248,6 +248,7 @@ from .execution_response_detail import ExecutionResponseDetail
 from .execution_response_summary import ExecutionResponseSummary
 from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
 from .execution_triage_response import ExecutionTriageResponse
+from .execution_triage_usage import ExecutionTriageUsage
 from .execution_triages_response import ExecutionTriagesResponse
 from .fidelity_condition import FidelityCondition
 from .file_tree_node import FileTreeNode
@@ -831,6 +832,7 @@ __all__ = [
     "ExecutionResponseSummary",
     "ExecutionTriageEvidenceTask",
     "ExecutionTriageResponse",
+    "ExecutionTriageUsage",
     "ExecutionTriagesResponse",
     "FidelityCondition",
     "FileTreeNode",

@@ -2,7 +2,7 @@
 
 import { Bot, FileText, MessageSquare } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
 import { useGetExecutionTriage } from "@/client/execution/execution";
@@ -22,6 +22,10 @@ import {
   executionTriageActive,
   executionTriageScopeLabel,
   executionTriageStatus,
+  diagnosisTokensLabel,
+  diagnosisUsageDetail,
+  formatDiagnosisDuration,
+  provenanceLabel,
 } from "./executionTriageDisplay";
 import { DiagnosisEvidence } from "./ExecutionDiagnosisEvidence";
 import { ExecutionDiagnosisRequestModal } from "./ExecutionDiagnosisRequestModal";
@@ -89,32 +93,47 @@ function modelName(model: string): string {
 }
 
 /**
- * The Agent model a diagnosis ran with, its thinking level, and the evaluation model its
- * qcal_evaluate calls used, when they were recorded.
+ * What a diagnosis ran with and what it cost, as recorded: the Agent model, its thinking level,
+ * the evaluation model its qcal_evaluate calls used, whether it read provenance, how long its
+ * turn ran, and its tokens (by kind and cost in the tooltip).
  */
 export function DiagnosisModelMeta({ triage }: { triage: ExecutionTriageResponse }) {
   const model = triage.model ?? null;
   const thinking = triage.thinking ?? null;
   const evaluationModel = triage.evaluation_model ?? null;
-  if (!model && !thinking && !evaluationModel) return null;
-  const parts = [
-    model ? modelName(model) : null,
-    thinking ? `thinking ${thinking}` : null,
-    evaluationModel ? `eval ${modelName(evaluationModel)}` : null,
-  ];
-  const title = [
-    model ? `Agent model: ${model}` : null,
-    evaluationModel ? `Evaluation model: ${evaluationModel}` : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const provenance = provenanceLabel(triage);
+  const duration = formatDiagnosisDuration(triage.duration_ms);
+  const usage = triage.usage ?? null;
+  const parts: Array<{ key: string; text: string; title?: string }> = [];
+  if (model) parts.push({ key: "model", text: modelName(model), title: `Agent model: ${model}` });
+  if (thinking) parts.push({ key: "thinking", text: `thinking ${thinking}` });
+  if (evaluationModel) {
+    parts.push({
+      key: "eval",
+      text: `eval ${modelName(evaluationModel)}`,
+      title: `Evaluation model: ${evaluationModel}`,
+    });
+  }
+  if (provenance) parts.push({ key: "provenance", text: provenance });
+  if (duration) parts.push({ key: "duration", text: duration, title: "Agent turn duration" });
+  if (usage) {
+    parts.push({
+      key: "usage",
+      text: diagnosisTokensLabel(usage),
+      title: diagnosisUsageDetail(usage),
+    });
+  }
+  if (parts.length === 0) return null;
   return (
-    <span
-      className="font-mono text-xs text-base-content/60"
-      title={title || undefined}
-      data-testid="diagnosis-model"
-    >
-      {parts.filter(Boolean).join(" · ")}
+    <span className="font-mono text-xs text-base-content/60" data-testid="diagnosis-model">
+      {parts.map((part, index) => (
+        <Fragment key={part.key}>
+          {index > 0 ? " · " : null}
+          <span title={part.title} data-testid={`diagnosis-meta-${part.key}`}>
+            {part.text}
+          </span>
+        </Fragment>
+      ))}
     </span>
   );
 }
@@ -204,20 +223,19 @@ function DiagnosisHistory({ evaluations }: { evaluations: ExecutionTriageRespons
 }
 
 /**
- * A read-only AI diagnosis of the whole execution: a way to start one once the execution
- * ended, and the newest one's status, flagged qubits, and summary. The Agent reads results and
- * figures only; it never runs a task. Renders nothing while the Agent is off and the execution
- * has no diagnosis, and nothing for an execution still running that has none.
+ * A compact read-only AI diagnosis row of the whole execution: a way to start one once the
+ * execution ended, and the newest one's status, flagged qubits, what it ran with, and links to
+ * its report and chat. The report itself lives on its own page so the execution page stays
+ * short. The Agent reads results and figures only; it never runs a task. Renders nothing while
+ * the Agent is off and the execution has no diagnosis, and nothing for an execution still
+ * running that has none.
  */
 export function ExecutionAiDiagnosisPanel({
   executionId,
   executionStatus,
-  onSelectTask,
 }: {
   executionId: string;
   executionStatus?: string | null;
-  /** Opens a task result the diagnosis cites, on the execution page. */
-  onSelectTask?: (taskId: string) => void;
 }) {
   const agentEnabled = useAgentEnabled();
   const { data } = useExecutionTriages(executionId, true);
@@ -258,9 +276,8 @@ export function ExecutionAiDiagnosisPanel({
           ) : null}
         </span>
       </div>
-      {latest ? (
-        <DiagnosisBody triage={latest} onSelectTask={onSelectTask} />
-      ) : (
+      {latest?.error ? <p className="text-xs text-error">{latest.error}</p> : null}
+      {latest ? null : (
         <p className="text-xs text-base-content/60">
           The Agent reviews this execution&apos;s failed and warned task results, reading results
           and figures without running any task.

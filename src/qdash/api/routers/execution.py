@@ -530,6 +530,7 @@ async def triage_execution(
             chat_model=request.chat_model,
             thinking=request.thinking,
             evaluation_model=request.evaluation_model,
+            include_provenance=request.include_provenance,
         )
     except HTTPException:
         raise

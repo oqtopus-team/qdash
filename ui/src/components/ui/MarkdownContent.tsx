@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef } from "react";
+import { parseMarkdown } from "@tanstack/markdown";
 import {
   Markdown,
   type MarkdownComponentProps,
@@ -11,7 +12,7 @@ import dynamic from "next/dynamic";
 import { ImageIcon, BarChart3, Code2 } from "lucide-react";
 import { CodeBlock } from "@/components/features/chat/CodeBlock";
 import { renderMermaid } from "@/lib/chatMermaid";
-import { markdownOptions } from "@/lib/markdown";
+import { createHeadingSlugger, markdownOptions } from "@/lib/markdown";
 
 const ChatPlotlyChart = dynamic(
   () => import("@/components/features/chat/ChatPlotlyChart").then((m) => m.ChatPlotlyChart),
@@ -172,6 +173,27 @@ function MentionListItem({ children, ...props }: MarkdownComponentProps<"li">) {
 
 type PreProps = MarkdownComponentProps<"pre"> & { "data-lang"?: string };
 
+type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+
+/**
+ * A heading keeping the anchor `id` the parser gave it (see `createHeadingSlugger`), so a link to
+ * `#<slug>` scrolls to it; `scroll-mt-20` keeps it clear of the sticky header.
+ */
+function anchoredHeading(Tag: HeadingTag) {
+  function AnchoredHeading({ children, ...props }: MarkdownComponentProps<HeadingTag>) {
+    return (
+      <Tag
+        {...props}
+        className={props.className ? `scroll-mt-20 ${props.className}` : "scroll-mt-20"}
+      >
+        {children}
+      </Tag>
+    );
+  }
+  AnchoredHeading.displayName = `Anchored${Tag.toUpperCase()}`;
+  return AnchoredHeading;
+}
+
 const previewComponents = {
   img() {
     return <PreviewBadge icon={ImageIcon} label="image" />;
@@ -212,6 +234,12 @@ const markdownComponents = {
   img: MarkdownImage,
   p: MentionParagraph,
   li: MentionListItem,
+  h1: anchoredHeading("h1"),
+  h2: anchoredHeading("h2"),
+  h3: anchoredHeading("h3"),
+  h4: anchoredHeading("h4"),
+  h5: anchoredHeading("h5"),
+  h6: anchoredHeading("h6"),
 } satisfies MarkdownComponents;
 
 /**
@@ -299,6 +327,15 @@ export function MarkdownContent({
       },
     } satisfies MarkdownComponents;
   }, [preview, imageLoader]);
+  // Parsed once per document with its own slugger, so repeated headings get unique anchors in
+  // document order, and a rerender of the same content keeps them.
+  const parsed = useMemo(
+    () =>
+      preview
+        ? content
+        : parseMarkdown(content, { ...markdownOptions, headingIds: createHeadingSlugger() }),
+    [preview, content],
+  );
 
   return (
     <div
@@ -309,7 +346,7 @@ export function MarkdownContent({
       } ${className ?? ""}`}
     >
       <Markdown {...markdownOptions} components={components}>
-        {content}
+        {parsed}
       </Markdown>
     </div>
   );

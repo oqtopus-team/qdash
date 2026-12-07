@@ -166,6 +166,27 @@ class TestTriageExecution:
         assert "openai/gpt-0" in unknown.json()["detail"]
         assert bad_level.status_code == 422
 
+    def test_provenance_is_on_unless_the_request_turns_it_off(self, test_client):
+        _execution()
+        _warned()
+        _warned("spec-13", "13")
+
+        default, default_execute = _post(test_client, body={"qid": "12"})
+        off, off_execute = _post(test_client, body={"qid": "13", "include_provenance": False})
+        invalid, _ = _post(test_client, body={"include_provenance": "sometimes"})
+
+        assert default.status_code == 202, default.text
+        assert default.json()["include_provenance"] is True
+        assert default.json()["duration_ms"] is None
+        assert default.json()["usage"] is None
+        [started] = default_execute.await_args.args
+        assert "- Provenance: on" in started.opening
+        assert off.status_code == 202, off.text
+        assert off.json()["include_provenance"] is False
+        [started] = off_execute.await_args.args
+        assert "`includeProvenance: false`" in started.opening
+        assert invalid.status_code == 422
+
     def test_no_available_chat_model_is_unavailable(self, test_client):
         _execution()
         _warned()

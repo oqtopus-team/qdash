@@ -69,11 +69,16 @@ class MongoExecutionTriageRepository:
         )
         return int(result.matched_count) == 1
 
-    def fail(self, evaluation_id: str, error: str) -> None:
-        """Record an active diagnosis ``failed`` and release its scope."""
+    def fail(self, evaluation_id: str, error: str, duration_ms: int | None = None) -> None:
+        """Record an active diagnosis ``failed`` and release its scope.
+
+        ``duration_ms`` is how long its Agent turn ran before it failed, when one started.
+        """
+        values = _failed(error[:ERROR_LIMIT])
+        if duration_ms is not None:
+            values["duration_ms"] = duration_ms
         ExecutionTriageDocument.get_collection().update_one(
-            {"evaluation_id": evaluation_id, "status": {"$in": _ACTIVE}},
-            {"$set": _failed(error[:ERROR_LIMIT])},
+            {"evaluation_id": evaluation_id, "status": {"$in": _ACTIVE}}, {"$set": values}
         )
 
     def fail_stale(self, project_id: str, execution_id: str | None, stale_after: timedelta) -> int:

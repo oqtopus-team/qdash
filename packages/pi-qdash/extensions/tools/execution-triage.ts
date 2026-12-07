@@ -41,6 +41,8 @@ export type ExecutionTriageParams = {
   historyParameters?: string[];
   historyLimit?: number;
   maxQids?: number;
+  /** Read chip-scoped provenance history and lineage. Defaults to true; false omits them for an ablation. */
+  includeProvenance?: boolean;
 };
 
 export type ExecutionTriageDependencies = {
@@ -60,6 +62,8 @@ export const TRIAGE_BOUNDS = {
 
 /** Parameters whose newest version's lineage is traced, in this order. */
 const LINEAGE_PARAMETERS = ["resonator_frequency", "readout_frequency", "qubit_frequency", "coarse_qubit_frequency"];
+
+const PROVENANCE_DISABLED_REASON = "Disabled for this diagnosis (includeProvenance=false).";
 
 type Part<T extends object> =
   | (T & { status: "ok" })
@@ -313,6 +317,7 @@ export async function buildExecutionTriageContext(client: QDashConnection, param
     .slice(0, TRIAGE_BOUNDS.maxHistoryParameters);
   const historyLimit = clampInteger(params.historyLimit, TRIAGE_BOUNDS.defaultHistoryLimit, TRIAGE_BOUNDS.maxHistoryLimit);
   const maxQids = clampInteger(params.maxQids, TRIAGE_BOUNDS.defaultMaxQids, TRIAGE_BOUNDS.maxQids);
+  const includeProvenance = params.includeProvenance !== false;
 
   const execution = await client.getExecution(params.executionId, signal);
   const tasks = execution.task ?? [];
@@ -324,7 +329,9 @@ export async function buildExecutionTriageContext(client: QDashConnection, param
   const qubits: QidContext[] = [];
   for (const qid of shown) {
     const tree = buildQidTree(tasks, qid, groups.get(qid) ?? []);
-    const provenance = await provenanceSnapshot(client, chipId, qid, parameters, historyLimit);
+    const provenance: ProvenanceSnapshot = includeProvenance
+      ? await provenanceSnapshot(client, chipId, qid, parameters, historyLimit)
+      : { status: "not_applicable", reason: PROVENANCE_DISABLED_REASON };
     qubits.push({ ...tree, provenance, figure_handles: figureHandles(tree) });
   }
   const wiringQids = new Set(qubits.flatMap((qubit) => [qubit.qid, ...qubit.mux.members]));
@@ -437,6 +444,9 @@ export function registerExecutionTriageTool(pi: Pick<ExtensionAPI, "registerTool
       })),
       historyLimit: Type.Optional(Type.Integer({ minimum: 1, maximum: TRIAGE_BOUNDS.maxHistoryLimit, description: `Versions per parameter, newest first. Defaults to ${TRIAGE_BOUNDS.defaultHistoryLimit}.` })),
       maxQids: Type.Optional(Type.Integer({ minimum: 1, maximum: TRIAGE_BOUNDS.maxQids, description: `Flagged qubits given in detail. Defaults to ${TRIAGE_BOUNDS.defaultMaxQids}; the rest are listed by ID.` })),
+      includeProvenance: Type.Optional(Type.Boolean({
+        description: "Read the chip-scoped provenance history and lineage of each flagged qubit. Defaults to true; false skips those reads and marks provenance not applicable, for a diagnosis from the execution alone.",
+      })),
     }),
     async execute(_toolCallId, params: ExecutionTriageParams, signal?: AbortSignal) {
       const client = await deps.makeClient(params);

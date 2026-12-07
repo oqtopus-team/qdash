@@ -131,7 +131,10 @@ describe("ExecutionAiDiagnosisPanel", () => {
     expect(mocks.mutate).toHaveBeenCalledWith(
       {
         executionId: "exec-1",
-        data: { chat_model: { provider: "openai-compatible-chat", name: "qwen" } },
+        data: {
+          include_provenance: true,
+          chat_model: { provider: "openai-compatible-chat", name: "qwen" },
+        },
       },
       expect.any(Object),
     );
@@ -147,7 +150,7 @@ describe("ExecutionAiDiagnosisPanel", () => {
 
     const meta = screen.getByTestId("diagnosis-model");
     expect(meta.textContent).toBe("nvidia/Ising · thinking low");
-    expect(meta.getAttribute("title")).toBe(
+    expect(screen.getByTestId("diagnosis-meta-model").getAttribute("title")).toBe(
       "Agent model: openai-compatible-evaluation/nvidia/Ising",
     );
   });
@@ -159,8 +162,32 @@ describe("ExecutionAiDiagnosisPanel", () => {
 
     const meta = screen.getByTestId("diagnosis-model");
     expect(meta.textContent).toBe("gpt-6 · eval gemini-4-pro");
-    expect(meta.getAttribute("title")).toBe(
-      "Agent model: openai/gpt-6\nEvaluation model: google/gemini-4-pro",
+    expect(screen.getByTestId("diagnosis-meta-eval").getAttribute("title")).toBe(
+      "Evaluation model: google/gemini-4-pro",
+    );
+  });
+
+  it("names whether provenance was read, how long the turn ran, and its tokens", () => {
+    const recorded = triage({
+      model: "openai/gpt-6",
+      include_provenance: false,
+      duration_ms: 72_400,
+      usage: {
+        input_tokens: 12_000,
+        output_tokens: 2_400,
+        cache_read_tokens: 4_000,
+        total_tokens: 18_400,
+        cost_usd: 0.0815,
+      },
+    });
+    mocks.triages = { execution_id: "exec-1", latest: recorded, evaluations: [recorded] };
+    wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
+
+    expect(screen.getByTestId("diagnosis-model").textContent).toBe(
+      "gpt-6 · Provenance: Off · 1m 12s · 18.4k tokens",
+    );
+    expect(screen.getByTestId("diagnosis-meta-usage").getAttribute("title")).toBe(
+      "Input: 12,000\nOutput: 2,400\nCache read: 4,000\nTotal: 18,400\nCost: $0.08",
     );
   });
 
@@ -176,14 +203,26 @@ describe("ExecutionAiDiagnosisPanel", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("shows the newest diagnosis with its flagged qubits, summary, and chat", async () => {
-    mocks.triages = { execution_id: "exec-1", latest: triage(), evaluations: [triage()] };
+  it("shows the newest diagnosis compactly, with its flagged qubits, report, and chat", async () => {
+    const cited = triage({
+      include_provenance: true,
+      evidence_tasks: [
+        { task_id: "drag-14", task_name: "CreateDRAGPIPulse", qid: "14", status: "failed" },
+      ],
+    });
+    mocks.triages = { execution_id: "exec-1", latest: cited, evaluations: [cited] };
     wrap(<ExecutionAiDiagnosisPanel executionId="exec-1" executionStatus="failed" />);
 
     expect(screen.getByText("Completed")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.getByText("14")).toBeTruthy();
-    expect(screen.getByText(/## Triage Summary/)).toBeTruthy();
+    expect(screen.getByTestId("diagnosis-meta-provenance").textContent).toBe("Provenance: On");
+    // The report and its cited figures stay on the report page.
+    expect(screen.queryByText(/## Triage Summary/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Cited tasks and figures" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open report" }).getAttribute("href")).toBe(
+      "/evaluations/executions/etr_1",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
     expect(mocks.openMiniChatForSession).toHaveBeenCalledWith("triage-exec-1-abc");
     expect(screen.getByRole("button", { name: "Diagnose again" })).toBeTruthy();
@@ -255,6 +294,7 @@ describe("DiagnoseTaskWithAi", () => {
       {
         executionId: "exec-1",
         data: {
+          include_provenance: true,
           qid: "12",
           task_id: "spec-12",
           chat_model: { provider: "openai-compatible-chat", name: "qwen" },
@@ -380,26 +420,25 @@ describe("DiagnosisBody", () => {
     await expectNoA11yViolations();
   });
 
-  it("shows task IDs as text when no task can be opened", () => {
+  it("links task IDs to their result pages when no task opens in place", () => {
     wrap(<DiagnosisBody triage={cited} />);
 
     expect(screen.queryByRole("button", { name: "chevron-12" })).toBeNull();
-    expect(screen.getByText("chevron-12")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "chevron-12" }).getAttribute("href")).toBe(
+      "/task-results/chevron-12",
+    );
   });
 
-  it("opens a cited task from the execution panel", () => {
-    mocks.triages = { execution_id: "exec-1", latest: cited, evaluations: [cited] };
-    const onSelectTask = vi.fn();
-    wrap(
-      <ExecutionAiDiagnosisPanel
-        executionId="exec-1"
-        executionStatus="failed"
-        onSelectTask={onSelectTask}
-      />,
-    );
+  it("links each cited task to its task.md", async () => {
+    wrap(<DiagnosisBody triage={cited} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "drag-14" }));
-    expect(onSelectTask).toHaveBeenCalledWith("drag-14");
+    expect(
+      screen.getByRole("link", { name: "task.md of CheckAdaptiveChevron" }).getAttribute("href"),
+    ).toBe("/knowledge/CheckAdaptiveChevron");
+    expect(
+      screen.getByRole("link", { name: "task.md of CreateDRAGPIPulse" }).getAttribute("href"),
+    ).toBe("/knowledge/CreateDRAGPIPulse");
+    await expectNoA11yViolations();
   });
 });
 
@@ -429,7 +468,9 @@ describe("Diagnosis reports", () => {
     const rows = within(history).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("Qubit 12")).toBeTruthy();
-    expect(within(rows[1]).getByText("gpt-6-astra · eval gemini-4-pro")).toBeTruthy();
+    expect(within(rows[1]).getByTestId("diagnosis-model").textContent).toBe(
+      "gpt-6-astra · eval gemini-4-pro",
+    );
     expect(
       within(rows[2]).getByRole("link", { name: "Open report etr_1" }).getAttribute("href"),
     ).toBe("/evaluations/executions/etr_1");

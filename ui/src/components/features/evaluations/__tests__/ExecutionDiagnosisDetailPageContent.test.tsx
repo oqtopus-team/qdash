@@ -77,12 +77,15 @@ vi.mock("next/link", () => ({
     children,
     href,
     className,
+    ...rest
   }: {
     children: ReactNode;
     href: string;
     className?: string;
+    "aria-label"?: string;
+    title?: string;
   }) => (
-    <a href={href} className={className}>
+    <a href={href} className={className} aria-label={rest["aria-label"]} title={rest.title}>
       {children}
     </a>
   ),
@@ -121,6 +124,15 @@ function triage(override: Partial<ExecutionTriageResponse> = {}): ExecutionTriag
     model: "openai/gpt-6-sol",
     thinking: "high",
     evaluation_model: "google/gemini-4-pro",
+    include_provenance: false,
+    duration_ms: 72_400,
+    usage: {
+      input_tokens: 12_000,
+      output_tokens: 2_400,
+      cache_read_tokens: 4_000,
+      total_tokens: 18_400,
+      cost_usd: 0.0815,
+    },
     error: null,
     requested_at: "2026-12-07T09:00:00Z",
     started_at: "2026-12-07T09:00:00Z",
@@ -167,8 +179,16 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
     expect(screen.getByText("Completed", { selector: ".badge" })).toBeTruthy();
     expect(screen.getByText("Qubit 12")).toBeTruthy();
     expect(screen.getByTestId("diagnosis-model").textContent).toBe(
-      "gpt-6-sol · thinking high · eval gemini-4-pro",
+      "gpt-6-sol · thinking high · eval gemini-4-pro · Provenance: Off · 1m 12s · 18.4k tokens",
     );
+    const stat = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
+    expect(stat("Provenance")?.textContent).toBe("Off");
+    expect(stat("Duration")?.textContent).toBe("1m 12s");
+    expect(stat("Tokens")?.textContent).toBe("18.4k tokens");
+    expect(stat("Tokens")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "Input: 12,000\nOutput: 2,400\nCache read: 4,000\nTotal: 18,400\nCost: $0.08",
+    );
+    expect(stat("Cost")?.textContent).toBe("$0.08");
     expect(screen.getByText("openai/gpt-6-sol")).toBeTruthy();
     expect(screen.getByText("Evaluation model").nextElementSibling?.textContent).toBe(
       "google/gemini-4-pro",
@@ -179,13 +199,47 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
 
     const cited = screen.getByRole("list", { name: "Cited tasks and figures" });
     expect(within(cited).getByText("CheckResonatorQubitMapping")).toBeTruthy();
-    expect(within(cited).getByText("map-12")).toBeTruthy();
+    expect(within(cited).getByRole("link", { name: "map-12" }).getAttribute("href")).toBe(
+      "/task-results/map-12",
+    );
+    expect(
+      within(cited)
+        .getByRole("link", { name: "task.md of CheckResonatorQubitMapping" })
+        .getAttribute("href"),
+    ).toBe("/knowledge/CheckResonatorQubitMapping");
     expect(within(cited).getByRole("img", { name: "Figure of 12" })).toBeTruthy();
     expect(screen.getByTestId("report").textContent).toContain("## Detailed Findings");
 
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
     expect(mocks.openMiniChatForSession).toHaveBeenCalledWith("triage-exec-1-abc");
     await expectNoA11yViolations();
+  });
+
+  it("links the scope, the execution, and each flagged qubit", () => {
+    renderPage();
+
+    expect(screen.getByRole("link", { name: "Qubit 12" }).getAttribute("href")).toBe(
+      "/chip/144Qv2/qubit/12",
+    );
+    expect(screen.getByRole("link", { name: "exec-1" }).getAttribute("href")).toBe(
+      "/execution/144Qv2/exec-1?project=lab-a",
+    );
+    const flagged = screen.getByText("Flagged", { selector: "dt" }).nextElementSibling;
+    expect(
+      within(flagged as HTMLElement)
+        .getByRole("link")
+        .getAttribute("href"),
+    ).toBe("/chip/144Qv2/qubit/12");
+    cleanup();
+
+    mocks.triage = triage({ task_id: "map-12", flagged_qids: ["12-13"] });
+    renderPage();
+    expect(screen.getByRole("link", { name: "Task map-12" }).getAttribute("href")).toBe(
+      "/task-results/map-12",
+    );
+    // A coupling has no qubit page.
+    const coupling = screen.getByText("Flagged", { selector: "dt" }).nextElementSibling;
+    expect(within(coupling as HTMLElement).queryByRole("link")).toBeNull();
   });
 
   it("diagnoses the same scope again and opens the new diagnosis's report", () => {
@@ -202,7 +256,11 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
     expect(mocks.mutate).toHaveBeenCalledWith(
       {
         executionId: "exec-1",
-        data: { qid: "12", chat_model: { provider: "openai", name: "gpt-6-sol" } },
+        data: {
+          include_provenance: true,
+          qid: "12",
+          chat_model: { provider: "openai", name: "gpt-6-sol" },
+        },
       },
       expect.any(Object),
     );
@@ -211,10 +269,19 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
   });
 
   it("polls a diagnosis still running and offers no second one meanwhile", () => {
-    mocks.triage = triage({ status: "running", summary: null, evidence_tasks: [] });
+    mocks.triage = triage({
+      status: "running",
+      summary: null,
+      evidence_tasks: [],
+      duration_ms: null,
+      usage: null,
+    });
     renderPage();
 
     expect(screen.getByText("Diagnosing")).toBeTruthy();
+    for (const label of ["Duration", "Tokens", "Cost"]) {
+      expect(screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent).toBe("-");
+    }
     expect(screen.queryByRole("button", { name: "Diagnose again" })).toBeNull();
     expect(screen.getByText(/still diagnosing/)).toBeTruthy();
     expect(mocks.refetchInterval?.({ state: { data: { data: mocks.triage } } })).toBe(3_000);

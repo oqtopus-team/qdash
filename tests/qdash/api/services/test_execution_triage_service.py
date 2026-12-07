@@ -13,6 +13,7 @@ from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.api.schemas.execution_triage import ChatModelSelection
 from qdash.api.services import execution_triage_service, run_triage_service
 from qdash.api.services.execution_triage_service import CLEAN_SUMMARY, ExecutionTriageService
+from qdash.api.services.run_triage_chat import TriageChatResult
 from qdash.api.services.run_triage_service import TRIAGE_STALE_AFTER, TriageChat
 from qdash.common.utils.datetime import now
 from qdash.datamodel.run_triage import RunTriageStatus
@@ -46,18 +47,23 @@ class FakeChat:
         answer: str = ANSWER,
         error: Exception | None = None,
         release: asyncio.Event | None = None,
+        usage: dict[str, Any] | None = None,
     ) -> None:
         self.answer = answer
         self.error = error
         self.release = release
+        # With usage, the runner answers as the runtime does; without, with the bare answer.
+        self.usage = usage
         self.calls: list[TriageChat] = []
 
-    async def __call__(self, chat: TriageChat) -> str:
+    async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
         self.calls.append(chat)
         if self.release is not None:
             await self.release.wait()
         if self.error is not None:
             raise self.error
+        if self.usage is not None:
+            return TriageChatResult(answer=self.answer, usage=self.usage)
         return self.answer
 
 
@@ -339,6 +345,113 @@ class TestReadOnlyDiagnosis:
 
         assert refused.value.status_code == 403
         assert ExecutionTriageDocument.find({}).count() == 0
+
+
+class TestProvenanceAndMetrics:
+    @pytest.mark.asyncio
+    async def test_provenance_is_on_by_default_and_recorded(self):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert response.include_provenance is True
+        assert _stored(response.evaluation_id).include_provenance is True
+        [call] = chat.calls
+        assert "- Provenance: on" in call.opening
+        assert "includeProvenance: false" not in call.opening
+
+    @pytest.mark.asyncio
+    async def test_a_diagnosis_without_provenance_is_recorded_and_prompted(self):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=chat), include_provenance=False
+        )
+        await _settle()
+
+        assert response.include_provenance is False
+        assert _stored(response.evaluation_id).include_provenance is False
+        [call] = chat.calls
+        assert "- Provenance: off" in call.opening
+        assert "`includeProvenance: false`" in call.opening
+
+    @pytest.mark.asyncio
+    async def test_a_skipped_diagnosis_records_no_provenance_choice(self):
+        _execution(status="completed")
+        _task("spec-0", "CheckQubitSpectroscopy", "0", 0)
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat()), include_provenance=False
+        )
+
+        assert response.status == RunTriageStatus.SKIPPED_CLEAN
+        assert response.include_provenance is None
+        assert response.duration_ms is None
+        assert response.usage is None
+
+    @pytest.mark.asyncio
+    async def test_a_completed_diagnosis_records_its_duration_and_usage(self):
+        _execution()
+        _flagged_tasks()
+        usage = {
+            "input_tokens": 12000,
+            "output_tokens": 2400,
+            "cache_read_tokens": 4000,
+            "total_tokens": 18400,
+            "cost_usd": 0.0815,
+        }
+        chat = FakeChat(usage=usage)
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.status == RunTriageStatus.COMPLETED
+        assert doc.duration_ms is not None
+        assert doc.duration_ms >= 0
+        assert doc.usage is not None
+        assert doc.usage.model_dump() == {**usage, "cache_write_tokens": None}
+        read = ExecutionTriageService().get("lab-a", response.evaluation_id)
+        assert read.usage == doc.usage
+        assert read.duration_ms == doc.duration_ms
+
+    @pytest.mark.asyncio
+    async def test_a_bare_answer_or_malformed_usage_records_no_usage(self):
+        _execution()
+        _flagged_tasks()
+
+        bare = await _trigger(ExecutionTriageService(chat_runner=FakeChat()))
+        await _settle()
+        assert _stored(bare.evaluation_id).usage is None
+        assert _stored(bare.evaluation_id).duration_ms is not None
+
+        malformed = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat(usage={"input_tokens": "many"})),
+            qid="12",
+        )
+        await _settle()
+        doc = _stored(malformed.evaluation_id)
+        assert doc.status == RunTriageStatus.COMPLETED
+        assert doc.usage is None
+
+    @pytest.mark.asyncio
+    async def test_a_failed_chat_records_how_long_it_ran(self):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat(error=RuntimeError("Agent runtime returned HTTP 502"))
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.status == RunTriageStatus.FAILED
+        assert doc.duration_ms is not None
+        assert doc.usage is None
 
 
 class TestOneActivePerScope:

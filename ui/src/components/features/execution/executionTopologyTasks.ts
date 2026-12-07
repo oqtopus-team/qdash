@@ -70,29 +70,6 @@ export function resolveInitialTaskIndex(tasks: Task[], taskName: string): number
   return index >= 0 ? index : 0;
 }
 
-/** The entity a task result belongs to, its tasks, and where the result is among them. */
-interface TaskDetailTarget {
-  entityId: string;
-  tasks: Task[];
-  index: number;
-}
-
-/**
- * Where the task detail modal opens for one task result, grouped as the topology grid groups
- * it; null when the execution has no such result.
- */
-export function taskDetailTarget(tasks: Task[], taskId: string): TaskDetailTarget | null {
-  const { oneQubit, coupling } = groupTasksByEntity(tasks);
-  for (const [entityId, entityTasks] of [
-    ...Object.entries(oneQubit),
-    ...Object.entries(coupling),
-  ]) {
-    const index = entityTasks.findIndex((task) => task.task_id === taskId);
-    if (index >= 0) return { entityId, tasks: entityTasks, index };
-  }
-  return null;
-}
-
 /**
  * The planned call a task run executed, when it is worth showing: the call id
  * if it differs from the task name (a task that runs more than once in a step),

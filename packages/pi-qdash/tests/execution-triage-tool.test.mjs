@@ -225,6 +225,34 @@ test("without a chip no unscoped history or cooldown is read", async () => {
   assert.deepEqual(requests.map((request) => request.path), ["/api/executions/e-1"]);
 });
 
+test("includeProvenance false skips every provenance and lineage read but keeps the tree, wiring and figures", async () => {
+  const { tool, requests } = toolWith();
+  const result = await tool.execute("call", { executionId: "e-1", includeProvenance: false });
+  const data = result.details.data;
+
+  assert.ok(requests.every((request) => !request.path.startsWith("/api/provenance/")));
+  assert.deepEqual(requests.map((request) => request.path), ["/api/executions/e-1", "/api/cooldowns"]);
+  assert.deepEqual(data.flagged_qids, ["46", "45"]);
+  for (const qubit of data.qubits) {
+    assert.deepEqual(qubit.provenance, { status: "not_applicable", reason: "Disabled for this diagnosis (includeProvenance=false)." });
+    assert.ok(qubit.figure_handles.length > 0);
+  }
+  assert.equal(data.cooldown.status, "ok");
+  assert.match(result.content[0].text, /provenance: not applicable: Disabled for this diagnosis/);
+});
+
+test("includeProvenance true reads provenance like the default", async () => {
+  const explicit = toolWith();
+  const data = (await explicit.tool.execute("call", { executionId: "e-1", qid: "46", includeProvenance: true })).details.data;
+  assert.equal(data.qubits[0].provenance.status, "ok");
+  assert.ok(explicit.requests.some((request) => request.path === "/api/provenance/history"));
+  assert.ok(explicit.requests.some((request) => request.path.startsWith("/api/provenance/lineage/")));
+
+  const fallback = toolWith();
+  const byDefault = (await fallback.tool.execute("call", { executionId: "e-1", qid: "46" })).details.data;
+  assert.deepEqual(byDefault.qubits[0].provenance, data.qubits[0].provenance);
+});
+
 test("a chip without a cooldown covering the run omits cooldown and wiring with a note", async () => {
   const { tool } = toolWith({ cooldowns: [] });
   const data = (await tool.execute("call", { executionId: "e-1", qid: "46" })).details.data;

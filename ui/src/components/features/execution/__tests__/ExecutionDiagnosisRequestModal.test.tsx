@@ -90,13 +90,19 @@ describe("buildExecutionTriageRequest", () => {
         evaluationModel: GEMINI,
       }),
     ).toEqual({
+      include_provenance: true,
       qid: "12",
       task_id: "t-1",
       chat_model: { provider: "openai-compatible-chat", name: "kimi" },
       thinking: "low",
       evaluation_model: { provider: "google", name: "gemini-4-pro" },
     });
-    expect(buildExecutionTriageRequest({ model: null, thinking: "auto" })).toEqual({});
+    expect(buildExecutionTriageRequest({ model: null, thinking: "auto" })).toEqual({
+      include_provenance: true,
+    });
+    expect(
+      buildExecutionTriageRequest({ model: null, thinking: "auto", includeProvenance: false }),
+    ).toEqual({ include_provenance: false });
   });
 });
 
@@ -118,6 +124,7 @@ describe("ExecutionDiagnosisRequestModal", () => {
     fireEvent.click(startButton());
 
     expect(sentBody()).toEqual({
+      include_provenance: true,
       chat_model: { provider: "openai-compatible-chat", name: "kimi" },
     });
     await expectNoA11yViolations();
@@ -158,6 +165,7 @@ describe("ExecutionDiagnosisRequestModal", () => {
       {
         executionId: "exec-1",
         data: {
+          include_provenance: true,
           qid: "12",
           task_id: "spec-12",
           chat_model: { provider: "openai-compatible-chat", name: "kimi" },
@@ -201,6 +209,46 @@ describe("ExecutionDiagnosisRequestModal", () => {
     );
   });
 
+  it("reads provenance by default and can diagnose without it, for comparison", async () => {
+    const onClose = vi.fn();
+    const { rerender } = renderModal(onClose);
+
+    const toggle = screen.getByRole("checkbox", {
+      name: "Read chip-scoped parameter history & lineage",
+    }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByTestId("request-summary").textContent).toContain(
+      "reading chip-scoped provenance",
+    );
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("request-summary").textContent).toContain("without provenance");
+    await expectNoA11yViolations();
+    fireEvent.click(startButton());
+
+    expect(sentBody()).toEqual({
+      include_provenance: false,
+      chat_model: { provider: "openai-compatible-chat", name: "qwen" },
+    });
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ExecutionDiagnosisRequestModal
+          isOpen
+          onClose={onClose}
+          executionId="exec-1"
+          scopeLabel="Whole execution"
+        />
+      </QueryClientProvider>,
+    );
+    // A new request starts with provenance on again.
+    expect(
+      (
+        screen.getByRole("checkbox", {
+          name: "Read chip-scoped parameter history & lineage",
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+  });
+
   it("keeps the request closed while the model list loads", () => {
     mocks.config = undefined;
     renderModal();
@@ -235,6 +283,7 @@ describe("ExecutionDiagnosisRequestModal", () => {
     fireEvent.click(startButton());
 
     expect(sentBody()).toEqual({
+      include_provenance: true,
       chat_model: { provider: "openai-compatible-chat", name: "qwen" },
       evaluation_model: { provider: "openai-compatible-evaluation", name: "nvidia/Ising" },
     });
@@ -269,6 +318,7 @@ describe("ExecutionDiagnosisRequestModal", () => {
     ).toBe("default");
     fireEvent.click(startButton());
     expect(sentBody()).toEqual({
+      include_provenance: true,
       chat_model: { provider: "openai-compatible-chat", name: "qwen" },
       evaluation_model: { provider: "google", name: "gemini-4-pro" },
     });
@@ -290,6 +340,7 @@ describe("ExecutionDiagnosisRequestModal", () => {
 
     fireEvent.click(startButton());
     expect(sentBody()).toEqual({
+      include_provenance: true,
       chat_model: { provider: "openai-compatible-chat", name: "qwen" },
     });
   });
@@ -303,6 +354,6 @@ describe("ExecutionDiagnosisRequestModal", () => {
       "the server's default model",
     );
     fireEvent.click(startButton());
-    expect(sentBody()).toEqual({});
+    expect(sentBody()).toEqual({ include_provenance: true });
   });
 });

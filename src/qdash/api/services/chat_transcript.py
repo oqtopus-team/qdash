@@ -597,7 +597,8 @@ class TurnTranscript:
             self.turn = LiveTurn(now, self._clock)
         elif event == "result":
             now = self._clock()
-            result = {k: v for k, v in data.items() if k != "entry_id"}
+            # Neither the answer's entry nor the turn's usage is part of what the chat shows.
+            result = {k: v for k, v in data.items() if k not in ("entry_id", "usage")}
             blocks = _result_blocks(result)
             trace = turn.trace(now)
             entry_id = data.get("entry_id")

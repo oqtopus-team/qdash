@@ -104,6 +104,22 @@ columns `Qubit | Classification | Evidence | Next step`, one row per flagged qub
 nothing after the table. Keep each cell to one short sentence; cite task IDs, not figures."""
 
 
+_PROVENANCE_OFF = """\
+## Provenance is off for this diagnosis
+
+This diagnosis is compared with one that reads provenance, so it must not read any:
+
+- Pass `includeProvenance: false` to `qdash_build_execution_triage_context`; its provenance \
+part then reports `not_applicable`.
+- Do not call provenance, parameter-history, or lineage tools: no `qdash_query` action \
+`provenance_history`, `provenance_changes`, `provenance_lineage`, `provenance_impact`, \
+`provenance_stats`, `qubit_history`, or `coupling_history`, and no \
+`qdash_get_provenance_stats`.
+- Diagnose solely from this execution's task results, its Execution Tree, the cooldown wiring, \
+and the figures. Skip the chip-scoped provenance history step below, and under **History** \
+in the report write that provenance was not consulted for this diagnosis."""
+
+
 _EXECUTION_REPORT = """\
 ## Finish with a diagnosis report
 
@@ -121,7 +137,24 @@ resonator, mapping scores or crosstalk, and how the qubit compares with its MUX 
    - **Why this classification**: the evidence that rules out the other classifications.
    - **Next steps**: the concrete checks or retries you propose.
 
-Cite every task result by its full task ID so the report can link it."""
+Cite every task result by its full task ID so the report can link it.
+
+### Links in the report
+
+The report is shown in QDash, which opens these relative Markdown links:
+
+- A task result: `[<task_name> (<task_id>)](/task-results/<task_id>)`, or \
+`[<task_id>](/task-results/<task_id>)` in a table cell.
+- An execution: `[<execution_id>](/execution/{chip_id}/<execution_id>)`.
+- Task knowledge (`task.md`): whenever a finding or classification relies on a rule, \
+criterion, failure mode, or labeled example of a task's knowledge, link it: \
+`/knowledge/<TaskName>#<heading-slug>` for a section, where the slug is the heading in \
+lowercase with spaces as hyphens and punctuation dropped (`## Failure Modes` is \
+`#failure-modes`); `/knowledge/<TaskName>#example-<example_id>` for a labeled example; \
+`/knowledge/<TaskName>` when no section applies.
+
+Use only task IDs, execution IDs, task names, headings, and example IDs you read in a tool \
+result or the task knowledge; never invent one, and leave a link out rather than guess it."""
 
 
 def triage_chat_message(run: RunDocument) -> str:
@@ -208,13 +241,15 @@ def build_execution_triage_opening(
     gate: TriageGateResult,
     language_instruction: str,
     evaluation_model: str | None = None,
+    include_provenance: bool = True,
 ) -> str:
     """The first message of a read-only diagnosis of one execution, from the gate's result.
 
     Always ``triage_only``: the Agent may read, evaluate, and reanalyze offline, and proposes
     the retries it would run instead of running them. ``evaluation_model`` (a configured
     ``provider/name``) is the model the visual check passes to ``qcal_evaluate``; unset, the
-    tool falls back to its own default.
+    tool falls back to its own default. ``include_provenance`` False has the Agent diagnose
+    from the execution alone, reading no chip-scoped parameter history or lineage.
     """
     scope = []
     if execution.qid is not None:
@@ -233,16 +268,19 @@ def build_execution_triage_opening(
         f"- Execution status: {execution.status}",
         *scope,
         f"- Mode: `{RunTriageMode.TRIAGE_ONLY.value}`",
+        f"- Provenance: {'on' if include_provenance else 'off'}",
         f"- Flagged: {gate.flagged_count} task results on {len(gate.flagged_qids)} qubits",
         "",
     ]
     sections += flagged_sections(gate, recoverable=set(gate.recoverable_qids))
+    if not include_provenance:
+        sections += [_PROVENANCE_OFF, ""]
     sections += [
         _PRIORITY.format(
             retry=_RETRY_TRIAGE_ONLY, evaluation_model=_evaluation_model_line(evaluation_model)
         ),
         "",
-        _EXECUTION_REPORT,
+        _EXECUTION_REPORT.format(chip_id=execution.chip_id),
     ]
     return "\n".join(sections)
 

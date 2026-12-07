@@ -64,7 +64,7 @@ function useStartExecutionTriage(executionId: string) {
 /**
  * The request body of one diagnosis. The Agent and evaluation models are sent explicitly so
  * the user's Settings defaults are what run, not the server's own; "auto" thinking sends
- * nothing.
+ * nothing. Provenance is always sent, so the recorded choice is the one the user saw.
  */
 export function buildExecutionTriageRequest({
   qid,
@@ -72,15 +72,18 @@ export function buildExecutionTriageRequest({
   model,
   thinking,
   evaluationModel,
+  includeProvenance = true,
 }: {
   qid?: string;
   taskId?: string;
   model?: Pick<ModelOverride, "provider" | "name"> | null;
   thinking: ChatThinkingChoice;
   evaluationModel?: Pick<ModelOverride, "provider" | "name"> | null;
+  includeProvenance?: boolean;
 }): TriageExecutionRequest {
   const level = thinkingLevelForRequest(thinking);
   return {
+    include_provenance: includeProvenance,
     ...(qid ? { qid } : {}),
     ...(taskId ? { task_id: taskId } : {}),
     ...(model ? { chat_model: { provider: model.provider, name: model.name } } : {}),
@@ -143,6 +146,8 @@ export function ExecutionDiagnosisRequestModal({
   // A model picked for this request only; null keeps the Settings default.
   const [modelKey, setModelKey] = useState<string | null>(null);
   const [thinking, setThinking] = useState<ChatThinkingChoice>("auto");
+  // Off diagnoses from the execution alone, to compare with a diagnosis that reads history.
+  const [includeProvenance, setIncludeProvenance] = useState(true);
   const option =
     modelKey === null ? chatModels.selected : resolveChatModelOption(chatModels.options, modelKey);
   const resolvedModel = option.resolvedModel ?? null;
@@ -171,6 +176,7 @@ export function ExecutionDiagnosisRequestModal({
     setModelKey(null);
     setThinking("auto");
     setEvaluationModelKey(null);
+    setIncludeProvenance(true);
   };
   const close = () => {
     if (isPending) return;
@@ -185,6 +191,7 @@ export function ExecutionDiagnosisRequestModal({
       model: resolvedModel,
       thinking,
       evaluationModel: resolvedEvaluationModel,
+      includeProvenance,
     });
     start(request, {
       onSuccess: (created) => {
@@ -307,6 +314,25 @@ export function ExecutionDiagnosisRequestModal({
             </p>
           )}
 
+          <fieldset className="fieldset min-w-0">
+            <legend className="fieldset-legend">Provenance</legend>
+            <label className="choice-field text-sm">
+              <input
+                type="checkbox"
+                className="toggle toggle-sm"
+                checked={includeProvenance}
+                onChange={(event) => setIncludeProvenance(event.target.checked)}
+                disabled={isPending || noModel}
+                aria-describedby="diagnosis-provenance-help"
+              />
+              Read chip-scoped parameter history &amp; lineage
+            </label>
+            <p id="diagnosis-provenance-help" className="label whitespace-normal">
+              Turn off to diagnose from this execution alone, for comparing diagnoses with and
+              without the qubits&apos; history on this chip.
+            </p>
+          </fieldset>
+
           <div
             className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm"
             data-testid="request-summary"
@@ -314,8 +340,17 @@ export function ExecutionDiagnosisRequestModal({
             Will diagnose <strong>{scopeLabel}</strong> read-only with{" "}
             <strong>{resolvedModel ? resolvedModel.name : "the server's default model"}</strong>,
             thinking <strong>{thinkingLabel(thinking, modelDefault)}</strong>, evaluating figures
-            with <strong>{evaluationSummary(resolvedEvaluationModel, noEvaluationModel)}</strong>.
-            No task is run.
+            with <strong>{evaluationSummary(resolvedEvaluationModel, noEvaluationModel)}</strong>,{" "}
+            {includeProvenance ? (
+              <>
+                <strong>reading</strong> chip-scoped provenance
+              </>
+            ) : (
+              <>
+                <strong>without</strong> provenance
+              </>
+            )}
+            . No task is run.
           </div>
         </div>
 
