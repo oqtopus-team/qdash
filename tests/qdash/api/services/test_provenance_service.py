@@ -252,6 +252,120 @@ class TestProvenanceService:
         assert result.edges[0].target_id == "activity1"
         assert result.edges[0].relation_type == "wasGeneratedBy"
 
+    def test_get_activity_lineage_returns_none_when_activity_missing(self, service, mock_repos):
+        """An activity outside the project yields None and skips the traversal."""
+        mock_repos["activity"].get_in_project.return_value = None
+
+        result = service.get_activity_lineage("test_project", "exec-002", "task-drag")
+
+        assert result is None
+        mock_repos["activity"].get_in_project.assert_called_once_with(
+            "test_project", "exec-002:task-drag"
+        )
+        mock_repos["provenance_relation"].get_activity_lineage.assert_not_called()
+
+    def test_get_activity_lineage_traces_failed_task_inputs(self, service, mock_repos):
+        """A failed task with no outputs reaches upstream producers of earlier executions."""
+        mock_repos["activity"].get_in_project.return_value = MagicMock()
+        mock_repos["parameter_version"].get_current_many.return_value = []
+        mock_repos["provenance_relation"].get_activity_lineage.return_value = {
+            "nodes": [
+                {
+                    "id": "exec-002:task-drag",
+                    "type": "activity",
+                    "metadata": {
+                        "task_name": "CreateDRAGHPIPulse",
+                        "task_id": "task-drag",
+                        "qid": "Q0",
+                        "status": "failed",
+                        "execution_id": "exec-002",
+                        "chip_id": "chip-001",
+                    },
+                },
+                {
+                    "id": "rabi_amplitude:Q0:exec-002:task-rabi",
+                    "type": "entity",
+                    "metadata": {
+                        "parameter_name": "rabi_amplitude",
+                        "qid": "Q0",
+                        "value": 0.3,
+                        "version": 2,
+                        "task_name": "CheckRabi",
+                        "task_id": "task-rabi",
+                        "execution_id": "exec-002",
+                        "chip_id": "chip-001",
+                    },
+                },
+                {
+                    "id": "exec-002:task-rabi",
+                    "type": "activity",
+                    "metadata": {"task_name": "CheckRabi", "task_id": "task-rabi"},
+                },
+                {
+                    "id": "qubit_frequency:Q0:exec-001:task-freq",
+                    "type": "entity",
+                    "metadata": {
+                        "parameter_name": "qubit_frequency",
+                        "qid": "Q0",
+                        "value": 5.0,
+                        "version": 1,
+                        "task_id": "task-freq",
+                        "execution_id": "exec-001",
+                    },
+                },
+            ],
+            "edges": [
+                {
+                    "source": "exec-002:task-drag",
+                    "target": "rabi_amplitude:Q0:exec-002:task-rabi",
+                    "relation_type": "used",
+                },
+                {
+                    "source": "rabi_amplitude:Q0:exec-002:task-rabi",
+                    "target": "exec-002:task-rabi",
+                    "relation_type": "wasGeneratedBy",
+                },
+                {
+                    "source": "exec-002:task-rabi",
+                    "target": "qubit_frequency:Q0:exec-001:task-freq",
+                    "relation_type": "used",
+                },
+            ],
+        }
+
+        result = service.get_activity_lineage("test_project", "exec-002", "task-drag", max_depth=4)
+
+        assert isinstance(result, LineageResponse)
+        assert result.max_depth == 4
+        assert result.origin.node_type == "activity"
+        assert result.origin.activity is not None
+        assert result.origin.activity.status == "failed"
+        depths = {node.node_id: node.depth for node in result.nodes}
+        assert depths["rabi_amplitude:Q0:exec-002:task-rabi"] == 1
+        assert depths["exec-002:task-rabi"] == 2
+        assert depths["qubit_frequency:Q0:exec-001:task-freq"] == 3
+        upstream = next(n for n in result.nodes if n.node_id.startswith("qubit_frequency"))
+        assert upstream.entity is not None
+        assert upstream.entity.task_id == "task-freq"
+        assert upstream.entity.execution_id == "exec-001"
+        mock_repos["provenance_relation"].get_activity_lineage.assert_called_once_with(
+            project_id="test_project", activity_id="exec-002:task-drag", max_depth=4
+        )
+
+    def test_get_activity_lineage_placeholder_origin_without_nodes(self, service, mock_repos):
+        """An activity whose traversal returns no nodes still gets an activity origin."""
+        mock_repos["activity"].get_in_project.return_value = MagicMock()
+        mock_repos["provenance_relation"].get_activity_lineage.return_value = {
+            "nodes": [],
+            "edges": [],
+        }
+
+        result = service.get_activity_lineage("test_project", "exec-1", "task-1")
+
+        assert result is not None
+        assert result.origin.node_type == "activity"
+        assert result.origin.node_id == "exec-1:task-1"
+
     def test_get_impact_returns_response(self, service, mock_repos):
         """Test get_impact returns ImpactResponse."""
         mock_repos["provenance_relation"].get_impact.return_value = {

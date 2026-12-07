@@ -60,6 +60,7 @@ export type QDashQueryParams = {
     | "provenance_history"
     | "provenance_changes"
     | "provenance_lineage"
+    | "provenance_activity_lineage"
     | "provenance_impact";
   chipId?: string;
   qid?: string;
@@ -149,6 +150,7 @@ const QueryAction = Type.Union([
   Type.Literal("provenance_history"),
   Type.Literal("provenance_changes"),
   Type.Literal("provenance_lineage"),
+  Type.Literal("provenance_activity_lineage"),
   Type.Literal("provenance_impact"),
 ]);
 
@@ -277,6 +279,8 @@ async function dispatchQuery(params: QDashQueryParams) {
       return client.getRecentChanges({ parameterNames: parameterName ? [parameterName] : undefined, withinHours: params.withinHours, limit: params.limit });
     }
     case "provenance_lineage": return client.getProvenanceLineage(requireValue(params.entityId, "entityId"));
+    // From a task run's activity: works for a failed task that generated no parameter.
+    case "provenance_activity_lineage": return client.getProvenanceActivityLineage({ executionId: requireValue(params.executionId, "executionId"), taskId: requireValue(params.taskId, "taskId") });
     case "provenance_impact": return client.getProvenanceImpact(requireValue(params.entityId, "entityId"));
   }
 }

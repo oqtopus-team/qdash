@@ -935,6 +935,7 @@ export * from './getLatestCouplingTaskResultsParams';
 export * from './getLatestQubitTaskResultsParams';
 export * from './getMetricsConfig200';
 export * from './getParameterHistoryParams';
+export * from './getProvenanceActivityLineageParams';
 export * from './getProvenanceImpactParams';
 export * from './getProvenanceLineageParams';
 export * from './getQubitMetricHistoryParams';

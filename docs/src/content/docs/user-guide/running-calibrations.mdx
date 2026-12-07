@@ -83,7 +83,10 @@ model. Which model judges the figures, or whether they can be judged at all, is 
 guaranteed.
 
 **Provenance** is on by default: the Agent then reads the chip-scoped parameter history and
-lineage of each flagged qubit. Turn it off to have the Agent diagnose from the execution alone,
+lineage of each flagged qubit, and the input lineage of each flagged task: the parameter values
+the task used, traced back to the tasks that produced them, including tasks of earlier
+executions. A failed task that produced no value still has this input lineage, so the Agent can
+follow a suspect input to the task that measured it. Turn it off to have the Agent diagnose from the execution alone,
 using its task results, Execution Tree, wiring, and figures. Running the same execution with
 provenance on and off shows how much the history changes the diagnosis.
 
@@ -117,7 +120,9 @@ The report page also keeps the evidence the Agent worked from. Open **Provenance
 to see each tool call in order, with its duration, an error badge when it failed, and the status,
 outcome, and model of each `qcal_evaluate` verdict; beside it is the triage context the Agent was
 given: the cooldown and wiring, and for each flagged qubit its provenance, the newest and previous
-value of each parameter with a recorded history, and the parameters with no history on the chip.
+value of each parameter with a recorded history, the parameters with no history on the chip, and
+the input lineage of each flagged task. Each input names the task that produced it, linked to its
+task result, and a producer from an earlier execution links to that execution.
 **Download JSON** saves the diagnosis with that context and trace as
 `diagnosis-<execution_id>-<evaluation_id>.json` for post-analysis; the same document is served by
 `GET /evaluations/executions/{evaluation_id}/bundle`. Diagnoses recorded before this evidence was

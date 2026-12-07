@@ -92,6 +92,79 @@ describe("summarizeTriageContext", () => {
     });
   });
 
+  it("reads each flagged task's input lineage and the execution's chip", () => {
+    const summary = summarizeTriageContext({
+      execution: { chip_id: "144Qv2" },
+      qubits: [
+        {
+          qid: "46",
+          provenance: {
+            status: "ok",
+            input_lineage: [
+              {
+                status: "ok",
+                task_id: "map-46",
+                task_name: "CheckResonatorQubitMapping",
+                task_status: "failed",
+                inputs: [
+                  {
+                    depth: 3,
+                    parameter_name: "readout_amplitude",
+                    value: 0.04,
+                    task_name: "CheckReadoutAmplitude",
+                    task_id: "amp-46",
+                    execution_id: "exec-0",
+                    same_execution: false,
+                    producer_status: "completed",
+                    version: 1,
+                  },
+                  { depth: 1 },
+                ],
+                inputs_omitted: 2,
+                dropped_other_chip: 0,
+              },
+              {
+                status: "not_applicable",
+                task_name: "CheckRabi",
+                task_id: "rabi-46",
+                reason: "No provenance activity is recorded",
+              },
+              {},
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(summary?.chipId).toBe("144Qv2");
+    const [mapping, rabi, unnamed] = summary?.qubits[0].inputLineage ?? [];
+    expect(mapping).toEqual({
+      taskId: "map-46",
+      taskName: "CheckResonatorQubitMapping",
+      taskStatus: "failed",
+      status: "ok",
+      omitted: 2,
+      inputs: [
+        {
+          depth: 3,
+          parameterName: "readout_amplitude",
+          value: 0.04,
+          version: 1,
+          taskName: "CheckReadoutAmplitude",
+          taskId: "amp-46",
+          executionId: "exec-0",
+          sameExecution: false,
+          producerStatus: "completed",
+        },
+      ],
+    });
+    expect(rabi).toMatchObject({
+      status: "not_applicable",
+      note: "No provenance activity is recorded",
+    });
+    expect(unnamed).toEqual({ taskName: "task", status: "unknown", inputs: [] });
+  });
+
   it("is null without a context object", () => {
     expect(summarizeTriageContext(null)).toBeNull();
     expect(summarizeTriageContext([1])).toBeNull();

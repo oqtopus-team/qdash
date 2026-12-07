@@ -121,6 +121,66 @@ def get_lineage(
 
 
 @router.get(
+    "/activities/{execution_id}/{task_id}/lineage",
+    response_model=LineageResponse,
+    summary="Get the input lineage of a task run",
+    operation_id="getProvenanceActivityLineage",
+)
+def get_activity_lineage(
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    execution_id: Annotated[str, Path(description="Execution identifier")],
+    task_id: Annotated[str, Path(description="Task identifier within the execution")],
+    max_depth: Annotated[
+        int,
+        Query(description="Maximum traversal depth", ge=1, le=20),
+    ] = 5,
+) -> LineageResponse:
+    """Get the lineage of a task run, starting from its activity.
+
+    Follows the ``used`` relations of the task to the parameter versions it consumed, then
+    ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+    of earlier executions. A failed task that produced no parameter still has this lineage.
+
+    Parameters
+    ----------
+    ctx : ProjectContext
+        Project context with user and project information
+    service : ProvenanceService
+        Provenance service instance
+    execution_id : str
+        Execution that ran the task
+    task_id : str
+        Task identifier
+    max_depth : int
+        Maximum traversal depth (1-20)
+
+    Returns
+    -------
+    LineageResponse
+        Lineage graph whose origin is the task's activity node
+
+    Raises
+    ------
+    HTTPException
+        404 if the project has no provenance activity for the task
+
+    """
+    lineage = service.get_activity_lineage(
+        project_id=ctx.project_id,
+        execution_id=execution_id,
+        task_id=task_id,
+        max_depth=max_depth,
+    )
+    if lineage is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Activity {execution_id}:{task_id} not found",
+        )
+    return lineage
+
+
+@router.get(
     "/impact/{entity_id}",
     response_model=ImpactResponse,
     summary="Get impact (descendants) of a parameter version",

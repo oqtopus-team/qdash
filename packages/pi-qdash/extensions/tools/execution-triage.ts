@@ -4,6 +4,8 @@
  * completed one with warnings) it joins the Execution Tree (upstream tasks,
  * MUX siblings with their unclaimed resonator candidates, downstream skips),
  * the chip-scoped provenance history and lineage of its key parameters, the
+ * input lineage of its flagged tasks (the parameters each consumed and the
+ * upstream tasks, possibly of earlier executions, that produced them), the
  * cooldown wiring around it, and the figure handles to evaluate.
  *
  * Each part reports ok, failed, or why it does not apply; nothing is
@@ -17,15 +19,17 @@ import { Type } from "typebox";
 
 import type { CooldownResponse, QDashConnection } from "../lib/connection/qdash-connection.js";
 import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
-import { errorText } from "../lib/connection/errors.js";
+import { errorText, statusCodeOrStatus } from "../lib/connection/errors.js";
 import {
   buildQidTree,
   DEFAULT_HISTORY_PARAMETERS,
   figureHandles,
   flaggedByQid,
   type FigureHandle,
+  type FlaggedTask,
   type QidTree,
 } from "../lib/analysis/execution-tree.js";
+import { summarizeInputLineage, type InputLineageResult } from "../lib/analysis/input-lineage.js";
 import { analyzeWiringMarkdown, type AttenuationEntry } from "../lib/analysis/wiring-analysis.js";
 import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/render/links.js";
 import { toTextToolResult } from "../lib/query/results.js";
@@ -58,6 +62,10 @@ export const TRIAGE_BOUNDS = {
   /** Lineage reads per qubit, for its newest upstream resonator and qubit parameters. */
   lineagePerQid: 2,
   lineageNodes: 10,
+  /** Flagged tasks per qubit whose input lineage is traced from their activity. */
+  activityLineagePerQid: 3,
+  activityLineageDepth: 4,
+  activityLineageNodes: 12,
 } as const;
 
 /** Parameters whose newest version's lineage is traced, in this order. */
@@ -112,12 +120,21 @@ type LineageSummary = Part<{
     value: QDashApi.ParameterVersionResponseValue;
     unit?: string;
     task_name?: string;
+    task_id: string;
     execution_id: string;
     version: number;
   }>;
   ancestors_omitted?: number;
   activity_count: number;
 }>;
+
+/** Which flagged task a lineage belongs to, kept on every outcome so a failure stays attributable. */
+type TracedTask = { task_id: string | null; task_name: string; task_status: string };
+
+type InputLineageSummary =
+  | (TracedTask & InputLineageResult & { status: "ok" })
+  | (TracedTask & { status: "failed"; error: string })
+  | (TracedTask & { status: "not_applicable"; reason: string });
 
 type ProvenanceSnapshot = Part<{
   chip_id: string;
@@ -126,6 +143,8 @@ type ProvenanceSnapshot = Part<{
   /** Parameters read successfully that have no version on this chip. */
   missing_parameters?: string[];
   lineage: LineageSummary[];
+  /** Per flagged task: the parameters it used, traced back to the tasks that produced them. */
+  input_lineage: InputLineageSummary[];
 }>;
 
 type QidContext = QidTree & {
@@ -266,6 +285,7 @@ async function lineageOf(client: QDashConnection, entityId: string, parameterNam
           value: entity.value,
           ...(entity.unit ? { unit: entity.unit } : {}),
           ...(entity.task_name ? { task_name: entity.task_name } : {}),
+          task_id: entity.task_id,
           execution_id: entity.execution_id,
           version: entity.version,
         }];
@@ -284,10 +304,28 @@ async function lineageOf(client: QDashConnection, entityId: string, parameterNam
   }
 }
 
+async function inputLineageOf(client: QDashConnection, chipId: string, executionId: string, task: FlaggedTask): Promise<InputLineageSummary> {
+  const traced: TracedTask = { task_id: task.task_id, task_name: task.name, task_status: task.status };
+  if (!task.task_id) {
+    return { ...traced, status: "not_applicable", reason: "The task records no task_id, so its activity cannot be looked up." };
+  }
+  try {
+    const lineage = await client.getProvenanceActivityLineage({ executionId, taskId: task.task_id, maxDepth: TRIAGE_BOUNDS.activityLineageDepth });
+    return { ...traced, status: "ok", ...summarizeInputLineage(lineage, { chipId, executionId, maxInputs: TRIAGE_BOUNDS.activityLineageNodes }) };
+  } catch (error) {
+    if (statusCodeOrStatus(error) === 404) {
+      return { ...traced, status: "not_applicable", reason: "No provenance activity is recorded for this task (a task run before provenance was recorded, or one that never started)." };
+    }
+    return { ...traced, status: "failed", error: errorText(error) };
+  }
+}
+
 async function provenanceSnapshot(
   client: QDashConnection,
   chipId: string | null,
+  executionId: string,
   qid: string,
+  flagged: readonly FlaggedTask[],
   parameters: readonly string[],
   limit: number,
 ): Promise<ProvenanceSnapshot> {
@@ -301,6 +339,9 @@ async function provenanceSnapshot(
   }
   const traced = LINEAGE_PARAMETERS.filter((name) => newest.has(name)).slice(0, TRIAGE_BOUNDS.lineagePerQid);
   const lineage = await Promise.all(traced.map((name) => lineageOf(client, newest.get(name) ?? "", name)));
+  const inputLineage = await Promise.all(
+    flagged.slice(0, TRIAGE_BOUNDS.activityLineagePerQid).map((task) => inputLineageOf(client, chipId, executionId, task)),
+  );
   // An empty history carries no signal beyond its name; a failed read stays in full so it is reported.
   const shown = histories.filter((history) => history.status !== "ok" || history.versions.length > 0);
   const missing = histories.flatMap((history) => (history.status === "ok" && history.versions.length === 0 ? [history.parameter_name] : []));
@@ -310,6 +351,7 @@ async function provenanceSnapshot(
     parameter_history: shown,
     ...(missing.length ? { missing_parameters: missing } : {}),
     lineage,
+    input_lineage: inputLineage,
   };
 }
 
@@ -376,6 +418,7 @@ async function cooldownContext(client: QDashConnection, chipId: string | null, s
 
 const NEXT_STEPS = [
   "Evaluate each figure handle with qdash_build_qcal_evidence (or qdash_get_task_figures) and then qcal_evaluate with use_examples false, flagged task and its upstream MUX task together.",
+  "When provenance.input_lineage traces a flagged task's inputs, inspect a suspect upstream producer by its task_id (qdash_query task_result, or its figures); a producer from an earlier execution means the input was carried over, not re-measured in this run.",
   "For a qubit without a response: check the upstream resonator spectroscopy for a punch-out of its resonator, then an unclaimed candidate or a sibling claiming it (crosstalk or control line), then its chip-scoped history, before calling it DEAD.",
   "To separate a multiplexing effect from the qubit itself, compare a multiplexed and a single-pair measurement of that qubit and candidate.",
 ];
@@ -399,7 +442,7 @@ export async function buildExecutionTriageContext(client: QDashConnection, param
   for (const qid of shown) {
     const tree = buildQidTree(tasks, qid, groups.get(qid) ?? []);
     const provenance: ProvenanceSnapshot = includeProvenance
-      ? await provenanceSnapshot(client, chipId, qid, parameters, historyLimit)
+      ? await provenanceSnapshot(client, chipId, params.executionId, qid, tree.flagged, parameters, historyLimit)
       : { status: "not_applicable", reason: PROVENANCE_DISABLED_REASON };
     qubits.push({ ...tree, provenance, figure_handles: figureHandles(tree) });
   }
@@ -450,6 +493,21 @@ function historyLine(history: ParameterHistory): string | undefined {
   return `  history ${history.parameter_name}: ${history.total_versions} shown, newest ${JSON.stringify(latest.value)}${unit} (v${latest.version}, ${latest.task_name ?? "?"}, execution ${latest.execution_id})${previous}`;
 }
 
+function inputLineageLine(entry: InputLineageSummary): string {
+  const head = `  input lineage of ${entry.task_name} (task ${entry.task_id ?? "?"}, ${entry.task_status})`;
+  if (entry.status !== "ok") return `${head}: ${partReason(entry)}`;
+  if (entry.inputs.length === 0) return `${head}: no recorded inputs`;
+  const inputs = entry.inputs.map((input) => {
+    const unit = input.unit ? ` ${input.unit}` : "";
+    const origin = input.same_execution ? "this execution" : `execution ${input.execution_id}`;
+    const status = input.producer_status ? `, ${input.producer_status}` : "";
+    return `d${input.depth} ${input.parameter_name}=${JSON.stringify(input.value)}${unit} <- ${input.task_name ?? "?"} ${input.task_id} (${origin}${status})`;
+  });
+  const omitted = entry.inputs_omitted ? `; ${entry.inputs_omitted} more omitted` : "";
+  const dropped = entry.dropped_other_chip ? `; ${entry.dropped_other_chip} other-chip node(s) dropped` : "";
+  return `${head}: ${inputs.join("; ")}${omitted}${dropped}`;
+}
+
 function partReason(part: { status: string; reason?: string; error?: string }): string {
   return part.status === "failed" ? `read failed (${part.error})` : `${part.status.replace("_", " ")}: ${part.reason}`;
 }
@@ -488,6 +546,7 @@ export function triageContextText(context: ExecutionTriageContext): string {
       if (qubit.provenance.missing_parameters) {
         lines.push(`  no history on this chip: ${qubit.provenance.missing_parameters.join(", ")}`);
       }
+      for (const entry of qubit.provenance.input_lineage) lines.push(inputLineageLine(entry));
     } else {
       lines.push(`  provenance: ${partReason(qubit.provenance)}`);
     }
@@ -510,11 +569,12 @@ export function registerExecutionTriageTool(pi: Pick<ExtensionAPI, "registerTool
     name: EXECUTION_TRIAGE_TOOL,
     label: "QDash Execution Triage Context",
     description:
-      "Read everything a triage of one execution needs in one read-only call: the execution, its failed tasks and tasks with warnings grouped by qubit in run order, and for each flagged qubit its Execution Tree (upstream tasks, MUX siblings with their statuses and the resonator candidates no mapped sibling claimed, downstream skipped or failed tasks), the chip-scoped provenance history and lineage of its key parameters, the cooldown wiring around it, and figure handles for the flagged and upstream MUX tasks. Each part reports ok, failed, or why it does not apply.",
+      "Read everything a triage of one execution needs in one read-only call: the execution, its failed tasks and tasks with warnings grouped by qubit in run order, and for each flagged qubit its Execution Tree (upstream tasks, MUX siblings with their statuses and the resonator candidates no mapped sibling claimed, downstream skipped or failed tasks), the chip-scoped provenance history and lineage of its key parameters, the input lineage of each flagged task (the parameter versions it used and the upstream tasks, including ones from earlier executions, that produced them), the cooldown wiring around it, and figure handles for the flagged and upstream MUX tasks. Each part reports ok, failed, or why it does not apply.",
     promptSnippet: "Gather the Execution Tree, MUX sibling comparison, chip-scoped provenance, wiring, and figure handles of an execution's flagged qubits",
     promptGuidelines: [
       `Start a triage or a diagnosis of an execution's failed or warned qubits with ${EXECUTION_TRIAGE_TOOL}, then evaluate its figure handles with qcal_evaluate.`,
       "Its provenance history is limited to the execution's chip; do not compare it with history read without chipId.",
+      "Follow provenance.input_lineage from a flagged task to the upstream producer task_ids it lists; do not search unrelated past executions outside that lineage.",
       "Report a part that failed or is not configured as missing; do not fill it in.",
     ],
     parameters: Type.Object({
@@ -529,7 +589,7 @@ export function registerExecutionTriageTool(pi: Pick<ExtensionAPI, "registerTool
       historyLimit: Type.Optional(Type.Integer({ minimum: 1, maximum: TRIAGE_BOUNDS.maxHistoryLimit, description: `Versions per parameter, newest first. Defaults to ${TRIAGE_BOUNDS.defaultHistoryLimit}.` })),
       maxQids: Type.Optional(Type.Integer({ minimum: 1, maximum: TRIAGE_BOUNDS.maxQids, description: `Flagged qubits given in detail. Defaults to ${TRIAGE_BOUNDS.defaultMaxQids}; the rest are listed by ID.` })),
       includeProvenance: Type.Optional(Type.Boolean({
-        description: "Read the chip-scoped provenance history and lineage of each flagged qubit. Defaults to true; false skips those reads and marks provenance not applicable, for a diagnosis from the execution alone.",
+        description: "Read the chip-scoped provenance history, lineage and flagged-task input lineage of each flagged qubit. Defaults to true; false skips those reads and marks provenance not applicable, for a diagnosis from the execution alone.",
       })),
     }),
     async execute(_toolCallId, params: ExecutionTriageParams, signal?: AbortSignal) {

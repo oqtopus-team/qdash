@@ -21180,6 +21180,97 @@
         }
       }
     },
+    "/provenance/activities/{execution_id}/{task_id}/lineage": {
+      "get": {
+        "tags": [
+          "provenance"
+        ],
+        "summary": "Get the input lineage of a task run",
+        "description": "Get the lineage of a task run, starting from its activity.\n\nFollows the ``used`` relations of the task to the parameter versions it consumed, then\n``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks\nof earlier executions. A failed task that produced no parameter still has this lineage.\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : ProvenanceService\n    Provenance service instance\nexecution_id : str\n    Execution that ran the task\ntask_id : str\n    Task identifier\nmax_depth : int\n    Maximum traversal depth (1-20)\n\nReturns\n-------\nLineageResponse\n    Lineage graph whose origin is the task's activity node\n\nRaises\n------\nHTTPException\n    404 if the project has no provenance activity for the task",
+        "operationId": "getProvenanceActivityLineage",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Execution identifier",
+              "title": "Execution Id"
+            },
+            "description": "Execution identifier"
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Task identifier within the execution",
+              "title": "Task Id"
+            },
+            "description": "Task identifier within the execution"
+          },
+          {
+            "name": "max_depth",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "description": "Maximum traversal depth",
+              "default": 5,
+              "title": "Max Depth"
+            },
+            "description": "Maximum traversal depth"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/provenance/impact/{entity_id}": {
       "get": {
         "tags": [
