@@ -13,8 +13,8 @@ import {
   readAgentModelYaml,
   resolveAgentConfigPaths,
   resolveAgentModelFiles,
-} from "./agent-profile.ts";
-import { buildModelsConfig, CF_ACCESS_ENV, PROVIDER_ALIASES, type ModelsConfig } from "./models-config.ts";
+} from "./config/agent-profile.ts";
+import { buildModelsConfig, CF_ACCESS_ENV, PROVIDER_ALIASES, type ModelsConfig } from "./config/models-config.ts";
 
 /**
  * Run the pi CLI from a QDash checkout with the Agent chat models.

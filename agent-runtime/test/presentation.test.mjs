@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { encodeLine } from "../src/events.ts";
+import { encodeLine } from "../src/presentation/events.ts";
 import {
   acceptsPresentation,
   MAX_UI_BLOCK_CHARS,
@@ -10,8 +10,8 @@ import {
   streamEncoder,
   toolLabel,
   uiBlock,
-} from "../src/presentation.ts";
-import { TurnFeed } from "../src/turn-feed.ts";
+} from "../src/presentation/presentation.ts";
+import { TurnFeed } from "../src/chat/turn-feed.ts";
 
 // Shared with the API relay and the chat: the same runtime events, the envelopes
 // the runtime sends for them, and the SSE the API relays.

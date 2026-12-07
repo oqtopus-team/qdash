@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ownerUid, parseHello, UID_BASE, UID_SPAN, workspaceName } from "../exec/protocol.ts";
-import { execConfigFromEnv, workspacePath } from "../src/exec-env.ts";
+import { execConfigFromEnv, workspacePath } from "../src/workspace/exec-env.ts";
 
 test("a hello is accepted only in the exact shape the relay sends", () => {
   const token = "0123456789abcdef0123456789abcdef";

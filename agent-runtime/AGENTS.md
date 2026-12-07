@@ -16,6 +16,22 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
   user through the token the API forwards on each turn.
 - Shell and file operations run in the separate agent workspace, never in the runtime process.
 
+## Layout
+
+- `src/` keeps only the entrypoints: `server.ts` (HTTP service), `runtime.ts` (durable sessions),
+  and `local-cli.ts` (pi CLI with the Agent models). Modules live in subdirectories by concern:
+  `chat/` (turns, steering, branches, budgets, store identity), `tools/` (model-facing tools and
+  tool policy, including Code Mode), `durable/` (pi-durable tool runs and waits), `context/`
+  (prompt, page, knowledge, figure, and evaluation context), `presentation/` (event and view
+  translation), `workspace/` (Agent workspace connection), `config/` (models, profiles,
+  classifiers, bundled packages), and `server/` (request auth and HTTP helpers).
+- `exec/` is the Agent workspace server (the `agent-exec` container). `src/workspace/` is the
+  runtime's client side of it; `exec/protocol.ts` is shared by both.
+- `metric-runner/` is a separate container that runs the API's metric scripts. It is not part
+  of the runtime process and shares no code with `src/`; it lives here only because it is built
+  with Bun. See [`metric-runner/README.md`](metric-runner/README.md).
+- `validation/` holds the fake-loop harness; `scripts/` holds runtime test tooling.
+
 ## Secrets
 
 - Never put user access tokens, the API-to-runtime shared secret, or other internal

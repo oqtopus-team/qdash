@@ -23,7 +23,7 @@ Text, reasoning, tool arguments, tool results, and rendered blocks stream as the
 intermediate updates do not lose tool output. Preserve event identity and ordering when changing
 translation; the final response must agree with the streamed blocks.
 
-`agent-runtime/src/presentation.ts` owns tool labels, display fields, and answer-block assembly.
+`agent-runtime/src/presentation/presentation.ts` owns tool labels, display fields, and answer-block assembly.
 The API requests version 1 with `Accept: application/vnd.qdash.agent-presentation+x-ndjson; version=1`.
 Each NDJSON envelope has `v`, `event`, and `data`; optional `internal` fields carry evaluation
 records and answer text for API recording and never reach the browser. The API adds evaluation
@@ -42,7 +42,7 @@ until deployed runtimes all support the presentation contract. Existing saved me
 and the API/UI transcript reducers are unchanged.
 
 Text before or between tool calls becomes work history; text after the last tool call becomes
-the final answer. `agent-runtime/src/prompt.ts` requests concise progress updates at meaningful
+the final answer. `agent-runtime/src/context/prompt.ts` requests concise progress updates at meaningful
 milestones, separately from thinking. These updates use the existing text events, so their
 frequency depends on the model. Keep the answer boundary consistent between
 `ui/src/lib/agentChatStream.ts` and `src/qdash/api/services/chat_transcript.py`.
@@ -104,8 +104,8 @@ Start with these files:
 | File | Responsibility |
 | --- | --- |
 | `agent-runtime/src/server.ts` | Runtime stream and abort routes |
-| `agent-runtime/src/view-events.ts` | Durable-view translation |
-| `agent-runtime/src/presentation.ts` | Runtime-owned presentation mapping |
+| `agent-runtime/src/presentation/view-events.ts` | Durable-view translation |
+| `agent-runtime/src/presentation/presentation.ts` | Runtime-owned presentation mapping |
 | `src/qdash/api/services/runtime_presentation.py` | Validated runtime-to-SSE relay |
 | `src/qdash/api/services/chat_turn_runs.py` | Server recording |
 | `ui/src/lib/agentTurnStore.ts` | Reload recovery pointers |
