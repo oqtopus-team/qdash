@@ -113,7 +113,9 @@ Triage spectroscopy results from their outputs before spending evaluations or ha
    `coarse_control_amplitude >= 0.8`, or a failure in `CheckControlAmplitude` or
    `CheckAdaptiveChevron`. Fetch the spectroscopy figure (`qdash_get_task_figures` or
    `qdash_build_qcal_evidence`) and evaluate it with `qcal_evaluate`; for these 2D heatmaps
-   prefer `use_examples: false`.
+   prefer `use_examples: false`. Fetch each figure once: for a figure already in the
+   conversation, pass its `task_id` (and `figure_index`, for example `0` for the marked plot)
+   to `qcal_evaluate` instead of calling `qdash_get_task_figures` again.
 3. Reanalyze offline when the evaluation reports `UNSUPPORTED_F01_MARKER` or
    `FALSE_OR_MISASSIGNED_PEAK` and the figure shows a real feature: call
    `qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the

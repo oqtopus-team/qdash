@@ -15,6 +15,8 @@ export type FigureDetails = {
   taskId?: string;
   /** Task name of the task result the figure belongs to, when known; evaluation hydration matches it. */
   taskName?: string;
+  /** Index of the figure within its task result's figure paths; evaluation hydration targets it. */
+  figureIndex?: number;
   figurePaths?: string[];
   jsonFigurePaths?: string[];
 };
@@ -45,6 +47,7 @@ export function figureResultText(details: FigureDetails): string {
     `type ${details.mediaType}`,
     `size ${details.sizeBytes} bytes`,
     ...(details.taskId ? [`task ${details.taskId}`] : []),
+    ...(details.figureIndex !== undefined ? [`figure index ${details.figureIndex}`] : []),
     ...(details.figurePaths?.length ? [`figures ${details.figurePaths.length}`] : []),
     ...(details.jsonFigurePaths?.length ? [`json figures ${details.jsonFigurePaths.length}`] : []),
     ...(details.text ? ["", ...details.text.split("\n").slice(0, 12).map((line) => `  ${line}`)] : []),

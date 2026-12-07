@@ -115,10 +115,11 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
       const taskId = task && firstString(task, ["task_id", "taskId"]);
       if (!taskId) throw new Error("No recent calibration task result with a task ID was found");
       const taskName = firstString(task, ["task_name", "taskName", "name"]);
-      const file: TaskResultFigureFile = await client.getTaskResultFigure(taskId, { index: params.figureIndex ?? 0 });
+      const figureIndex = params.figureIndex ?? 0;
+      const file: TaskResultFigureFile = await client.getTaskResultFigure(taskId, { index: figureIndex });
       const bytes = Buffer.from(file.data);
       const mediaType = file.mediaType || mediaTypeForPath(file.path ?? "");
-      const details: FigureDetails = { tool: "qdash_recent_calibration_figure", taskId, ...(taskName ? { taskName } : {}), path: file.path ?? "", mediaType, sizeBytes: bytes.byteLength, figurePaths: file.figurePaths ?? [], jsonFigurePaths: file.jsonFigurePaths ?? [] };
+      const details: FigureDetails = { tool: "qdash_recent_calibration_figure", taskId, ...(taskName ? { taskName } : {}), figureIndex, path: file.path ?? "", mediaType, sizeBytes: bytes.byteLength, figurePaths: file.figurePaths ?? [], jsonFigurePaths: file.jsonFigurePaths ?? [] };
       if (mediaType.startsWith("image/")) details.base64 = bytes.toString("base64");
       else details.text = bytes.toString("utf8");
       return toFigureToolResult(figureResultText(details), details, { task, selectedPath: details.path }, details);
@@ -174,6 +175,7 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
           tool: "qdash_get_task_figures",
           taskId: params.taskId,
           ...(taskName ? { taskName } : {}),
+          figureIndex: params.index ?? 0,
           path: file.path ?? "",
           mediaType,
           sizeBytes: bytes.byteLength,
@@ -257,6 +259,8 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
       const task = await client.getTaskResult(params.taskId);
       const figures: Array<Record<string, unknown>> = [];
       const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+      // The figure index of each embedded image, so qcal_evaluate can target one by `figure_index`.
+      const imageIndices: number[] = [];
       const notes: string[] = [];
       const figurePaths = task.figure_path;
       const jsonFigurePaths = task.json_figure_path;
@@ -288,6 +292,7 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
               const base64 = bytes.toString("base64");
               figures.push({ path: file.path ?? figurePaths[index], url: `data:${mediaType};base64,${base64}`, mimeType: mediaType, role: "plot" });
               images.push({ type: "image", data: base64, mimeType: mediaType });
+              imageIndices.push(index);
             }
           } catch (error) {
             notes.push(`Figure image #${index + 1} embedding failed: ${errorText(error)}`);
@@ -341,7 +346,7 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
       const result = toTextToolResult(
         qcalEvidenceText(evidence, { inputs: params.includeInputs === true, metrics: params.includeMetrics === true }),
         { evidence },
-        { tool: "qdash_build_qcal_evidence", taskId: params.taskId, ...(evidence.task?.name ? { taskName: evidence.task.name } : {}), evidence },
+        { tool: "qdash_build_qcal_evidence", taskId: params.taskId, ...(evidence.task?.name ? { taskName: evidence.task.name } : {}), figureIndices: imageIndices, evidence },
       );
       return { ...result, content: [...result.content, ...images] };
     },

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   hydrateEvaluationArgs,
   isImageData,
+  recordedFigureIndices,
   selectEvaluationFigures,
 } from "../.test-dist/lib/qcal/qcal-hydration.js";
 import { branchMessagesNewestFirst, installQcalHydration } from "../.test-dist/lib/qcal/qcal-hydration-hook.js";
@@ -42,6 +43,122 @@ test("figures are taken only from the requested task", () => {
   // qdash_build_qcal_evidence records the task in its evidence.
   const evidence = { content: [image(RABI)], details: { tool: "qdash_build_qcal_evidence", taskId: "t9", evidence: { id: "t9", task: { name: "CheckRabi" } } } };
   assert.equal(selectEvaluationFigures([evidence], { taskName: "CheckRabi" }).taskId, "t9");
+});
+
+const MARKED = png("m");
+const RAW = png("w");
+const OTHER_QUBIT = png("o");
+const indexed = (data, taskName, taskId, figureIndex) => ({
+  content: [{ type: "text", text: "figure" }, image(data)],
+  details: { tool: "qdash_get_task_figures", taskId, taskName, figureIndex },
+});
+
+test("task_id and figure_index target a figure already fetched, never another one", () => {
+  // Newest first, as in the live trace: the marked plot (index 0) then the raw plot (index 1) of one spectroscopy.
+  const spectroscopy = [indexed(RAW, "CheckResonatorSpectroscopy", "fbf0", 1), indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0)];
+  assert.deepEqual(
+    selectEvaluationFigures(spectroscopy, { taskName: "CheckResonatorSpectroscopy", taskId: "fbf0", figureIndex: 0 }),
+    { images: [image(MARKED)], taskId: "fbf0", taskName: "CheckResonatorSpectroscopy" },
+  );
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { figureIndex: 0 }).images, [image(MARKED)]);
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { taskId: "fbf0" }).images, [image(RAW)]);
+
+  // Two results of one task (two qubits): task_id picks the older one, even behind another task's figure.
+  const mapping = [figure(T1, "CheckT1"), indexed(OTHER_QUBIT, "CheckResonatorQubitMapping", "new", 0), indexed(RABI, "CheckResonatorQubitMapping", "old", 0)];
+  assert.deepEqual(selectEvaluationFigures(mapping, { taskName: "CheckResonatorQubitMapping", taskId: "old" }).images, [image(RABI)]);
+  assert.deepEqual(selectEvaluationFigures(mapping, { taskName: "CheckResonatorQubitMapping" }).images, [image(OTHER_QUBIT)]);
+
+  // A target that matches nothing yields no figure rather than a substitute.
+  assert.deepEqual(selectEvaluationFigures(mapping, { taskName: "CheckResonatorQubitMapping", taskId: "missing" }), { images: [] });
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { taskId: "fbf0", figureIndex: 2 }), { images: [] });
+  // A task_id recorded under another task name conflicts with task_name.
+  assert.deepEqual(selectEvaluationFigures(mapping, { taskName: "CheckRabi", taskId: "old" }), { images: [] });
+  // Unlabeled attachments and figures without a recorded index never match a target.
+  assert.deepEqual(selectEvaluationFigures([{ content: [image(ATTACHED)] }], { taskId: "fbf0" }), { images: [] });
+  assert.deepEqual(selectEvaluationFigures([figure(RABI, "CheckRabi", "r1")], { taskId: "r1", figureIndex: 0 }), { images: [] });
+  assert.deepEqual(selectEvaluationFigures([figure(RABI, "CheckRabi", "r1")], { taskId: "r1" }).images, [image(RABI)]);
+});
+
+test("qcal_evidence records the index of each embedded figure for figure_index", () => {
+  const evidence = {
+    content: [{ type: "text", text: "evidence" }, image(MARKED), image(RAW)],
+    details: { tool: "qdash_build_qcal_evidence", taskId: "t9", figureIndices: [0, 1], evidence: { id: "t9", task: { name: "CheckRabi" } } },
+  };
+  assert.deepEqual(recordedFigureIndices(evidence.details, 2), [0, 1]);
+  assert.deepEqual(recordedFigureIndices({ figureIndex: 3 }, 1), [3]);
+  assert.deepEqual(recordedFigureIndices({ figureIndex: 3 }, 2), [undefined, undefined]);
+  assert.deepEqual(selectEvaluationFigures([evidence], { taskId: "t9", figureIndex: 0 }).images, [image(MARKED)]);
+  assert.deepEqual(selectEvaluationFigures([evidence], { taskId: "t9", figureIndex: 1 }).images, [image(RAW)]);
+  assert.deepEqual(selectEvaluationFigures([evidence], { taskId: "t9", figureIndex: 2 }).images, []);
+});
+
+test("hydration passes the targeted figure, and drops all figures when the target is missing", async () => {
+  const conversation = [indexed(RAW, "CheckResonatorSpectroscopy", "fbf0", 1), indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0)];
+  const sources = { parameters: PARAMETERS, fillKnowledge: false, messages: () => conversation, loadKnowledge: async () => undefined };
+  const targeted = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", task_id: "fbf0", figure_index: 0 }, sources);
+  assert.deepEqual(targeted.args.images, [{ data: MARKED, mimeType: "image/png" }]);
+  assert.equal(targeted.figureTaskId, "fbf0");
+  assert.equal(targeted.summary.figure_origin, "conversation");
+
+  // Without a target the newest figure of the task is taken, as before.
+  const newest = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy" }, sources);
+  assert.deepEqual(newest.args.images, [{ data: RAW, mimeType: "image/png" }]);
+
+  // A missing target never falls back to another figure of the conversation.
+  for (const target of [{ task_id: "unknown" }, { task_id: "fbf0", figure_index: 5 }]) {
+    const missing = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", ...target, images: [{ data: "<image 1>", mimeType: "image/png" }] }, sources);
+    assert.equal("images" in missing.args, false, JSON.stringify(target));
+    assert.equal(missing.summary.figure_origin, "none");
+    assert.equal(missing.figureTaskId, undefined);
+  }
+});
+
+test("a malformed task_id or figure_index selects no figure instead of the newest one", async () => {
+  const conversation = [indexed(RAW, "CheckResonatorSpectroscopy", "fbf0", 1), indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0)];
+  let scanned = 0;
+  const sources = { parameters: PARAMETERS, fillKnowledge: false, messages: () => { scanned += 1; return conversation; }, loadKnowledge: async () => undefined };
+  const malformed = [
+    { task_id: "" },
+    { task_id: "  " },
+    { task_id: 42 },
+    { task_id: null },
+    { figure_index: 0.5 },
+    { figure_index: -1 },
+    { figure_index: "0" },
+    { figure_index: null },
+    { task_id: "fbf0", figure_index: 0.5 },
+    { task_id: " ", figure_index: 0 },
+  ];
+  for (const target of malformed) {
+    const hydrated = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", ...target }, sources);
+    assert.equal("images" in hydrated.args, false, JSON.stringify(target));
+    assert.equal(hydrated.summary.figure_origin, "none", JSON.stringify(target));
+    assert.equal(hydrated.figureTaskId, undefined, JSON.stringify(target));
+  }
+  assert.equal(scanned, 0);
+  // A task_id with surrounding spaces still names that task result.
+  const padded = await hydrateEvaluationArgs({ task_id: " fbf0 ", figure_index: 0 }, sources);
+  assert.deepEqual(padded.args.images, [{ data: MARKED, mimeType: "image/png" }]);
+});
+
+test("real image bytes the caller passed with a target are evaluated as given", async () => {
+  const own = [{ data: ATTACHED, mimeType: "image/png" }];
+  let scanned = 0;
+  const sources = {
+    parameters: PARAMETERS,
+    fillKnowledge: false,
+    messages: () => { scanned += 1; return [indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0)]; },
+    loadKnowledge: async () => undefined,
+  };
+  for (const target of [{ task_id: "missing" }, { task_id: "fbf0", figure_index: 0 }, { figure_index: 0.5 }]) {
+    const hydrated = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", ...target, images: own }, sources);
+    assert.deepEqual(hydrated.args.images, own, JSON.stringify(target));
+    assert.equal(hydrated.summary.figure_origin, "arguments");
+  }
+  assert.equal(scanned, 0);
+  // Without a target, the conversation's figure still replaces copied bytes, as before.
+  const untargeted = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", images: own }, sources);
+  assert.deepEqual(untargeted.args.images, [{ data: MARKED, mimeType: "image/png" }]);
 });
 
 test("one knowledge request fills the reference, criteria, and examples; the model's own reference wins", async () => {

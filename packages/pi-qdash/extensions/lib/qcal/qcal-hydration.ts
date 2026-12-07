@@ -9,7 +9,8 @@
  * image bytes or a long reference into its arguments, so the host fills them:
  *
  * - `images` from the newest figure in the conversation that belongs to the
- *   requested task, never from a figure of another task;
+ *   requested task, never from a figure of another task; with `task_id` and
+ *   `figure_index` the model targets one figure it already fetched instead;
  * - `knowledge` and `criteria` from QDash's task knowledge for `task_name`;
  * - `examples` from the same knowledge response, when the model sets
  *   `use_examples: true`.
@@ -169,6 +170,31 @@ function sameTask(a: string, b: string): boolean {
 }
 
 /**
+ * The figure index within its task result of each image a message carries,
+ * in order; undefined where the tool recorded none. `qdash_get_task_figures`
+ * records `figureIndex` for its one figure, `qdash_build_qcal_evidence`
+ * records `figureIndices` for the figures it embeds.
+ */
+export function recordedFigureIndices(details: unknown, count: number): Array<number | undefined> {
+  const d = (details ?? {}) as { figureIndex?: unknown; figureIndices?: unknown };
+  const isIndex = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+  if (Array.isArray(d.figureIndices) && d.figureIndices.length === count) {
+    return d.figureIndices.map((value) => (isIndex(value) ? value : undefined));
+  }
+  if (count === 1 && isIndex(d.figureIndex)) return [d.figureIndex];
+  return Array.from({ length: count }, () => undefined);
+}
+
+/** Which figure the caller asked for: a task, and optionally one task result and figure of it. */
+export interface FigureTarget {
+  taskName?: string;
+  /** A task result already fetched in the conversation (`details.taskId`). */
+  taskId?: string;
+  /** The figure index within that task result, as the figure tool was called with. */
+  figureIndex?: number;
+}
+
+/**
  * The figures for an evaluation from `messages`, newest first.
  *
  * Without a requested task the newest message that carries images is used.
@@ -177,25 +203,39 @@ function sameTask(a: string, b: string): boolean {
  * an older unlabeled figure (an attachment) then is stale too. A message
  * carries figures in order (expected first, measured last), so its last `max`
  * are kept.
+ *
+ * With `taskId` or `figureIndex` the caller targets one figure it already
+ * fetched: only a message recorded for that task result and, when given,
+ * that figure index is accepted, and a recorded task name must not differ
+ * from `taskName`. Unlabeled figures never match a target, and when no
+ * message matches no figure is returned rather than another one.
  */
 export function selectEvaluationFigures(
   messages: Iterable<FigureMessage>,
-  options: { max?: number; taskName?: string } = {},
+  options: { max?: number } & FigureTarget = {},
 ): SelectedFigures {
   const max = options.max ?? 1;
   const requested = options.taskName;
+  const { taskId, figureIndex } = options;
+  const targeted = taskId !== undefined || figureIndex !== undefined;
   let skippedOtherTask = false;
   for (const message of messages) {
     const images = imageBlocks(message.content);
     if (images.length === 0) continue;
     const source = figureSource(message.details);
-    if (requested) {
-      if (source.taskName && !sameTask(source.taskName, requested)) {
-        skippedOtherTask = true;
-        continue;
-      }
-      if (!source.taskName && skippedOtherTask) continue;
+    if (requested && source.taskName && !sameTask(source.taskName, requested)) {
+      skippedOtherTask = true;
+      continue;
     }
+    if (targeted) {
+      if (taskId !== undefined && source.taskId !== taskId) continue;
+      if (figureIndex === undefined) return { images: images.slice(-max), ...source };
+      const indices = recordedFigureIndices(message.details, images.length);
+      const matching = images.filter((_, position) => indices[position] === figureIndex);
+      if (matching.length > 0) return { images: matching.slice(-max), ...source };
+      continue;
+    }
+    if (requested && !source.taskName && skippedOtherTask) continue;
     return { images: images.slice(-max), ...source };
   }
   return { images: [] };
@@ -270,6 +310,33 @@ export function acceptsExamples(parameters: unknown): boolean {
 /** The task the model named, when it did. */
 export function requestedTaskName(args: unknown): string | undefined {
   return nonEmpty((args as { task_name?: unknown } | null)?.task_name);
+}
+
+/**
+ * The figure the model targeted with `task_id` and `figure_index`. Omitted
+ * fields (undefined) are no target; a field the model set to anything but a
+ * non-blank string (`task_id`) or a non-negative integer (`figure_index`)
+ * makes the target malformed, so no figure is selected for it.
+ */
+export type RequestedFigureTarget =
+  | { kind: "none" }
+  | { kind: "valid"; taskId?: string; figureIndex?: number }
+  | { kind: "malformed" };
+
+export function requestedFigureTarget(args: unknown): RequestedFigureTarget {
+  const a = (args ?? {}) as { task_id?: unknown; figure_index?: unknown };
+  if (a.task_id === undefined && a.figure_index === undefined) return { kind: "none" };
+  const taskId = a.task_id === undefined ? undefined : nonEmpty(a.task_id);
+  if (a.task_id !== undefined && taskId === undefined) return { kind: "malformed" };
+  const index = a.figure_index;
+  if (index !== undefined && !(typeof index === "number" && Number.isInteger(index) && index >= 0)) {
+    return { kind: "malformed" };
+  }
+  return {
+    kind: "valid",
+    ...(taskId !== undefined ? { taskId } : {}),
+    ...(index !== undefined ? { figureIndex: index as number } : {}),
+  };
 }
 
 /** Whether the model passed reference text of its own. */
@@ -582,11 +649,27 @@ export async function hydrateEvaluationArgs<T extends object>(
   let callArgs: T = args;
   let figures: SelectedFigures = { images: [] };
   if (fillImages) {
-    figures = selectEvaluationFigures(await sources.messages(), {
-      max: requestedImageCount(args),
-      ...(taskName ? { taskName } : {}),
-    });
-    if (figures.images.length || !hasImages(args)) callArgs = withImages(callArgs, figures.images) as T;
+    const target = requestedFigureTarget(args);
+    if (target.kind === "none") {
+      figures = selectEvaluationFigures(await sources.messages(), {
+        max: requestedImageCount(args),
+        ...(taskName ? { taskName } : {}),
+      });
+      if (figures.images.length || !hasImages(args)) callArgs = withImages(callArgs, figures.images) as T;
+    } else if (!hasImages(args)) {
+      // A targeted figure comes only from the conversation; a malformed target,
+      // or one no figure matches, is reported missing and no other figure stands in.
+      if (target.kind === "valid") {
+        figures = selectEvaluationFigures(await sources.messages(), {
+          max: requestedImageCount(args),
+          ...(taskName ? { taskName } : {}),
+          ...(target.taskId !== undefined ? { taskId: target.taskId } : {}),
+          ...(target.figureIndex !== undefined ? { figureIndex: target.figureIndex } : {}),
+        });
+      }
+      callArgs = withImages(callArgs, figures.images) as T;
+    }
+    // With a target and real image bytes of the caller's own, those bytes are evaluated as given.
   }
   const needsReference = fillKnowledge && taskName !== undefined && !hasKnowledge(args);
   const needsExamples =

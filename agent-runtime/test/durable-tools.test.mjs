@@ -319,6 +319,73 @@ test("a trusted tool with an `images` parameter gets the newest transcript figur
   );
 });
 
+test("task_id and figure_index pick an already-fetched transcript figure, and a missing target supplies none", async () => {
+  const seen = [];
+  const evaluate = {
+    definition: {
+      name: "qcal_evaluate",
+      label: "Evaluate",
+      description: "Evaluate a plot",
+      parameters: Type.Object({
+        context: Type.String(),
+        task_name: Type.Optional(Type.String()),
+        task_id: Type.Optional(Type.String()),
+        figure_index: Type.Optional(Type.Integer({ minimum: 0 })),
+        images: Type.Optional(Type.Array(Type.Object({ data: Type.String(), mimeType: Type.String() }))),
+      }),
+      execute: async (_id, params) => {
+        seen.push(params);
+        return { content: [], details: {} };
+      },
+    },
+  };
+  const { extension } = buildQDashExtension(
+    [{ path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts", tools: new Map([["qcal_evaluate", evaluate]]) }],
+    { getModel: () => undefined },
+    "/tmp/work",
+    connection,
+    ["/app/packages/pi-qcaleval"],
+  );
+  const figureResult = (data, taskId, figureIndex) => ({
+    role: "toolResult",
+    content: [{ type: "image", data, mimeType: "image/png" }],
+    details: { tool: "qdash_get_task_figures", taskId, taskName: "CheckResonatorSpectroscopy", figureIndex },
+  });
+  const api = {
+    callId: "call-1",
+    conversationId: "conv-1",
+    agent: async () => ({}),
+    commit: async (change) =>
+      change({
+        // Newest first: the raw plot (index 1) was fetched after the marked one (index 0).
+        scanEntries: async () => ({
+          items: [{ model: [figureResult("marked", "fbf0", 0), figureResult("raw", "fbf0", 1)] }],
+        }),
+      }),
+  };
+  const tool = extension.tools[0];
+  const call = (args) => tool.execute({ context: "spectroscopy", task_name: "CheckResonatorSpectroscopy", ...args }, api, { abortSignal: undefined });
+
+  const marked = await call({ task_id: "fbf0", figure_index: 0 });
+  assert.deepEqual(seen[0].images.map((image) => image.data), ["marked"]);
+  assert.equal(marked.details.host.task_id, "fbf0");
+  await call({});
+  assert.deepEqual(seen[1].images.map((image) => image.data), ["raw"]);
+  await call({ task_id: "other" });
+  assert.equal("images" in seen[2], false);
+  await call({ task_id: "fbf0", figure_index: 3 });
+  assert.equal("images" in seen[3], false);
+  // A malformed target selects nothing rather than the newest figure.
+  for (const target of [{ task_id: "" }, { task_id: "  " }, { figure_index: 0.5 }, { figure_index: -1 }, { figure_index: "0" }]) {
+    await call(target);
+    assert.equal("images" in seen.at(-1), false, JSON.stringify(target));
+  }
+  // Real bytes the caller passed with a target are evaluated as given.
+  const own = [{ data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", mimeType: "image/png" }];
+  await call({ task_id: "missing", images: own });
+  assert.deepEqual(seen.at(-1).images, own);
+});
+
 for (const name of REVIEWED_WRITE_TOOL_NAMES) {
   test(`${name} is available by default but only runs after approval`, async () => {
     const write = registered(name);
