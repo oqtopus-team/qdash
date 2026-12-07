@@ -55,7 +55,10 @@ and its upstream MUX tasks.
 the source it points to, and report the bug. Never retry it.
 3. **Visual check**: fetch the figure handles of each flagged result and of its upstream MUX \
 task (`qdash_build_qcal_evidence` or `qdash_get_task_figures`) and evaluate them with \
-`qcal_evaluate` using `use_examples: false` before spending hardware time.{evaluation_model}
+`qcal_evaluate` using `use_examples: false` before spending hardware time.{evaluation_model} \
+Fetch each figure once: to evaluate a figure already in the conversation, pass its `task_id` \
+(and `figure_index`, for example `0` for the marked plot) to `qcal_evaluate` instead of calling \
+`qdash_get_task_figures` again.
 4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
 its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
    1. Resonator punch-out: does the upstream `CheckResonatorSpectroscopy` figure show a \

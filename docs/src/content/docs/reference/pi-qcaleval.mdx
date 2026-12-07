@@ -19,10 +19,28 @@ For the QDash host integration, see [Calibration Evaluation](/developer-guide/ag
 | `criteria` | `guidance`, `parameters`, `statuses`, and `range_format` for the question templates. |
 | `images` | Base64 figure blocks; the last figure is judged and earlier figures are references. |
 | `max_images` | Number of newest figures to include; default 1, maximum 4. |
+| `task_id` | Task result ID of a figure already fetched in the conversation; a non-blank string. A host supplies that figure instead of the newest one. |
+| `figure_index` | Index of the figure within that task result, as it was fetched; a non-negative integer, for example `0` for the first figure. |
 | `use_examples`, `examples` | Include labeled examples in Q3, Q5, and Q6; maximum six examples and six example figures. |
 | `questions` | Subset of the six questions to ask. |
 | `model` | Explicit evaluation model as `provider/modelId`. |
 | `dry_run` | Return prompt previews without a model call; figures can be omitted. |
+
+`qcal_evaluate` reads `task_id` and `figure_index` only to refuse a malformed value; it
+evaluates the `images` it receives. A host that fills `images` from the conversation, such
+as pi-qdash or the QDash Agent Runtime, applies these rules:
+
+- With neither input, the host supplies the newest figure of `task_name`.
+- With either input, the host supplies only a figure that a figure tool recorded for that
+  task result and, when set, that figure index. The recorded task name must not differ from
+  `task_name`.
+- When no figure in the conversation matches, or an input is malformed (a blank `task_id`, or
+  a `figure_index` that is not a non-negative integer), the host supplies no figure and
+  `qcal_evaluate` reports a missing plot. It never substitutes another figure.
+- Valid image bytes the caller passes in `images` together with `task_id` or `figure_index`
+  take precedence: the host keeps them and does not look up the conversation. Without
+  either input, the host replaces caller bytes with the conversation's figure, because
+  copied base64 is often corrupt.
 
 ## Parsed answers
 

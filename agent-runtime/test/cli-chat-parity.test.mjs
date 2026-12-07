@@ -1136,6 +1136,47 @@ test("without a figure of the requested task, neither host passes a stale figure
 });
 
 
+test("both hosts evaluate a figure targeted by task_id and figure_index, and refuse a malformed figure_index before pi coerces it", async () => {
+  const evaluate = (target) =>
+    fauxAssistantMessage(
+      [fauxToolCall("qcal_evaluate", { context: "Rabi on qubit 0", dry_run: true, questions: ["calibration_diagnosis"], ...target })],
+      { stopReason: "toolUse" },
+    );
+  const evaluated = {};
+  for (const [host, open] of [["cli", openCli], ["chat", openChat]]) {
+    const calls = [];
+    const run = await open(
+      [
+        fauxAssistantMessage([fauxToolCall("qdash_get_task_figures", { taskId: "t-rabi", index: 0 })], { stopReason: "toolUse" }),
+        // A newer figure: without a target it would be the one evaluated.
+        fauxAssistantMessage([fauxToolCall("qdash_get_task_figures", { taskId: "t-t1" })], { stopReason: "toolUse" }),
+        evaluate({ task_id: "t-rabi", figure_index: 0 }),
+        // pi's validator would coerce both to 0 and so name the Rabi figure.
+        evaluate({ task_id: "t-rabi", figure_index: 0.5 }),
+        evaluate({ task_id: "t-rabi", figure_index: "0" }),
+        fauxAssistantMessage([fauxText("done")]),
+      ],
+      { capture: (name, input, parent) => { if (name === "qcal_evaluate" && parent === undefined) calls.push(input); } },
+    );
+    try {
+      await run.ask("Evaluate the Rabi figure.");
+      assert.equal(calls.length, 1, `${host}: ${calls.length} qcal_evaluate executions`);
+      const evaluations = (await run.results()).filter((result) => result.name === "qcal_evaluate");
+      assert.equal(evaluations.length, 3, host);
+      assert.equal(evaluations[0].isError, false, `${host}: ${evaluations[0].text}`);
+      for (const refused of evaluations.slice(1)) {
+        assert.equal(refused.isError, true, host);
+        assert.match(refused.text, /figure_index must be a non-negative integer/, host);
+      }
+      evaluated[host] = (calls[0].images ?? []).map((image) => sha(Buffer.from(image.data, "base64")));
+    } finally {
+      await run.close();
+    }
+  }
+  assert.deepEqual(evaluated.cli, [sha(FIGURES["/fig/rabi.png"])]);
+  assert.deepEqual(evaluated.cli, evaluated.chat);
+});
+
 test("both hosts preserve explicit criteria while filling missing task knowledge", async () => {
   const criteria = { guidance: ["Use the caller's explicit criterion."] };
   for (const [host, open] of [["cli", openCli], ["chat", openChat]]) {

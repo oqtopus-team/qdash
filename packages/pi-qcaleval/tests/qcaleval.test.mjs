@@ -14,6 +14,7 @@ import {
   buildQuestionContent,
   fitExamples,
   labeledLine,
+  missingPlotText,
   normalizeStatus,
   outputBudget,
   parseAnswer,
@@ -24,6 +25,7 @@ import {
   promptRecord,
   questionTemplate,
   resolveEvaluationModel,
+  targetProblem,
 } from "../.test-dist/extensions/qcaleval.js";
 
 // ---------------------------------------------------------------------------
@@ -511,6 +513,8 @@ test("usage of several calls is added, and one side alone is kept", () => {
 // The tool
 // ---------------------------------------------------------------------------
 
+import { validateToolArguments } from "@earendil-works/pi-ai";
+
 import qcalevalExtension from "../.test-dist/extensions/qcaleval.js";
 
 function registerTool() {
@@ -586,6 +590,76 @@ test("a real run asks each question with its own user turn and records the answe
   const missing = await tool.execute("c4", { context: "x" }, undefined, undefined, ctx([ISING], () => {}));
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /no plot was given/);
+});
+
+test("task_id and figure_index are optional hints for the host; supplied images are judged as given", async () => {
+  const tool = registerTool();
+  const { task_id: taskId, figure_index: figureIndex } = tool.parameters.properties;
+  assert.equal(taskId.type, "string");
+  assert.equal(figureIndex.type, "integer");
+  assert.equal(figureIndex.minimum, 0);
+  assert.ok(!(tool.parameters.required ?? []).includes("task_id"));
+  assert.ok(!(tool.parameters.required ?? []).includes("figure_index"));
+  assert.ok(tool.promptGuidelines.some((line) => /task_id/.test(line) && /instead of fetching it again/.test(line)));
+
+  const seen = [];
+  const result = await tool.execute(
+    "c5",
+    { context: "x", task_id: "t-1", figure_index: 0, images: [png("GIVEN")], questions: ["fit_reliability"] },
+    undefined,
+    undefined,
+    ctx([ISING], (context) => {
+      seen.push(...context.messages[0].content.filter((b) => b.type === "image").map((b) => b.data));
+      return reply(REPLIES.fit_reliability);
+    }),
+  );
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(seen, ["GIVEN"]);
+
+  // A target the host found no figure for is named in the error, so the planner fixes the target.
+  const missing = await tool.execute("c6", { context: "x", task_id: "t-1", figure_index: 2 }, undefined, undefined, ctx([ISING], () => {}));
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /no figure matching task_id t-1, figure_index 2 is in the conversation/);
+  assert.equal(missingPlotText({}), "no plot was given. Pass the figure in `images` or fetch it first.");
+});
+
+test("a malformed task_id or figure_index is refused, never rounded or ignored", async () => {
+  const tool = registerTool();
+  assert.equal(tool.parameters.properties.task_id.minLength, 1);
+  assert.equal(tool.parameters.properties.task_id.pattern, "\\S");
+  const malformed = [
+    [{ task_id: "" }, /task_id must be a non-blank/],
+    [{ task_id: "  " }, /task_id must be a non-blank/],
+    [{ figure_index: 0.5 }, /figure_index must be a non-negative integer/],
+    [{ figure_index: -1 }, /figure_index must be a non-negative integer/],
+    [{ figure_index: "0" }, /figure_index must be a non-negative integer/],
+  ];
+  for (const [target, message] of malformed) {
+    let asked = 0;
+    const result = await tool.execute("c7", { context: "x", images: [png("GIVEN")], ...target }, undefined, undefined, ctx([ISING], () => { asked += 1; }));
+    assert.equal(result.isError, true, JSON.stringify(target));
+    assert.match(result.content[0].text, message);
+    assert.equal(asked, 0);
+  }
+  assert.equal(targetProblem({}), undefined);
+  assert.equal(targetProblem({ task_id: "t-1", figure_index: 0 }), undefined);
+});
+
+test("prepareArguments refuses a malformed target before pi's validator coerces it", () => {
+  const tool = registerTool();
+  // The host's order: prepareArguments, then validateToolArguments (which coerces).
+  const hostArguments = (args) => validateToolArguments(tool, { type: "toolCall", id: "c", name: tool.name, arguments: tool.prepareArguments(args) });
+  // Without prepareArguments the validator turns these into figure 0 or task "5".
+  assert.equal(validateToolArguments(tool, { type: "toolCall", id: "c", name: tool.name, arguments: { context: "x", figure_index: 0.5 } }).figure_index, 0);
+  assert.equal(validateToolArguments(tool, { type: "toolCall", id: "c", name: tool.name, arguments: { context: "x", figure_index: "0" } }).figure_index, 0);
+  for (const target of [{ figure_index: 0.5 }, { figure_index: "0" }, { figure_index: -1 }, { figure_index: null }]) {
+    assert.throws(() => hostArguments({ context: "x", ...target }), /qcal_evaluate: figure_index must be a non-negative integer/, JSON.stringify(target));
+  }
+  for (const target of [{ task_id: "" }, { task_id: "  " }, { task_id: 5 }, { task_id: null }]) {
+    assert.throws(() => hostArguments({ context: "x", ...target }), /qcal_evaluate: task_id must be a non-blank/, JSON.stringify(target));
+  }
+  assert.deepEqual(hostArguments({ context: "x", task_id: "t-1", figure_index: 2 }), { context: "x", task_id: "t-1", figure_index: 2 });
+  assert.deepEqual(hostArguments({ context: "x" }), { context: "x" });
 });
 
 test("a model named in the call is used when configured; an unknown one is an error", async () => {

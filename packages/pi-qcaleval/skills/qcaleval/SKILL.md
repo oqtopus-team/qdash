@@ -27,6 +27,13 @@ and `calibration_diagnosis` (a status code, a suggested range, notes), plus
   host then supplies the experiment background and the task's criteria (the
   parameters to extract, the status codes), which is more reliable than a
   summary you write yourself.
+- When the conversation already holds the figure to judge but it is not the
+  newest figure of its task (several figures of one task, or of several
+  qubits, were fetched), pass `task_id` and, when the task has several
+  figures, `figure_index` (for example `0` for the marked plot). The host then
+  supplies that figure. Do not fetch the figure again to make it the newest. A
+  `task_id` or `figure_index` that matches no figure in the conversation is
+  reported as a missing plot; no other figure is judged instead.
 - When the conversation holds an expected reference figure followed by the
   measured result (a task review opens this way), pass `max_images: 2` and say
   in `context` that the first figure is the reference and the last the

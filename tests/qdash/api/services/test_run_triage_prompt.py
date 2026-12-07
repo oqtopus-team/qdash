@@ -165,6 +165,17 @@ def test_an_execution_diagnosis_passes_its_evaluation_model_in_the_visual_check(
     assert 'Pass model: "google/gemini-4-pro" to qcal_evaluate.' in visual_check
 
 
+def test_the_visual_check_targets_an_already_fetched_figure_instead_of_fetching_it_again():
+    visual_check = _execution_opening(None)
+    visual_check = visual_check[
+        visual_check.index("**Visual check**") : visual_check.index("4. **A qubit")
+    ]
+
+    assert "pass its `task_id`" in visual_check
+    assert "`figure_index`" in visual_check
+    assert "instead of calling `qdash_get_task_figures` again" in visual_check
+
+
 def test_a_bedrock_evaluation_model_is_named_by_the_runtime_provider_id():
     opening = _execution_opening("bedrock/anthropic.claude-sonnet-5-5")
 
