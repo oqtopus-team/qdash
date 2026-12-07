@@ -20,7 +20,6 @@ from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel
-from qdash.dbmodel.chip import ChipDocument
 from qdash.repository.types import (
     CalibrationEntity,
     ChipMetricsSummaryDict,
@@ -432,22 +431,6 @@ class ChipRepository(Protocol):
         """Get the number of qubits for a chip."""
         ...
 
-    def find_one_document(self, query: dict[str, Any]) -> ChipDocument | None:
-        """Find a single chip document by query.
-
-        Parameters
-        ----------
-        query : dict[str, Any]
-            MongoDB-style query filter
-
-        Returns
-        -------
-        ChipDocument | None
-            The chip document if found, None otherwise
-
-        """
-        ...
-
     def get_historical_qubit_ids(
         self, project_id: str, chip_id: str, recorded_date: str
     ) -> list[str]:
@@ -818,7 +801,7 @@ class QubitCalibrationRepository(Protocol):
 
     This repository handles updating qubit calibration data, which involves:
     - Merging new calibration parameters into existing data
-    - Synchronizing data with ChipDocument
+    - Synchronizing data with the chip document
     - Recording history
 
     Note
