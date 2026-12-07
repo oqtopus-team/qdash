@@ -58,18 +58,20 @@ BatchTaskRunResults = dict[str, TaskRunResult]
 
 
 @dataclass(frozen=True)
-class DistributedFailure:
-    """A MUX-level task run that failed on a qubit it was distributed to.
+class DistributedRun:
+    """A MUX-level task run on a qubit it was distributed to.
 
     Attributes:
         representative_qid: Canonical qid of the representative whose run distributed it.
-        task_id: The failed distributed run's task id.
-        error: The run's failure message.
+        task_id: The distributed run's task id.
+        failed: Whether the distributed run failed.
+        error: The run's failure message; empty when it did not fail.
     """
 
     representative_qid: str
     task_id: str
-    error: str
+    failed: bool
+    error: str = ""
 
 
 class GitHubConfigSource(Protocol):
@@ -162,10 +164,10 @@ class ExecutionRunner:
 
         # Task execution state
         self._last_executed_task_id_by_qid: dict[str, str] = {}
-        # (canonical sibling qid, planned call) -> failed MUX-distributed run. The call
+        # (canonical sibling qid, planned call) -> last MUX-distributed run. The call
         # identity keeps two calls of one task in a step from overwriting each other.
-        self._distributed_failures: dict[
-            tuple[str, tuple[str, str | None, str | None]], DistributedFailure
+        self._distributed_runs: dict[
+            tuple[str, tuple[str, str | None, str | None]], DistributedRun
         ] = {}
         self._published_names_by_task: dict[tuple[str, str, str], set[str]] = {}
         self._published_name_owner: dict[tuple[str, str, str], tuple[str, str, str]] = {}
@@ -347,10 +349,12 @@ class ExecutionRunner:
             Task output parameters including task_id. When the task fails, the
             raised exception carries the failed run's id as ``qdash_task_id``.
         """
+        # Forget first: a rerun that fails while being prepared must not leave the
+        # previous run's outcome for its siblings.
+        self.forget_distributed_runs(task_name, invocation, [qid])
         task_instance, task_type, update_calibration_parameters = self._plan_task_run(
             task_name, [qid], parameters, invocation
         )
-        self._forget_distributed_failures(task_name, invocation, [qid])
         exec_context = self._prepare_execution_context(
             qid,
             upstream_id,
@@ -395,10 +399,10 @@ class ExecutionRunner:
         if not qids:
             return {}
 
+        self.forget_distributed_runs(task_name, invocation, qids)
         task_instance, task_type, update_calibration_parameters = self._plan_task_run(
             task_name, qids, parameters, invocation
         )
-        self._forget_distributed_failures(task_name, invocation, qids)
         exec_context = self._prepare_batch_execution_context(
             qids,
             upstream_id,
@@ -744,44 +748,51 @@ class ExecutionRunner:
                 self._last_executed_task_id_by_qid[key] = task.task_id
                 if representative is None:
                     continue
-                if task.status.value == "failed":
-                    self._distributed_failures[(key, call_key)] = DistributedFailure(
-                        representative_qid=representative,
-                        task_id=task.task_id,
-                        error=task.message or "failed",
-                    )
-                else:
-                    self._distributed_failures.pop((key, call_key), None)
+                failed = task.status.value == "failed"
+                self._distributed_runs[(key, call_key)] = DistributedRun(
+                    representative_qid=representative,
+                    task_id=task.task_id,
+                    failed=failed,
+                    error=(task.message or "failed") if failed else "",
+                )
 
-    def _forget_distributed_failures(
+    def forget_distributed_runs(
         self, task_name: str, invocation: TaskInvocation | None, qids: list[str]
     ) -> None:
-        """Drop failures an earlier run of the same call on ``qids`` distributed.
+        """Drop the runs an earlier run of the same call on ``qids`` distributed.
 
         A rerun replaces them; if it fails before distributing, its siblings must
-        not see the previous run's outcome.
+        not see the previous run's outcome. The session also calls this before
+        its own validation of a run.
         """
         call_key = _workflow_key(task_name, invocation)
         representatives = {canonical_qid(qid) for qid in qids}
         stale = [
             key
-            for key, failure in self._distributed_failures.items()
-            if key[1] == call_key and failure.representative_qid in representatives
+            for key, run in self._distributed_runs.items()
+            if key[1] == call_key and run.representative_qid in representatives
         ]
         for key in stale:
-            del self._distributed_failures[key]
+            del self._distributed_runs[key]
 
-    def distributed_failure(
+    def distributed_run(
         self, task_name: str, qid: str, invocation: TaskInvocation | None = None
-    ) -> DistributedFailure | None:
-        """The failed MUX-distributed run of this call on ``qid``, if its last one failed.
+    ) -> DistributedRun | None:
+        """The last MUX-distributed run of this call on ``qid``, if one was distributed.
 
         ``invocation`` names the planned call; runs without one share a single entry
         per task.
         """
-        return self._distributed_failures.get(
+        return self._distributed_runs.get(
             (canonical_qid(qid), _workflow_key(task_name, invocation))
         )
+
+    def distributed_failure(
+        self, task_name: str, qid: str, invocation: TaskInvocation | None = None
+    ) -> DistributedRun | None:
+        """The last MUX-distributed run of this call on ``qid``, only when it failed."""
+        run = self.distributed_run(task_name, qid, invocation)
+        return run if run is not None and run.failed else None
 
     def _reconcile_published_parameters(
         self, executed_context: TaskContext, task_name: str, task_type: str, qid: str

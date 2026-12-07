@@ -32,9 +32,16 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from prefect import flow, get_run_logger, task
 
+from qdash.common.mux_mapping import canonical_qid
+
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls, TaskCall  # noqa: TC001
-from qdash.workflow.service._internal.call_runner import run_batch_calls, run_target_calls
+from qdash.workflow.service._internal.call_runner import (
+    requests_multiplexed_qubits,
+    run_batch_calls,
+    run_multiplexed_mux_calls,
+    run_target_calls,
+)
 from qdash.workflow.service._internal.runtime import borrowed_session
 from qdash.workflow.service._internal.settings import WorkerSpec  # noqa: TC001
 from qdash.workflow.service._internal.types import (  # noqa: TC001
@@ -62,7 +69,7 @@ except Exception as exc:
     DaskTaskRunner = None
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
@@ -241,15 +248,93 @@ def _run_in_task_session(
         _flush_prefect_logs()
 
 
+def _representatives_first(
+    session: ExecutionRuntime, qids: list[str], plan: StepCalls
+) -> list[str]:
+    """``qids`` with MUX representatives moved ahead of the other members.
+
+    Only a plan with a MUX task is reordered, stably, so a member's skipped MUX
+    call can see its representative's result. A group whose ordering strategy
+    puts other slots first (for example a checkerboard) is otherwise unchanged.
+    """
+    from qdash.common.mux_mapping import MuxMappingError
+    from qdash.workflow.calibtasks.active_protocols import is_mux_task
+
+    backend_name = session.backend_name
+    if not any(is_mux_task(call.name, backend_name) for call in plan.calls):
+        return list(qids)
+    try:
+        mapping = session.mux_mapping
+    except MuxMappingError:
+        # Every MUX call fails on the unusable mapping; keep the planned order.
+        return list(qids)
+
+    def is_representative(qid: str) -> bool:
+        try:
+            return _is_mux_representative(qid, mapping)
+        except MuxMappingError:
+            return False
+
+    return sorted(qids, key=lambda qid: not is_representative(qid))
+
+
+def _mux_representative_result(
+    session: ExecutionRuntime, qid: str, results: Mapping[str, TargetCallSummaryDict]
+) -> tuple[str, TargetCallSummaryDict] | None:
+    """The MUX representative of ``qid`` and its result, when it ran in ``results``."""
+    # Resolved only for a skipped MUX call, where the mapping already resolved.
+    mapping = session.mux_mapping
+    mux_id = mapping.find_mux(qid)
+    if mux_id is None:
+        return None
+    rep_qid = canonical_qid(mapping.qids_of(mux_id)[0])
+    return next(
+        ((ran, result) for ran, result in results.items() if canonical_qid(ran) == rep_qid),
+        None,
+    )
+
+
 def _execute_mux_qubits_with_session(
     session: ExecutionRuntime,
     qids: list[str],
     plan: StepCalls,
     logger: Any,
 ) -> TargetResultsMap:
-    """Run the step's calls for each qubit of a MUX group, one qubit after another."""
+    """Run the step's calls for each qubit of a MUX group, one qubit after another.
+
+    When the plan has a MUX task the representative runs first, and each other
+    member sees its result: a member stops at a MUX call the representative
+    failed or never ran, unless the representative distributed a successful run
+    of that call to it. Results keep the order of ``qids``.
+
+    When a call sets ``multiplex_qubits`` in its run settings, the group runs
+    call by call instead (see ``run_multiplexed_mux_calls``) so that call can
+    measure the MUX's remaining qubits together in one batch.
+    """
     skip = _mux_skip(session)
-    return {qid: run_target_calls(session, qid, plan, logger, skip_call=skip) for qid in qids}
+    ordered = _representatives_first(session, qids, plan)
+    if any(requests_multiplexed_qubits(call) for call in plan.calls):
+        multiplexed = run_multiplexed_mux_calls(
+            session,
+            ordered,
+            plan,
+            logger,
+            skip_call=skip,
+            representative_of=lambda qid, so_far: _mux_representative_result(session, qid, so_far),
+        )
+        return {qid: multiplexed[qid] for qid in qids}
+
+    results: TargetResultsMap = {}
+    for qid in ordered:
+        results[qid] = run_target_calls(
+            session,
+            qid,
+            plan,
+            logger,
+            skip_call=skip,
+            representative=lambda qid=qid: _mux_representative_result(session, qid, results),
+        )
+    return {qid: results[qid] for qid in qids}
 
 
 def _execute_single_qubit_with_session(

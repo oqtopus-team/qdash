@@ -501,7 +501,7 @@ def _validate_profile_model(where: str, model: dict[Any, Any]) -> None:
     if unknown:
         raise AgentProfileError(
             f"{where} has unknown field(s) {', '.join(unknown)}; see "
-            "docs/developer-guide/agent/model-configuration.md#deployment-profiles"
+            "docs/src/content/docs/developer-guide/agent/model-configuration.mdx#deployment-profiles"
         )
     for field in ("provider", "name"):
         if field not in model:

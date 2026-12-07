@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         ParameterHistoryVersion,
     )
     from qdash.dbmodel.provenance import ParameterVersionDocument
-    from qdash.repository.provenance import ParameterDiff
+    from qdash.repository.provenance_types import ParameterDiff
 
 # Extra versions to fetch beyond min_streak.
 VERSIONS_BUFFER = 5

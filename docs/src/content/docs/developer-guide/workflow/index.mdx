@@ -1,0 +1,39 @@
+---
+title: "Workflow"
+description: "How calibration workflows are written, executed, recorded, and tested."
+---
+
+Start with the [Quickstart](/developer-guide/workflow/quickstart/) to write a flow, or [Engine Architecture](/developer-guide/workflow/engine-architecture/) to change how tasks run.
+
+<CardGrid>
+  <Card title="Quickstart" icon="ph:rocket-launch" href="/developer-guide/workflow/quickstart/">
+    How to write a calibration flow from a template by changing its targets, steps, and task calls.
+  </Card>
+  <Card title="Engine Architecture" icon="ph:gear-six" href="/developer-guide/workflow/engine-architecture/">
+    How the workflow engine executes and records tasks, and what the service layer owns.
+  </Card>
+  <Card title="Services" icon="ph:stack" href="/developer-guide/workflow/services/">
+    How workflow services save flows, register Prefect deployments, and record runs in QDash.
+  </Card>
+  <Card title="Task Calls" icon="ph:function" href="/developer-guide/workflow/task-calls/">
+    How a TaskCall identifies one task occurrence with its own settings and results.
+  </Card>
+  <Card title="Pipeline Specs" icon="ph:flow-arrow" href="/developer-guide/workflow/calibration-pipeline/">
+    The version 2 pipeline spec format for selecting targets and ordered task calls.
+  </Card>
+  <Card title="Calibration Data Lifecycle" icon="ph:arrows-clockwise" href="/developer-guide/workflow/calibration-data-lifecycle/">
+    How a measured output is accepted, published, and used as an input by later tasks.
+  </Card>
+  <Card title="Parameter Resolution" icon="ph:sliders" href="/developer-guide/workflow/parameter-resolution/">
+    How tasks resolve calibration inputs, experiment settings, and output publication.
+  </Card>
+  <Card title="Frequency Parameter Policy" icon="ph:wave-sine" href="/developer-guide/workflow/frequency-parameter-policy/">
+    Why QDash keeps measured device frequencies apart from drive frequencies, and how tasks update each.
+  </Card>
+  <Card title="Cross-Resonance Tasks" icon="ph:arrows-left-right" href="/developer-guide/workflow/cross-resonance-tasks/">
+    How the cross-resonance tasks measure CR parameters and fit a ZX90 gate amplitude.
+  </Card>
+  <Card title="Testing" icon="ph:check-circle" href="/developer-guide/workflow/testing/">
+    How to test workflows with fake backends, in-memory repositories, and mocks.
+  </Card>
+</CardGrid>

@@ -133,6 +133,7 @@ TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "box_setup": ("box_setup", {"mux_ids": [0]}),
     "bringup": ("bringup", {"mux_ids": [0]}),
     "bringupv2": ("bringupv2", {"mux_ids": [0]}),
+    "bringupv3": ("bringupv3", {"mux_ids": [0]}),
     "characterization": ("characterization", {"mux_ids": [0]}),
     "check_waveform": ("check_waveform", {"mux_ids": [0]}),
     "coarse_one": ("coarse_one", {"mux_ids": [0]}),

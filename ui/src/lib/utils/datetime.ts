@@ -16,6 +16,19 @@ function parseUtcDate(utcString: string): Date {
   return new Date(normalizeUtcInput(utcString));
 }
 
+/**
+ * Format an elapsed duration as `H:MM:SS`, the format the API uses for `elapsed_time`.
+ * Negative values, such as from clock skew between server and browser, and non-finite values
+ * show as `0:00:00`.
+ */
+export function formatElapsedTime(elapsedMs: number): string {
+  const totalSeconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
 export function dateToDateTimeLocal(date: Date, timezone: string = DEFAULT_TIMEZONE): string {
   return formatInTimeZone(date, timezone, "yyyy-MM-dd'T'HH:mm");
 }

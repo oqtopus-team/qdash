@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 from typing_extensions import override
@@ -131,6 +131,9 @@ class MockExecutionRunner:
 
     def initialize(self):
         self._initialized = True
+
+    def forget_distributed_runs(self, task_name, invocation, qids):
+        pass
 
 
 class MockGitHubIntegration:
@@ -1381,6 +1384,32 @@ def test_task_and_isolated_worker_reject_unreserved_hardware(
     )
     with pytest.raises(RuntimeError, match="outside the workflow"), borrowed_session(spec, ["4"]):
         pass
+
+
+def test_rejected_task_forgets_its_previous_distributed_runs(
+    pipeline_wiring, mock_flow_session_deps
+):
+    """A rerun rejected before it reaches the runner still drops stale MUX outcomes."""
+    from qdash.common.execution_resources import resolve_execution_resource_scope
+    from qdash.datamodel.task_invocation import TaskInvocation
+
+    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"})
+    session = _borrowing_worker(scope)
+    runner = MagicMock()
+    session._runner = runner
+    invocation = TaskInvocation(step_id="bringup", call_id="reso")
+
+    with pytest.raises(RuntimeError, match="outside the workflow"):
+        session.execute_task("CheckResonatorSpectroscopy", "4", invocation=invocation)
+    with pytest.raises(RuntimeError, match="outside the workflow"):
+        session.execute_task_batch("CheckResonatorSpectroscopy", ["0", "4"], invocation=invocation)
+
+    assert runner.forget_distributed_runs.call_args_list == [
+        call("CheckResonatorSpectroscopy", invocation, ["4"]),
+        call("CheckResonatorSpectroscopy", invocation, ["0", "4"]),
+    ]
+    runner.run_task.assert_not_called()
+    runner.run_task_batch.assert_not_called()
 
 
 def test_configure_all_scope_uses_session_task_defaults(pipeline_wiring):

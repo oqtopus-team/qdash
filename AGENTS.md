@@ -18,7 +18,7 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 - Workflow engine: `src/qdash/workflow/` uses Prefect 3 and qubex.
 - Shared data/model code lives under `src/qdash/common`, `src/qdash/datamodel`, `src/qdash/dbmodel`, and repository/service modules.
 
-Read `docs/developer-guide/architecture.md` and the more specific docs under `docs/developer-guide/` before making broad changes.
+Read `docs/src/content/docs/developer-guide/architecture.mdx` and the more specific docs under `docs/src/content/docs/developer-guide/` before making broad changes.
 
 ## When to Read What
 
@@ -27,21 +27,22 @@ add rules to this file; they do not replace it.
 
 | Area or task trigger | Read first |
 | --- | --- |
-| Any file under `ui/` | `ui/AGENTS.md`, `docs/developer-guide/ui/guidelines.md` |
-| UI tests, accessibility checks | `docs/developer-guide/ui/testing.md` |
-| Any file under `src/qdash/api/` | `src/qdash/api/AGENTS.md`, `docs/developer-guide/api/structure.md` |
-| New or changed routes, schemas, operation IDs | `docs/developer-guide/api/design.md` |
+| Any file under `ui/` | `ui/AGENTS.md`, `docs/src/content/docs/developer-guide/ui/guidelines.mdx` |
+| UI tests, accessibility checks | `docs/src/content/docs/developer-guide/ui/testing.mdx` |
+| Any file under `src/qdash/api/` | `src/qdash/api/AGENTS.md`, `docs/src/content/docs/developer-guide/api/structure.mdx` |
+| New or changed routes, schemas, operation IDs | `docs/src/content/docs/developer-guide/api/design.mdx` |
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
-| Task parameters, specs, or parameter overrides | `docs/developer-guide/workflow/parameter-resolution.md` |
-| Physical quantities, unit fields, unit conversion | `docs/developer-guide/conventions/units.md` |
+| Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
+| Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
 | Any file under `packages/pi-qcaleval/` | `packages/pi-qcaleval/AGENTS.md` |
-| MongoDB collections, documents, migrations | `docs/reference/database-structure.md` |
-| Branches, commits, checks, pushes | `docs/developer-guide/development-flow.md` |
-| Any page under `docs/` | `docs/developer-guide/docs-guidelines.md` |
+| MongoDB collections, documents, migrations | `docs/src/content/docs/reference/database-structure.mdx` |
+| Branches, commits, checks, pushes | `docs/src/content/docs/developer-guide/development-flow.mdx` |
+| Any page under `docs/` | `docs/src/content/docs/developer-guide/docs-guidelines.mdx` |
+| Docs site config, components, or Nimbus upgrades under `docs/` | `docs/AGENT.md` |
 
-First-time setup is in `docs/developer-guide/setup.md`.
+First-time setup is in `docs/src/content/docs/developer-guide/setup.mdx`.
 
 ## Generated Code
 
@@ -91,7 +92,8 @@ the hook or edit leak allowlists to silence findings from another release.
 - UI lint/format with fixes: `task lint-ui`
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
-- Docs build: `task build-docs`
+- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by `nix develop`)
+- Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
 - Optional local CodeQL (GitHub Code Quality) check: `nix develop .#codeql -c task code-quality-local`
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
@@ -130,12 +132,12 @@ regardless of change size, including documentation-only changes.
 - Keep `knip` clean, and do not add blanket lint, type, or `knip` suppressions.
 - Avoid light-theme-only classes such as `bg-*-50` and `text-*-800`/`text-*-900`. Use DaisyUI semantic colors, or a translucent tint with `text-base-content`, so dark themes keep readable contrast.
 - Do not erase types with `as unknown as`; align code with the generated OpenAPI client and SDK types.
-- Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/developer-guide/ui/guidelines.md`.
-- Follow `docs/developer-guide/ui/guidelines.md` and `docs/developer-guide/ui/design-policy.md` for implementation and visual design details.
+- Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/src/content/docs/developer-guide/ui/guidelines.mdx`.
+- Follow `docs/src/content/docs/developer-guide/ui/guidelines.mdx` and `docs/src/content/docs/developer-guide/ui/design-policy.mdx` for implementation and visual design details.
 
 ## Documentation Conventions
 
-- Follow `docs/developer-guide/docs-guidelines.md` and use the `technical-docs` skill (`.agents/skills/technical-docs/SKILL.md`) to write, verify and review a page.
+- Follow `docs/src/content/docs/developer-guide/docs-guidelines.mdx` and use the `technical-docs` skill (`.agents/skills/technical-docs/SKILL.md`) to write, verify and review a page.
 - Use the `document-changes` skill (`.agents/skills/document-changes/SKILL.md`) to audit a branch, pull request, commit, or working-tree diff for documentation impact before making documentation fixes.
 - Start docs with a direct context sentence.
 - Do not add manual tables of contents, summary sections, empty checklists, future-enhancement sections, or emoji.
@@ -152,7 +154,7 @@ regardless of change size, including documentation-only changes.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
 - Before every push, including updates to an existing PR, run `task check` from the
   repository root (`nix develop -c task check` on the host) and require exit status 0.
-  Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/developer-guide/development-flow.md#before-pushing).
+  Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.
 - Review any auto-fix changes from `task check` and include intended fixes in the

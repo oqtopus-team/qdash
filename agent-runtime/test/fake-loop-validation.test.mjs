@@ -842,7 +842,7 @@ test("every scenario runs in a fixed order and is listed in the validation guide
   assert.deepEqual([...SCENARIO_IDS], ["stored-t1", "t1-rerun", "dependent-commit", "unknown-failure", "purpose-pipeline", "stored-plan-pipeline"]);
   assert.deepEqual(selectScenarios("all").map((item) => item.id), [...SCENARIO_IDS]);
   assert.deepEqual(selectScenarios("stored-plan-pipeline,stored-t1").map((item) => item.id), ["stored-t1", "stored-plan-pipeline"]);
-  const guide = readFileSync(fileURLToPath(new URL("../../docs/developer-guide/agent/agent-validation.md", import.meta.url)), "utf8");
+  const guide = readFileSync(fileURLToPath(new URL("../../docs/src/content/docs/developer-guide/agent/agent-validation.mdx", import.meta.url)), "utf8");
   for (const id of SCENARIO_IDS) assert.match(guide, new RegExp(`^\\| \`${id}\` \\|`, "m"), id);
   // Only the calibration scenarios approve a pipeline run, and only the stored-plan one needs a plan.
   for (const id of SCENARIO_IDS) {
