@@ -92,6 +92,81 @@ test("qcal_evidence records the index of each embedded figure for figure_index",
   assert.deepEqual(selectEvaluationFigures([evidence], { taskId: "t9", figureIndex: 2 }).images, []);
 });
 
+test("task_id and figure_indices collect several fetched figures in the requested order", () => {
+  const spectroscopy = [indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0), indexed(RAW, "CheckResonatorSpectroscopy", "fbf0", 1)];
+  assert.deepEqual(
+    selectEvaluationFigures(spectroscopy, { taskName: "CheckResonatorSpectroscopy", taskId: "fbf0", figureIndices: [1, 0] }),
+    { images: [image(RAW), image(MARKED)], taskId: "fbf0", taskName: "CheckResonatorSpectroscopy" },
+  );
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { taskId: "fbf0", figureIndices: [0, 1] }).images, [image(MARKED), image(RAW)]);
+  // `max` limits newest-figure selection only; every requested index is returned.
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { taskId: "fbf0", figureIndices: [1, 0], max: 1 }).images, [image(RAW), image(MARKED)]);
+
+  // One multi-figure result (qdash_build_qcal_evidence) serves both indices.
+  const evidence = {
+    content: [{ type: "text", text: "evidence" }, image(MARKED), image(RAW)],
+    details: { tool: "qdash_build_qcal_evidence", taskId: "t9", figureIndices: [0, 1], evidence: { id: "t9", task: { name: "CheckQubitSpectroscopy" } } },
+  };
+  assert.deepEqual(
+    selectEvaluationFigures([evidence], { taskName: "CheckQubitSpectroscopy", taskId: "t9", figureIndices: [1, 0] }),
+    { images: [image(RAW), image(MARKED)], taskId: "t9", taskName: "CheckQubitSpectroscopy" },
+  );
+  // A single-figure result and a multi-figure result of the same task result combine; the newest copy of an index wins.
+  const mixed = [indexed(OTHER_QUBIT, "CheckQubitSpectroscopy", "t9", 1), evidence];
+  assert.deepEqual(selectEvaluationFigures(mixed, { taskId: "t9", figureIndices: [1, 0] }).images, [image(OTHER_QUBIT), image(MARKED)]);
+
+  // Any missing index yields no figure at all, never a partial set or another task's figure.
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { taskId: "fbf0", figureIndices: [1, 2] }), { images: [] });
+  assert.deepEqual(selectEvaluationFigures([indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0), indexed(RAW, "CheckResonatorSpectroscopy", "other", 1)], { taskId: "fbf0", figureIndices: [1, 0] }), { images: [] });
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { taskName: "CheckRabi", taskId: "fbf0", figureIndices: [1, 0] }), { images: [] });
+  assert.deepEqual(selectEvaluationFigures(spectroscopy, { figureIndices: [1, 0] }), { images: [] });
+});
+
+test("hydration fills figure_indices in order, and leaves a partial target unfilled", async () => {
+  const conversation = [indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0), indexed(RAW, "CheckResonatorSpectroscopy", "fbf0", 1), figure(T1, "CheckT1")];
+  let scanned = 0;
+  const sources = { parameters: PARAMETERS, fillKnowledge: false, messages: () => { scanned += 1; return conversation; }, loadKnowledge: async () => undefined };
+  const both = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", task_id: "fbf0", figure_indices: [1, 0] }, sources);
+  assert.deepEqual(both.args.images, [{ data: RAW, mimeType: "image/png" }, { data: MARKED, mimeType: "image/png" }]);
+  assert.equal(both.figureTaskId, "fbf0");
+  assert.equal(both.summary.figure_origin, "conversation");
+  assert.equal(both.summary.figures, 2);
+
+  // One requested index missing: placeholders are dropped and nothing stands in, so qcal_evaluate names the target.
+  const partial = await hydrateEvaluationArgs({ task_id: "fbf0", figure_indices: [1, 2], images: [{ data: "<image 1>", mimeType: "image/png" }] }, sources);
+  assert.equal("images" in partial.args, false);
+  assert.equal(partial.summary.figure_origin, "none");
+  assert.equal(partial.figureTaskId, undefined);
+
+  // Real bytes the caller passed with a partial target are evaluated as given, without a scan.
+  scanned = 0;
+  const own = [{ data: ATTACHED, mimeType: "image/png" }];
+  const explicit = await hydrateEvaluationArgs({ task_id: "fbf0", figure_indices: [1, 2], images: own }, sources);
+  assert.deepEqual(explicit.args.images, own);
+  assert.equal(explicit.summary.figure_origin, "arguments");
+  assert.equal(scanned, 0);
+
+  // A malformed figure_indices selects nothing and never scans the conversation.
+  const malformed = [
+    { task_id: "fbf0", figure_indices: [] },
+    { task_id: "fbf0", figure_indices: [1, 1] },
+    { task_id: "fbf0", figure_indices: [1, 0.5] },
+    { task_id: "fbf0", figure_indices: [-1] },
+    { task_id: "fbf0", figure_indices: ["1"] },
+    { task_id: "fbf0", figure_indices: [true] },
+    { task_id: "fbf0", figure_indices: 1 },
+    { task_id: "fbf0", figure_indices: [0, 1, 2, 3, 4] },
+    { task_id: "fbf0", figure_index: 0, figure_indices: [1, 0] },
+    { figure_indices: [1, 0] },
+  ];
+  for (const target of malformed) {
+    const hydrated = await hydrateEvaluationArgs({ task_name: "CheckResonatorSpectroscopy", ...target }, sources);
+    assert.equal("images" in hydrated.args, false, JSON.stringify(target));
+    assert.equal(hydrated.summary.figure_origin, "none", JSON.stringify(target));
+  }
+  assert.equal(scanned, 0);
+});
+
 test("hydration passes the targeted figure, and drops all figures when the target is missing", async () => {
   const conversation = [indexed(RAW, "CheckResonatorSpectroscopy", "fbf0", 1), indexed(MARKED, "CheckResonatorSpectroscopy", "fbf0", 0)];
   const sources = { parameters: PARAMETERS, fillKnowledge: false, messages: () => conversation, loadKnowledge: async () => undefined };

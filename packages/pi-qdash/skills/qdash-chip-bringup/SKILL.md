@@ -116,6 +116,12 @@ Triage spectroscopy results from their outputs before spending evaluations or ha
    prefer `use_examples: false`. Fetch each figure once: for a figure already in the
    conversation, pass its `task_id` (and `figure_index`, for example `0` for the marked plot)
    to `qcal_evaluate` instead of calling `qdash_get_task_figures` again.
+   The marked plot's overlays can hide a resonator punch-out or the f01 line. When the result
+   lists two figures, fetch both (`qdash_build_qcal_evidence` with `maxFigures: 2`, or
+   `qdash_get_task_figures` with `index` 0 and 1) and pass `task_id` with
+   `figure_indices: [1, 0]`: the raw plot first, unobstructed, then the marked plot to check
+   the marker placement. When it lists only one figure, the analysis failed before marking it
+   and index 0 is the raw plot: evaluate that figure with `task_id` and `figure_index: 0`.
 3. Reanalyze offline when the evaluation reports `UNSUPPORTED_F01_MARKER` or
    `FALSE_OR_MISASSIGNED_PEAK` and the figure shows a real feature: call
    `qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the

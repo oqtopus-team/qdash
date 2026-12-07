@@ -174,7 +174,8 @@ class TestCatalog:
         assert t1["description"].startswith("Measures the energy relaxation time T1")
         assert t1["when_to_use"]
         assert any("CheckRabi" in item for item in t1["prerequisites"])
-        assert set(t1) == {"description", "when_to_use", "prerequisites"}
+        assert set(t1) == {"description", "when_to_use", "prerequisites", "evaluation_guidance"}
+        assert t1["evaluation_guidance"] == ""
 
     def test_catalog_without_task_metadata_still_lists_tasks(self, test_client, chip, auth_headers):
         from fastapi import HTTPException

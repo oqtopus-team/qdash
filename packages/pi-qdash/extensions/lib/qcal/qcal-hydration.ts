@@ -10,7 +10,8 @@
  *
  * - `images` from the newest figure in the conversation that belongs to the
  *   requested task, never from a figure of another task; with `task_id` and
- *   `figure_index` the model targets one figure it already fetched instead;
+ *   `figure_index` the model targets one figure it already fetched instead,
+ *   and with `task_id` and `figure_indices` several, in the order given;
  * - `knowledge` and `criteria` from QDash's task knowledge for `task_name`;
  * - `examples` from the same knowledge response, when the model sets
  *   `use_examples: true`.
@@ -192,6 +193,11 @@ export interface FigureTarget {
   taskId?: string;
   /** The figure index within that task result, as the figure tool was called with. */
   figureIndex?: number;
+  /**
+   * Several figure indices of the `taskId` result, in the order they are to
+   * be evaluated. All must be found, or no figure is selected.
+   */
+  figureIndices?: ReadonlyArray<number>;
 }
 
 /**
@@ -209,11 +215,17 @@ export interface FigureTarget {
  * that figure index is accepted, and a recorded task name must not differ
  * from `taskName`. Unlabeled figures never match a target, and when no
  * message matches no figure is returned rather than another one.
+ *
+ * With `figureIndices` (and `taskId`) each index is looked up separately, in
+ * the newest message of that task result that recorded it, single-figure or
+ * multi-figure, and the figures are returned in the order of `figureIndices`;
+ * `max` does not apply. When any index is missing none is returned.
  */
 export function selectEvaluationFigures(
   messages: Iterable<FigureMessage>,
   options: { max?: number } & FigureTarget = {},
 ): SelectedFigures {
+  if (options.figureIndices !== undefined) return selectIndexedFigures(messages, options, options.figureIndices);
   const max = options.max ?? 1;
   const requested = options.taskName;
   const { taskId, figureIndex } = options;
@@ -239,6 +251,35 @@ export function selectEvaluationFigures(
     return { images: images.slice(-max), ...source };
   }
   return { images: [] };
+}
+
+function selectIndexedFigures(
+  messages: Iterable<FigureMessage>,
+  target: FigureTarget,
+  figureIndices: ReadonlyArray<number>,
+): SelectedFigures {
+  const { taskId, taskName } = target;
+  if (taskId === undefined || figureIndices.length === 0) return { images: [] };
+  const found = new Map<number, ImageBlock>();
+  let source: { taskId?: string; taskName?: string } = {};
+  for (const message of messages) {
+    const images = imageBlocks(message.content);
+    if (images.length === 0) continue;
+    const recorded = figureSource(message.details);
+    if (recorded.taskId !== taskId) continue;
+    if (taskName && recorded.taskName && !sameTask(recorded.taskName, taskName)) continue;
+    const indices = recordedFigureIndices(message.details, images.length);
+    for (const index of figureIndices) {
+      if (found.has(index)) continue;
+      const position = indices.lastIndexOf(index);
+      if (position === -1) continue;
+      found.set(index, images[position]);
+      if (!source.taskName) source = recorded;
+    }
+    if (found.size === figureIndices.length) break;
+  }
+  if (found.size !== figureIndices.length) return { images: [] };
+  return { images: figureIndices.map((index) => found.get(index) as ImageBlock), ...source };
 }
 
 /**
@@ -313,29 +354,50 @@ export function requestedTaskName(args: unknown): string | undefined {
 }
 
 /**
- * The figure the model targeted with `task_id` and `figure_index`. Omitted
- * fields (undefined) are no target; a field the model set to anything but a
- * non-blank string (`task_id`) or a non-negative integer (`figure_index`)
+ * The figure(s) the model targeted with `task_id` and `figure_index` or
+ * `figure_indices`. Omitted fields (undefined) are no target; a field the
+ * model set to anything but a non-blank string (`task_id`), a non-negative
+ * integer (`figure_index`), or a non-empty list of distinct non-negative
+ * integers (`figure_indices`, with `task_id` and without `figure_index`)
  * makes the target malformed, so no figure is selected for it.
  */
 export type RequestedFigureTarget =
   | { kind: "none" }
-  | { kind: "valid"; taskId?: string; figureIndex?: number }
+  | { kind: "valid"; taskId?: string; figureIndex?: number; figureIndices?: number[] }
   | { kind: "malformed" };
 
+function isFigureIndex(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 export function requestedFigureTarget(args: unknown): RequestedFigureTarget {
-  const a = (args ?? {}) as { task_id?: unknown; figure_index?: unknown };
-  if (a.task_id === undefined && a.figure_index === undefined) return { kind: "none" };
+  const a = (args ?? {}) as { task_id?: unknown; figure_index?: unknown; figure_indices?: unknown };
+  if (a.task_id === undefined && a.figure_index === undefined && a.figure_indices === undefined) {
+    return { kind: "none" };
+  }
   const taskId = a.task_id === undefined ? undefined : nonEmpty(a.task_id);
   if (a.task_id !== undefined && taskId === undefined) return { kind: "malformed" };
   const index = a.figure_index;
-  if (index !== undefined && !(typeof index === "number" && Number.isInteger(index) && index >= 0)) {
-    return { kind: "malformed" };
+  if (index !== undefined && !isFigureIndex(index)) return { kind: "malformed" };
+  const indices = a.figure_indices;
+  if (indices !== undefined) {
+    if (
+      index !== undefined ||
+      taskId === undefined ||
+      !Array.isArray(indices) ||
+      indices.length === 0 ||
+      indices.length > MAX_SUPPLIED_IMAGES ||
+      !indices.every(isFigureIndex) ||
+      new Set(indices).size !== indices.length
+    ) {
+      return { kind: "malformed" };
+    }
+    return { kind: "valid", taskId, figureIndices: [...indices] };
   }
   return {
     kind: "valid",
     ...(taskId !== undefined ? { taskId } : {}),
-    ...(index !== undefined ? { figureIndex: index as number } : {}),
+    ...(index !== undefined ? { figureIndex: index } : {}),
   };
 }
 
@@ -658,13 +720,15 @@ export async function hydrateEvaluationArgs<T extends object>(
       if (figures.images.length || !hasImages(args)) callArgs = withImages(callArgs, figures.images) as T;
     } else if (!hasImages(args)) {
       // A targeted figure comes only from the conversation; a malformed target,
-      // or one no figure matches, is reported missing and no other figure stands in.
+      // or one no figure matches (any of `figure_indices` included), is reported
+      // missing and no other or partial set of figures stands in.
       if (target.kind === "valid") {
         figures = selectEvaluationFigures(await sources.messages(), {
           max: requestedImageCount(args),
           ...(taskName ? { taskName } : {}),
           ...(target.taskId !== undefined ? { taskId: target.taskId } : {}),
           ...(target.figureIndex !== undefined ? { figureIndex: target.figureIndex } : {}),
+          ...(target.figureIndices !== undefined ? { figureIndices: target.figureIndices } : {}),
         });
       }
       callArgs = withImages(callArgs, figures.images) as T;

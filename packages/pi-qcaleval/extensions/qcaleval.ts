@@ -162,6 +162,12 @@ export interface PromptInput {
   criteria?: Criteria;
   /** The figures; the last one is the measured result to judge. */
   images: ReadonlyArray<Figure>;
+  /**
+   * What the figures ahead of the last one are: an expected result to compare
+   * against (default), or other views of the same task result, such as the raw
+   * data without the fit overlays of the plot to judge.
+   */
+  companions?: "expected" | "same-result";
   examples?: ReadonlyArray<LabeledExample>;
 }
 
@@ -341,10 +347,12 @@ export function questionTemplate(question: Question, input: PromptInput): { text
   const query = input.images[input.images.length - 1];
   const references = input.images.slice(0, -1);
   if (references.length > 0) {
-    text = paragraphs(
-      `Reference figure${references.length === 1 ? "" : "s"} for comparison (expected result); the last figure is the measured result to judge:\n${references.map(() => IMAGE).join(" ")}`,
-      text,
-    );
+    const plural = references.length === 1 ? "" : "s";
+    const heading =
+      input.companions === "same-result"
+        ? `Other figure${plural} of the same measurement, to read features the overlays of the last figure may hide; the last figure is the one to judge:`
+        : `Reference figure${plural} for comparison (expected result); the last figure is the measured result to judge:`;
+    text = paragraphs(`${heading}\n${references.map(() => IMAGE).join(" ")}`, text);
   }
   return { text, images: [...references, ...exampleImages, ...(query ? [query] : [])] };
 }
@@ -439,6 +447,15 @@ const parameters = Type.Object({
         "The index of the figure within the task result, as it was fetched (e.g. 0 for the first, often the marked plot). With `task_id`, targets one already-fetched figure when several of the task are in the conversation.",
     }),
   ),
+  figure_indices: Type.Optional(
+    Type.Array(Type.Integer({ minimum: 0 }), {
+      minItems: 1,
+      maxItems: MAX_IMAGES,
+      uniqueItems: true,
+      description:
+        "Several already-fetched figures of the `task_id` result, judged together in this order; the last is the one to judge and the others are shown ahead of it. For a 2D spectroscopy task pass [1, 0]: the raw plot first, unobstructed, then the marked plot. Requires `task_id`; do not combine with `figure_index`.",
+    }),
+  ),
   knowledge: Type.Optional(
     Type.String({
       description:
@@ -531,18 +548,43 @@ function failure(spec: ModelSpec | undefined, text: string): AgentToolResult<Eva
   };
 }
 
+function isFigureIndex(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 /**
- * Why a `task_id` or `figure_index` the caller set is unusable; undefined
- * when both are omitted or valid. A malformed target is refused, never
- * rounded or ignored, so it cannot select another figure.
+ * Why a `task_id`, `figure_index`, or `figure_indices` the caller set is
+ * unusable; undefined when all are omitted or valid. A malformed target is
+ * refused, never rounded or ignored, so it cannot select another figure.
  */
-export function targetProblem(params: { task_id?: unknown; figure_index?: unknown }): string | undefined {
+export function targetProblem(params: {
+  task_id?: unknown;
+  figure_index?: unknown;
+  figure_indices?: unknown;
+}): string | undefined {
   if (params.task_id !== undefined && (typeof params.task_id !== "string" || !params.task_id.trim())) {
     return "task_id must be a non-blank task result ID; omit it to judge the newest figure.";
   }
   const index = params.figure_index;
-  if (index !== undefined && !(typeof index === "number" && Number.isInteger(index) && index >= 0)) {
+  if (index !== undefined && !isFigureIndex(index)) {
     return "figure_index must be a non-negative integer; omit it to judge the newest figure.";
+  }
+  const indices = params.figure_indices;
+  if (indices === undefined) return undefined;
+  if (index !== undefined) {
+    return "figure_index and figure_indices are mutually exclusive; pass figure_indices alone to judge several figures.";
+  }
+  if (params.task_id === undefined) {
+    return "figure_indices requires task_id: name the task result whose figures were fetched.";
+  }
+  if (
+    !Array.isArray(indices) ||
+    indices.length === 0 ||
+    indices.length > MAX_IMAGES ||
+    !indices.every(isFigureIndex) ||
+    new Set(indices).size !== indices.length
+  ) {
+    return `figure_indices must be a list of 1 to ${MAX_IMAGES} distinct non-negative integers, e.g. [1, 0].`;
   }
   return undefined;
 }
@@ -555,14 +597,18 @@ export function targetProblem(params: { task_id?: unknown; figure_index?: unknow
  */
 export function prepareEvaluateArguments(args: unknown): Static<typeof parameters> {
   if (args && typeof args === "object" && !Array.isArray(args)) {
-    const problem = targetProblem(args as { task_id?: unknown; figure_index?: unknown });
+    const problem = targetProblem(args as { task_id?: unknown; figure_index?: unknown; figure_indices?: unknown });
     if (problem) throw new Error(`qcal_evaluate: ${problem}`);
   }
   return args as Static<typeof parameters>;
 }
 
 /** Why no plot reached the evaluation; names the figure the caller targeted, if any. */
-export function missingPlotText(params: { task_id?: string; figure_index?: number }): string {
+export function missingPlotText(params: { task_id?: string; figure_index?: number; figure_indices?: ReadonlyArray<number> }): string {
+  if (params.figure_indices !== undefined) {
+    const list = params.figure_indices.join(", ");
+    return `not every figure of task_id ${params.task_id} with figure_indices [${list}] is in the conversation, and a partial set is never judged. Fetch each of figure index(es) ${list} of that task result (qdash_get_task_figures with that index, or qdash_build_qcal_evidence with enough maxFigures), then call again.`;
+  }
   const target = [
     params.task_id ? `task_id ${params.task_id}` : undefined,
     params.figure_index !== undefined ? `figure_index ${params.figure_index}` : undefined,
@@ -583,6 +629,7 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
       "Pass the task name and target as context so the diagnosis is specific; do not pass fitted values, the model reads the plot.",
       "Pass task_name when you know it: the host then supplies the background and criteria for that task.",
       "To judge a figure already fetched in the conversation, pass its task_id (and figure_index, e.g. 0) instead of fetching it again.",
+      "For a 2D spectroscopy task (CheckResonatorSpectroscopy, CheckQubitSpectroscopy), fetch both figures and pass task_id with figure_indices: [1, 0], so the raw plot comes first and the marked plot last.",
       "Set use_examples true only when the user asked for a judgement against labeled reference examples.",
       "Treat the returned diagnosis as the evaluation of record; add your own reasoning only on top of it.",
     ],
@@ -627,6 +674,7 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
         question: params.question,
         criteria: params.criteria,
         images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })),
+        ...(params.figure_indices !== undefined ? { companions: "same-result" as const } : {}),
         examples: params.examples ?? [],
       };
       const turns = new Map(questions.map((question) => [question, buildQuestionContent(question, input)]));
