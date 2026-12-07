@@ -318,11 +318,12 @@ def test_centered_readout_group_restores_on_error() -> None:
     exp = _experiment()
     manager = exp.ctx.system_manager
 
-    with (
-        pytest.raises(RuntimeError, match="boom"),
-        centered_readout_group(exp, ["RQ00", "RQ01"], 10.25),
-    ):
-        raise RuntimeError("boom")
+    def fail_inside_context() -> None:
+        with centered_readout_group(exp, ["RQ00", "RQ01"], 10.25):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        fail_inside_context()
 
     assert [event for event, _config in manager.events] == ["enter", "enter", "exit", "exit"]
 

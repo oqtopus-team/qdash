@@ -25,14 +25,15 @@ if (!path || !owner || argv.length === 0) {
   process.exit(2);
 }
 
+const stdin = process.stdin;
 const socket = connect({ path }, () => {
   socket.write(`${JSON.stringify({ owner, argv })}\n`);
   // pipe() does not forward a source error, so report it like a socket error.
-  process.stdin.on("error", (error) => {
+  stdin.on("error", (error) => {
     console.error(`exec-relay: stdin: ${error.message}`);
     process.exit(1);
   });
-  process.stdin.pipe(socket);
+  stdin.pipe(socket);
   socket.pipe(process.stdout);
 });
 socket.on("error", (error) => {
@@ -41,4 +42,4 @@ socket.on("error", (error) => {
 });
 // Let what the daemon last wrote reach stdout before the process ends.
 socket.on("close", () => process.stdout.write("", () => process.exit(0)));
-process.stdin.on("end", () => socket.end());
+stdin.on("end", () => socket.end());

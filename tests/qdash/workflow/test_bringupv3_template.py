@@ -160,7 +160,8 @@ def test_bringupv3_differs_from_bringupv2_only_in_multiplex_flags(flags: dict[st
     for v3, v2 in zip(v3_calls, v2_calls, strict=True):
         if v3["name"] in FLAG_PARAMETERS:
             flag, parameter = FLAG_PARAMETERS[v3["name"]]
-            assert v3["run"].pop(parameter) is flags[flag]
+            value = v3["run"].pop(parameter)
+            assert value is flags[flag]
         assert v3 == v2
 
 

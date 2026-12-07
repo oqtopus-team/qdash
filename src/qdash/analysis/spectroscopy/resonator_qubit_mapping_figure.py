@@ -155,7 +155,6 @@ def create_mapping_grid_figure(
             "SELECTED" if published else ("WITHHELD" if status_label == "withheld" else "AMBIGUOUS")
         )
         for column in range(n_cols):
-            trace = traces_grid[row][column]
             selected = outcome.candidate_position == column
             color = _IDLE_COLOR
             if selected:

@@ -747,7 +747,7 @@ def main() -> None:
             "log": log.getvalue(),
             "log_truncated": log.truncated,
         }
-    except BaseException as exc:
+    except (Exception, SystemExit, KeyboardInterrupt) as exc:
         # A script may raise SystemExit or KeyboardInterrupt (``sys.exit()``,
         # ``exit()``); the worker still has to report a result to the parent.
         payload = {

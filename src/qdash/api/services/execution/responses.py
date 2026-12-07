@@ -64,14 +64,13 @@ def execution_summary(
 
 def _elapsed(seconds: float | None) -> timedelta | None:
     """A recorded elapsed time in seconds as a timedelta; None when absent or invalid."""
-    if seconds is None:
+    if seconds is None or seconds < 0:
         return None
     try:
-        if seconds >= 0:
-            return timedelta(seconds=seconds)
+        return timedelta(seconds=seconds)
     except (ValueError, OverflowError):
-        pass
-    return None
+        # NaN raises ValueError and an out-of-range value OverflowError.
+        return None
 
 
 def fetch_execution_tasks(project_id: str, execution_id: str) -> list[Task]:

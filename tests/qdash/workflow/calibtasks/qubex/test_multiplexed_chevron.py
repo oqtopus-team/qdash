@@ -282,11 +282,12 @@ def test_readout_amplitudes_are_set_during_the_group_and_restored(monkeypatch) -
 def test_readout_amplitudes_are_restored_on_error() -> None:
     exp = _experiment({"Q00": 0.5})
 
-    with (
-        pytest.raises(RuntimeError, match="boom"),
-        temporary_readout_amplitudes(exp, {"Q00": 0.05, "Q01": 0.06}),
-    ):
-        raise RuntimeError("boom")
+    def fail_inside_context() -> None:
+        with temporary_readout_amplitudes(exp, {"Q00": 0.05, "Q01": 0.06}):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        fail_inside_context()
 
     assert exp.params.readout_amplitude == {"Q00": 0.5}
 
