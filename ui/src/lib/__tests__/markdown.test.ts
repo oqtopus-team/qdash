@@ -33,7 +33,7 @@ describe("safeUrlTransform", () => {
     ["data:image/png;base64,iVBO", "image", "data:image/png;base64,iVBO"],
     ["./a\tb.png", "image", "./ab.png"],
   ] as const)("accepts %j as %s", (url, kind, expected) => {
-    expect(safeUrlTransform(url, kind, "")).toBe(expected);
+    expect(safeUrlTransform(url, kind)).toBe(expected);
   });
 
   it.each([
@@ -47,7 +47,7 @@ describe("safeUrlTransform", () => {
     ["data:image/svg+xml;base64,PHN2Zz4=", "image"],
     ["", "image"],
   ] as const)("rejects %j as %s", (url, kind) => {
-    expect(safeUrlTransform(url, kind, "")).toBeNull();
+    expect(safeUrlTransform(url, kind)).toBeNull();
   });
 });
 

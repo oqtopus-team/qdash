@@ -31,7 +31,7 @@ function withoutControlChars(value: string): string {
  * `./my plot.png`. A rejected URL returns null, which renders a link as text
  * and an image as its alt text.
  */
-export const safeUrlTransform: UrlTransform = (url, kind) => {
+export const safeUrlTransform = ((url, kind) => {
   const cleaned = withoutControlChars(url).trim();
   const compact = cleaned.replace(/\s+/g, "");
   if (kind === "image" && SAFE_DATA_IMAGE_RE.test(compact)) return compact;
@@ -39,7 +39,7 @@ export const safeUrlTransform: UrlTransform = (url, kind) => {
   if (scheme !== undefined && !SAFE_SCHEMES.has(scheme)) return null;
   if (kind === "image" && cleaned === "") return null;
   return cleaned;
-};
+}) satisfies UrlTransform;
 
 const INDENTED_CODE_RE = /^(?: {4}| {0,3}\t)/;
 

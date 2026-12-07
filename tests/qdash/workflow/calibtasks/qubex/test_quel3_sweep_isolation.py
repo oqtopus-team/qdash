@@ -90,11 +90,12 @@ def test_isolates_target_during_body_and_restores_whole_port() -> None:
 def test_body_exception_restores_port_and_propagates() -> None:
     controller = FakeController()
 
-    with (
-        pytest.raises(ValueError, match="sweep failed"),
-        quel3_sweep_port_workaround(_quel3_exp(controller), "RQ00"),
-    ):
-        raise ValueError("sweep failed")
+    def fail_inside_context() -> None:
+        with quel3_sweep_port_workaround(_quel3_exp(controller), "RQ00"):
+            raise ValueError("sweep failed")
+
+    with pytest.raises(ValueError, match="sweep failed"):
+        fail_inside_context()
 
     assert controller.deployments[-1] == (("RQ00", "RQ01"), False)
 
@@ -102,12 +103,12 @@ def test_body_exception_restores_port_and_propagates() -> None:
 def test_restore_failure_after_body_exception_is_logged_not_raised(caplog) -> None:
     controller = FakeController(fail_on_call=2)
 
-    with (
-        caplog.at_level(logging.ERROR),
-        pytest.raises(ValueError, match="sweep failed"),
-        quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"),
-    ):
-        raise ValueError("sweep failed")
+    def fail_inside_context() -> None:
+        with quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"):
+            raise ValueError("sweep failed")
+
+    with caplog.at_level(logging.ERROR), pytest.raises(ValueError, match="sweep failed"):
+        fail_inside_context()
 
     assert "Failed to restore QuEL-3 port unit0:tx_p01" in caplog.text
     assert "restore failed" in caplog.text
