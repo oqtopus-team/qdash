@@ -66,9 +66,6 @@ _DEFAULT_LINE_LIMIT = 1000
 # and delete it once the file is at or under the default; never raise one.
 _FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
     "src/qdash/repository/protocols.py": 1210,
-    "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
-    "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1043,
-    "ui/src/components/features/overview/OverviewPageContent.tsx": 1197,
 }
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
