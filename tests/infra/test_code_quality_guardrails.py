@@ -64,11 +64,7 @@ _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
 _DEFAULT_LINE_LIMIT = 1000
 # Current line counts of files over the default limit. Lower an entry when a file shrinks
 # and delete it once the file is at or under the default; never raise one.
-_FILE_LINE_LIMIT_BASELINE: dict[str, int] = {
-    "ui/src/components/features/admin/AdminPageContent.tsx": 1439,
-    "ui/src/components/features/analysis/TimeSeriesView/index.tsx": 1043,
-    "ui/src/components/features/overview/OverviewPageContent.tsx": 1197,
-}
+_FILE_LINE_LIMIT_BASELINE: dict[str, int] = {}
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
 

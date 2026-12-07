@@ -5,44 +5,31 @@ import { useMemo, useEffect } from "react";
 import { ChartLine } from "lucide-react";
 
 import type { ParameterKey, TagKey } from "@/types/analysis";
-import type { Layout } from "plotly.js";
 
 import { useListChips } from "@/client/chip/chip";
 import { useListTags } from "@/client/tag/tag";
 import { useGetTimeseriesTaskResults } from "@/client/task-result/task-result";
 import { PlotCard } from "@/components/charts/PlotCard";
-import { ChipSelector } from "@/components/selectors/ChipSelector";
-import { Combobox } from "@/components/ui/Combobox";
-import { TagSelector } from "@/components/selectors/TagSelector";
 import { DataTable } from "@/components/ui/DataTable";
-import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useTimeRange } from "@/hooks/useTimeRange";
 import { useAnalysisUrlState } from "@/hooks/url-state";
-import { formatDateTime } from "@/lib/utils/datetime";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
-import type { RawTimeSeriesPoint } from "./displayPoint";
-import { plotSeries, summarizeUnitMismatch, tableFields, toDisplayPoint } from "./displayPoint";
+import { summarizeUnitMismatch } from "./displayPoint";
+import {
+  buildAxisSeries,
+  buildTableColumns,
+  buildTimeSeriesLayout,
+  compareTableRows,
+} from "./timeSeriesData";
+import { TimeSeriesParameterPanel } from "./TimeSeriesParameterPanel";
+import { TimeSeriesTimeRangeControls } from "./TimeSeriesTimeRangeControls";
 import { UnitMismatchNotice } from "./UnitMismatchNotice";
-
-interface TimeSeriesApiPoint extends RawTimeSeriesPoint {
-  calibrated_at: string;
-  description?: string;
-}
-
-interface TimeSeriesTableRow {
-  qid: string;
-  time: string;
-  parameter: string;
-  value: number;
-  error?: number;
-  unit: string;
-}
 
 export function TimeSeriesView() {
   const isDark = useIsDarkTheme();
@@ -250,185 +237,37 @@ export function TimeSeriesView() {
     return Object.fromEntries(sortedQids.map((qid, index) => [qid, seriesColor(palette, index)]));
   }, [palette, timeseriesResponse, secondaryTimeseriesResponse]);
 
-  const { tableData, primaryTraces, metadata } = useMemo(() => {
-    if (!timeseriesResponse?.data?.data) {
-      return {
-        tableData: [],
-        primaryTraces: [],
-        metadata: { unit: "a.u.", description: "" },
-      };
-    }
+  const {
+    tableData,
+    traces: primaryTraces,
+    metadata,
+  } = useMemo(
+    () =>
+      buildAxisSeries(
+        timeseriesResponse?.data?.data,
+        selectedParameter,
+        currentMetricConfig,
+        qidColors,
+        "primary",
+      ),
+    [timeseriesResponse, selectedParameter, currentMetricConfig, qidColors],
+  );
 
-    // Table data processing
-    const tableRows: TimeSeriesTableRow[] = [];
-    Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
-      if (Array.isArray(dataPoints)) {
-        (dataPoints as TimeSeriesApiPoint[]).forEach((point) => {
-          tableRows.push({
-            qid,
-            time: formatDateTime(point.calibrated_at),
-            parameter: selectedParameter,
-            ...tableFields(toDisplayPoint(point, currentMetricConfig)),
-          });
-        });
-      }
-    });
-
-    // Sort by QID and time
-    const sortedTableData = tableRows.sort((a, b) => {
-      const qidCompare = parseInt(a.qid) - parseInt(b.qid);
-      if (qidCompare !== 0) return qidCompare;
-      return a.time.localeCompare(b.time);
-    });
-
-    // Plot data processing
-    const qidData: Record<string, { x: string[]; y: number[]; error: number[] }> = {};
-
-    Object.entries(timeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
-      if (Array.isArray(dataPoints)) {
-        const series = plotSeries(dataPoints as TimeSeriesApiPoint[], currentMetricConfig);
-        if (series) qidData[qid] = series;
-      }
-    });
-
-    // Sort QIDs numerically and create traces
-    const sortedQids = Object.keys(qidData).sort((a, b) => parseInt(a) - parseInt(b));
-    const traces = sortedQids.map((qid) => ({
-      x: qidData[qid].x,
-      y: qidData[qid].y,
-      error_y: {
-        type: "data" as const,
-        array: qidData[qid].error as Plotly.Datum[],
-        visible: true,
-        color: qidColors[qid],
-      },
-      type: "scatter" as const,
-      mode: "lines+markers" as const,
-      name: `${currentMetricConfig?.title || selectedParameter} Q${qid}`,
-      yaxis: "y",
-      line: { shape: "linear" as const, width: 2, color: qidColors[qid] },
-      marker: { size: 8, symbol: "circle", color: qidColors[qid] },
-      hovertemplate:
-        `<b>${currentMetricConfig?.title || selectedParameter}</b><br>` +
-        "Time: %{x}<br>Value: %{y:.6g}" +
-        (qidData[qid].error[0] ? "<br>Error: ±%{error_y.array:.6g}" : "") +
-        "<br>QID: " +
-        qid +
-        "<extra></extra>",
-    }));
-
-    // Extract metadata
-    const firstEntry = Object.entries(timeseriesResponse.data.data)[0];
-    let metaInfo = { unit: "a.u.", description: "" };
-    if (firstEntry && Array.isArray(firstEntry[1]) && firstEntry[1].length > 0) {
-      const firstPoint = firstEntry[1][0] as TimeSeriesApiPoint;
-      metaInfo = {
-        unit: firstPoint.unit || "a.u.",
-        description: firstPoint.description || "",
-      };
-    }
-
-    return {
-      tableData: sortedTableData,
-      primaryTraces: traces,
-      metadata: metaInfo,
-    };
-  }, [timeseriesResponse, selectedParameter, currentMetricConfig, qidColors]);
-
-  // Process secondary data
-  const { secondaryTableData, secondaryTraces, secondaryMetadata } = useMemo(() => {
-    if (!secondaryTimeseriesResponse?.data?.data || !secondaryParameter) {
-      return {
-        secondaryTableData: [],
-        secondaryTraces: [],
-        secondaryMetadata: { unit: "a.u.", description: "" },
-      };
-    }
-
-    // Table data processing
-    const tableRows: TimeSeriesTableRow[] = [];
-    Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
-      if (Array.isArray(dataPoints)) {
-        (dataPoints as TimeSeriesApiPoint[]).forEach((point) => {
-          tableRows.push({
-            qid,
-            time: formatDateTime(point.calibrated_at),
-            parameter: secondaryParameter,
-            ...tableFields(toDisplayPoint(point, secondaryMetricConfig)),
-          });
-        });
-      }
-    });
-
-    // Sort by QID and time
-    const sortedTableData = tableRows.sort((a, b) => {
-      const qidCompare = parseInt(a.qid) - parseInt(b.qid);
-      if (qidCompare !== 0) return qidCompare;
-      return a.time.localeCompare(b.time);
-    });
-
-    // Plot data processing
-    const qidData: Record<string, { x: string[]; y: number[]; error: number[] }> = {};
-
-    Object.entries(secondaryTimeseriesResponse.data.data).forEach(([qid, dataPoints]) => {
-      if (Array.isArray(dataPoints)) {
-        const series = plotSeries(dataPoints as TimeSeriesApiPoint[], secondaryMetricConfig);
-        if (series) qidData[qid] = series;
-      }
-    });
-
-    // Sort QIDs numerically and create traces for secondary axis
-    const sortedQids = Object.keys(qidData).sort((a, b) => parseInt(a) - parseInt(b));
-    const traces = sortedQids.map((qid) => ({
-      x: qidData[qid].x,
-      y: qidData[qid].y,
-      error_y: {
-        type: "data" as const,
-        array: qidData[qid].error as Plotly.Datum[],
-        visible: true,
-        color: qidColors[qid],
-      },
-      type: "scatter" as const,
-      mode: "lines+markers" as const,
-      name: `${secondaryMetricConfig?.title || secondaryParameter} Q${qid}`,
-      yaxis: "y2",
-      line: {
-        shape: "linear" as const,
-        width: 2,
-        dash: "dash" as const,
-        color: qidColors[qid],
-      },
-      marker: {
-        size: 8,
-        symbol: "diamond",
-        color: qidColors[qid],
-      },
-      hovertemplate:
-        `<b>${secondaryMetricConfig?.title || secondaryParameter}</b><br>` +
-        "Time: %{x}<br>Value: %{y:.6g}" +
-        (qidData[qid].error[0] ? "<br>Error: ±%{error_y.array:.6g}" : "") +
-        "<br>QID: " +
-        qid +
-        "<extra></extra>",
-    }));
-
-    // Extract metadata
-    const firstEntry = Object.entries(secondaryTimeseriesResponse.data.data)[0];
-    let metaInfo = { unit: "a.u.", description: "" };
-    if (firstEntry && Array.isArray(firstEntry[1]) && firstEntry[1].length > 0) {
-      const firstPoint = firstEntry[1][0] as TimeSeriesApiPoint;
-      metaInfo = {
-        unit: firstPoint.unit || "a.u.",
-        description: firstPoint.description || "",
-      };
-    }
-
-    return {
-      secondaryTableData: sortedTableData,
-      secondaryTraces: traces,
-      secondaryMetadata: metaInfo,
-    };
-  }, [qidColors, secondaryTimeseriesResponse, secondaryParameter, secondaryMetricConfig]);
+  const {
+    tableData: secondaryTableData,
+    traces: secondaryTraces,
+    metadata: secondaryMetadata,
+  } = useMemo(
+    () =>
+      buildAxisSeries(
+        secondaryParameter ? secondaryTimeseriesResponse?.data?.data : undefined,
+        secondaryParameter ?? "",
+        secondaryMetricConfig,
+        qidColors,
+        "secondary",
+      ),
+    [qidColors, secondaryTimeseriesResponse, secondaryParameter, secondaryMetricConfig],
+  );
 
   // Combined plot data
   const plotData = useMemo(() => {
@@ -442,84 +281,36 @@ export function TimeSeriesView() {
 
   // Combined table data
   const combinedTableData = useMemo(() => {
-    return [...tableData, ...secondaryTableData].sort((a, b) => {
-      const qidCompare = parseInt(a.qid) - parseInt(b.qid);
-      if (qidCompare !== 0) return qidCompare;
-      return a.time.localeCompare(b.time);
-    });
+    return [...tableData, ...secondaryTableData].sort(compareTableRows);
   }, [tableData, secondaryTableData]);
 
   // CSV export functionality
   const { exportTimeSeriesCSV } = useCSVExport();
 
   // Plot layout configuration with dual-axis support
-  const layout = useMemo<Partial<Layout>>(() => {
-    const baseLayout: Partial<Layout> = {
-      title: {
-        text: showSecondaryAxis
-          ? `${currentMetricConfig?.title || selectedParameter} & ${secondaryMetricConfig?.title || secondaryParameter}`
-          : `${currentMetricConfig?.title || selectedParameter} Time Series by QID`,
-        font: { size: 24 },
-      },
-      xaxis: {
-        title: { text: "Time (JST)" },
-        type: "date",
-        tickformat: "%Y-%m-%d %H:%M",
-        zeroline: false,
-        automargin: true,
-        domain: showSecondaryAxis ? [0, 0.92] : [0, 1],
-      },
-      yaxis: {
-        type: "linear",
-        zeroline: false,
-        automargin: true,
-        exponentformat: "e" as const,
-        title: {
-          text: `${currentMetricConfig?.title || metadata.description} [${currentMetricConfig?.unit || metadata.unit}]`,
-          font: { color: palette.accent },
-        },
-        tickfont: { color: palette.accent },
-      },
-      showlegend: true,
-      legend: {
-        x: 1.02,
-        y: 1,
-        xanchor: "left",
-        yanchor: "top",
-      },
-      autosize: true,
-      margin: { l: 80, r: showSecondaryAxis ? 180 : 150, t: 100, b: 80 },
-      hovermode: "closest",
-    };
-
-    // Add secondary y-axis if enabled
-    if (showSecondaryAxis) {
-      baseLayout.yaxis2 = {
-        type: "linear",
-        overlaying: "y",
-        side: "right",
-        zeroline: false,
-        automargin: true,
-        exponentformat: "e" as const,
-        title: {
-          text: `${secondaryMetricConfig?.title || secondaryMetadata.description} [${secondaryMetricConfig?.unit || secondaryMetadata.unit}]`,
-          font: { color: palette.secondary },
-        },
-        tickfont: { color: palette.secondary },
-      };
-    }
-
-    return baseLayout;
-  }, [
-    palette,
-    selectedParameter,
-    secondaryParameter,
-    metadata,
-    secondaryMetadata,
-    currentMetricConfig,
-    secondaryMetricConfig,
-    showSecondaryAxis,
-  ]);
+  const layout = useMemo(
+    () =>
+      buildTimeSeriesLayout({
+        palette,
+        selectedParameter,
+        secondaryParameter,
+        metadata,
+        secondaryMetadata,
+        currentMetricConfig,
+        secondaryMetricConfig,
+        showSecondaryAxis,
+      }),
+    [
+      palette,
+      selectedParameter,
+      secondaryParameter,
+      metadata,
+      secondaryMetadata,
+      currentMetricConfig,
+      secondaryMetricConfig,
+      showSecondaryAxis,
+    ],
+  );
 
   const tags = tagsResponse?.data?.tags || [];
 
@@ -554,43 +345,7 @@ export function TimeSeriesView() {
 
   // Table columns definition (includes parameter column when dual-axis)
   // NOTE: This must be before any conditional returns to maintain hooks order
-  const tableColumns = useMemo(() => {
-    const baseColumns = [
-      { key: "qid", label: "QID", sortable: true, className: "text-left" },
-      { key: "time", label: "Time", sortable: true, className: "text-left" },
-    ];
-
-    if (showSecondaryAxis) {
-      baseColumns.push({
-        key: "parameter",
-        label: "Parameter",
-        sortable: true,
-        className: "text-left",
-      });
-    }
-
-    return [
-      ...baseColumns,
-      {
-        key: "value",
-        label: "Value",
-        sortable: false,
-        className: "text-center",
-        render: (value: unknown) => (typeof value === "number" ? value.toFixed(4) : String(value)),
-      },
-      {
-        key: "error",
-        label: "Error",
-        sortable: false,
-        className: "text-center",
-        render: (value: unknown) =>
-          value !== undefined && value !== null && typeof value === "number"
-            ? `\u00B1${value.toFixed(4)}`
-            : "-",
-      },
-      { key: "unit", label: "Unit", sortable: false, className: "text-center" },
-    ];
-  }, [showSecondaryAxis]);
+  const tableColumns = useMemo(() => buildTableColumns(showSecondaryAxis), [showSecondaryAxis]);
 
   // Error handling
   if (isConfigError) {
@@ -634,273 +389,42 @@ export function TimeSeriesView() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
-      {/* Parameter Selection Card */}
-      <div className="col-span-1 lg:col-span-3 card bg-base-100 shadow-sm p-4 sm:p-8 border border-base-300">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4 sm:mb-6">
-          <h2 className="text-sm font-medium flex items-center gap-2">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-4 h-4 sm:w-5 sm:h-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 3v18h18"></path>
-              <path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"></path>
-            </svg>
-            Parameter Selection
-          </h2>
-          <button
-            onClick={handleRefresh}
-            disabled={isLoadingTimeseries || isLoadingTags}
-            className="btn btn-xs sm:btn-sm btn-outline"
-            title="Refresh data and time range"
-          >
-            <svg
-              data-icon="inline-start"
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
-              <path d="M21 3v5h-5" />
-              <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
-              <path d="M3 21v-5h5" />
-            </svg>
-            Refresh
-          </button>
-        </div>
-        <div className="flex flex-col sm:flex-row w-full gap-4 sm:gap-6" role="group">
-          <div className="flex-1">
-            <label className="text-sm font-medium text-base-content/70">Chip</label>
-            <div>
-              <ChipSelector selectedChip={selectedChip} onChipSelect={setSelectedChip} />
-            </div>
-          </div>
-          <div className="flex-1">
-            <label className="text-sm font-medium text-base-content/70">
-              Parameter
-              <span className="ml-1 text-xs text-primary">(Left Y)</span>
-            </label>
-            <div className="space-y-1">
-              <Combobox
-                options={availableParameters}
-                value={currentMetricConfig?.key ?? null}
-                onValueChange={(parameter) => {
-                  if (!parameter) return;
-                  setSelectedParameter(parameter);
-                  // Clear secondary if it's the same as new primary
-                  if (secondaryParameter === parameter) {
-                    handleRemoveSecondaryAxis();
-                  }
-                }}
-                placeholder="Select parameter"
-                aria-label="Parameter (left Y axis)"
-                className="border-2"
-                style={{ borderColor: palette.accent }}
-              />
-            </div>
-          </div>
-          <div className="flex-1">
-            <label className="text-sm font-medium text-base-content/70">Tag</label>
-            <div>
-              <TagSelector
-                tags={tags}
-                selectedTag={selectedTag}
-                onTagSelect={setSelectedTag}
-                disabled={isLoadingTags}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Secondary Axis Section */}
-        <div className="mt-4 pt-4 border-t border-base-300">
-          <div className="flex flex-col sm:flex-row w-full gap-4 sm:gap-6">
-            <div className="space-y-1">
-              <label className="text-sm font-medium text-base-content/70">
-                Secondary Parameter
-                <span className="ml-1 text-xs" style={{ color: palette.secondary }}>
-                  (Right Y)
-                </span>
-              </label>
-              {!showSecondaryAxis ? (
-                <Combobox
-                  options={availableSecondaryParameters}
-                  value={null}
-                  onValueChange={(parameter) => {
-                    if (parameter) handleAddSecondaryAxis(parameter);
-                  }}
-                  placeholder="+ Add to compare..."
-                  aria-label="Secondary parameter (right Y axis)"
-                  className="border-dashed"
-                  style={{ borderColor: palette.secondary }}
-                />
-              ) : (
-                <div className="flex items-center gap-2">
-                  <Combobox
-                    options={availableSecondaryParameters}
-                    value={secondaryMetricConfig?.key ?? null}
-                    onValueChange={(parameter) => {
-                      if (parameter) handleAddSecondaryAxis(parameter);
-                    }}
-                    placeholder="Select parameter"
-                    aria-label="Secondary parameter (right Y axis)"
-                    className="flex-1 border-2"
-                    style={{ borderColor: palette.secondary }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleRemoveSecondaryAxis}
-                    className="btn btn-square btn-ghost text-error"
-                    title="Remove secondary axis"
-                    aria-label="Remove secondary axis"
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      className="w-4 h-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                  {isLoadingSecondary && (
-                    <span className="loading loading-spinner loading-sm text-base-content/60"></span>
-                  )}
-                </div>
-              )}
-            </div>
-            {showSecondaryAxis && (
-              <div className="sm:col-span-2 flex items-end pb-2">
-                <div className="text-xs text-base-content/60 flex items-center gap-2">
-                  <span
-                    className="inline-block w-6 border-t-2 border-dashed"
-                    style={{ borderColor: palette.secondary }}
-                  ></span>
-                  <span>Dashed lines & diamond markers</span>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="mt-4">
-          <span className="text-sm font-medium mb-2 block">Time Range</span>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="flex items-start gap-2">
-              <div className="flex-1">
-                <DateTimePicker
-                  label="From"
-                  value={timeRange.startAt}
-                  onChange={updateStartAt}
-                  disabled={isLoadingTags}
-                />
-              </div>
-              <button
-                className={`btn btn-sm mt-8 w-20 ${
-                  timeRange.isStartAtLocked ? "btn-primary" : "btn-ghost"
-                }`}
-                onClick={toggleStartAtLock}
-                title={timeRange.isStartAtLocked ? "Unlock start time" : "Lock start time"}
-              >
-                <svg
-                  data-icon="inline-start"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  {timeRange.isStartAtLocked ? (
-                    <>
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </>
-                  ) : (
-                    <>
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                    </>
-                  )}
-                </svg>
-                {timeRange.isStartAtLocked ? "Fixed" : "Auto"}
-              </button>
-            </div>
-            <div className="flex items-start gap-2">
-              <div className="flex-1">
-                <DateTimePicker
-                  label="To"
-                  value={timeRange.endAt}
-                  onChange={updateEndAt}
-                  disabled={isLoadingTags}
-                />
-              </div>
-              <button
-                className={`btn btn-sm mt-8 w-20 ${
-                  timeRange.isEndAtLocked ? "btn-primary" : "btn-ghost"
-                }`}
-                onClick={toggleEndAtLock}
-                title={timeRange.isEndAtLocked ? "Unlock end time" : "Lock end time"}
-              >
-                <svg
-                  data-icon="inline-start"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  {timeRange.isEndAtLocked ? (
-                    <>
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </>
-                  ) : (
-                    <>
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                    </>
-                  )}
-                </svg>
-                {timeRange.isEndAtLocked ? "Fixed" : "Auto"}
-              </button>
-            </div>
-          </div>
-          <div className="mt-2 text-xs text-base-content/70 flex items-center gap-1">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-4 h-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="16" x2="12" y2="12" />
-              <line x1="12" y1="8" x2="12" y2="8" />
-            </svg>
-            {getLockStatusDescription()}
-          </div>
-        </div>
-      </div>
+      <TimeSeriesParameterPanel
+        palette={palette}
+        selectedChip={selectedChip}
+        onChipSelect={setSelectedChip}
+        availableParameters={availableParameters}
+        availableSecondaryParameters={availableSecondaryParameters}
+        currentMetricConfig={currentMetricConfig}
+        secondaryMetricConfig={secondaryMetricConfig}
+        onPrimaryParameterChange={(parameter) => {
+          setSelectedParameter(parameter);
+          // Clear secondary if it's the same as new primary
+          if (secondaryParameter === parameter) {
+            handleRemoveSecondaryAxis();
+          }
+        }}
+        showSecondaryAxis={showSecondaryAxis}
+        isLoadingSecondary={isLoadingSecondary}
+        onAddSecondaryAxis={handleAddSecondaryAxis}
+        onRemoveSecondaryAxis={handleRemoveSecondaryAxis}
+        tags={tags}
+        selectedTag={selectedTag}
+        onTagSelect={setSelectedTag}
+        isLoadingTags={isLoadingTags}
+        isRefreshDisabled={isLoadingTimeseries || isLoadingTags}
+        onRefresh={handleRefresh}
+      >
+        <TimeSeriesTimeRangeControls
+          timeRange={timeRange}
+          disabled={isLoadingTags}
+          lockStatusDescription={getLockStatusDescription()}
+          onStartAtChange={updateStartAt}
+          onEndAtChange={updateEndAt}
+          onToggleStartAtLock={toggleStartAtLock}
+          onToggleEndAtLock={toggleEndAtLock}
+        />
+      </TimeSeriesParameterPanel>
 
       {/* Plot Area */}
       <PlotCard
