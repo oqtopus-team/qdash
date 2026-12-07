@@ -3,7 +3,6 @@
 import { useMemo, useEffect } from "react";
 
 import { ChartLine } from "lucide-react";
-import Select from "react-select";
 
 import type { ParameterKey, TagKey } from "@/types/analysis";
 import type { Layout } from "plotly.js";
@@ -13,6 +12,7 @@ import { useListTags } from "@/client/tag/tag";
 import { useGetTimeseriesTaskResults } from "@/client/task-result/task-result";
 import { PlotCard } from "@/components/charts/PlotCard";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
+import { Combobox } from "@/components/ui/Combobox";
 import { TagSelector } from "@/components/selectors/TagSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
@@ -23,7 +23,6 @@ import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useTimeRange } from "@/hooks/useTimeRange";
 import { useAnalysisUrlState } from "@/hooks/url-state";
 import { formatDateTime } from "@/lib/utils/datetime";
-import { SELECT_CONTROL_HEIGHT } from "@/lib/react-select-theme";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
@@ -691,45 +690,21 @@ export function TimeSeriesView() {
               <span className="ml-1 text-xs text-primary">(Left Y)</span>
             </label>
             <div className="space-y-1">
-              <Select<{ value: string; label: string }, false>
+              <Combobox
                 options={availableParameters}
-                value={
-                  currentMetricConfig
-                    ? {
-                        value: currentMetricConfig.key,
-                        label: currentMetricConfig.title,
-                      }
-                    : null
-                }
-                onChange={(option) => {
-                  if (option) {
-                    setSelectedParameter(option.value);
-                    // Clear secondary if it's the same as new primary
-                    if (secondaryParameter === option.value) {
-                      handleRemoveSecondaryAxis();
-                    }
+                value={currentMetricConfig?.key ?? null}
+                onValueChange={(parameter) => {
+                  if (!parameter) return;
+                  setSelectedParameter(parameter);
+                  // Clear secondary if it's the same as new primary
+                  if (secondaryParameter === parameter) {
+                    handleRemoveSecondaryAxis();
                   }
                 }}
                 placeholder="Select parameter"
-                className="text-base-content"
-                styles={{
-                  control: (base) => ({
-                    ...base,
-                    minHeight: SELECT_CONTROL_HEIGHT,
-                    height: SELECT_CONTROL_HEIGHT,
-                    borderRadius: "0.5rem",
-                    borderColor: palette.accent,
-                    borderWidth: "2px",
-                  }),
-                  valueContainer: (base) => ({
-                    ...base,
-                    padding: "0 0.75rem",
-                  }),
-                  menu: (base) => ({
-                    ...base,
-                    zIndex: 50,
-                  }),
-                }}
+                aria-label="Parameter (left Y axis)"
+                className="border-2"
+                style={{ borderColor: palette.accent }}
               />
             </div>
           </div>
@@ -757,77 +732,29 @@ export function TimeSeriesView() {
                 </span>
               </label>
               {!showSecondaryAxis ? (
-                <Select<{ value: string; label: string }, false>
+                <Combobox
                   options={availableSecondaryParameters}
                   value={null}
-                  onChange={(option) => {
-                    if (option) {
-                      handleAddSecondaryAxis(option.value);
-                    }
+                  onValueChange={(parameter) => {
+                    if (parameter) handleAddSecondaryAxis(parameter);
                   }}
                   placeholder="+ Add to compare..."
-                  className="text-base-content"
-                  isClearable={false}
-                  styles={{
-                    control: (base) => ({
-                      ...base,
-                      minHeight: SELECT_CONTROL_HEIGHT,
-                      height: SELECT_CONTROL_HEIGHT,
-                      borderRadius: "0.5rem",
-                      borderStyle: "dashed",
-                      borderColor: palette.secondary,
-                    }),
-                    valueContainer: (base) => ({
-                      ...base,
-                      padding: "0 0.75rem",
-                    }),
-                    menu: (base) => ({
-                      ...base,
-                      zIndex: 50,
-                    }),
-                    placeholder: (base) => ({
-                      ...base,
-                      color: palette.secondary,
-                    }),
-                  }}
+                  aria-label="Secondary parameter (right Y axis)"
+                  className="border-dashed"
+                  style={{ borderColor: palette.secondary }}
                 />
               ) : (
                 <div className="flex items-center gap-2">
-                  <Select<{ value: string; label: string }, false>
+                  <Combobox
                     options={availableSecondaryParameters}
-                    value={
-                      secondaryMetricConfig
-                        ? {
-                            value: secondaryMetricConfig.key,
-                            label: secondaryMetricConfig.title,
-                          }
-                        : null
-                    }
-                    onChange={(option) => {
-                      if (option) {
-                        handleAddSecondaryAxis(option.value);
-                      }
+                    value={secondaryMetricConfig?.key ?? null}
+                    onValueChange={(parameter) => {
+                      if (parameter) handleAddSecondaryAxis(parameter);
                     }}
                     placeholder="Select parameter"
-                    className="text-base-content flex-1"
-                    styles={{
-                      control: (base) => ({
-                        ...base,
-                        minHeight: SELECT_CONTROL_HEIGHT,
-                        height: SELECT_CONTROL_HEIGHT,
-                        borderRadius: "0.5rem",
-                        borderColor: palette.secondary,
-                        borderWidth: "2px",
-                      }),
-                      valueContainer: (base) => ({
-                        ...base,
-                        padding: "0 0.75rem",
-                      }),
-                      menu: (base) => ({
-                        ...base,
-                        zIndex: 50,
-                      }),
-                    }}
+                    aria-label="Secondary parameter (right Y axis)"
+                    className="flex-1 border-2"
+                    style={{ borderColor: palette.secondary }}
                   />
                   <button
                     type="button"

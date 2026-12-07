@@ -2,18 +2,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 
 import { ROOT_CONVERSATION_ID, type ConversationId, type EntryId } from "@earendil-works/pi-durable";
 
-import { requestQDashAuth } from "./auth.ts";
-import { BRANCH_REFUSAL_STATUS, BranchError, parseDurableId } from "./branch.ts";
-import { ActiveChat, type ChatTarget, type SteerOutcome } from "./chat-control.ts";
-import { runChatTurn, toImageContent, type ImageBody, type TurnResponse } from "./chat-turn.ts";
-import { parsePageContext } from "./page-context.ts";
-import { encodeLine, type NdjsonEvent } from "./events.ts";
-import { acceptsPresentation, PRESENTATION_CONTENT_TYPE, streamEncoder } from "./presentation.ts";
-import { hasBearerToken, readJsonBody, RequestError, runtimeToken } from "./http.ts";
-import { EvaluationError } from "./evaluate.ts";
-import { TurnFeed } from "./turn-feed.ts";
-import { claimStore, fenceSteer, steerFenced } from "./store-identity.ts";
-import { stopStoredConversation } from "./stored-stop.ts";
+import { requestQDashAuth } from "./server/auth.ts";
+import { BRANCH_REFUSAL_STATUS, BranchError, parseDurableId } from "./chat/branch.ts";
+import { ActiveChat, type ChatTarget, type SteerOutcome } from "./chat/chat-control.ts";
+import { runChatTurn, toImageContent, type ImageBody, type TurnResponse } from "./chat/chat-turn.ts";
+import { parsePageContext } from "./context/page-context.ts";
+import { encodeLine, type NdjsonEvent } from "./presentation/events.ts";
+import { acceptsPresentation, PRESENTATION_CONTENT_TYPE, streamEncoder } from "./presentation/presentation.ts";
+import { hasBearerToken, readJsonBody, RequestError, runtimeToken } from "./server/http.ts";
+import { EvaluationError } from "./context/evaluate.ts";
+import { TurnFeed } from "./chat/turn-feed.ts";
+import { claimStore, fenceSteer, steerFenced } from "./chat/store-identity.ts";
+import { stopStoredConversation } from "./chat/stored-stop.ts";
 import {
   BACKGROUND_CONTEXT,
   SharedRuntime,

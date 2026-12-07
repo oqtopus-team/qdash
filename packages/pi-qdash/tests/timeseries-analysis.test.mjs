@@ -7,12 +7,12 @@ import test from "node:test";
 import {
   investigationContextSummary,
   validateInvestigationContext,
-} from "../.test-dist/lib/investigation-context.js";
+} from "../.test-dist/lib/context/investigation-context.js";
 import {
   compareTimeseries,
   inspectExternalCsv,
   loadExternalCsvSeries,
-} from "../.test-dist/lib/timeseries-analysis.js";
+} from "../.test-dist/lib/analysis/timeseries-analysis.js";
 
 test("loads explicitly mapped CSV columns with timezone, filters, and scaling", () => {
   const directory = mkdtempSync(join(tmpdir(), "pi-qdash-timeseries-"));

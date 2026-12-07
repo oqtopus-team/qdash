@@ -13,7 +13,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.execution_resources import merge_resource_scopes, scope_contains
-from qdash.workflow.service.execution_id import generate_execution_id
+from qdash.repository.execution_id import generate_execution_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable

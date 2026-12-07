@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dashboardPagePath, executionPagePath, forumPostPagePath, metricScriptPagePath, qdashObjectLinks, qdashWebBaseUrl } from "../.test-dist/lib/links.js";
+import { dashboardPagePath, executionPagePath, forumPostPagePath, metricScriptPagePath, qdashObjectLinks, qdashWebBaseUrl } from "../.test-dist/lib/render/links.js";
 
 const client = { config: { baseUrl: "https://qdash.example/api" } };
 

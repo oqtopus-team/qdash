@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
-import { continueBlocker } from "../src/chat-control.ts";
+import { continueBlocker } from "../src/chat/chat-control.ts";
 import {
   buildCompactionExtension,
   COMPACTION_FAILED_MESSAGE,
@@ -26,7 +26,7 @@ import {
   summaryBudget,
   summaryRequest,
   summarySource,
-} from "../src/compaction.ts";
+} from "../src/chat/compaction.ts";
 
 // Every model below is an injected faux provider: no request leaves the process.
 // The window is small so a large tool result reaches the blocking compaction

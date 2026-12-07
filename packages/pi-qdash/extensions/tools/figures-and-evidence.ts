@@ -3,16 +3,16 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { errorText } from "../lib/errors.js";
-import { analyzePlotlyFigure, figureAnalysisText } from "../lib/figure-analysis.js";
-import { fetchFigureDetails, figureComponent, figureResultText, mediaTypeForPath, type FigureDetails } from "../lib/figures.js";
-import { qcalContextText, recordedParameters, sweepsOf, type RecordedParameter, type Sweep } from "../lib/qcal-evidence.js";
-import type { DownloadedFile, QDashConnection, TaskResultFigureOptions, TaskResultResponse } from "../lib/qdash-connection.js";
-import { defaultChipId, makeClient, requireValue } from "../lib/qdash-client.js";
-import { arrayFromPayload, firstString } from "../lib/payload.js";
-import { boxed } from "../lib/render.js";
-import { toFigureToolResult, toTextToolResult } from "../lib/results.js";
-import { connectionParams } from "../lib/tool-params.js";
+import { errorText } from "../lib/connection/errors.js";
+import { analyzePlotlyFigure, figureAnalysisText } from "../lib/figures/figure-analysis.js";
+import { fetchFigureDetails, figureComponent, figureResultText, mediaTypeForPath, type FigureDetails } from "../lib/figures/figures.js";
+import { qcalContextText, recordedParameters, sweepsOf, type RecordedParameter, type Sweep } from "../lib/qcal/qcal-evidence.js";
+import type { DownloadedFile, QDashConnection, TaskResultFigureOptions, TaskResultResponse } from "../lib/connection/qdash-connection.js";
+import { defaultChipId, makeClient, requireValue } from "../lib/connection/qdash-client.js";
+import { arrayFromPayload, firstString } from "../lib/render/payload.js";
+import { boxed } from "../lib/render/render.js";
+import { toFigureToolResult, toTextToolResult } from "../lib/query/results.js";
+import { connectionParams } from "../lib/query/tool-params.js";
 
 type TaskResultFigureFile = DownloadedFile & {
   path: string;

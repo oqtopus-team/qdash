@@ -22,7 +22,7 @@ WORKDIR /app/agent-runtime
 COPY agent-runtime/src ./src
 # exec/protocol.ts is shared with the Agent workspace's server (exec/Dockerfile).
 COPY agent-runtime/exec ./exec
-# The render_ui catalog and validation, shared with the chat UI (src/ui-tool.ts).
+# The render_ui catalog and validation, shared with the chat UI (src/tools/ui-tool.ts).
 # Its imports resolve from /app/node_modules, installed from the root manifest.
 COPY ui/src/lib/agentUiSpec.ts /app/ui/src/lib/agentUiSpec.ts
 # The agent dir and workspace are written at runtime (models.json, agent files),

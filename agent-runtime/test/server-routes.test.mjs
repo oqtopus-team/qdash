@@ -14,7 +14,7 @@ test("server routes: exact matching, runtime auth, health, fallback, and route e
     import { Server } from "node:http";
     import { mock } from "bun:test";
     import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-    import { RequestError } from "../src/http.ts";
+    import { RequestError } from "../src/server/http.ts";
 
     let server;
     const listen = Server.prototype.listen;
