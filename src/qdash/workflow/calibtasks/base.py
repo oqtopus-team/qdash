@@ -138,6 +138,20 @@ class BaseTask(ABC):
         nothing.
         """
 
+    def resolve_distributed_inputs(
+        self, backend: BaseBackend, qid: str
+    ) -> dict[str, InputParameterModel]:
+        """Return one MUX member's own stored calibration inputs for its result record.
+
+        A MUX-level task runs once for the representative qubit, and the executor
+        records each other member's result without running preprocess for it.
+        The executor calls this for each such member so its record and provenance
+        name the calibration values stored for that member. It must not change
+        the task's own ``input_parameters``, which belong to the representative.
+        Inputs that are not stored are left out. The default returns no inputs.
+        """
+        return {}
+
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 

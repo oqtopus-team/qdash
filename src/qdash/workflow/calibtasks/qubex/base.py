@@ -8,6 +8,7 @@ from typing_extensions import override
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.common.units import Unit
 from qdash.datamodel.task import (
+    InputParameterModel,
     InputParameterSpec,
     ParameterModel,
     RunParameterSpec,
@@ -32,6 +33,7 @@ from qdash.workflow.calibtasks.qubex.input_loading import (
     coupling_role_data_sources,
     populate_input_parameters,
     qubit_role_data_sources,
+    resolve_available_inputs,
 )
 from qdash.workflow.calibtasks.qubex.parameter_overrides import (
     modified_qubit_readout_frequencies,
@@ -311,6 +313,27 @@ class QubexTask(BaseTask):
             )
             role_data_sources = qubit_role_data_sources(calib_data)
         self._populate_parameters(role_data_sources)
+
+    @override
+    def resolve_distributed_inputs(
+        self, backend: "QubexBackend", qid: str
+    ) -> dict[str, InputParameterModel]:
+        """Resolve one MUX member's inputs from its own stored calibration.
+
+        Uses the same lookup, fallback names, and unit conversion as
+        ``preprocess`` but into fresh models, so the representative's
+        ``input_parameters`` stay unchanged. Explicit input overrides are not
+        applied: they set the representative's inputs, not each member's.
+        """
+        declarations = self.__class__.input_spec
+        project_id = backend.config.get("project_id")
+        chip_id = backend.config.get("chip_id")
+        if not declarations or not project_id or not chip_id or not qid or "-" in qid:
+            return {}
+        calib_data = MongoQubitCalibrationRepository().get_calibration_data(
+            project_id=project_id, chip_id=chip_id, qid=qid
+        )
+        return resolve_available_inputs(declarations, qubit_role_data_sources(calib_data))
 
     def _input_declarations(self) -> Mapping[str, InputParameterSpec | ParameterModel | None]:
         """Return the class input_spec, or the instance parameters of a legacy task.
