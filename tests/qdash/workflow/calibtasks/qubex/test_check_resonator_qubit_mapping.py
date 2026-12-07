@@ -18,7 +18,7 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
 from qdash.workflow.calibtasks.qubex._multiplexed_sweep import MultiplexedReadout
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping
+from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping, mapping_windows
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )
@@ -471,7 +471,7 @@ def test_window_is_omitted_when_mapped_column_is_telegraph_at_every_power(monkey
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["drive_power"].value = 0.0
     monkeypatch.setattr(
-        check_resonator_qubit_mapping,
+        mapping_windows,
         "detect_telegraph_columns",
         lambda _frequencies, grid: [True] * len(grid[0]),
     )
@@ -494,7 +494,7 @@ def test_failed_window_omits_window_outputs_but_publishes_mapping(monkeypatch) -
         reason="no significant response",
     )
     monkeypatch.setattr(
-        check_resonator_qubit_mapping,
+        mapping_windows,
         "estimate_qubit_frequency_window",
         lambda *_args, **_kwargs: failed,
     )
