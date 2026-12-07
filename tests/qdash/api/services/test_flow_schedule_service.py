@@ -24,8 +24,12 @@ class _FakeFlowRepo:
     def __init__(self, flows: list[object]) -> None:
         self._flows = flows
 
-    def list_by_project(self, project_id: str) -> list[object]:
-        return self._flows
+    def list_by_project(self, project_id: str, *, include_archived: bool = False) -> list[object]:
+        return [
+            flow
+            for flow in self._flows
+            if include_archived or not getattr(flow, "is_archived", False)
+        ]
 
     def find_one(self, query: dict[str, object]) -> object | None:
         for flow in self._flows:
@@ -72,9 +76,15 @@ def _fake_schedule(
 
 
 def _flow(
-    name: str = "myflow", deployment_id: str | None = None, project_id: str = "proj-1"
+    name: str = "myflow",
+    deployment_id: str | None = None,
+    project_id: str = "proj-1",
+    *,
+    is_archived: bool = False,
 ) -> SimpleNamespace:
-    return SimpleNamespace(name=name, deployment_id=deployment_id, project_id=project_id)
+    return SimpleNamespace(
+        name=name, deployment_id=deployment_id, project_id=project_id, is_archived=is_archived
+    )
 
 
 def _non_cron_schedule() -> SimpleNamespace:
@@ -512,3 +522,207 @@ async def test_schedule_cron_posts_to_deployment_service(
     assert response.schedule_type == "cron"
     assert response.cron == "0 2 * * *"
     assert response.next_run is not None
+
+
+# --- archived flows ---
+
+
+@pytest.mark.asyncio
+async def test_schedule_flow_rejects_an_archived_flow() -> None:
+    """An archived flow cannot get a new schedule."""
+    service = _service([_flow(deployment_id=str(uuid.uuid4()), is_archived=True)])
+    request = ScheduleFlowRequest(cron="0 2 * * *")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.schedule_flow("myflow", request, "user", "proj-1")
+
+    assert exc_info.value.status_code == 400
+    assert "archived" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_refuses_to_activate_an_archived_flow_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paused schedule of an archived flow stays paused until the flow is restored."""
+    schedule_id = uuid.uuid4()
+    flow = _flow(deployment_id=str(uuid.uuid4()), is_archived=True)
+    client = SimpleNamespace(
+        read_deployment_schedules=AsyncMock(return_value=[_fake_schedule(schedule_id)]),
+        update_deployment_schedule=AsyncMock(),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _service([flow]).update_schedule(
+            str(schedule_id), UpdateScheduleRequest(active=True), "user", "proj-1"
+        )
+
+    assert exc_info.value.status_code == 400
+    client.update_deployment_schedule.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_can_pause_an_archived_flow_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pausing a schedule of an archived flow is still allowed."""
+    schedule_id = uuid.uuid4()
+    deployment_id = uuid.uuid4()
+    flow = _flow(deployment_id=str(deployment_id), is_archived=True)
+    client = SimpleNamespace(
+        read_deployment_schedules=AsyncMock(return_value=[_fake_schedule(schedule_id)]),
+        update_deployment_schedule=AsyncMock(),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    await _service([flow]).update_schedule(
+        str(schedule_id), UpdateScheduleRequest(active=False), "user", "proj-1"
+    )
+
+    client.update_deployment_schedule.assert_awaited_once_with(
+        deployment_id, schedule_id, active=False
+    )
+
+
+def _schedulable_flow(deployment_id: uuid.UUID) -> SimpleNamespace:
+    return SimpleNamespace(
+        name="myflow",
+        deployment_id=str(deployment_id),
+        project_id="proj-1",
+        is_archived=False,
+        chip_id="64Qv3",
+        default_parameters={},
+        tags=[],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["cron", "one-time"])
+async def test_schedule_flow_removes_a_schedule_created_after_a_concurrent_archive(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """An archive that completes during the Prefect write cannot leave the new schedule."""
+    deployment_id = uuid.uuid4()
+    created_id = uuid.uuid4()
+    flow = _schedulable_flow(deployment_id)
+    client = SimpleNamespace(
+        read_deployment=AsyncMock(),
+        delete_deployment_schedule=AsyncMock(),
+        delete_flow_run=AsyncMock(),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+    service = _service([flow])
+
+    async def post_and_archive(url: str, _payload: object) -> dict[str, str]:
+        flow.is_archived = True
+        if url.endswith("/set-schedule"):
+            return {"schedule_id": str(created_id)}
+        return {"flow_run_id": str(created_id)}
+
+    monkeypatch.setattr(service, "_http_post_with_retry", post_and_archive)
+    if kind == "cron":
+        request = ScheduleFlowRequest(cron="0 2 * * *")
+    else:
+        later = datetime.now(UTC) + timedelta(hours=1)
+        request = ScheduleFlowRequest(scheduled_time=later.isoformat())
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.schedule_flow("myflow", request, "user", "proj-1")
+
+    assert exc_info.value.status_code == 400
+    assert "archived" in str(exc_info.value.detail)
+    if kind == "cron":
+        client.delete_deployment_schedule.assert_awaited_once_with(deployment_id, created_id)
+        client.delete_flow_run.assert_not_called()
+    else:
+        client.delete_flow_run.assert_awaited_once_with(created_id)
+        client.delete_deployment_schedule.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_schedule_flow_reports_a_schedule_it_could_not_remove_after_an_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed removal is surfaced as 503 instead of a silent stray schedule."""
+    flow = _schedulable_flow(uuid.uuid4())
+    client = SimpleNamespace(
+        read_deployment=AsyncMock(),
+        delete_deployment_schedule=AsyncMock(side_effect=RuntimeError("timeout")),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+    service = _service([flow])
+
+    async def post_and_archive(_url: str, _payload: object) -> dict[str, str]:
+        flow.is_archived = True
+        return {"schedule_id": str(uuid.uuid4())}
+
+    monkeypatch.setattr(service, "_http_post_with_retry", post_and_archive)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.schedule_flow("myflow", ScheduleFlowRequest(cron="0 2 * * *"), "u", "proj-1")
+
+    assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_pauses_again_when_the_flow_is_archived_during_activation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Activating a schedule while the flow is archived leaves the schedule paused."""
+    schedule_id = uuid.uuid4()
+    deployment_id = uuid.uuid4()
+    flow = _flow(deployment_id=str(deployment_id))
+
+    async def activate_and_archive(*_args: object, **_kwargs: object) -> None:
+        flow.is_archived = True
+
+    client = SimpleNamespace(
+        read_deployment_schedules=AsyncMock(
+            return_value=[_fake_schedule(schedule_id, active=False)]
+        ),
+        update_deployment_schedule=AsyncMock(side_effect=activate_and_archive),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _service([flow]).update_schedule(
+            str(schedule_id), UpdateScheduleRequest(active=True), "user", "proj-1"
+        )
+
+    assert exc_info.value.status_code == 400
+    calls = client.update_deployment_schedule.await_args_list
+    assert [call.kwargs["active"] for call in calls] == [True, False]
+    assert calls[-1].args == (deployment_id, schedule_id)
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_reports_a_schedule_it_could_not_pause_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed re-pause after a concurrent archive is a 503 saying the schedule may be active."""
+    schedule_id = uuid.uuid4()
+    flow = _flow(deployment_id=str(uuid.uuid4()))
+
+    async def activate_then_fail(*_args: object, active: bool, **_kwargs: object) -> None:
+        if active:
+            flow.is_archived = True
+            return
+        raise RuntimeError("timeout")
+
+    client = SimpleNamespace(
+        read_deployment_schedules=AsyncMock(
+            return_value=[_fake_schedule(schedule_id, active=False)]
+        ),
+        update_deployment_schedule=AsyncMock(side_effect=activate_then_fail),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _service([flow]).update_schedule(
+            str(schedule_id), UpdateScheduleRequest(active=True), "user", "proj-1"
+        )
+
+    assert exc_info.value.status_code == 503
+    assert "may still be active" in str(exc_info.value.detail)
+    assert "Archive the flow again" in str(exc_info.value.detail)

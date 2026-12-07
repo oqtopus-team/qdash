@@ -23,8 +23,9 @@ export class FlowClient {
     }
 
     /**
-     * List all Flows for the current project.
+     * List the Flows of the current project; archived Flows only with ``include_archived``.
      *
+     * @param {QDashApi.ListFlowsRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
@@ -34,13 +35,21 @@ export class FlowClient {
      * @example
      *     await client.flow.listFlows()
      */
-    public listFlows(requestOptions?: FlowClient.RequestOptions): core.HttpResponsePromise<QDashApi.ListFlowsResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__listFlows(requestOptions));
+    public listFlows(
+        request: QDashApi.ListFlowsRequest = {},
+        requestOptions?: FlowClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ListFlowsResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__listFlows(request, requestOptions));
     }
 
     private async __listFlows(
+        request: QDashApi.ListFlowsRequest = {},
         requestOptions?: FlowClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ListFlowsResponse>> {
+        const { include_archived: includeArchived } = request;
+        const _queryParams: Record<string, unknown> = {
+            include_archived: includeArchived,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -56,7 +65,11 @@ export class FlowClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -1178,6 +1191,96 @@ export class FlowClient {
         }
 
         return handleNonStatusCodeError(_response.error, _response.rawResponse, "PATCH", "/flows/{name}/folder");
+    }
+
+    /**
+     * Archive or restore a Flow.
+     *
+     * An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+     * moved, executed or scheduled until it is restored. Archiving records the archive, then
+     * pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+     * if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+     * archive state is preserved. Archiving an archived Flow stops its schedules again
+     * and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+     * schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+     *
+     * @param {QDashApi.ArchiveFlowRequest} request
+     * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.ServiceUnavailableError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.flow.archiveFlow({
+     *         name: "name",
+     *         archived: true
+     *     })
+     */
+    public archiveFlow(
+        request: QDashApi.ArchiveFlowRequest,
+        requestOptions?: FlowClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ArchiveFlowResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__archiveFlow(request, requestOptions));
+    }
+
+    private async __archiveFlow(
+        request: QDashApi.ArchiveFlowRequest,
+        requestOptions?: FlowClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ArchiveFlowResponse>> {
+        const { name, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `flows/${core.url.encodePathParam(name, errors.ApiError)}/archive`,
+            ),
+            method: "PATCH",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ArchiveFlowResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 503:
+                    throw new QDashApi.ServiceUnavailableError(
+                        _response.error.body as QDashApi.Detail,
+                        _response.rawResponse,
+                    );
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "PATCH", "/flows/{name}/archive");
     }
 
     /**

@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from qdash.api.schemas.flow import (
+        ArchiveFlowResponse,
         ExecuteFlowRequest,
         ExecuteFlowResponse,
         FlowExecutionPlanResponse,
@@ -100,9 +101,11 @@ class FlowService:
         """Validate, store and deploy a flow, then upsert its metadata."""
         return await self._library.save_flow(request, username, project_id)
 
-    def list_flows(self, username: str, project_id: str) -> ListFlowsResponse:
-        """List the flows stored for a project."""
-        return self._library.list_flows(username, project_id)
+    def list_flows(
+        self, username: str, project_id: str, *, include_archived: bool = False
+    ) -> ListFlowsResponse:
+        """List the flows stored for a project; archived ones only when asked."""
+        return self._library.list_flows(username, project_id, include_archived=include_archived)
 
     def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
@@ -111,6 +114,12 @@ class FlowService:
     def move_flow(self, name: str, project_id: str, folder: str) -> MoveFlowResponse:
         """Move a Flow to another folder; only the stored metadata changes."""
         return self._library.move_flow(name, project_id, folder)
+
+    async def archive_flow(
+        self, name: str, username: str, project_id: str, *, archived: bool
+    ) -> ArchiveFlowResponse:
+        """Archive or restore a flow; archiving stops its cron and one-time schedules."""
+        return await self._library.archive_flow(name, username, project_id, archived=archived)
 
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
         """Delete a flow's deployment, source file and metadata."""
@@ -143,6 +152,12 @@ class FlowService:
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
             raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+
+        if flow.is_archived:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Flow '{name}' is archived. Restore it before running it.",
+            )
 
         if flow.deployment_id is None or flow.deployment_id == "":
             raise HTTPException(
@@ -219,8 +234,18 @@ class FlowService:
         prepared: PreparedFlowRun,
         calibration_run: RunIdentity | None = None,
     ) -> ExecuteFlowResponse:
-        """Launch a prepared saved-flow run, handing the worker its calibration run."""
+        """Launch a prepared saved-flow run, handing the worker its calibration run.
+
+        The flow is read again just before the launch, so one archived after it was prepared
+        (while the run was being recorded) is refused rather than started.
+        """
         name = prepared.name
+        current = self._flow_repo.find_by_project_and_name(prepared.project_id, name)
+        if current is not None and current.is_archived:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Flow '{name}' is archived. Restore it before running it.",
+            )
         context = with_calibration_run(prepared.context, calibration_run)
         logger.info(
             "Executing flow '%s' (deployment=%s) with parameters: %s",

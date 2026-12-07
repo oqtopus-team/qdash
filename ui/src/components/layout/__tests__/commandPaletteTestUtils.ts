@@ -108,7 +108,7 @@ export const mockModules = {
     },
   },
   "@/client/flow/flow": {
-    useListFlows: (options: QueryOptions) => {
+    useListFlows: (_params: unknown, options: QueryOptions) => {
       flowRequests(options.query?.enabled);
       return queryResult(options, {
         flows: [{ name: "daily cal", description: "Daily", folder: "daily", tags: ["t1"] }],

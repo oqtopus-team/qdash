@@ -19,7 +19,7 @@ const STALE_TIME_MS = 60_000;
  */
 function useResourceSearch() {
   const { canEdit } = useProject();
-  const flows = useListFlows({
+  const flows = useListFlows(undefined, {
     query: { enabled: canEdit, staleTime: STALE_TIME_MS },
   });
   const tasks = usePaletteTasks(canEdit);

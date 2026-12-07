@@ -18,6 +18,7 @@ from ..errors.internal_server_error import InternalServerError
 from ..errors.not_found_error import NotFoundError
 from ..errors.service_unavailable_error import ServiceUnavailableError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.archive_flow_response import ArchiveFlowResponse
 from ..types.delete_schedule_response import DeleteScheduleResponse
 from ..types.detail import Detail
 from ..types.execute_flow_response import ExecuteFlowResponse
@@ -45,12 +46,17 @@ class RawFlowClient:
     def __init__(self, *, client_wrapper: SyncClientWrapper):
         self._client_wrapper = client_wrapper
 
-    def list_flows(self, *, request_options: typing.Optional[RequestOptions] = None) -> HttpResponse[ListFlowsResponse]:
+    def list_flows(
+        self, *, include_archived: typing.Optional[bool] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ListFlowsResponse]:
         """
-        List all Flows for the current project.
+        List the Flows of the current project; archived Flows only with ``include_archived``.
 
         Parameters
         ----------
+        include_archived : typing.Optional[bool]
+            Include archived flows
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -62,6 +68,9 @@ class RawFlowClient:
         _response = self._client_wrapper.httpx_client.request(
             "flows",
             method="GET",
+            params={
+                "include_archived": include_archived,
+            },
             request_options=request_options,
         )
         try:
@@ -1149,6 +1158,99 @@ class RawFlowClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def archive_flow(
+        self, name: str, *, archived: bool, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ArchiveFlowResponse]:
+        """
+        Archive or restore a Flow.
+
+        An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+        moved, executed or scheduled until it is restored. Archiving records the archive, then
+        pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+        if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+        archive state is preserved. Archiving an archived Flow stops its schedules again
+        and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+        schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+
+        Parameters
+        ----------
+        name : str
+
+        archived : bool
+            True archives the flow; false restores it
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ArchiveFlowResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"flows/{quote_path_param(name)}/archive",
+            method="PATCH",
+            json={
+                "archived": archived,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ArchiveFlowResponse,
+                    parse_obj_as(
+                        type_=ArchiveFlowResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 503:
+                raise ServiceUnavailableError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     def schedule_flow(
         self,
         name: str,
@@ -1308,13 +1410,16 @@ class AsyncRawFlowClient:
         self._client_wrapper = client_wrapper
 
     async def list_flows(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, include_archived: typing.Optional[bool] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[ListFlowsResponse]:
         """
-        List all Flows for the current project.
+        List the Flows of the current project; archived Flows only with ``include_archived``.
 
         Parameters
         ----------
+        include_archived : typing.Optional[bool]
+            Include archived flows
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1326,6 +1431,9 @@ class AsyncRawFlowClient:
         _response = await self._client_wrapper.httpx_client.request(
             "flows",
             method="GET",
+            params={
+                "include_archived": include_archived,
+            },
             request_options=request_options,
         )
         try:
@@ -2400,6 +2508,99 @@ class AsyncRawFlowClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def archive_flow(
+        self, name: str, *, archived: bool, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ArchiveFlowResponse]:
+        """
+        Archive or restore a Flow.
+
+        An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+        moved, executed or scheduled until it is restored. Archiving records the archive, then
+        pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+        if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+        archive state is preserved. Archiving an archived Flow stops its schedules again
+        and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+        schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+
+        Parameters
+        ----------
+        name : str
+
+        archived : bool
+            True archives the flow; false restores it
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ArchiveFlowResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"flows/{quote_path_param(name)}/archive",
+            method="PATCH",
+            json={
+                "archived": archived,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ArchiveFlowResponse,
+                    parse_obj_as(
+                        type_=ArchiveFlowResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 503:
+                raise ServiceUnavailableError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

@@ -6,12 +6,20 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from prefect.client.orchestration import get_client
+from prefect.client.schemas import StateType
+from prefect.client.schemas.filters import (
+    DeploymentFilter,
+    DeploymentFilterId,
+    FlowRunFilter,
+    FlowRunFilterState,
+    FlowRunFilterStateType,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from uuid import UUID
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -19,6 +27,27 @@ logger = logging.getLogger("uvicorn.app")
 # retries, so an unresponsive server fails the dispatch (releasing its lock claim) well
 # before reconciliation would treat the claim as orphaned (ORPHAN_LOCK_GRACE_SECONDS).
 DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS = 30.0
+
+
+HTTP_NOT_FOUND = 404
+
+# Scheduled runs are read and deleted in pages of this size; deleted runs drop out of the
+# next read, so a page shorter than this one is the last.
+SCHEDULED_RUN_PAGE_SIZE = 200
+# Bounds the paging so a Prefect server that keeps returning runs cannot loop forever.
+MAX_SCHEDULED_RUN_PAGES = 50
+
+
+class SchedulePauseError(RuntimeError):
+    """Raised when Prefect could not confirm that a deployment's schedules are stopped.
+
+    Covers both an active cron schedule that could not be paused and a scheduled run that
+    could not be deleted.
+    """
+
+    def __init__(self, deployment_id: str) -> None:
+        super().__init__(deployment_id)
+        self.deployment_id = deployment_id
 
 
 class SystemDeploymentUnavailable(LookupError):
@@ -129,3 +158,117 @@ class PrefectGateway:
             logger.warning("Failed to delete Prefect deployment (may not exist): %s", exc)
             return
         logger.info("Deleted Prefect deployment: %s", deployment_id)
+
+    async def pause_deployment_schedules(self, deployment_id: UUID | str) -> int:
+        """Stop a deployment's future runs and return how many schedules were stopped.
+
+        Active cron schedules are deactivated and runs still in the ``SCHEDULED`` state are
+        deleted, so neither a cron schedule nor a one-time run can start the flow afterwards.
+        The count is the paused cron schedules plus the deleted one-time runs; runs Prefect
+        created from a cron schedule are deleted but not counted, since their schedule is
+        already counted.
+
+        A deployment Prefect does not know (or an ID that is not a UUID) has nothing to stop
+        and returns zero. Any other Prefect failure raises ``SchedulePauseError``, so the
+        caller can refuse to archive a flow that may still run. A retry converges: schedules
+        paused and runs deleted by an earlier attempt are skipped.
+        """
+        try:
+            deployment_uuid = _as_uuid(deployment_id)
+        except ValueError:
+            logger.warning("Not pausing schedules of non-UUID deployment ID %s", deployment_id)
+            return 0
+
+        paused = 0
+        cancelled = 0
+        try:
+            async with self._client_factory() as client:
+                try:
+                    deployment = await client.read_deployment(deployment_uuid)
+                except Exception as exc:
+                    if not _is_not_found(exc):
+                        raise
+                    logger.warning(
+                        "Prefect deployment %s not found; no schedules to pause", deployment_id
+                    )
+                    return 0
+                paused = await _pause_cron_schedules(
+                    client, deployment_uuid, deployment.schedules or []
+                )
+                cancelled = await _delete_scheduled_runs(client, deployment_uuid)
+        except Exception as exc:
+            logger.exception("Failed to pause schedules of Prefect deployment %s", deployment_id)
+            raise SchedulePauseError(str(deployment_id)) from exc
+        if paused or cancelled:
+            logger.info(
+                "Paused %s cron schedule(s) and cancelled %s one-time run(s) of Prefect"
+                " deployment %s",
+                paused,
+                cancelled,
+                deployment_id,
+            )
+        return paused + cancelled
+
+
+async def _pause_cron_schedules(client: Any, deployment_uuid: UUID, schedules: list[Any]) -> int:
+    """Deactivate the active cron schedules and return how many were paused."""
+    paused = 0
+    for sched in schedules:
+        if not (hasattr(sched.schedule, "cron") and sched.active):
+            continue
+        try:
+            await client.update_deployment_schedule(deployment_uuid, sched.id, active=False)
+        except Exception as exc:
+            if not _is_not_found(exc):
+                raise
+            # Deleted since the read: nothing left to pause.
+            continue
+        paused += 1
+    return paused
+
+
+async def _delete_scheduled_runs(client: Any, deployment_uuid: UUID) -> int:
+    """Delete the deployment's runs still in ``SCHEDULED``; return the one-time runs deleted.
+
+    Deleting matches how a one-time schedule is removed from the schedule list. A run that
+    is already gone counts as deleted by someone else and is skipped.
+    """
+    cancelled = 0
+    for _ in range(MAX_SCHEDULED_RUN_PAGES):
+        runs = await client.read_flow_runs(
+            deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=[deployment_uuid])),
+            flow_run_filter=FlowRunFilter(
+                state=FlowRunFilterState(type=FlowRunFilterStateType(any_=[StateType.SCHEDULED]))
+            ),
+            limit=SCHEDULED_RUN_PAGE_SIZE,
+        )
+        for run in runs:
+            try:
+                await client.delete_flow_run(run.id)
+            except Exception as exc:
+                if not _is_not_found(exc):
+                    raise
+                continue
+            if not run.auto_scheduled:
+                cancelled += 1
+        if len(runs) < SCHEDULED_RUN_PAGE_SIZE:
+            return cancelled
+    raise RuntimeError(f"Scheduled runs of deployment {deployment_uuid} kept appearing")
+
+
+def _is_not_found(exc: Exception) -> bool:
+    """Whether a Prefect client error says the object does not exist (ObjectNotFound or 404).
+
+    Matched by name and status rather than by class, so a stubbed ``prefect.exceptions``
+    does not break the check.
+    """
+    if type(exc).__name__ == "ObjectNotFound":
+        return True
+    response = getattr(exc, "response", None)
+    statuses = (getattr(exc, "status_code", None), getattr(response, "status_code", None))
+    return HTTP_NOT_FOUND in statuses
+
+
+def _as_uuid(value: UUID | str) -> UUID:
+    """Return a deployment ID as a UUID."""
+    return value if isinstance(value, UUID) else UUID(str(value))

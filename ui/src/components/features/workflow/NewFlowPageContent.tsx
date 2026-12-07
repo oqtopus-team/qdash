@@ -165,7 +165,11 @@ export function NewFlowPageContent() {
   const { data: chipsData } = useListChips();
 
   // Flow names are unique per project and saving reuses a name, so the guide suggests a free one.
-  const { data: flowsData } = useListFlows({ query: { enabled: fromJourney } });
+  // Archived flows keep their names, so they count as taken.
+  const { data: flowsData } = useListFlows(
+    { include_archived: true },
+    { query: { enabled: fromJourney } },
+  );
   const flowNames = flowsData?.data?.flows;
   const suggestedName = useRef(false);
   useEffect(() => {

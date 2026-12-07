@@ -22,6 +22,8 @@ import {
 } from "@/client/flow/flow";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ChevronRight,
   Columns2,
   FileCode,
@@ -42,6 +44,7 @@ import {
 } from "lucide-react";
 
 import { useFirstCalibrationJourney } from "@/components/features/first-calibration/useFirstCalibrationJourney";
+import { ArchiveFlowsDialog } from "@/components/features/workflow/ArchiveFlowsDialog";
 import { FlowExecuteConfirmModal } from "@/components/features/workflow/FlowExecuteConfirmModal";
 import type { FlowPropertiesFormInput } from "@/components/features/workflow/flowMetadataSchema";
 import { DiscardChangesDialog } from "@/components/features/workflow/DiscardChangesDialog";
@@ -54,6 +57,7 @@ import {
   useWorkflowEditorPanes,
 } from "@/components/features/workflow/useWorkflowEditorPanes";
 import { WorkflowExecutionHelpDialog } from "@/components/features/workflow/WorkflowExecutionHelpDialog";
+import { useEditorFlowArchive } from "@/components/features/workflow/editor/useEditorFlowArchive";
 import { useWorkflowExecution } from "@/components/features/workflow/editor/useWorkflowExecution";
 import {
   DeleteFlowDialog,
@@ -71,6 +75,7 @@ import {
   WorkflowEditorSidebar,
 } from "@/components/features/workflow/editor/WorkflowEditorSidebar";
 import {
+  ArchivedFlowBanner,
   type WorkflowEditorActionsProps,
   WorkflowEditorHeader,
   WorkflowEditorMobileActions,
@@ -162,6 +167,12 @@ export function WorkflowEditorPageContent() {
   const ready = active.isReady;
   const name = active.name ?? "";
   const { code, setCode, chipId, isDirty } = active;
+  // An archived workflow is read-only: it cannot be edited, saved, run or scheduled.
+  const isArchived = active.flow?.is_archived === true;
+  const editorLocked = isEditorLocked || isArchived;
+  const archive = useEditorFlowArchive();
+  // Archiving makes the workflow read-only, so unsaved code or property edits would be stranded.
+  const hasUnsavedEdits = isDirty || active.arePropertiesDirty;
   // The run being confirmed belongs to the pane it was opened from.
   const execDoc = executeTarget ? docs[executeTarget] : active;
 
@@ -176,8 +187,8 @@ export function WorkflowEditorPageContent() {
   const { data: agentConfigResponse } = useGetAgentConfig();
   const agentEnabled = agentConfigResponse?.data?.enabled === true;
 
-  // Fetch all flows for sidebar
-  const { data: flowsData } = useListFlows();
+  // Fetch all flows for sidebar; the Explorer hides archived ones unless asked.
+  const { data: flowsData } = useListFlows({ include_archived: true });
 
   // Fetch schedules for the active workflow
   const { data: schedulesData } = useQuery({
@@ -223,7 +234,7 @@ export function WorkflowEditorPageContent() {
   });
 
   // Errors shown on this page belong to the project they were made in.
-  const { projectId } = useProject();
+  const { projectId, canEdit } = useProject();
   const resetPrimarySave = primary.resetSave;
   const resetSecondarySave = secondary.resetSave;
   const resetExecute = executeMutation.reset;
@@ -240,20 +251,43 @@ export function WorkflowEditorPageContent() {
     ? execDoc.name
       ? "Loading this workflow…"
       : "Open a workflow in this pane to run it."
-    : execDoc.isSaving || deleteMutation.isPending
-      ? "Wait for the current operation to finish."
-      : executeMutation.isPending
-        ? "Starting this flow…"
-        : availability.disabledReason;
+    : execDoc.flow?.is_archived === true
+      ? "This workflow is archived. Restore it to run it."
+      : execDoc.isSaving || deleteMutation.isPending || archive.isPending
+        ? "Wait for the current operation to finish."
+        : executeMutation.isPending
+          ? "Starting this flow…"
+          : availability.disabledReason;
 
   // Tell the chat sidebar what is open here: the active pane's flow and its current text, read
   // when a turn is sent; a proposed edit for that flow lands in the same pane, unlocked.
   const { registerPage, refreshPage } = useChatDock();
-  const pageState = useRef({ routeName, name, ready, chipId, code, isDirty, setCode });
+  const archivePending = archive.isPending;
+  const pageState = useRef({
+    routeName,
+    name,
+    ready,
+    isArchived,
+    archivePending,
+    chipId,
+    code,
+    isDirty,
+    setCode,
+  });
   // Written after each commit, never during render; the provider below reads it when a turn is
   // sent, and the chat refreshes the page it shows (it rerenders only when that summary changes).
   useEffect(() => {
-    pageState.current = { routeName, name, ready, chipId, code, isDirty, setCode };
+    pageState.current = {
+      routeName,
+      name,
+      ready,
+      isArchived,
+      archivePending,
+      chipId,
+      code,
+      isDirty,
+      setCode,
+    };
     refreshPage();
   });
   useEffect(
@@ -268,9 +302,13 @@ export function WorkflowEditorPageContent() {
           };
         },
         applyCode: (next) => {
-          if (!pageState.current.ready) return;
+          // An archived workflow cannot be saved, so a proposal would only leave a stuck draft;
+          // the same holds while an archive or restore is still deciding the workflow's state.
+          const { ready, isArchived, archivePending } = pageState.current;
+          if (!ready || isArchived || archivePending) return false;
           pageState.current.setCode(next);
           setIsEditorLocked(false);
+          return true;
         },
       }),
     [registerPage],
@@ -320,7 +358,7 @@ export function WorkflowEditorPageContent() {
   // Save the given pane's workflow; Save buttons and the palette use the active pane. The draft
   // is formatted first, so the editor shows the source that is saved.
   const savePane = (pane: Pane) => {
-    if (isEditorLocked || docs[pane].isSaving) return;
+    if (isEditorLocked || docs[pane].flow?.is_archived === true || docs[pane].isSaving) return;
     docs[pane].save(
       captureJourneyContext(),
       (fieldErrors) => revealInvalidProperty(pane, fieldErrors),
@@ -382,7 +420,7 @@ export function WorkflowEditorPageContent() {
       shortcut: "⌘S",
       icon: Save,
       action: () => savePane(currentPane),
-      enabled: !isEditorLocked && ready,
+      enabled: !editorLocked && ready,
     },
     {
       id: "toggle-edit",
@@ -390,8 +428,20 @@ export function WorkflowEditorPageContent() {
       shortcut: "",
       icon: Pencil,
       action: () => setIsEditorLocked(!isEditorLocked),
-      enabled: true,
+      enabled: !isArchived,
     },
+    ...(canEdit
+      ? [
+          {
+            id: "archive",
+            label: isArchived ? "Restore Flow" : "Archive Flow",
+            shortcut: "",
+            icon: isArchived ? ArchiveRestore : Archive,
+            action: isArchived ? () => archive.restore(name) : () => archive.requestArchive(name),
+            enabled: ready && !archive.isPending && (isArchived || !hasUnsavedEdits),
+          },
+        ]
+      : []),
     {
       id: "execute",
       label: "Execute Flow",
@@ -510,7 +560,7 @@ export function WorkflowEditorPageContent() {
       shortcut: "⇧⌥F",
       icon: FileCode,
       action: () => editor.runActiveEditorAction(FORMAT_DOCUMENT_ACTION),
-      enabled: !isEditorLocked && ready && !active.isSaving,
+      enabled: !editorLocked && ready && !active.isSaving,
     },
   ];
 
@@ -588,7 +638,7 @@ export function WorkflowEditorPageContent() {
 
   const actions: WorkflowEditorActionsProps = {
     ready,
-    isEditorLocked,
+    isEditorLocked: editorLocked,
     isSaving: active.isSaving,
     isDeleting: deleteMutation.isPending,
     isExecuting: executeMutation.isPending,
@@ -597,11 +647,21 @@ export function WorkflowEditorPageContent() {
     executeDisabledReason,
     onOpenExecutionHelp: () => setShowExecutionHelp(true),
     onOpenProperties: () => setShowPropertiesModal(true),
-    onToggleLock: () => setIsEditorLocked(!isEditorLocked),
+    onToggleLock: () => {
+      if (!isArchived) setIsEditorLocked(!isEditorLocked);
+    },
     onExecute: openExecute,
     onCancel: execution.cancelRun,
     onDelete: () => setDeleteTarget(currentPane),
     onSave: () => savePane(currentPane),
+    isArchived,
+    canArchive: canEdit,
+    isArchiving: archive.isPending,
+    archiveDisabledReason: hasUnsavedEdits
+      ? "Save or discard your changes before archiving."
+      : null,
+    onArchive: () => archive.requestArchive(name),
+    onRestore: () => archive.restore(name),
   };
   const splitPaneLabel = isSplitView ? PANE_LABEL[currentPane] : null;
 
@@ -619,6 +679,15 @@ export function WorkflowEditorPageContent() {
           onToggleSidebar={() => setIsSidebarVisible((prev) => !prev)}
           onLeave={leaveEditor}
         />
+
+        {ready && isArchived && (
+          <ArchivedFlowBanner
+            archivedAt={active.flow?.archived_at}
+            canRestore={canEdit}
+            isRestoring={archive.isPending}
+            onRestore={() => archive.restore(name)}
+          />
+        )}
 
         {[primary, secondary].map((doc) =>
           doc.saveError && doc.name ? (
@@ -663,7 +732,7 @@ export function WorkflowEditorPageContent() {
             isVisible={isSidebarVisible}
             activePanel={activeSidePanel}
             doc={active}
-            isEditorLocked={isEditorLocked}
+            isEditorLocked={editorLocked}
             flows={flowsData?.data?.flows ?? []}
             username={userData?.data?.username}
             initialSpace={initialSpace}
@@ -703,9 +772,11 @@ export function WorkflowEditorPageContent() {
           editor={editor}
           lineCount={ready ? code.split("\n").length : 0}
           isDirty={isDirty}
-          isEditorLocked={isEditorLocked}
+          isEditorLocked={editorLocked}
           isBottomPanelOpen={isBottomPanelOpen}
-          setIsEditorLocked={setIsEditorLocked}
+          setIsEditorLocked={(locked) => {
+            if (!isArchived) setIsEditorLocked(locked);
+          }}
           onToggleBottomPanel={() => setIsBottomPanelOpen((prev) => !prev)}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
         />
@@ -733,6 +804,15 @@ export function WorkflowEditorPageContent() {
             Are you sure you want to delete <strong>{deleteDoc?.name}</strong>? This action cannot
             be undone.
           </DeleteFlowDialog>
+        )}
+
+        {archive.archiveTarget && (
+          <ArchiveFlowsDialog
+            names={[archive.archiveTarget]}
+            pending={archive.isArchiving}
+            onCancel={archive.cancelArchive}
+            onConfirm={archive.confirmArchive}
+          />
         )}
 
         {/* Execute Confirmation Modal: runs the workflow of the pane it was opened from */}

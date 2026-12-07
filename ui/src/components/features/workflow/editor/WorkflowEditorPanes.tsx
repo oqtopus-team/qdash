@@ -53,6 +53,8 @@ export function WorkflowEditorPanes({
   // One Monaco editor per pane, each bound to its own workflow's draft.
   const renderEditor = (pane: Pane) => {
     const doc = docs[pane];
+    // An archived workflow stays read-only whatever the lock says.
+    const readOnly = isEditorLocked || doc.flow?.is_archived === true;
     return (
       <Editor
         // A new workflow in the pane gets a fresh editor, so undo never reaches another's text.
@@ -67,8 +69,8 @@ export function WorkflowEditorPanes({
           ...EDITOR_OPTIONS,
           fontSize: editor.fontSize,
           wordWrap: editor.wordWrap,
-          readOnly: isEditorLocked,
-          domReadOnly: isEditorLocked,
+          readOnly,
+          domReadOnly: readOnly,
         }}
       />
     );

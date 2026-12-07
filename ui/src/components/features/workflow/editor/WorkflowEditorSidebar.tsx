@@ -66,7 +66,7 @@ export function WorkflowEditorSidebar({
       id: "explorer" as const,
       label: "Explorer",
       icon: FolderOpen,
-      count: flows.length,
+      count: flows.filter((flow) => flow.is_archived !== true).length,
     },
     {
       id: "properties" as const,
@@ -358,7 +358,7 @@ function SidePropertiesForm({
         </label>
 
         <div className="divider my-1"></div>
-        <FlowSchedulePanel flowName={name} />
+        <FlowSchedulePanel flowName={name} archived={doc.flow?.is_archived === true} />
         <div className="divider my-1"></div>
 
         <button type="button" onClick={onOpenProperties} className="btn btn-outline btn-xs w-full">
