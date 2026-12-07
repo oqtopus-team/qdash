@@ -112,6 +112,9 @@ export class EvaluationClient {
      * With `knowledge_draft_id` the run reads that uploaded draft instead of the
      * task's shared knowledge.
      *
+     * The handler stays async because ``launch`` schedules the run on the event loop;
+     * the database and draft reads before it run in a worker thread.
+     *
      * @param {QDashApi.CreateEvaluationRunRequest} request
      * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
      *

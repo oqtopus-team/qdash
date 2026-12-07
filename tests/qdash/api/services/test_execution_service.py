@@ -631,9 +631,9 @@ def test_get_lock_status_keeps_the_lock_when_prefect_cannot_be_read(
 PIPELINE_PLAN: dict[str, Any] = {
     "name": "coarse-then-coherence",
     "steps": [
-        {"index": 1, "name": "one_qubit_check", "type": "OneQubitCheck", "kind": "calibration"},
+        {"index": 1, "name": "one_qubit_check", "type": "OneQubit", "kind": "calibration"},
         {"index": 2, "name": "filter_by_status", "type": "FilterByStatus", "kind": "transform"},
-        {"index": 3, "name": "coherence", "type": "CustomOneQubit", "kind": "calibration"},
+        {"index": 3, "name": "coherence", "type": "OneQubit", "kind": "calibration"},
     ],
 }
 
@@ -736,7 +736,7 @@ RECORDING_PLAN: dict[str, Any] = {
             "index": 1,
             "name": "check",
             "step_id": "check",
-            "type": "CustomOneQubit",
+            "type": "OneQubit",
             "kind": "calibration",
         },
         {"index": 2, "name": "filter_by_status", "type": "FilterByStatus", "kind": "transform"},
@@ -751,7 +751,7 @@ RECORDING_PLAN: dict[str, Any] = {
             "index": 5,
             "name": "two_qubit",
             "step_id": "two_qubit",
-            "type": "TwoQubitCalibration",
+            "type": "TwoQubit",
             "kind": "calibration",
         },
     ],

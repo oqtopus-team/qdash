@@ -203,6 +203,7 @@ describe("AgentInterventionPageContent", () => {
     // The agent's own words are labelled as reported; the links as checked by QDash.
     expect(screen.getByText(/Outcome and reason are as the agent reported them/)).toBeTruthy();
     expect(screen.getByText("Slack sent")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
   it("lets an editor authorize a resume from a chosen plan node and then shows the command", async () => {

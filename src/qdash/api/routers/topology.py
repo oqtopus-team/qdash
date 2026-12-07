@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/list", summary="List available topologies", operation_id="listTopologies")
-async def get_topology_list(size: int | None = None) -> dict[str, Any]:
+def get_topology_list(size: int | None = None) -> dict[str, Any]:
     """List all available topology definitions.
 
     Args:
@@ -33,7 +33,7 @@ async def get_topology_list(size: int | None = None) -> dict[str, Any]:
 
 
 @router.get("/{topology_id}", summary="Get topology by ID", operation_id="getTopologyById")
-async def get_topology(topology_id: str) -> dict[str, Any]:
+def get_topology(topology_id: str) -> dict[str, Any]:
     """Get a specific topology definition.
 
     Args:

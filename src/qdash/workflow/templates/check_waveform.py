@@ -14,8 +14,8 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
     MuxTargets,
+    OneQubit,
     OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
@@ -70,8 +70,8 @@ def check_waveform(
         raise ValueError("mux_ids or qids is required; select targets before running this flow")
 
     steps = [
-        CustomOneQubit(
-            step_name="check_waveform",
+        OneQubit(
+            step_id="check_waveform",
             tasks=[TaskCall(name="CheckWaveform")],
             execution_mode=execution_mode,
         ),

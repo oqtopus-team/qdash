@@ -387,7 +387,7 @@ function validateProfileModel(where: string, model: Record<string, unknown>): vo
   const unknown = Object.keys(model).filter((field) => !PROFILE_MODEL_FIELDS.includes(field)).sort();
   if (unknown.length > 0) {
     throw new AgentProfileError(
-      `${where} has unknown field(s) ${unknown.join(", ")}; see docs/developer-guide/agent/model-configuration.md#deployment-profiles`,
+      `${where} has unknown field(s) ${unknown.join(", ")}; see docs/src/content/docs/developer-guide/agent/model-configuration.mdx#deployment-profiles`,
     );
   }
   for (const field of ["provider", "name"]) {

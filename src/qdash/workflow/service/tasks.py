@@ -11,12 +11,12 @@ Task Lists:
     FULL_2Q_TASKS: Complete 2Q task list
 
 Example:
-    from qdash.calibration import BringUp, CustomOneQubit, MuxTargets
+    from qdash.calibration import BringUp, MuxTargets, OneQubit
     from qdash.workflow.service.tasks import CHECK_1Q_TASKS
 
     session.run(
         targets=MuxTargets([0, 1, 2, 3]),
-        steps=[BringUp(), CustomOneQubit(tasks=CHECK_1Q_TASKS)],
+        steps=[BringUp(), OneQubit(tasks=CHECK_1Q_TASKS)],
     )
 """
 

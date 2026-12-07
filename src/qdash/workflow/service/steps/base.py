@@ -92,7 +92,7 @@ class CalibrationStep(Step):
     step it reaches) and owns its completion, failure, and cancellation. Steps and their strategies use the
     supplied session without creating additional execution history entries.
 
-    Examples: OneQubitCheck, OneQubitFineTune, TwoQubitCalibration
+    Examples: BringUp, OneQubit, TwoQubit
 
     A calibration step that runs tasks lists them as ``TaskCall`` entries and
     exposes them through :meth:`calls`. ``step_id`` names the step in the plan;

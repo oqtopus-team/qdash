@@ -7,6 +7,7 @@ sampled when running resonator-frequency estimation.
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -81,13 +82,38 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
     """Detects the bare-shift boundary by tracking the high-frequency FFT energy.
 
     The estimator computes the mean of the high-frequency FFT bins for each
-    power row, then picks the first local minimum whose value sits below
-    ``strength_limit``. Powers above this index are treated as the "high
-    power" region (curved response); the picked row itself is used as the
-    low-power sample.
+    power row, ordered from low to high power. Walking upward in power, it
+    tracks the running minimum and stops at the first valley whose value sits
+    below ``strength_limit`` and is followed by a rise to at least
+    ``rise_ratio`` times that minimum. That rise is the punch-out ridge;
+    smaller bumps are treated as noise on the low-power slope. A rise of a
+    single row right after the minimum, whose next row already drops below
+    that minimum, is a noise spike on a still-descending slope, so the walk
+    continues past it. A curve that
+    never rises enough uses its global minimum below ``strength_limit``, and
+    a curve that never drops below ``strength_limit`` uses the last row.
+
+    A dense spectrum, such as resonators paired with Purcell filters, can keep
+    the dressed response above ``strength_limit`` until the resonators punch
+    out. When the curve first drops below the limit only within the top
+    ``min_high_power_rows`` rows, that drop is the punched-out response, so
+    the quietest row below those rows is used instead.
+
+    Powers above the picked index are treated as the "high power" region
+    (curved response); the picked row itself is used as the low-power sample.
     """
 
     strength_limit: float
+    rise_ratio: float = 1.25
+    min_high_power_rows: int = 2
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.rise_ratio) or self.rise_ratio <= 1.0:
+            msg = f"rise_ratio must be a finite number greater than 1.0, got {self.rise_ratio}"
+            raise ValueError(msg)
+        if self.min_high_power_rows < 0:
+            msg = f"min_high_power_rows must be non-negative, got {self.min_high_power_rows}"
+            raise ValueError(msg)
 
     @override
     def estimate_bare_shift_boundary(
@@ -126,17 +152,36 @@ class HighFrequencyStrengthBareShiftBoundaryEstimator(BareShiftBoundaryEstimator
         self,
         high_frequency_strength: npt.NDArray[np.float64],
     ) -> int:
-        arr = np.concatenate(([float("inf")], high_frequency_strength, [float("inf")]))
+        if len(high_frequency_strength) == 0:
+            msg = "high_frequency_strength must not be empty"
+            raise ValueError(msg)
 
-        diffs = np.diff(arr)
-        is_local_min = np.logical_and((diffs < 0)[:-1], (diffs > 0)[1:])
+        head_len = len(high_frequency_strength) - self.min_high_power_rows
+        if (
+            0 < head_len < len(high_frequency_strength)
+            and float(np.min(high_frequency_strength[:head_len])) >= self.strength_limit
+            and float(np.min(high_frequency_strength[head_len:])) < self.strength_limit
+        ):
+            return int(np.argmin(high_frequency_strength[:head_len]))
 
-        is_strength_less_than_limit = high_frequency_strength < self.strength_limit
-        candidates = np.logical_and(is_local_min, is_strength_less_than_limit)
+        best_idx = 0
+        best_val = float(high_frequency_strength[0])
+        for i, raw_val in enumerate(high_frequency_strength):
+            val = float(raw_val)
+            if val <= best_val:
+                best_idx, best_val = i, val
+            elif best_val < self.strength_limit and val >= best_val * self.rise_ratio:
+                # A lone row flanked by the minimum and a lower next row is noise.
+                if (
+                    best_idx == i - 1
+                    and i + 1 < len(high_frequency_strength)
+                    and float(high_frequency_strength[i + 1]) < best_val
+                ):
+                    continue
+                return best_idx
 
-        if np.any(candidates):
-            return int(np.argmax(candidates))
-
+        if best_val < self.strength_limit:
+            return best_idx
         return len(high_frequency_strength) - 1
 
     @staticmethod

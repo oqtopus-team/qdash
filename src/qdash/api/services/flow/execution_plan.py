@@ -49,8 +49,8 @@ from qdash.api.services.flow.target_defaults import (
 from qdash.datamodel.calibration_pipeline import STEP_CATALOG
 from qdash.datamodel.flow_targets import FlowTargetOverride
 
-ONE_QUBIT_MODE_STEPS = frozenset({"OneQubitCheck", "OneQubitFineTune", "CustomOneQubit"})
-TWO_QUBIT_MODE_STEPS = frozenset({"TwoQubitCalibration", "CustomTwoQubit"})
+ONE_QUBIT_MODE_STEPS = frozenset({"OneQubit"})
+TWO_QUBIT_MODE_STEPS = frozenset({"TwoQubit"})
 STEP_TYPES = frozenset(
     {
         *ONE_QUBIT_MODE_STEPS,
@@ -286,10 +286,7 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
         )
 
     entry = STEP_CATALOG.get(step_type)
-    if step_type in {"CustomOneQubit", "CustomTwoQubit"}:
-        name = value("step_name", entry.name if entry else step_type)
-    else:
-        name = value("step_id") or (entry.name if entry else step_type)
+    name = value("step_id") or (entry.name if entry else step_type)
     if step_type == "FilterByMetric" and "step_id" not in keywords:
         metric = value("metric")
         name = f"filter_by_{metric}" if isinstance(metric, str) else name
@@ -300,17 +297,10 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
     tasks: tuple[str, ...] | None
     if "tasks" in keywords:
         tasks = _task_names(keywords["tasks"], resolver)
-    elif entry is not None and entry.task_scope is not None:
+    elif entry is not None and entry.default_tasks:
         tasks = tuple(call.name for call in entry.default_tasks)
     else:
         tasks = None
-    if tasks is not None and "configure" in keywords:
-        try:
-            configure = resolver.literal(keywords["configure"])
-        except _Unknown:
-            tasks = None
-        else:
-            tasks = ("Configure", *tasks) if configure is True else tasks
 
     cap = value("max_parallel_ops") if "max_parallel_ops" in keywords else None
     return StaticStep(
@@ -443,9 +433,7 @@ def manual_step_literals(code: str) -> tuple[StaticStep, ...]:
         try:
             found.append(_static_step(node, empty))
         except _Unresolved:
-            name_node = next(
-                (kw.value for kw in node.keywords if kw.arg in {"step_name", "step_id"}), None
-            )
+            name_node = next((kw.value for kw in node.keywords if kw.arg == "step_id"), None)
             name = name_node.value if isinstance(name_node, ast.Constant) else None
             found.append(
                 StaticStep(

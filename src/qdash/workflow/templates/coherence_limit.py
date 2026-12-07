@@ -21,13 +21,13 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
-    CustomTwoQubit,
     GenerateCRSchedule,
     MuxTargets,
+    OneQubit,
     OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
+    TwoQubit,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -86,16 +86,14 @@ def coherence_limit(
 
     steps = [
         # 1Q coherence limit
-        CustomOneQubit(
-            step_name="coherence_limit_1q",
+        OneQubit(
+            step_id="coherence_limit_1q",
             tasks=[TaskCall(name="Check1QGateCoherenceLimit", run={"drag_hpi_duration": 16})],
             execution_mode=execution_mode,
         ),
         # 2Q coherence limit
         GenerateCRSchedule(),
-        CustomTwoQubit(
-            step_name="coherence_limit_2q", tasks=[TaskCall(name="Check2QGateCoherenceLimit")]
-        ),
+        TwoQubit(step_id="coherence_limit_2q", tasks=[TaskCall(name="Check2QGateCoherenceLimit")]),
     ]
 
     # =========================================================================

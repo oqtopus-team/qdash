@@ -1,9 +1,13 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExecutionRunSummary } from "@/components/features/execution/ExecutionRunSummary";
+import { expectNoA11yViolations } from "@/test/a11y";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const tasks = [
   { name: "CheckRabi", qid: "0", status: "completed" },
@@ -54,5 +58,52 @@ describe("ExecutionRunSummary", () => {
   it("renders nothing once the execution has finished", () => {
     const { container } = render(<ExecutionRunSummary status="completed" tasks={tasks} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each(["running", "cancelling"])(
+    "counts up the elapsed time while %s, outside the status region",
+    async (status) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-06T00:02:15Z"));
+      const { container } = render(
+        <ExecutionRunSummary status={status} tasks={tasks} startAt="2026-12-06T00:00:00Z" />,
+      );
+
+      const elapsed = screen.getByText("0:02:15", { exact: false });
+      expect(screen.getByRole("status")).not.toContainElement(elapsed);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByText("0:02:16", { exact: false })).toBeInTheDocument();
+
+      vi.useRealTimers();
+      await expectNoA11yViolations(container);
+    },
+  );
+
+  it.each(["scheduled", "pending"])("shows no elapsed time while %s", (status) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T00:02:15Z"));
+    render(<ExecutionRunSummary status={status} tasks={tasks} startAt="2026-12-06T00:00:00Z" />);
+
+    expect(screen.queryByText(/\d:\d{2}:\d{2}/)).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts no live timer once the running execution has a recorded duration", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T00:02:15Z"));
+    render(
+      <ExecutionRunSummary
+        status="running"
+        tasks={tasks}
+        startAt="2026-12-06T00:00:00Z"
+        elapsedTime="0:01:00"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Running");
+    expect(screen.queryByText("0:02:15", { exact: false })).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

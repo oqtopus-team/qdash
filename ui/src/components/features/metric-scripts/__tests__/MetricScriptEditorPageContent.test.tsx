@@ -202,6 +202,7 @@ describe("MetricScriptEditorPageContent", () => {
     expect(status).toHaveTextContent("Active r3");
     expect(status).not.toHaveTextContent("Unsaved changes");
     expect(screen.getByLabelText("Name")).toHaveValue("Coherence");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 
   it("explains which revision dashboards use when the saved text is invalid", async () => {
