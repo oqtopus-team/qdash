@@ -134,6 +134,17 @@ class PostprocessValidationError(ValueError):
     """
 
 
+MAX_STACK_TRACE_LENGTH = 10000
+_TRUNCATED_STACK_TRACE_LENGTH = 9950
+
+
+def truncate_stack_trace(stack_trace: str) -> str:
+    """Cap a stack trace at the length stored on a task record."""
+    if len(stack_trace) > MAX_STACK_TRACE_LENGTH:
+        return stack_trace[:_TRUNCATED_STACK_TRACE_LENGTH] + "\n... (truncated)"
+    return stack_trace
+
+
 class TaskExecutionResult(BaseModel):
     """Result of task execution.
 

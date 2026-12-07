@@ -20856,7 +20856,7 @@
           "provenance"
         ],
         "summary": "Get version history for a parameter",
-        "description": "Get version history for a parameter.\n\nReturns all versions of a parameter for a specific qubit,\nsorted by version number (newest first).\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : ProvenanceService\n    Provenance service instance\nparameter_name : str\n    Name of the parameter (e.g., \"qubit_frequency\")\nqid : str\n    Qubit or coupling identifier (e.g., \"Q0\", \"Q0-Q1\")\nlimit : int\n    Maximum number of versions to return\n\nReturns\n-------\nParameterHistoryResponse\n    List of parameter versions",
+        "description": "Get version history for a parameter.\n\nReturns all versions of a parameter for a specific qubit,\nsorted by version number (newest first).\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : ProvenanceService\n    Provenance service instance\nparameter_name : str\n    Name of the parameter (e.g., \"qubit_frequency\")\nqid : str\n    Qubit or coupling identifier (e.g., \"Q0\", \"Q0-Q1\")\nlimit : int\n    Maximum number of versions to return\nchip_id : str | None\n    Chip to scope the history to, or None for every chip\n\nReturns\n-------\nParameterHistoryResponse\n    List of parameter versions",
         "operationId": "getParameterHistory",
         "security": [
           {
@@ -20899,6 +20899,24 @@
               "title": "Limit"
             },
             "description": "Maximum number of versions"
+          },
+          {
+            "name": "chip_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Restrict the history to versions recorded on this chip. Omit to include versions from every chip.",
+              "title": "Chip Id"
+            },
+            "description": "Restrict the history to versions recorded on this chip. Omit to include versions from every chip."
           },
           {
             "name": "X-Project-Id",

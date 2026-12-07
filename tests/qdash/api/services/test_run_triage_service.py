@@ -351,6 +351,10 @@ class TestTriageOnly:
         assert "f01_quality_level=1 (<= 2)" in call.opening
         assert "KeyError: 'fig'" in call.opening
         assert "read-only" in call.opening
+        # The opening names the execution of each flag, which the context tool reads.
+        assert "- Executions with flags: `ex-1`" in call.opening
+        assert "(task ID `spec-12`, execution `ex-1`)" in call.opening
+        assert "qdash_build_execution_triage_context" in call.opening
         # The token is used for the turn only: never in the prompt or on the run.
         assert "owner-token" not in call.opening
         raw = RunDocument.get_collection().find_one({"run_id": "cpr-1"})

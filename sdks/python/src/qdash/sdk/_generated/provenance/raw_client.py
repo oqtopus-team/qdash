@@ -357,6 +357,7 @@ class RawProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ParameterHistoryResponse]:
         """
@@ -377,6 +378,8 @@ class RawProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -394,6 +397,9 @@ class RawProvenanceClient:
         limit : typing.Optional[int]
             Maximum number of versions
 
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -409,6 +415,7 @@ class RawProvenanceClient:
                 "parameter_name": parameter_name,
                 "qid": qid,
                 "limit": limit,
+                "chip_id": chip_id,
             },
             request_options=request_options,
         )
@@ -1193,6 +1200,7 @@ class AsyncRawProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ParameterHistoryResponse]:
         """
@@ -1213,6 +1221,8 @@ class AsyncRawProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -1230,6 +1240,9 @@ class AsyncRawProvenanceClient:
         limit : typing.Optional[int]
             Maximum number of versions
 
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1245,6 +1258,7 @@ class AsyncRawProvenanceClient:
                 "parameter_name": parameter_name,
                 "qid": qid,
                 "limit": limit,
+                "chip_id": chip_id,
             },
             request_options=request_options,
         )

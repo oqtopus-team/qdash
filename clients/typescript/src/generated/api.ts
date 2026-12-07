@@ -5709,6 +5709,8 @@ const compareExecutions = (
  *     Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
  * limit : int
  *     Maximum number of versions to return
+ * chip_id : str | None
+ *     Chip to scope the history to, or None for every chip
  *
  * Returns
  * -------

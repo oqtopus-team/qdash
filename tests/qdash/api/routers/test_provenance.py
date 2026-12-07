@@ -400,6 +400,44 @@ class TestProvenanceRouter:
         data = response.json()
         assert len(data["versions"]) <= 2
 
+    def test_get_parameter_history_filters_by_chip_id(
+        self, test_client, test_project, auth_headers
+    ):
+        """Versions recorded on another chip with the same qid are excluded."""
+        for version, chip_id in enumerate(["144Qv1", "144Qv2", "144Qv1", "144Qv2"], start=1):
+            ParameterVersionDocument(
+                entity_id=f"resonator_frequency:46:exec-{version}:task-{version}",
+                parameter_name="resonator_frequency",
+                qid="46",
+                value=10.0 + version * 0.01,
+                value_type="float",
+                unit="GHz",
+                version=version,
+                valid_from=datetime(2025, 1, 1, 10 + version, 0, 0, tzinfo=UTC),
+                execution_id=f"exec-{version}",
+                task_id=f"task-{version}",
+                task_name="CheckResonatorSpectroscopy",
+                project_id="test_project",
+                chip_id=chip_id,
+            ).insert()
+
+        scoped = test_client.get(
+            "/provenance/history?parameter_name=resonator_frequency&qid=46&chip_id=144Qv2",
+            headers=auth_headers,
+        )
+        unscoped = test_client.get(
+            "/provenance/history?parameter_name=resonator_frequency&qid=46",
+            headers=auth_headers,
+        )
+
+        assert scoped.status_code == 200
+        scoped_versions = scoped.json()["versions"]
+        assert [v["version"] for v in scoped_versions] == [4, 2]
+        assert {v["chip_id"] for v in scoped_versions} == {"144Qv2"}
+        assert scoped.json()["total_versions"] == 2
+        assert unscoped.status_code == 200
+        assert unscoped.json()["total_versions"] == 4
+
     def test_get_parameter_history_missing_params(self, test_client, test_project, auth_headers):
         """Test that missing query parameters return 422."""
         response = test_client.get(

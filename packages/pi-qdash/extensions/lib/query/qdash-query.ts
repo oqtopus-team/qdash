@@ -270,7 +270,8 @@ async function dispatchQuery(params: QDashQueryParams) {
     case "execution": return client.getExecution(requireValue(params.executionId, "executionId"));
     case "forum_posts": return client.listForumPosts({ status: params.status, chipId: params.chipId, limit: params.limit, skip: params.skip });
     case "provenance_stats": return client.getProvenanceStats();
-    case "provenance_history": return client.getParameterHistory({ parameterName: requireValue(params.parameterName ?? params.parameter, "parameterName"), qid: requireValue(params.qid, "qid"), limit: params.limit });
+    // chipId is the given or context chip; with neither, the history spans every chip (no default-chip lookup).
+    case "provenance_history": return client.getParameterHistory({ parameterName: requireValue(params.parameterName ?? params.parameter, "parameterName"), qid: requireValue(params.qid, "qid"), chipId: params.chipId, limit: params.limit });
     case "provenance_changes": {
       const parameterName = params.parameterName ?? params.parameter;
       return client.getRecentChanges({ parameterNames: parameterName ? [parameterName] : undefined, withinHours: params.withinHours, limit: params.limit });

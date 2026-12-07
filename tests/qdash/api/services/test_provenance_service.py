@@ -507,6 +507,21 @@ class TestProvenanceService:
             parameter_name="qubit_frequency",
             qid="Q0",
             limit=10,
+            chip_id=None,
+        )
+
+    def test_get_parameter_history_forwards_chip_id(self, service, mock_repos):
+        """Test get_parameter_history passes chip_id to the repository."""
+        mock_repos["parameter_version"].get_version_history.return_value = []
+
+        service.get_parameter_history("test_project", "qubit_frequency", "Q0", chip_id="144Qv2")
+
+        mock_repos["parameter_version"].get_version_history.assert_called_once_with(
+            project_id="test_project",
+            parameter_name="qubit_frequency",
+            qid="Q0",
+            limit=50,
+            chip_id="144Qv2",
         )
 
     def test_get_parameter_history_empty(self, service, mock_repos):

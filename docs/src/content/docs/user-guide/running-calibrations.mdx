@@ -53,6 +53,9 @@ QDash checks the results first and opens an Agent chat only when a task failed o
 quality warning (for example a weak qubit peak, a frequency at the edge of its search window,
 or a saturated drive amplitude), so a clean run costs no model call. Cancelled or crashed runs
 are not triaged.
+For a qubit without a response, the Agent compares it with the other qubits of its MUX, checks
+for a resonator that no other qubit claimed, and reads that qubit's earlier values on the same
+chip before it reports the qubit as dead.
 The run's calibration session page shows the triage status and summary; **Open triage chat**
 shows the conversation to the user who started it. To triage a completed or failed run again,
 or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this

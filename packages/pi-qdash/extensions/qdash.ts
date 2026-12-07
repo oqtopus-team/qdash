@@ -29,6 +29,7 @@ import { registerChipAndWiringTools } from "./tools/chips-and-wiring.js";
 import { registerQDashCommands } from "./tools/commands.js";
 import { registerCurrentTimeTool } from "./tools/current-time.js";
 import { registerExecutionAndResultTools } from "./tools/executions-and-results.js";
+import { registerExecutionTriageTool } from "./tools/execution-triage.js";
 import { registerFigureAndEvidenceTools } from "./tools/figures-and-evidence.js";
 import { registerFlowAuthoringTools } from "./tools/flow-authoring.js";
 import { registerForumTools } from "./tools/forum.js";
@@ -73,6 +74,7 @@ export default function qdashExtension(host: ExtensionAPI) {
   registerCurrentTimeTool(pi);
   registerTaskKnowledgeTool(pi, { makeClient });
   registerTaskResultEvidenceTool(pi, { makeClient });
+  registerExecutionTriageTool(pi, { makeClient });
   registerTaskResultSummaryTool(pi, {
     makeClient,
     contextChipId: (params) => params.profile !== undefined && params.profile !== qdashContext().profile

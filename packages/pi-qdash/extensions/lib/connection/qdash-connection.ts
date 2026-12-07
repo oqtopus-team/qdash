@@ -182,9 +182,13 @@ export class QDashConnection extends QDashAgentSessionConnection {
     return this.read((o) => this.api.provenance.getProvenanceStats(o));
   }
 
-  getParameterHistory(options: { parameterName: string; qid: string; limit?: number }): Promise<QDashApi.ParameterHistoryResponse> {
+  /** Versions of one parameter on one target, newest first; `chipId` keeps only that chip's versions. */
+  getParameterHistory(options: { parameterName: string; qid: string; chipId?: string; limit?: number }): Promise<QDashApi.ParameterHistoryResponse> {
     return this.read((o) =>
-      this.api.provenance.getParameterHistory(defined({ parameter_name: options.parameterName, qid: options.qid, limit: options.limit }), o),
+      this.api.provenance.getParameterHistory(
+        defined({ parameter_name: options.parameterName, qid: options.qid, chip_id: options.chipId, limit: options.limit }),
+        o,
+      ),
     );
   }
 

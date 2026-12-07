@@ -38,6 +38,7 @@ from qdash.workflow.engine.task.types import (
     TaskExecutionError,
     TaskExecutionResult,
     TaskProtocol,
+    truncate_stack_trace,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,9 +47,6 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
-
-_MAX_STACK_TRACE_LENGTH = 10000
-_TRUNCATED_STACK_TRACE_LENGTH = 9950
 
 
 class TaskExecutor:
@@ -569,10 +567,12 @@ class TaskExecutor:
         stack_trace = traceback.format_exc()
         result.message = str(error)
         result.stack_trace = stack_trace
-        if len(stack_trace) > _MAX_STACK_TRACE_LENGTH:
-            stack_trace = stack_trace[:_TRUNCATED_STACK_TRACE_LENGTH] + "\n... (truncated)"
         self.state_manager.update_task_status_to_failed(
-            result.task_name, result.message, result.task_type, result.qid, stack_trace
+            result.task_name,
+            result.message,
+            result.task_type,
+            result.qid,
+            truncate_stack_trace(stack_trace),
         )
 
     def _apply_snapshot_overrides(

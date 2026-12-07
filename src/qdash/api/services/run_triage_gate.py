@@ -53,6 +53,7 @@ class GateTaskResult:
     stack_trace: str = ""
     warnings: Sequence[TaskWarning] = ()
     start_at: datetime | None = None
+    execution_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,8 @@ class TriageFlag:
     do_not_retry: bool = False
     # The task's own code of a ``TASK_WARNING``, e.g. ``low_quality_level``.
     warning_code: str | None = None
+    # The step execution that ran the task; the triage reads its Execution Tree.
+    execution_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -218,6 +221,7 @@ def _flag(
         detail=detail[:DETAIL_LIMIT],
         do_not_retry=do_not_retry,
         warning_code=warning_code,
+        execution_id=result.execution_id,
     )
 
 

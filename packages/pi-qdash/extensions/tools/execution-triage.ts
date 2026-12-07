@@ -1,0 +1,447 @@
+/**
+ * `qdash_build_execution_triage_context`: everything a triage of one execution
+ * needs in one read-only call. For each flagged qubit (a failed task, or a
+ * completed one with warnings) it joins the Execution Tree (upstream tasks,
+ * MUX siblings with their unclaimed resonator candidates, downstream skips),
+ * the chip-scoped provenance history and lineage of its key parameters, the
+ * cooldown wiring around it, and the figure handles to evaluate.
+ *
+ * Each part reports ok, failed, or why it does not apply; nothing is
+ * substituted. Provenance is read only for the execution's own chip, so a
+ * history never mixes values from another chip with the same qubit IDs.
+ */
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { QDashApi } from "@oqtopus-team/qdash-sdk";
+import { Type } from "typebox";
+
+import type { CooldownResponse, QDashConnection } from "../lib/connection/qdash-connection.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
+import { errorText } from "../lib/connection/errors.js";
+import {
+  buildQidTree,
+  DEFAULT_HISTORY_PARAMETERS,
+  figureHandles,
+  flaggedByQid,
+  type FigureHandle,
+  type QidTree,
+} from "../lib/analysis/execution-tree.js";
+import { analyzeWiringMarkdown, type AttenuationEntry } from "../lib/analysis/wiring-analysis.js";
+import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/render/links.js";
+import { toTextToolResult } from "../lib/query/results.js";
+
+export const EXECUTION_TRIAGE_TOOL = "qdash_build_execution_triage_context";
+
+export type ExecutionTriageParams = {
+  profile?: string;
+  configPath?: string;
+  useEnv?: boolean;
+  executionId: string;
+  qid?: string;
+  historyParameters?: string[];
+  historyLimit?: number;
+  maxQids?: number;
+};
+
+export type ExecutionTriageDependencies = {
+  makeClient(params: ExecutionTriageParams): Promise<QDashConnection>;
+};
+
+export const TRIAGE_BOUNDS = {
+  defaultHistoryLimit: 5,
+  maxHistoryLimit: 20,
+  defaultMaxQids: 8,
+  maxQids: 24,
+  maxHistoryParameters: 10,
+  /** Lineage reads per qubit, for its newest upstream resonator and qubit parameters. */
+  lineagePerQid: 2,
+  lineageNodes: 10,
+} as const;
+
+/** Parameters whose newest version's lineage is traced, in this order. */
+const LINEAGE_PARAMETERS = ["resonator_frequency", "readout_frequency", "qubit_frequency", "coarse_qubit_frequency"];
+
+type Part<T extends object> =
+  | (T & { status: "ok" })
+  | { status: "failed"; error: string }
+  | { status: "not_applicable" | "not_configured"; reason: string };
+
+type VersionSummary = {
+  version: number;
+  value: QDashApi.ParameterVersionResponseValue;
+  unit?: string;
+  error?: number;
+  valid_from?: string | null;
+  execution_id: string;
+  task_id: string;
+  task_name?: string;
+  entity_id: string;
+};
+
+type ParameterHistory = Part<{
+  parameter_name: string;
+  total_versions: number;
+  versions: VersionSummary[];
+  /** Versions the server returned for another chip, dropped here. */
+  dropped_other_chip?: number;
+}>;
+
+type LineageSummary = Part<{
+  entity_id: string;
+  parameter_name: string;
+  ancestors: Array<{
+    depth: number;
+    parameter_name: string;
+    qid?: string;
+    value: QDashApi.ParameterVersionResponseValue;
+    unit?: string;
+    task_name?: string;
+    execution_id: string;
+    version: number;
+  }>;
+  ancestors_omitted?: number;
+  activity_count: number;
+}>;
+
+type ProvenanceSnapshot = Part<{
+  chip_id: string;
+  parameter_history: ParameterHistory[];
+  lineage: LineageSummary[];
+}>;
+
+type QidContext = QidTree & {
+  provenance: ProvenanceSnapshot;
+  figure_handles: FigureHandle[];
+};
+
+type WiringEntry = AttenuationEntry & { anomaly: boolean };
+
+type WiringPart = Part<{
+  common_control_total_db?: number;
+  common_readout_send_total_db?: number;
+  entries: WiringEntry[];
+  note: string;
+}>;
+
+type CooldownContext = Part<{
+  cooldown_id: string;
+  cryo_id: string;
+  started_at: string;
+  ended_at: string | null;
+  wiring: WiringPart;
+}>;
+
+export type ExecutionTriageContext = {
+  execution: {
+    execution_id: string;
+    chip_id: string | null;
+    name: string;
+    status: string;
+    start_at: string | null;
+    end_at: string | null;
+    task_count: number;
+  };
+  flagged_qids: string[];
+  qids_omitted: string[];
+  qubits: QidContext[];
+  cooldown: CooldownContext;
+  links: Record<string, string>;
+  next_steps: string[];
+};
+
+function clampInteger(value: number | undefined, fallback: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(1, Math.trunc(value)));
+}
+
+function summarizeVersion(version: QDashApi.ParameterVersionResponse): VersionSummary {
+  return {
+    version: version.version,
+    value: version.value,
+    ...(version.unit ? { unit: version.unit } : {}),
+    ...(version.error !== undefined ? { error: version.error } : {}),
+    valid_from: version.valid_from ?? null,
+    execution_id: version.execution_id,
+    task_id: version.task_id,
+    ...(version.task_name ? { task_name: version.task_name } : {}),
+    entity_id: version.entity_id,
+  };
+}
+
+async function parameterHistory(client: QDashConnection, chipId: string, qid: string, parameterName: string, limit: number): Promise<ParameterHistory> {
+  try {
+    const response = await client.getParameterHistory({ parameterName, qid, chipId, limit });
+    // A server without the chip filter returns every chip: keep only this chip's versions.
+    const own = response.versions.filter((version) => version.chip_id === chipId);
+    const dropped = response.versions.length - own.length;
+    return {
+      status: "ok",
+      parameter_name: parameterName,
+      total_versions: own.length,
+      versions: own.map(summarizeVersion),
+      ...(dropped > 0 ? { dropped_other_chip: dropped } : {}),
+    };
+  } catch (error) {
+    return { status: "failed", error: errorText(error) };
+  }
+}
+
+async function lineageOf(client: QDashConnection, entityId: string, parameterName: string): Promise<LineageSummary> {
+  try {
+    const lineage = await client.getProvenanceLineage(entityId);
+    const ancestors = lineage.nodes
+      .filter((node) => node.node_type === "entity" && node.entity && node.node_id !== lineage.origin.node_id)
+      .sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0))
+      .flatMap((node) => {
+        const entity = node.entity;
+        if (!entity) return [];
+        return [{
+          depth: node.depth ?? 0,
+          parameter_name: entity.parameter_name,
+          ...(entity.qid ? { qid: entity.qid } : {}),
+          value: entity.value,
+          ...(entity.unit ? { unit: entity.unit } : {}),
+          ...(entity.task_name ? { task_name: entity.task_name } : {}),
+          execution_id: entity.execution_id,
+          version: entity.version,
+        }];
+      });
+    const shown = ancestors.slice(0, TRIAGE_BOUNDS.lineageNodes);
+    return {
+      status: "ok",
+      entity_id: entityId,
+      parameter_name: parameterName,
+      ancestors: shown,
+      ...(ancestors.length > shown.length ? { ancestors_omitted: ancestors.length - shown.length } : {}),
+      activity_count: lineage.nodes.filter((node) => node.node_type === "activity").length,
+    };
+  } catch (error) {
+    return { status: "failed", error: errorText(error) };
+  }
+}
+
+async function provenanceSnapshot(
+  client: QDashConnection,
+  chipId: string | null,
+  qid: string,
+  parameters: readonly string[],
+  limit: number,
+): Promise<ProvenanceSnapshot> {
+  if (!chipId) {
+    return { status: "not_applicable", reason: "The execution records no chip_id, so no chip-scoped history can be read; an unscoped history would mix chips." };
+  }
+  const histories = await Promise.all(parameters.map((name) => parameterHistory(client, chipId, qid, name, limit)));
+  const newest = new Map<string, string>();
+  for (const history of histories) {
+    if (history.status === "ok" && history.versions[0]) newest.set(history.parameter_name, history.versions[0].entity_id);
+  }
+  const traced = LINEAGE_PARAMETERS.filter((name) => newest.has(name)).slice(0, TRIAGE_BOUNDS.lineagePerQid);
+  const lineage = await Promise.all(traced.map((name) => lineageOf(client, newest.get(name) ?? "", name)));
+  return { status: "ok", chip_id: chipId, parameter_history: histories, lineage };
+}
+
+/** The cooldown of the chip that covers the execution's start: started before it, not ended before it. */
+export function coveringCooldown(cooldowns: readonly CooldownResponse[], startAt: string | null): CooldownResponse | undefined {
+  const start = startAt ? Date.parse(startAt) : Number.NaN;
+  if (!Number.isFinite(start)) return undefined;
+  return cooldowns
+    .filter((cooldown) => {
+      const began = Date.parse(cooldown.started_at);
+      const ended = cooldown.ended_at ? Date.parse(cooldown.ended_at) : Number.POSITIVE_INFINITY;
+      return Number.isFinite(began) && began <= start && start <= ended;
+    })
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0];
+}
+
+function wiringContext(cooldown: CooldownResponse, qids: ReadonlySet<string>): WiringPart {
+  const insights = analyzeWiringMarkdown(cooldown.wiring_info?.trim() || undefined);
+  if (!insights) {
+    return { status: "not_configured", reason: `Cooldown ${cooldown.cooldown_id} has no wiring table to read attenuation from.` };
+  }
+  // The wiring table numbers control lines MUX×4 + index; readout lines by MUX.
+  const muxes = new Set([...qids].map((qid) => Number(qid)).filter(Number.isInteger).map((qid) => String(Math.floor(qid / 4)).padStart(2, "0")));
+  const controlAnomalies = new Set(insights.control.anomalies);
+  const readoutAnomalies = new Set(insights.readoutSend.anomalies);
+  const entries = insights.entries
+    .filter((entry) => (entry.line === "control" ? entry.qid !== undefined && qids.has(entry.qid) : muxes.has(entry.mux)))
+    .map((entry) => ({ ...entry, anomaly: controlAnomalies.has(entry) || readoutAnomalies.has(entry) }));
+  return {
+    status: "ok",
+    ...(insights.control.commonTotalDb !== undefined ? { common_control_total_db: insights.control.commonTotalDb } : {}),
+    ...(insights.readoutSend.commonTotalDb !== undefined ? { common_readout_send_total_db: insights.readoutSend.commonTotalDb } : {}),
+    entries,
+    note: "Entries for the flagged qubits' control lines and their MUXes' readout lines; anomaly means the total differs from the most common total of that line type. Control rows assume the MUX×4 numbering of the wiring table.",
+  };
+}
+
+async function cooldownContext(client: QDashConnection, chipId: string | null, startAt: string | null, qids: ReadonlySet<string>): Promise<CooldownContext> {
+  if (!chipId) return { status: "not_applicable", reason: "The execution records no chip_id." };
+  let cooldowns: CooldownResponse[];
+  try {
+    cooldowns = (await client.listCooldowns({ chipId })).cooldowns ?? [];
+  } catch (error) {
+    return { status: "failed", error: errorText(error) };
+  }
+  const cooldown = coveringCooldown(cooldowns, startAt);
+  if (!cooldown) {
+    return {
+      status: "not_configured",
+      reason: cooldowns.length === 0
+        ? `No cooldown is configured for chip ${chipId}; cooldown and wiring context is omitted.`
+        : `No cooldown of chip ${chipId} covers this execution's start; cooldown and wiring context is omitted.`,
+    };
+  }
+  return {
+    status: "ok",
+    cooldown_id: cooldown.cooldown_id,
+    cryo_id: cooldown.cryo_id,
+    started_at: cooldown.started_at,
+    ended_at: cooldown.ended_at,
+    wiring: wiringContext(cooldown, qids),
+  };
+}
+
+const NEXT_STEPS = [
+  "Evaluate each figure handle with qdash_build_qcal_evidence (or qdash_get_task_figures) and then qcal_evaluate with use_examples false, flagged task and its upstream MUX task together.",
+  "For a qubit without a response: check the upstream resonator spectroscopy for a punch-out of its resonator, then an unclaimed candidate or a sibling claiming it (crosstalk or control line), then its chip-scoped history, before calling it DEAD.",
+  "To separate a multiplexing effect from the qubit itself, compare a multiplexed and a single-pair measurement of that qubit and candidate.",
+];
+
+/** Read and assemble the triage context of one execution. */
+export async function buildExecutionTriageContext(client: QDashConnection, params: ExecutionTriageParams, signal?: AbortSignal): Promise<ExecutionTriageContext> {
+  const parameters = [...new Set(params.historyParameters?.length ? params.historyParameters : DEFAULT_HISTORY_PARAMETERS)]
+    .slice(0, TRIAGE_BOUNDS.maxHistoryParameters);
+  const historyLimit = clampInteger(params.historyLimit, TRIAGE_BOUNDS.defaultHistoryLimit, TRIAGE_BOUNDS.maxHistoryLimit);
+  const maxQids = clampInteger(params.maxQids, TRIAGE_BOUNDS.defaultMaxQids, TRIAGE_BOUNDS.maxQids);
+
+  const execution = await client.getExecution(params.executionId, signal);
+  const tasks = execution.task ?? [];
+  const chipId = execution.chip_id ? execution.chip_id : null;
+  const groups = flaggedByQid(tasks, params.qid);
+  const flaggedQids = [...groups.keys()];
+  const shown = flaggedQids.slice(0, maxQids);
+
+  const qubits: QidContext[] = [];
+  for (const qid of shown) {
+    const tree = buildQidTree(tasks, qid, groups.get(qid) ?? []);
+    const provenance = await provenanceSnapshot(client, chipId, qid, parameters, historyLimit);
+    qubits.push({ ...tree, provenance, figure_handles: figureHandles(tree) });
+  }
+  const wiringQids = new Set(qubits.flatMap((qubit) => [qubit.qid, ...qubit.mux.members]));
+  const cooldown = await cooldownContext(client, chipId, execution.start_at ?? null, wiringQids);
+
+  return {
+    execution: {
+      execution_id: params.executionId,
+      chip_id: chipId,
+      name: execution.name,
+      status: execution.status,
+      start_at: execution.start_at ?? null,
+      end_at: execution.end_at ?? null,
+      task_count: tasks.length,
+    },
+    flagged_qids: flaggedQids,
+    qids_omitted: flaggedQids.slice(shown.length),
+    qubits,
+    cooldown,
+    links: qdashObjectLinks(client, { execution_id: params.executionId, ...(chipId ? { chip_id: chipId } : {}) }),
+    next_steps: NEXT_STEPS,
+  };
+}
+
+function formatGhz(value: number): string {
+  return `${value.toFixed(4)} GHz`;
+}
+
+function historyLine(history: ParameterHistory): string | undefined {
+  if (history.status === "failed") return `  history: read failed (${history.error})`;
+  if (history.status !== "ok") return undefined;
+  const latest = history.versions[0];
+  if (!latest) return `  history ${history.parameter_name}: no versions on this chip`;
+  const unit = latest.unit ? ` ${latest.unit}` : "";
+  return `  history ${history.parameter_name}: ${history.total_versions} shown, newest ${JSON.stringify(latest.value)}${unit} (v${latest.version}, ${latest.task_name ?? "?"}, execution ${latest.execution_id})`;
+}
+
+function partReason(part: { status: string; reason?: string; error?: string }): string {
+  return part.status === "failed" ? `read failed (${part.error})` : `${part.status.replace("_", " ")}: ${part.reason}`;
+}
+
+/** A short summary of the context, followed by its JSON. */
+export function triageContextText(context: ExecutionTriageContext): string {
+  const { execution } = context;
+  const lines = [
+    `Execution ${execution.execution_id} (${execution.name}) on chip ${execution.chip_id ?? "unknown"}: status ${execution.status}, ${execution.task_count} tasks.`,
+    context.flagged_qids.length === 0
+      ? "No failed task or warning in this execution."
+      : `Flagged qubits: ${context.flagged_qids.join(", ")}${context.qids_omitted.length ? ` (detail for the first ${context.qubits.length}; omitted: ${context.qids_omitted.join(", ")})` : ""}.`,
+  ];
+  for (const qubit of context.qubits) {
+    lines.push("", `Qubit ${qubit.qid}:`);
+    for (const flag of qubit.flagged) {
+      const detail = flag.flag === "failed" ? flag.message ?? "no message" : (flag.warnings ?? []).map((warning) => warning.code).join(", ");
+      lines.push(`  ${flag.flag} ${flag.name} (task ${flag.task_id ?? "?"}): ${detail}`);
+    }
+    if (qubit.upstream.length) lines.push(`  upstream: ${qubit.upstream.map((task) => `${task.name}=${task.status}`).join(", ")}`);
+    const siblings = qubit.mux.siblings.map((sibling) => {
+      const failed = sibling.tasks.filter((task) => task.status === "failed").map((task) => task.name);
+      const claim = sibling.claimed_frequency_ghz !== undefined ? ` claims ${formatGhz(sibling.claimed_frequency_ghz)}` : "";
+      return `${sibling.qid}${failed.length ? ` failed ${failed.join("/")}` : " ok"}${claim}`;
+    });
+    lines.push(`  MUX (${qubit.mux.source}) members ${qubit.mux.members.join(", ")}; siblings: ${siblings.join("; ") || "none"}`);
+    if (qubit.mux.unclaimed_candidates) {
+      lines.push(`  unclaimed resonator candidates: ${qubit.mux.unclaimed_candidates.map((candidate) => `${formatGhz(candidate.frequency_ghz)} (stored on ${candidate.stored_on_qid})`).join(", ") || "none"}`);
+    }
+    if (qubit.downstream.length) lines.push(`  downstream: ${qubit.downstream.map((task) => `${task.name}=${task.status}`).join(", ")}`);
+    if (qubit.provenance.status === "ok") {
+      for (const history of qubit.provenance.parameter_history) {
+        const line = historyLine(history);
+        if (line) lines.push(line);
+      }
+    } else {
+      lines.push(`  provenance: ${partReason(qubit.provenance)}`);
+    }
+    lines.push(`  figures: ${qubit.figure_handles.map((figure) => `${figure.role} ${figure.task_name} ${figure.task_id}`).join(", ") || "none"}`);
+  }
+  const cooldown = context.cooldown;
+  lines.push(
+    "",
+    cooldown.status === "ok"
+      ? `Cooldown ${cooldown.cooldown_id} (${cooldown.started_at} – ${cooldown.ended_at ?? "active"}); wiring: ${cooldown.wiring.status === "ok" ? `${cooldown.wiring.entries.filter((entry) => entry.anomaly).length} anomalous line(s) among ${cooldown.wiring.entries.length}` : partReason(cooldown.wiring)}`
+      : `Cooldown: ${partReason(cooldown)}`,
+    "",
+    JSON.stringify(context, null, 2),
+  );
+  return lines.join("\n");
+}
+
+export function registerExecutionTriageTool(pi: Pick<ExtensionAPI, "registerTool">, deps: ExecutionTriageDependencies): void {
+  pi.registerTool({
+    name: EXECUTION_TRIAGE_TOOL,
+    label: "QDash Execution Triage Context",
+    description:
+      "Read everything a triage of one execution needs in one read-only call: the execution, its failed tasks and tasks with warnings grouped by qubit in run order, and for each flagged qubit its Execution Tree (upstream tasks, MUX siblings with their statuses and the resonator candidates no mapped sibling claimed, downstream skipped or failed tasks), the chip-scoped provenance history and lineage of its key parameters, the cooldown wiring around it, and figure handles for the flagged and upstream MUX tasks. Each part reports ok, failed, or why it does not apply.",
+    promptSnippet: "Gather the Execution Tree, MUX sibling comparison, chip-scoped provenance, wiring, and figure handles of an execution's flagged qubits",
+    promptGuidelines: [
+      `Start a triage or a diagnosis of an execution's failed or warned qubits with ${EXECUTION_TRIAGE_TOOL}, then evaluate its figure handles with qcal_evaluate.`,
+      "Its provenance history is limited to the execution's chip; do not compare it with history read without chipId.",
+      "Report a part that failed or is not configured as missing; do not fill it in.",
+    ],
+    parameters: Type.Object({
+      profile: Type.Optional(Type.String({ description: PROFILE_DESCRIPTION })),
+      configPath: Type.Optional(Type.String({ description: CONFIG_PATH_DESCRIPTION })),
+      useEnv: Type.Optional(Type.Boolean({ description: "Force QDASH_* environment variables instead of a profile." })),
+      executionId: Type.String({ description: "Execution ID, as in qdash_list_executions or a task result's execution_id." }),
+      qid: Type.Optional(Type.String({ description: "Only this flagged qubit. Omit for every flagged qubit, up to maxQids." })),
+      historyParameters: Type.Optional(Type.Array(Type.String(), {
+        description: `Parameters whose chip-scoped history is read for each flagged qubit. Defaults to ${DEFAULT_HISTORY_PARAMETERS.join(", ")}.`,
+      })),
+      historyLimit: Type.Optional(Type.Integer({ minimum: 1, maximum: TRIAGE_BOUNDS.maxHistoryLimit, description: `Versions per parameter, newest first. Defaults to ${TRIAGE_BOUNDS.defaultHistoryLimit}.` })),
+      maxQids: Type.Optional(Type.Integer({ minimum: 1, maximum: TRIAGE_BOUNDS.maxQids, description: `Flagged qubits given in detail. Defaults to ${TRIAGE_BOUNDS.defaultMaxQids}; the rest are listed by ID.` })),
+    }),
+    async execute(_toolCallId, params: ExecutionTriageParams, signal?: AbortSignal) {
+      const client = await deps.makeClient(params);
+      const context = await buildExecutionTriageContext(client, params, signal);
+      return toTextToolResult(triageContextText(context), context, { tool: EXECUTION_TRIAGE_TOOL, webBaseUrl: qdashWebBaseUrl(client) });
+    },
+  });
+}

@@ -27,17 +27,39 @@ _PRIORITY = """\
 Handle each qubit's cascade from its first flag; a later failure is often caused by an \
 earlier borderline result of the same qubit. In this order:
 
-1. **Code bugs** (`TASK_FAILED_CODE_EXCEPTION`, marked do-not-retry): read the error and \
+1. **Gather the Execution Tree**: start with `qdash_build_execution_triage_context` for each \
+execution listed above (pass `qid` to focus on one qubit). One call returns each flagged \
+qubit's upstream tasks, its MUX siblings with their statuses and the resonator candidates no \
+mapped sibling claimed, the downstream tasks that were skipped or failed, its provenance \
+history on this run's chip only, the cooldown wiring, and figure handles for the flagged task \
+and its upstream MUX tasks.
+2. **Code bugs** (`TASK_FAILED_CODE_EXCEPTION`, marked do-not-retry): read the error and \
 the source it points to, and report the bug. Never retry it.
-2. **Visual check**: fetch the figure of each flagged result (`qdash_get_task_figures` or \
-`qdash_build_qcal_evidence`) and evaluate it with `qcal_evaluate` using \
-`use_examples: false` before spending hardware time.
-3. **Offline reanalysis**: when the figure shows a real feature the fit missed, call \
+3. **Visual check**: fetch the figure handles of each flagged result and of its upstream MUX \
+task (`qdash_build_qcal_evidence` or `qdash_get_task_figures`) and evaluate them with \
+`qcal_evaluate` using `use_examples: false` before spending hardware time.
+4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
+its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
+   1. Resonator punch-out: does the upstream `CheckResonatorSpectroscopy` figure show a \
+resonator of this qubit shifting with power? Without a punch-out the readout basis is missing, \
+not the qubit.
+   2. Mapping crosstalk or control line: is a resonator candidate left unclaimed, or does a \
+sibling respond on it only when driven? That points to drive crosstalk, a swapped or broken \
+control line, or a wiring anomaly, not a dead qubit.
+   3. Chip-scoped provenance history: did this qubit respond on this chip before, near the \
+unclaimed candidate? Never use another chip's history of the same qid.
+   4. Multiplexed or single pair: when the mapping read candidates together, compare a \
+single-pair measurement of the qubit and the unclaimed candidate (propose it when retries are \
+not allowed). A response in the single pair only is a multiplexing effect.
+   5. Only then classify it: `DEAD` needs no punch-out, no unclaimed candidate, no earlier \
+response on this chip, and no single-pair response; otherwise `RECOVERED`, `REANALYZED`, \
+`CODE_BUG`, or `NEEDS_HUMAN` when the evidence points to wiring or conflicts.
+5. **Offline reanalysis**: when the figure shows a real feature the fit missed, call \
 `qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the \
 result's task ID (use `frequencyMin`/`frequencyMax` to exclude an edge or a spur). This \
 costs no hardware time.
-4. {retry}
-5. **Classify** every flagged qubit as exactly one of `RECOVERED`, `REANALYZED`, `DEAD`, \
+6. {retry}
+7. **Classify** every flagged qubit as exactly one of `RECOVERED`, `REANALYZED`, `DEAD`, \
 `CODE_BUG`, or `NEEDS_HUMAN`."""
 
 _RETRY_TRIAGE_ONLY = (
@@ -92,6 +114,7 @@ def build_triage_opening(
         f"- Flow run end: {_end_of(run)}",
         f"- Mode: `{config.mode.value}`",
         f"- Flagged: {gate.flagged_count} task results on {len(gate.flagged_qids)} qubits",
+        f"- Executions with flags: {_executions_of(gate)}",
         "",
         "## Flagged tasks, per qubit in the order they ran",
         "",
@@ -107,9 +130,10 @@ def build_triage_opening(
                 if flag.warning_code is not None
                 else flag.reason.value
             )
+            execution = f", execution `{flag.execution_id}`" if flag.execution_id else ""
             sections.append(
                 f"{index}. `{reason}` {flag.task_name} "
-                f"(task ID `{flag.task_id}`): {flag.detail}{suffix}"
+                f"(task ID `{flag.task_id}`{execution}): {flag.detail}{suffix}"
             )
         sections.append("")
     hidden = gate.cascades[MAX_LISTED_QIDS:]
@@ -129,6 +153,15 @@ def build_triage_opening(
         retry = _RETRY_TRIAGE_ONLY
     sections += [_PRIORITY.format(retry=retry), "", _SUMMARY]
     return "\n".join(sections)
+
+
+def _executions_of(gate: TriageGateResult) -> str:
+    """The step executions that ran a flagged task, in the order their flags appear."""
+    seen: list[str] = []
+    for flag in gate.flags:
+        if flag.execution_id and flag.execution_id not in seen:
+            seen.append(flag.execution_id)
+    return ", ".join(f"`{execution_id}`" for execution_id in seen) or "not recorded"
 
 
 def _end_of(run: RunDocument) -> str:

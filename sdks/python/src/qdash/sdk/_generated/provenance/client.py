@@ -284,6 +284,7 @@ class ProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ParameterHistoryResponse:
         """
@@ -304,6 +305,8 @@ class ProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -320,6 +323,9 @@ class ProvenanceClient:
 
         limit : typing.Optional[int]
             Maximum number of versions
+
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -344,7 +350,7 @@ class ProvenanceClient:
         )
         """
         _response = self._raw_client.get_parameter_history(
-            parameter_name=parameter_name, qid=qid, limit=limit, request_options=request_options
+            parameter_name=parameter_name, qid=qid, limit=limit, chip_id=chip_id, request_options=request_options
         )
         return _response.data
 
@@ -952,6 +958,7 @@ class AsyncProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ParameterHistoryResponse:
         """
@@ -972,6 +979,8 @@ class AsyncProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -988,6 +997,9 @@ class AsyncProvenanceClient:
 
         limit : typing.Optional[int]
             Maximum number of versions
+
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1020,7 +1032,7 @@ class AsyncProvenanceClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_parameter_history(
-            parameter_name=parameter_name, qid=qid, limit=limit, request_options=request_options
+            parameter_name=parameter_name, qid=qid, limit=limit, chip_id=chip_id, request_options=request_options
         )
         return _response.data
 

@@ -62,6 +62,7 @@ export const QDASH_TOOL_INTENTS: readonly ToolIntentSpec[] = [
     when: "why a result failed, drifted, or looks wrong: gather evidence before concluding",
     searchTerms: "diagnosis: diagnose why failed, failure cause, evidence, investigate, troubleshoot, drift, compare, reanalyze offline",
     tools: [
+      "qdash_build_execution_triage_context",
       "qdash_get_task_result_evidence",
       "qdash_get_task_knowledge",
       "qdash_get_task_figures",
