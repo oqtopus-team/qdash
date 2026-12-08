@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Bot } from "lucide-react";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
-import { DockedChatPanel } from "@/components/features/chat/DockedChatPanel";
 import {
   clampSidebarWidth,
   clearStoredSidebarWidth,
@@ -15,6 +15,20 @@ import {
   MIN_SIDEBAR_WIDTH,
   setStoredSidebarWidth,
 } from "@/lib/chatSidebarWidth";
+
+// The chat UI (markdown, charts, the composer) loads the first time the sidebar opens.
+const DockedChatPanel = dynamic(
+  () => import("@/components/features/chat/DockedChatPanel").then((m) => m.DockedChatPanel),
+  { ssr: false, loading: () => <ChatPanelLoading /> },
+);
+
+function ChatPanelLoading() {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
+    </div>
+  );
+}
 
 /** How far one arrow key moves the edge; with Shift, four times as far. */
 const KEY_STEP = 16;

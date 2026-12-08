@@ -5,7 +5,10 @@ import type { EditProposal, PageContext } from "@/types/agentChat";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/workflow/t1" }));
 vi.mock("../AgentChatSessionContext", () => ({
-  useAgentChatSessionContext: () => ({ activeSession: null }),
+  useAgentChatSessionContext: () => ({
+    activeSession: null,
+    requestSessions: () => {},
+  }),
 }));
 afterEach(cleanup);
 

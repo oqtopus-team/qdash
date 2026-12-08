@@ -126,6 +126,24 @@ describe("metrics grids locked view", () => {
     expectLockedScroller(container, ["relative", "flex-shrink-0"]);
   });
 
+  it("places each qubit at its topology position and opens only a cell with data", () => {
+    render(<QubitMetricsGrid {...commonProps} metricData={{ "13": { value: 1.5 } }} />);
+
+    // Row-major order of the 12-column topology: the DOM order is the qid order.
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "")
+      .map((text) => /^\d+/.exec(text)?.[0])
+      .filter((qid): qid is string => qid !== undefined);
+    expect(labels).toEqual(Array.from({ length: 24 }, (_, index) => String(index)));
+
+    fireEvent.click(screen.getByText("12").closest("button")!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByText("13").closest("button")!);
+    expect(screen.getByRole("dialog")).toHaveTextContent("13 - Metric");
+  });
+
   it("opens the qubit value tooltip on keyboard focus", () => {
     render(<QubitMetricsGrid {...commonProps} />);
 

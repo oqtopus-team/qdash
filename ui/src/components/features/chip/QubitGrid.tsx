@@ -80,7 +80,8 @@ interface GridCellProps {
   isDownloadMode: boolean;
   isSelectedForDownload: boolean;
   canBeDownloaded: boolean;
-  onClick: () => void;
+  /** Called with the cell's qid; one stable function for every cell, so `memo` holds. */
+  onSelect: (qid: string) => void;
 }
 
 const GridCell = memo(function GridCell({
@@ -94,8 +95,9 @@ const GridCell = memo(function GridCell({
   isDownloadMode,
   isSelectedForDownload,
   canBeDownloaded,
-  onClick,
+  onSelect,
 }: GridCellProps) {
+  const onClick = () => onSelect(qid);
   if (!task) {
     return (
       <div
@@ -377,6 +379,36 @@ export function QubitGrid({
 
   const initialScale = 1;
 
+  // "row,col" -> qid, built once per result instead of scanned for every cell.
+  const qidAt = useMemo(() => {
+    const map = new Map<string, string>();
+    Object.keys(taskResultMap).forEach((qid) => {
+      const numericId = parseInt(qid.replace(/\D/g, ""), 10);
+      const pos =
+        topologyQubits && topologyQubits[numericId]
+          ? topologyQubits[numericId]
+          : getQubitGridPosition(qid, layoutParams);
+      const key = `${pos.row},${pos.col}`;
+      // The first qid at a position wins, as a scan in key order would find it.
+      if (!map.has(key)) map.set(key, qid);
+    });
+    return map;
+  }, [taskResultMap, topologyQubits, layoutParams]);
+
+  // What a click on a cell does now; read through a stable callback.
+  const selectCell = (qid: string) => {
+    if (download.isSelecting) {
+      if (hasDownloadableArtifacts(taskResultMap[qid] ?? null)) download.toggle(qid);
+    } else {
+      setSelectedTaskInfo({ qid, taskName: selectedTask });
+    }
+  };
+  const selectCellRef = useRef(selectCell);
+  useEffect(() => {
+    selectCellRef.current = selectCell;
+  });
+  const handleSelect = useCallback((qid: string) => selectCellRef.current(qid), []);
+
   const containerClass = isFullscreen
     ? gridFullscreenPanelClass
     : "flex flex-col h-full space-y-2 max-w-4xl mx-auto w-full mt-8";
@@ -389,19 +421,6 @@ export function QubitGrid({
         onExitFullscreen={exitFullscreen}
       />
     );
-
-  const gridPositions: { [key: string]: { row: number; col: number } } = {};
-  if (taskResponse?.data?.result) {
-    Object.keys(taskResponse.data.result).forEach((qid) => {
-      const numericId = parseInt(qid.replace(/\D/g, ""), 10);
-      if (topologyQubits && topologyQubits[numericId]) {
-        gridPositions[qid] = topologyQubits[numericId];
-      } else {
-        const pos = getQubitGridPosition(qid, layoutParams);
-        gridPositions[qid] = pos;
-      }
-    });
-  }
 
   const getTaskResult = (qid: string): Task | null => taskResponse?.data?.result?.[qid] || null;
 
@@ -450,9 +469,7 @@ export function QubitGrid({
               : "ring-2 ring-inset ring-secondary/20"
             : "";
 
-        const qid = Object.keys(gridPositions).find(
-          (key) => gridPositions[key].row === actualRow && gridPositions[key].col === actualCol,
-        );
+        const qid = qidAt.get(`${actualRow},${actualCol}`);
 
         if (!qid) {
           return <EmptyCell key={`empty-${index}`} muxBgClass={muxBgClass} />;
@@ -480,15 +497,7 @@ export function QubitGrid({
             isDownloadMode={download.isSelecting}
             isSelectedForDownload={isSelectedForDownload}
             canBeDownloaded={canBeDownloaded}
-            onClick={() => {
-              if (download.isSelecting) {
-                if (canBeDownloaded) {
-                  download.toggle(qid);
-                }
-              } else {
-                setSelectedTaskInfo({ qid, taskName: selectedTask });
-              }
-            }}
+            onSelect={handleSelect}
           />
         );
       })}

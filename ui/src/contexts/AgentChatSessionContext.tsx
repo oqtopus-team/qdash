@@ -1,6 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useMemo } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo } from "react";
+import { readStoredSteers } from "@/lib/agentChat/agentSteerStore";
+import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";
 import { useChatStore } from "@/contexts/agentChat/store";
 import { useSessions } from "@/contexts/agentChat/useSessions";
 import { useRunTurn } from "@/contexts/agentChat/useRunTurn";
@@ -22,6 +24,7 @@ export function AgentChatSessionProvider({
   children,
   owner,
   project,
+  deferSessionList = false,
 }: {
   children: React.ReactNode;
   /**
@@ -34,6 +37,11 @@ export function AgentChatSessionProvider({
    * from: null while not known yet (nothing is restored), undefined to follow every turn.
    */
   project?: string | null;
+  /**
+   * Fetch the session list only once a chat surface calls `requestSessions`, or once this
+   * tab holds a turn or steer to restore, instead of on mount.
+   */
+  deferSessionList?: boolean;
 }) {
   // The hooks below run in this order on purpose: their effects keep the order in which
   // the provider loads sessions, resets on sign-in, restores turns, and reconciles steers.
@@ -42,13 +50,26 @@ export function AgentChatSessionProvider({
     sessions,
     activeSessionId,
     isLoadingSessions,
+    sessionsWanted,
+    setSessionsWanted,
     runs,
     steers,
     notices,
     restoredFor,
     detachedTurns,
     resumeTick,
-  } = useChatStore(owner, project);
+  } = useChatStore(owner, project, deferSessionList);
+  const requestSessions = useCallback(() => setSessionsWanted(true), [setSessionsWanted]);
+  // A turn or steer this tab left running is restored into its listed session: list them now.
+  useEffect(() => {
+    if (sessionsWanted || typeof owner !== "string") return;
+    if (
+      Object.keys(readStoredTurns(owner)).length > 0 ||
+      Object.keys(readStoredSteers(owner)).length > 0
+    ) {
+      requestSessions();
+    }
+  }, [sessionsWanted, owner, requestSessions]);
   const {
     loadSessionMessages,
     activeSession,
@@ -60,7 +81,7 @@ export function AgentChatSessionProvider({
     renameSession,
     updateSessionMessages,
     setMessageFeedback,
-  } = useSessions(store, sessions, activeSessionId);
+  } = useSessions(store, sessions, activeSessionId, sessionsWanted);
   const runTurn = useRunTurn(store, updateSessionMessages);
   const { sendMessage, stop } = useTurnActions(
     store,
@@ -106,6 +127,7 @@ export function AgentChatSessionProvider({
     () => ({
       sessions,
       isLoadingSessions,
+      requestSessions,
       activeSessionId,
       activeSession,
       runs,
@@ -133,6 +155,7 @@ export function AgentChatSessionProvider({
     [
       sessions,
       isLoadingSessions,
+      requestSessions,
       activeSessionId,
       activeSession,
       runs,

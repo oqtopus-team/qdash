@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useChatDock } from "@/contexts/ChatDockContext";
@@ -74,8 +74,8 @@ vi.mock("@/components/layout/MobileTabBar", () => ({
 vi.mock("@/components/features/first-calibration/FirstCalibrationBanner", () => ({
   FirstCalibrationBanner: () => null,
 }));
-vi.mock("@/components/features/first-calibration/FirstCalibrationCoachmarks", () => ({
-  FirstCalibrationCoachmarks: () => null,
+vi.mock("@/components/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
+  LazyFirstCalibrationCoachmarks: () => null,
 }));
 
 const WAIT = "qdash_wait_agent_intervention";
@@ -112,6 +112,18 @@ let streams: Stream[];
 let calls: Call[];
 let aborts: unknown[];
 let saved: Record<string, Array<{ role: string; content: string }>>;
+/** What GET /agent/chat/sessions lists. */
+let listed: Array<Record<string, unknown>>;
+
+// The sidebar and the floating window load the chat UI with next/dynamic. Load those modules
+// once up front, so a test waits for its own UI and not for the first, cold import of the
+// whole chat module graph (slow on a busy machine).
+beforeAll(async () => {
+  await Promise.all([
+    import("@/components/features/chat/DockedChatPanel"),
+    import("@/components/features/chat/ChatThread"),
+  ]);
+}, 60_000);
 
 beforeEach(() => {
   nav.pathname = "/execution";
@@ -121,6 +133,7 @@ beforeEach(() => {
   calls = [];
   aborts = [];
   saved = {};
+  listed = [];
   localStorage.setItem("qdash_current_project_id", "p1");
   vi.stubGlobal(
     "fetch",
@@ -139,7 +152,7 @@ beforeEach(() => {
         return new Response(stream.body, { status: 200 });
       }
       if (url.endsWith("/agent/chat/sessions") && method === "GET") {
-        return Response.json({ sessions: [] });
+        return Response.json({ sessions: listed });
       }
       if (url.endsWith("/agent/chat/sessions") && method === "POST") {
         return Response.json({});
@@ -203,9 +216,9 @@ const freshPosts = () => streamCalls().filter((c) => c.body.reattach !== true);
 
 async function startTurnInSidebar() {
   renderApp();
-  await waitFor(() => expect(store.isLoadingSessions).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Ask Agent" }));
   const panel = await screen.findByRole("complementary", { name: "Agent" });
+  await waitFor(() => expect(store.isLoadingSessions).toBe(false));
   const box = within(panel).getByRole("textbox");
   fireEvent.change(box, { target: { value: "Calibrate Q0" } });
   fireEvent.keyDown(box, { key: "Enter" });
@@ -227,6 +240,70 @@ async function closeSidebarWithX(panel: HTMLElement) {
 
 const assistantText = (sessionId: string) =>
   JSON.stringify(store.sessions.find((s) => s.id === sessionId)?.messages ?? []);
+
+const listCalls = () =>
+  calls.filter((c) => c.url.endsWith("/agent/chat/sessions") && c.method === "GET");
+
+describe("the session list in the production layout", () => {
+  it("is not fetched until a chat surface opens", async () => {
+    renderApp();
+    await screen.findByTestId("page");
+    await act(async () => {});
+    expect(listCalls()).toEqual([]);
+    expect(store.isLoadingSessions).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask Agent" }));
+    await screen.findByRole("complementary", { name: "Agent" });
+    await waitFor(() => expect(store.isLoadingSessions).toBe(false));
+    expect(listCalls()).toHaveLength(1);
+  });
+
+  it("is fetched at once when this tab left a turn to restore", async () => {
+    sessionStorage.setItem(
+      "qdash.agent.activeTurns.v1:alice",
+      JSON.stringify({
+        s1: {
+          sessionId: "s1",
+          requestId: "r1",
+          projectId: "p1",
+          start: 0,
+          continuing: false,
+          startedAt: Date.now(),
+        },
+      }),
+    );
+    renderApp();
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+  });
+
+  it("waits for the list to resume the chat about a result instead of starting another", async () => {
+    const context = {
+      taskName: "CheckRabi",
+      chipId: "c1",
+      qid: "0",
+      executionId: "e1",
+      taskId: "t1",
+    };
+    listed = [
+      {
+        session_id: "saved",
+        title: "About CheckRabi",
+        context,
+        message_count: 0,
+        created_at: "2026-11-22T00:00:00Z",
+        updated_at: "2026-11-22T00:00:00Z",
+      },
+    ];
+    renderApp();
+    await screen.findByTestId("page");
+    act(() => dock.openTaskChat(context));
+    await screen.findByRole("complementary", { name: "Agent" });
+    expect(store.activeSessionId).toBe("saved");
+    expect(
+      calls.filter((c) => c.method === "POST" && c.url.endsWith("/agent/chat/sessions")),
+    ).toEqual([]);
+  });
+});
 
 describe("closing a chat surface with X in the production layout", () => {
   it("sidebar X hides the chat while the turn streams on, and reopening shows it uninterrupted", async () => {
@@ -320,6 +397,7 @@ describe("closing a chat surface with X in the production layout", () => {
 
   it("mini window X hides the chat; the expert wait resumes and finishes while hidden", async () => {
     renderApp();
+    act(() => store.requestSessions());
     await waitFor(() => expect(store.isLoadingSessions).toBe(false));
     const sessionId = store.createNewSession(null);
     act(() => {

@@ -71,7 +71,10 @@ export interface NewSessionOptions {
 
 export interface AgentChatSessionContextValue {
   sessions: AgentChatSession[];
+  /** True until the session list has been fetched (or failed to be). */
   isLoadingSessions: boolean;
+  /** Fetch the session list if it has not been asked for yet; a no-op afterwards. */
+  requestSessions: () => void;
   activeSessionId: string | null;
   activeSession: AgentChatSession | null;
   runs: Record<string, SessionRun>;
