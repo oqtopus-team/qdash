@@ -16,8 +16,23 @@ class FidelityCondition(UniversalBaseModel):
     min: float
     max: float
     is_within24h: typing_extensions.Annotated[
-        typing.Optional[bool], FieldMetadata(alias="is_within_24h"), pydantic.Field(alias="is_within_24h", default=None)
+        typing.Optional[bool],
+        FieldMetadata(alias="is_within_24h"),
+        pydantic.Field(
+            alias="is_within_24h",
+            default=None,
+            description="Use only values calibrated within the last 24 hours. Ignored when `within` is set.",
+        ),
     ]
+    """
+    Use only values calibrated within the last 24 hours. Ignored when `within` is set.
+    """
+
+    within: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Freshness window for calibrated values; overrides `is_within_24h` when set. Accepts 'all' or 'none' for no time restriction, a relative duration built from w/d/h/m/s units (for example '30m', '6h', '72h', '3d', '1w', '2d12h'), or an ISO 8601 date or datetime cutoff (for example '2026-12-08' or '2026-12-08T09:00:00+09:00'). Naive and date-only values are interpreted as UTC. Values calibrated before the cutoff fall back to defaults.
+    """
+
     metric: typing.Optional[str] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
