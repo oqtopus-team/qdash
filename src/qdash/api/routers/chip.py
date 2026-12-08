@@ -17,6 +17,7 @@ from qdash.api.dependencies import (
     get_chip_service,
     get_reanalysis_service,
 )
+from qdash.api.lib.errors import OperationFailedError
 from qdash.api.lib.project import (
     ProjectContext,
     get_project_context,
@@ -43,6 +44,7 @@ from qdash.api.schemas.chip import (
     QubitResponse,
     UpdateChipRequest,
 )
+from qdash.api.schemas.error import OperationErrorDetail
 from qdash.api.schemas.note import NoteUpsertRequest
 from qdash.api.schemas.reanalysis import (
     ReanalyzeQubitSpectroscopyRequest,
@@ -146,6 +148,9 @@ def _check_preset_topology(
     response_model=CreateChipResponse,
     summary="Create a new chip",
     operation_id="createChip",
+    responses={
+        500: {"model": OperationErrorDetail, "description": "The chip could not be created"},
+    },
 )
 def create_chip(
     request: CreateChipRequest,
@@ -181,6 +186,8 @@ def create_chip(
     HTTPException
         If chip_id already exists, size is invalid, or the configuration
         source cannot be used
+    HTTP 500 with code ``chip_create_failed``
+        If the chip cannot be created for an unexpected reason
 
     """
     logger.debug("Creating chip %s for project: %s", request.chip_id, ctx.project_id)
@@ -245,8 +252,9 @@ def create_chip(
         logger.warning("Validation error creating chip %s: %s", request.chip_id, e)
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.exception("Error creating chip %s", request.chip_id)
-        raise HTTPException(status_code=500, detail=f"Failed to create chip: {e!s}") from e
+        raise OperationFailedError(
+            code="chip_create_failed", message="Failed to create chip"
+        ) from e
 
 
 @router.patch(
@@ -638,6 +646,12 @@ def get_chip_qubit(
     response_model=ReanalyzeResponse,
     summary="Re-run resonator spectroscopy analysis on a stored task result (preview)",
     operation_id="reanalyzeResonatorSpectroscopy",
+    responses={
+        500: {
+            "model": OperationErrorDetail,
+            "description": "The stored figure JSON could not be parsed",
+        },
+    },
 )
 def reanalyze_resonator_spectroscopy(
     chip_id: str,
@@ -672,6 +686,12 @@ def reanalyze_resonator_spectroscopy(
     response_model=ReanalyzeResponse,
     summary="Re-run qubit spectroscopy analysis on a stored task result (preview)",
     operation_id="reanalyzeQubitSpectroscopy",
+    responses={
+        500: {
+            "model": OperationErrorDetail,
+            "description": "The stored figure JSON could not be parsed",
+        },
+    },
 )
 def reanalyze_qubit_spectroscopy(
     chip_id: str,

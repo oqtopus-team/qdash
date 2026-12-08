@@ -1,5 +1,6 @@
 """Tests for execution router endpoints."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
@@ -22,6 +23,7 @@ from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
 @pytest.fixture
@@ -992,6 +994,46 @@ class TestCancelExecution:
 
         assert response.status_code == 409
         assert "cannot be cancelled" in response.json()["detail"]
+
+    def test_cancel_prefect_failure_returns_code_message_and_logged_error_id(
+        self,
+        test_client: TestClient,
+        test_project: ProjectDocument,
+        auth_headers: dict[str, str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """An unreachable Prefect answers 500 without the underlying exception text."""
+        mock_client = MagicMock()
+        mock_client.read_flow_run = AsyncMock(
+            side_effect=ConnectionError("connect refused http://prefect-server:4200/api")
+        )
+
+        async_cm = MagicMock()
+        async_cm.__aenter__ = AsyncMock(return_value=mock_client)
+        async_cm.__aexit__ = AsyncMock(return_value=None)
+
+        with (
+            patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm),
+            caplog.at_level(logging.ERROR),
+        ):
+            response = test_client.post(
+                f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
+                headers=auth_headers,
+            )
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="execution_cancel_failed",
+            message="Failed to cancel execution",
+            cause=ConnectionError,
+            hidden=("connect refused", "prefect-server:4200"),
+        )
+        # The boundary handler logs the traceback once; the service does not log it again.
+        tracebacks = [
+            r for r in caplog.records if isinstance(r.exc_info, tuple) and r.exc_info[1] is not None
+        ]
+        assert [r.name for r in tracebacks] == [ERRORS_LOGGER]
 
     def test_cancel_requires_authentication(
         self,

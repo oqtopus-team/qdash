@@ -2616,6 +2616,8 @@ const listChips = (
  * HTTPException
  *     If chip_id already exists, size is invalid, or the configuration
  *     source cannot be used
+ * HTTP 500 with code ``chip_create_failed``
+ *     If the chip cannot be created for an unexpected reason
  * @summary Create a new chip
  */
 const createChip = (

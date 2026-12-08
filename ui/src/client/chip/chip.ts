@@ -47,6 +47,7 @@ import type {
   MuxDetailResponse,
   NoteModel,
   NoteUpsertRequest,
+  OperationErrorDetail,
   QubitResponse,
   ReanalyzeQubitSpectroscopyRequest,
   ReanalyzeResonatorSpectroscopyRequest,
@@ -204,6 +205,8 @@ export function useListChips<TData = Awaited<ReturnType<typeof listChips>>, TErr
  * HTTPException
  *     If chip_id already exists, size is invalid, or the configuration
  *     source cannot be used
+ * HTTP 500 with code ``chip_create_failed``
+ *     If the chip cannot be created for an unexpected reason
  * @summary Create a new chip
  */
 export const createChip = (
@@ -223,7 +226,7 @@ export const createChip = (
 
 
 
-export const getCreateChipMutationOptions = <TError = HTTPValidationError,
+export const getCreateChipMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChip>>, TError,{data: CreateChipRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createChip>>, TError,{data: CreateChipRequest}, TContext> => {
 
@@ -252,12 +255,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateChipMutationResult = NonNullable<Awaited<ReturnType<typeof createChip>>>
     export type CreateChipMutationBody = CreateChipRequest
-    export type CreateChipMutationError = HTTPValidationError
+    export type CreateChipMutationError = HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Create a new chip
  */
-export const useCreateChip = <TError = HTTPValidationError,
+export const useCreateChip = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChip>>, TError,{data: CreateChipRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createChip>>,
@@ -1528,7 +1531,7 @@ export const reanalyzeResonatorSpectroscopy = (
 
 
 
-export const getReanalyzeResonatorSpectroscopyMutationOptions = <TError = HTTPValidationError,
+export const getReanalyzeResonatorSpectroscopyMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reanalyzeResonatorSpectroscopy>>, TError,{chipId: string;qid: string;data: ReanalyzeResonatorSpectroscopyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof reanalyzeResonatorSpectroscopy>>, TError,{chipId: string;qid: string;data: ReanalyzeResonatorSpectroscopyRequest}, TContext> => {
 
@@ -1557,12 +1560,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReanalyzeResonatorSpectroscopyMutationResult = NonNullable<Awaited<ReturnType<typeof reanalyzeResonatorSpectroscopy>>>
     export type ReanalyzeResonatorSpectroscopyMutationBody = ReanalyzeResonatorSpectroscopyRequest
-    export type ReanalyzeResonatorSpectroscopyMutationError = HTTPValidationError
+    export type ReanalyzeResonatorSpectroscopyMutationError = HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Re-run resonator spectroscopy analysis on a stored task result (preview)
  */
-export const useReanalyzeResonatorSpectroscopy = <TError = HTTPValidationError,
+export const useReanalyzeResonatorSpectroscopy = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reanalyzeResonatorSpectroscopy>>, TError,{chipId: string;qid: string;data: ReanalyzeResonatorSpectroscopyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof reanalyzeResonatorSpectroscopy>>,
@@ -1604,7 +1607,7 @@ export const reanalyzeQubitSpectroscopy = (
 
 
 
-export const getReanalyzeQubitSpectroscopyMutationOptions = <TError = HTTPValidationError,
+export const getReanalyzeQubitSpectroscopyMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reanalyzeQubitSpectroscopy>>, TError,{chipId: string;qid: string;data: ReanalyzeQubitSpectroscopyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof reanalyzeQubitSpectroscopy>>, TError,{chipId: string;qid: string;data: ReanalyzeQubitSpectroscopyRequest}, TContext> => {
 
@@ -1633,12 +1636,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReanalyzeQubitSpectroscopyMutationResult = NonNullable<Awaited<ReturnType<typeof reanalyzeQubitSpectroscopy>>>
     export type ReanalyzeQubitSpectroscopyMutationBody = ReanalyzeQubitSpectroscopyRequest
-    export type ReanalyzeQubitSpectroscopyMutationError = HTTPValidationError
+    export type ReanalyzeQubitSpectroscopyMutationError = HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Re-run qubit spectroscopy analysis on a stored task result (preview)
  */
-export const useReanalyzeQubitSpectroscopy = <TError = HTTPValidationError,
+export const useReanalyzeQubitSpectroscopy = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reanalyzeQubitSpectroscopy>>, TError,{chipId: string;qid: string;data: ReanalyzeQubitSpectroscopyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof reanalyzeQubitSpectroscopy>>,
