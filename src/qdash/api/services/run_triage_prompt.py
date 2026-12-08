@@ -67,21 +67,9 @@ Fetch each figure once: to evaluate a figure already in the conversation, pass i
 (and `figure_index`, for example `0` for the marked plot) to `qcal_evaluate` instead of calling \
 `qdash_get_task_figures` again.{task_guidance}
 4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
-its MUX siblings respond): separate the causes in this order before calling it `DEAD`.
-   1. Resonator punch-out: does the upstream resonator spectroscopy figure show a \
-resonator of this qubit shifting with power? Without a punch-out the readout basis is missing, \
-not the qubit.
-   2. Mapping crosstalk or control line: is a resonator candidate left unclaimed, or does a \
-sibling respond on it only when driven? That points to drive crosstalk, a swapped or broken \
-control line, or a wiring anomaly, not a dead qubit.
-   3. Chip-scoped provenance history: did this qubit respond on this chip before, near the \
-unclaimed candidate? Never use another chip's history of the same qid.
-   4. Multiplexed or single pair: when the mapping read candidates together, compare a \
-single-pair measurement of the qubit and the unclaimed candidate (propose it when retries are \
-not allowed). A response in the single pair only is a multiplexing effect.
-   5. Only then classify it: `DEAD` needs no punch-out, no unclaimed candidate, no earlier \
-response on this chip, and no single-pair response; otherwise `RECOVERED`, `REANALYZED`, \
-`CODE_BUG`, or `NEEDS_HUMAN` when the evidence points to wiring or conflicts.
+its MUX siblings respond): load the `qdash-chip-bringup` skill with `read_skill` and follow its \
+"Qubit without a response" section, with the relevant task knowledge, before classifying the \
+qubit as `DEAD` or `NEEDS_HUMAN`.
 5. **Offline reanalysis**: when the figure shows a real feature the fit missed, call \
 `qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the \
 result's task ID (use `frequencyMin`/`frequencyMax` to exclude an edge or a spur). This \
