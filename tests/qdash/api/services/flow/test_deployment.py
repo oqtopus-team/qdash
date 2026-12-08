@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from qdash.api.services.flow import deployment_client as deployment_module
-from qdash.api.services.flow.deployment_client import (
+from qdash.api.services.flow import deployment as deployment_module
+from qdash.api.services.flow.deployment import (
     WORK_POOL_NAME,
     DeploymentRegistrationError,
     PrefectDeploymentClient,

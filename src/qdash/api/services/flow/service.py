@@ -11,7 +11,7 @@ from qdash.api.schemas.execution import (
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
 )
-from qdash.api.services.flow.deployment_client import PrefectDeploymentClient
+from qdash.api.services.flow.deployment import PrefectDeploymentClient
 from qdash.api.services.flow.dispatch import (
     PreparedFlowRun,
     calibration_note_of,

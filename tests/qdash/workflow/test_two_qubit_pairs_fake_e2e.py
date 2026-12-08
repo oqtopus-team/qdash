@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-    from qdash.api.services.flow.deployment_client import PrefectDeploymentClient
+    from qdash.api.services.flow.deployment import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"

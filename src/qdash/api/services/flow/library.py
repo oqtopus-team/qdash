@@ -38,7 +38,7 @@ from qdash.api.services.flow.validation import (
 )
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow.deployment_client import PrefectDeploymentClient
+    from qdash.api.services.flow.deployment import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.api.services.flow.source_store import FlowSourceStore
     from qdash.dbmodel.flow import FlowDocument

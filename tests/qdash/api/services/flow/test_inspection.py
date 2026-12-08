@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.flow.flow_inspection import FlowInspectionError, inspect_flow_source
+from qdash.api.services.flow.inspection import FlowInspectionError, inspect_flow_source
 
 
 def _properties(source: str, function_name: str = "f") -> dict[str, Any]:

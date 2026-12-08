@@ -11,10 +11,7 @@ import httpx
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow.deployment_client import (
-    DeploymentRegistrationError,
-    PrefectDeploymentClient,
-)
+from qdash.api.services.flow.deployment import DeploymentRegistrationError, PrefectDeploymentClient
 from qdash.api.services.flow.prefect_gateway import SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel

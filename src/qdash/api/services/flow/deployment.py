@@ -2,7 +2,7 @@
 
 The API uses ``prefect-client`` (which sends the CSRF token the Prefect server requires)
 but never imports the flow, so it needs neither the flow runtime nor the calibration stack
-the flow imports: the flow's name and parameter schema come from :mod:`flow_inspection`.
+the flow imports: the flow's name and parameter schema come from :mod:`inspection`.
 The deployment points the worker at the flow file by an entrypoint relative to the worker's
 workflow directory, so the worker (in a container, with the source mounted under
 ``/app/qdash/workflow``) loads the same file the API saved, whether the API itself runs in
@@ -22,7 +22,7 @@ from prefect.client.orchestration import get_client
 from prefect.client.schemas.actions import DeploymentScheduleCreate, WorkPoolCreate
 from prefect.exceptions import ObjectAlreadyExists, ObjectNotFound
 
-from qdash.api.services.flow.flow_inspection import (
+from qdash.api.services.flow.inspection import (
     FlowInspectionError,
     FlowSignature,
     inspect_flow_source,
