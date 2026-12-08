@@ -6,10 +6,17 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
-from fastapi import HTTPException
 from prefect.client.schemas.sorting import FlowRunSort
 
+from qdash.api.lib.errors import (
+    ConflictError,
+    ExternalDependencyError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.api.schemas.flow import ScheduleFlowRequest, UpdateScheduleRequest
 from qdash.api.services import flow_schedule_service
 from qdash.api.services.flow_schedule_service import FlowScheduleService, _iter_cron_schedules
@@ -274,7 +281,7 @@ async def test_update_schedule_not_found_raises_404(monkeypatch: pytest.MonkeyPa
     service = _service([])
     request = UpdateScheduleRequest(active=True)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(NotFoundError) as exc_info:
         await service.update_schedule(str(uuid.uuid4()), request, "user", "proj-1")
 
     assert exc_info.value.status_code == 404
@@ -343,7 +350,7 @@ async def test_delete_schedule_not_found_raises_404(monkeypatch: pytest.MonkeyPa
 
     service = _service([])
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(NotFoundError) as exc_info:
         await service.delete_schedule(str(uuid.uuid4()), "user", "proj-1")
 
     assert exc_info.value.status_code == 404
@@ -533,7 +540,7 @@ async def test_schedule_flow_rejects_an_archived_flow() -> None:
     service = _service([_flow(deployment_id=str(uuid.uuid4()), is_archived=True)])
     request = ScheduleFlowRequest(cron="0 2 * * *")
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         await service.schedule_flow("myflow", request, "user", "proj-1")
 
     assert exc_info.value.status_code == 400
@@ -553,7 +560,7 @@ async def test_update_schedule_refuses_to_activate_an_archived_flow_schedule(
     )
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         await _service([flow]).update_schedule(
             str(schedule_id), UpdateScheduleRequest(active=True), "user", "proj-1"
         )
@@ -627,7 +634,7 @@ async def test_schedule_flow_removes_a_schedule_created_after_a_concurrent_archi
         later = datetime.now(UTC) + timedelta(hours=1)
         request = ScheduleFlowRequest(scheduled_time=later.isoformat())
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         await service.schedule_flow("myflow", request, "user", "proj-1")
 
     assert exc_info.value.status_code == 400
@@ -659,7 +666,7 @@ async def test_schedule_flow_reports_a_schedule_it_could_not_remove_after_an_arc
 
     monkeypatch.setattr(service, "_http_post_with_retry", post_and_archive)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ExternalDependencyError) as exc_info:
         await service.schedule_flow("myflow", ScheduleFlowRequest(cron="0 2 * * *"), "u", "proj-1")
 
     assert exc_info.value.status_code == 503
@@ -685,7 +692,7 @@ async def test_update_schedule_pauses_again_when_the_flow_is_archived_during_act
     )
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         await _service([flow]).update_schedule(
             str(schedule_id), UpdateScheduleRequest(active=True), "user", "proj-1"
         )
@@ -718,7 +725,7 @@ async def test_update_schedule_reports_a_schedule_it_could_not_pause_again(
     )
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ExternalDependencyError) as exc_info:
         await _service([flow]).update_schedule(
             str(schedule_id), UpdateScheduleRequest(active=True), "user", "proj-1"
         )
@@ -726,3 +733,141 @@ async def test_update_schedule_reports_a_schedule_it_could_not_pause_again(
     assert exc_info.value.status_code == 503
     assert "may still be active" in str(exc_info.value.detail)
     assert "Archive the flow again" in str(exc_info.value.detail)
+
+
+# --- failures reported through AppError ---
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_wraps_an_unexpected_failure_without_its_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unexpected Prefect failure becomes an OperationFailedError chained to its cause."""
+    schedule_id = uuid.uuid4()
+    flow = _flow(deployment_id=str(uuid.uuid4()))
+    client = SimpleNamespace(
+        read_deployment_schedules=AsyncMock(return_value=[_fake_schedule(schedule_id)]),
+        update_deployment_schedule=AsyncMock(side_effect=RuntimeError("prefect at /srv/secret")),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(OperationFailedError) as exc_info:
+        await _service([flow]).update_schedule(
+            str(schedule_id), UpdateScheduleRequest(active=False), "user", "proj-1"
+        )
+
+    error = exc_info.value
+    assert error.code == "schedule_update_failed"
+    assert error.status_code == 500
+    assert "/srv/secret" not in error.detail
+    assert isinstance(error.__cause__, RuntimeError)
+
+
+@pytest.mark.asyncio
+async def test_schedule_flow_hides_the_prefect_error_of_a_missing_deployment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deployment Prefect cannot read is a 400 that does not echo Prefect's error text."""
+    flow = _schedulable_flow(uuid.uuid4())
+    client = SimpleNamespace(
+        read_deployment=AsyncMock(side_effect=RuntimeError("prefect at /srv/secret"))
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(ValidationError) as exc_info:
+        await _service([flow]).schedule_flow(
+            "myflow", ScheduleFlowRequest(cron="0 2 * * *"), "user", "proj-1"
+        )
+
+    assert "deployment not found in Prefect" in exc_info.value.detail
+    assert "/srv/secret" not in exc_info.value.detail
+
+
+def _status_error(
+    status: int, *, json: object | None = None, text: str = ""
+) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "http://deployment-service/set-schedule")
+    if json is not None:
+        response = httpx.Response(status, json=json, request=request)
+    else:
+        response = httpx.Response(status, text=text, request=request)
+    return httpx.HTTPStatusError("upstream error", request=request, response=response)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "error_type"),
+    [
+        (409, ConflictError),
+        (404, NotFoundError),
+        (400, ValidationError),
+        (422, ValidationError),
+    ],
+)
+async def test_schedule_cron_maps_a_deployment_service_client_error(
+    monkeypatch: pytest.MonkeyPatch, status: int, error_type: type[Exception]
+) -> None:
+    """A 4xx answer keeps its status and passes on only the upstream ``detail`` string."""
+    service = _service([])
+    error = _status_error(status, json={"detail": "A schedule already exists"})
+    monkeypatch.setattr(service, "_http_post_with_retry", AsyncMock(side_effect=error))
+
+    with pytest.raises(error_type) as exc_info:
+        await service._schedule_cron("myflow", ScheduleFlowRequest(cron="0 2 * * *"), "dep-1", {})
+
+    raised = exc_info.value
+    assert isinstance(raised, ValidationError | ConflictError | NotFoundError)
+    assert raised.status_code == status
+    assert raised.detail == "Failed to set cron schedule: A schedule already exists"
+    assert raised.__cause__ is error
+
+
+@pytest.mark.asyncio
+async def test_schedule_one_time_hides_a_deployment_service_server_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 5xx answer becomes an OperationFailedError that does not echo the upstream body."""
+    service = _service([])
+    error = _status_error(500, text="Traceback: /srv/secret/flow.py")
+    monkeypatch.setattr(service, "_http_post_with_retry", AsyncMock(side_effect=error))
+    later = datetime.now(UTC) + timedelta(hours=1)
+
+    with pytest.raises(OperationFailedError) as exc_info:
+        await service._schedule_one_time(
+            "myflow", ScheduleFlowRequest(scheduled_time=later.isoformat()), "dep-1", {}
+        )
+
+    raised = exc_info.value
+    assert raised.code == "schedule_create_failed"
+    assert raised.detail == "Failed to create one-time schedule"
+    assert "/srv/secret" not in raised.detail
+    assert raised.__cause__ is error
+
+
+@pytest.mark.asyncio
+async def test_http_post_with_retry_reports_exhaustion_without_the_last_error_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exhausted retries raise an OperationFailedError chained to the last connect error."""
+    monkeypatch.setattr(flow_schedule_service.asyncio, "sleep", AsyncMock())
+
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connect to 10.0.0.5 refused")
+
+    transport = httpx.MockTransport(refuse)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        flow_schedule_service.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=transport, **kwargs),
+    )
+
+    with pytest.raises(OperationFailedError) as exc_info:
+        await FlowScheduleService._http_post_with_retry(
+            "http://deployment-service/set-schedule", {}, max_retries=2
+        )
+
+    raised = exc_info.value
+    assert raised.code == "deployment_service_request_failed"
+    assert "10.0.0.5" not in raised.detail
+    assert isinstance(raised.__cause__, httpx.ConnectError)

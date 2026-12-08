@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import FastAPI
@@ -23,7 +24,11 @@ from qdash.api.lib.errors import (
     PermissionDeniedError,
     ValidationError,
 )
+from qdash.common import errors as common_errors
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 
 def _client(error: Exception, cause: Exception | None = None) -> TestClient:
@@ -126,8 +131,9 @@ def test_response_bodies_carry_only_public_fields() -> None:
     assert failure.headers is None
 
 
+@pytest.mark.parametrize("module", [common_errors, errors], ids=["common", "api"])
 def test_errors_module_does_not_import_the_web_framework(
-    monkeypatch: pytest.MonkeyPatch,
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A None entry in sys.modules makes any import of that module raise ImportError.
     for name in list(sys.modules):
@@ -135,12 +141,17 @@ def test_errors_module_does_not_import_the_web_framework(
             monkeypatch.setitem(sys.modules, name, None)
     for name in ("fastapi", "starlette"):
         monkeypatch.setitem(sys.modules, name, None)
-    # Execute the source under a private name so the shared qdash.api.lib.errors stays intact.
-    spec = importlib.util.spec_from_file_location("_isolated_app_errors", errors.__file__)
+    # Execute the source under a private name so the shared modules stay intact.
+    spec = importlib.util.spec_from_file_location(f"_isolated_{module.__name__}", module.__file__)
     assert spec is not None
     assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
+    isolated = importlib.util.module_from_spec(spec)
 
-    spec.loader.exec_module(module)
+    spec.loader.exec_module(isolated)
 
-    assert module.OperationFailedError(code="c", message="m").to_response_body()["code"] == "c"
+    assert isolated.OperationFailedError(code="c", message="m").to_response_body()["code"] == "c"
+
+
+def test_api_errors_re_export_the_common_classes() -> None:
+    for name in errors.__all__:
+        assert getattr(errors, name) is getattr(common_errors, name)

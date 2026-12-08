@@ -14728,6 +14728,26 @@
               }
             }
           },
+          "400": {
+            "description": "The schedule ID is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The schedule is not found in the project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -14796,6 +14816,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UpdateScheduleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The cron expression is invalid or the flow is archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The schedule is not found in the project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The schedule could not be updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The flow was archived meanwhile and the schedule could not be paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -15418,6 +15478,56 @@
               }
             }
           },
+          "400": {
+            "description": "The schedule is invalid, the flow is archived, or its deployment is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The flow or its deployment is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An identical cron schedule already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The schedule could not be created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The flow was archived meanwhile and the schedule could not be removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -15498,6 +15608,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListFlowSchedulesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The flow is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }

@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from croniter import croniter
-from fastapi import HTTPException
 from prefect.client.orchestration import get_client
 from prefect.client.schemas import StateType
 from prefect.client.schemas.filters import (
@@ -25,6 +24,14 @@ from prefect.client.schemas.filters import (
 )
 from prefect.client.schemas.sorting import FlowRunSort
 
+from qdash.api.lib.errors import (
+    AppError,
+    ConflictError,
+    ExternalDependencyError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.api.schemas.flow import (
     DeleteScheduleResponse,
     FlowScheduleSummary,
@@ -101,18 +108,43 @@ def _one_time_summaries(
 def _refuse_activating_archived(flow: FlowDocument, *, active: bool) -> None:
     """Refuse to activate a schedule of an archived flow; pausing one is still allowed."""
     if flow.is_archived and active:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Flow '{flow.name}' is archived. Restore it before activating its schedules.",
+        raise ValidationError(
+            f"Flow '{flow.name}' is archived. Restore it before activating its schedules."
         )
 
 
-def _flow_archived_for_scheduling(name: str) -> HTTPException:
+def _flow_archived_for_scheduling(name: str) -> ValidationError:
     """The refusal of a new or reactivated schedule for an archived flow."""
-    return HTTPException(
-        status_code=400,
-        detail=f"Flow '{name}' is archived. Restore it before scheduling it.",
-    )
+    return ValidationError(f"Flow '{name}' is archived. Restore it before scheduling it.")
+
+
+def _upstream_detail(response: httpx.Response, fallback: str) -> str:
+    """Return the ``detail`` string of a deployment service error body, else ``fallback``."""
+    try:
+        body = response.json()
+    except ValueError:
+        return fallback
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, str) and detail else fallback
+
+
+def _schedule_creation_error(error: httpx.HTTPStatusError, action: str) -> AppError:
+    """Map a deployment service error response to the matching ``AppError``.
+
+    A 4xx answer carries a client-facing ``detail`` that is passed on; a 5xx answer's body is
+    kept out of the response and only its traceback is logged by the boundary handler.
+    """
+    status = error.response.status_code
+    if status >= 500 or status < 400:
+        return OperationFailedError(code="schedule_create_failed", message=f"Failed to {action}")
+    detail = f"Failed to {action}: {_upstream_detail(error.response, f'HTTP {status}')}"
+    if status == 409:
+        return ConflictError(detail)
+    if status == 404:
+        return NotFoundError(detail)
+    if status == 400:
+        return ValidationError(detail)
+    return ValidationError(detail, status_code=status)
 
 
 class FlowScheduleService:
@@ -154,30 +186,21 @@ class FlowScheduleService:
         if (request.cron is None or request.cron == "") and (
             request.scheduled_time is None or request.scheduled_time == ""
         ):
-            raise HTTPException(
-                status_code=400,
-                detail="Either 'cron' or 'scheduled_time' must be provided",
-            )
+            raise ValidationError("Either 'cron' or 'scheduled_time' must be provided")
         if (request.cron is not None and request.cron != "") and (
             request.scheduled_time is not None and request.scheduled_time != ""
         ):
-            raise HTTPException(
-                status_code=400,
-                detail="Cannot provide both 'cron' and 'scheduled_time'",
-            )
+            raise ValidationError("Cannot provide both 'cron' and 'scheduled_time'")
 
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
 
         if flow.is_archived:
             raise _flow_archived_for_scheduling(name)
 
         if flow.deployment_id is None or flow.deployment_id == "":
-            raise HTTPException(
-                status_code=400,
-                detail=f"Flow '{name}' has no deployment. Please re-save the flow.",
-            )
+            raise ValidationError(f"Flow '{name}' has no deployment. Please re-save the flow.")
 
         # Verify deployment exists in Prefect
         try:
@@ -186,12 +209,8 @@ class FlowScheduleService:
                 logger.info("Verified deployment %s exists in Prefect", flow.deployment_id)
         except Exception as e:
             logger.exception("Deployment %s not found in Prefect", flow.deployment_id)
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Flow '{name}' deployment not found in Prefect."
-                    f" Please re-save the flow. Error: {e!s}"
-                ),
+            raise ValidationError(
+                f"Flow '{name}' deployment not found in Prefect. Please re-save the flow."
             ) from e
 
         # Merge parameters
@@ -213,7 +232,9 @@ class FlowScheduleService:
         elif request.scheduled_time is not None and request.scheduled_time != "":
             response = await self._schedule_one_time(name, request, flow.deployment_id, parameters)
         else:
-            raise HTTPException(status_code=500, detail="Unexpected error in schedule creation")
+            raise OperationFailedError(
+                code="schedule_create_failed", message="Unexpected error in schedule creation"
+            )
 
         # An archive records itself before it stops the flow's schedules, so one this re-read
         # misses stops the new schedule itself; one it sees may have stopped them before this
@@ -332,7 +353,7 @@ class FlowScheduleService:
 
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
 
         if flow.deployment_id is None or flow.deployment_id == "":
             return ListFlowSchedulesResponse(schedules=[])
@@ -435,12 +456,11 @@ class FlowScheduleService:
                     schedule_id=schedule_id,
                 )
 
-            except HTTPException:
+            except AppError:
                 raise
             except Exception as e:
-                logger.exception("Failed to update schedule")
-                raise HTTPException(
-                    status_code=500, detail=f"Failed to update schedule: {e}"
+                raise OperationFailedError(
+                    code="schedule_update_failed", message="Failed to update schedule"
                 ) from e
 
     async def delete_schedule(
@@ -496,13 +516,13 @@ class FlowScheduleService:
                     schedule_type="one-time",
                 )
 
-            except HTTPException:
+            except AppError:
                 raise
             except ValueError:
-                raise HTTPException(status_code=400, detail="Invalid schedule_id format") from None
+                raise ValidationError("Invalid schedule_id format") from None
             except Exception as e:
                 logger.exception("Failed to delete schedule")
-                raise HTTPException(status_code=404, detail="Schedule not found") from e
+                raise NotFoundError("Schedule not found") from e
 
     # --- Private helpers ---
 
@@ -531,13 +551,10 @@ class FlowScheduleService:
             await client.update_deployment_schedule(deployment_uuid, schedule_id, active=False)
         except Exception as exc:
             logger.exception("Failed to pause schedule %s of archived flow '%s'", schedule_id, name)
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Flow '{name}' was archived while its schedule was being activated, and"
-                    " the schedule could not be paused again; it may still be active."
-                    " Archive the flow again to stop it."
-                ),
+            raise ExternalDependencyError(
+                f"Flow '{name}' was archived while its schedule was being activated, and"
+                " the schedule could not be paused again; it may still be active."
+                " Archive the flow again to stop it."
             ) from exc
         raise _flow_archived_for_scheduling(name)
 
@@ -558,12 +575,9 @@ class FlowScheduleService:
             logger.exception(
                 "Failed to remove schedule %s of archived flow '%s'", response.schedule_id, name
             )
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Flow '{name}' was archived while it was being scheduled, and the new"
-                    " schedule could not be removed. Archive the flow again to stop it."
-                ),
+            raise ExternalDependencyError(
+                f"Flow '{name}' was archived while it was being scheduled, and the new"
+                " schedule could not be removed. Archive the flow again to stop it."
             ) from exc
         logger.info(
             "Removed schedule %s of flow '%s', archived while scheduling",
@@ -580,14 +594,14 @@ class FlowScheduleService:
         """Resolve a cron schedule like ``_resolve_cron_schedule``, or raise a 404."""
         resolved = await self._resolve_cron_schedule(client, schedule_id, project_id)
         if not resolved:
-            raise HTTPException(status_code=404, detail="Schedule not found")
+            raise NotFoundError("Schedule not found")
         return resolved
 
     def _require_project_deployment(self, deployment_id: str, project_id: str) -> None:
         """Raise a 404 unless the deployment belongs to a flow of the project."""
         flow = self._flow_repo.find_one({"project_id": project_id, "deployment_id": deployment_id})
         if flow is None:
-            raise HTTPException(status_code=404, detail="Schedule not found")
+            raise NotFoundError("Schedule not found")
 
     async def _resolve_cron_schedule(
         self,
@@ -664,12 +678,7 @@ class FlowScheduleService:
             )
 
         except httpx.HTTPStatusError as e:
-            error_detail = e.response.text if hasattr(e.response, "text") else str(e)
-            logger.exception("Failed to set cron schedule: %s", error_detail)
-            raise HTTPException(
-                status_code=e.response.status_code if hasattr(e, "response") else 500,
-                detail=f"Failed to set cron schedule: {error_detail}",
-            ) from e
+            raise _schedule_creation_error(e, "set cron schedule") from e
 
     async def _schedule_one_time(
         self,
@@ -707,12 +716,7 @@ class FlowScheduleService:
             )
 
         except httpx.HTTPStatusError as e:
-            error_detail = e.response.text if hasattr(e.response, "text") else str(e)
-            logger.exception("Failed to create one-time schedule: %s", error_detail)
-            raise HTTPException(
-                status_code=e.response.status_code if hasattr(e, "response") else 500,
-                detail=f"Failed to create one-time schedule: {error_detail}",
-            ) from e
+            raise _schedule_creation_error(e, "create one-time schedule") from e
 
     @staticmethod
     def _validate_cron(cron: str | None) -> None:
@@ -722,10 +726,7 @@ class FlowScheduleService:
         try:
             croniter(cron)
         except ValueError as e:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid cron expression '{cron}': {e!s}",
-            ) from e
+            raise ValidationError(f"Invalid cron expression '{cron}': {e!s}") from e
 
     @staticmethod
     def _parse_scheduled_time(scheduled_time_str: str | None) -> datetime:
@@ -734,7 +735,7 @@ class FlowScheduleService:
         Returns a timezone-aware datetime in the future.
         """
         if scheduled_time_str is None or scheduled_time_str == "":
-            raise HTTPException(status_code=400, detail="scheduled_time is required")
+            raise ValidationError("scheduled_time is required")
 
         try:
             jst = ZoneInfo("Asia/Tokyo")
@@ -752,16 +753,12 @@ class FlowScheduleService:
 
             now = datetime.now(UTC)
             if scheduled_dt <= now:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Scheduled time must be in the future. Provided: {scheduled_time_str} "
-                    f"(interpreted as {scheduled_dt.isoformat()}), Current UTC: {now.isoformat()}",
+                raise ValidationError(
+                    f"Scheduled time must be in the future. Provided: {scheduled_time_str} "
+                    f"(interpreted as {scheduled_dt.isoformat()}), Current UTC: {now.isoformat()}"
                 )
         except ValueError as e:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid scheduled_time format: {e!s}",
-            ) from e
+            raise ValidationError(f"Invalid scheduled_time format: {e!s}") from e
         return scheduled_dt
 
     @staticmethod
@@ -787,13 +784,11 @@ class FlowScheduleService:
                             "Attempt %s failed, retrying in %ss: %s", attempt + 1, wait_time, e
                         )
                         await asyncio.sleep(wait_time)
-                    else:
-                        logger.exception("All %s attempts failed", max_retries)
                 else:
                     result: dict[str, Any] = response.json()
                     return result
 
-        raise HTTPException(
-            status_code=500,
-            detail=f"Request failed after {max_retries} attempts: {last_error}",
-        )
+        raise OperationFailedError(
+            code="deployment_service_request_failed",
+            message=f"Deployment service request failed after {max_retries} attempts",
+        ) from last_error

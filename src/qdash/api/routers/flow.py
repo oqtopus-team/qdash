@@ -217,6 +217,10 @@ async def list_all_flow_schedules(
     "/flows/schedules/{schedule_id}",
     summary="Delete a flow schedule",
     operation_id="deleteFlowSchedule",
+    responses={
+        400: {"model": Detail, "description": "The schedule ID is malformed"},
+        404: {"model": Detail, "description": "The schedule is not found in the project"},
+    },
 )
 async def delete_flow_schedule(
     schedule_id: str,
@@ -231,6 +235,18 @@ async def delete_flow_schedule(
     "/flows/schedules/{schedule_id}",
     summary="Update a flow schedule",
     operation_id="updateFlowSchedule",
+    responses={
+        400: {
+            "model": Detail,
+            "description": "The cron expression is invalid or the flow is archived",
+        },
+        404: {"model": Detail, "description": "The schedule is not found in the project"},
+        500: {"model": OperationErrorDetail, "description": "The schedule could not be updated"},
+        503: {
+            "model": Detail,
+            "description": "The flow was archived meanwhile and the schedule could not be paused",
+        },
+    },
 )
 async def update_flow_schedule(
     schedule_id: str,
@@ -435,6 +451,21 @@ async def delete_flow(
     "/flows/{name}/schedule",
     summary="Schedule a flow execution (cron or one-time)",
     operation_id="scheduleFlow",
+    responses={
+        400: {
+            "model": Detail,
+            "description": (
+                "The schedule is invalid, the flow is archived, or its deployment is missing"
+            ),
+        },
+        404: {"model": Detail, "description": "The flow or its deployment is not found"},
+        409: {"model": Detail, "description": "An identical cron schedule already exists"},
+        500: {"model": OperationErrorDetail, "description": "The schedule could not be created"},
+        503: {
+            "model": Detail,
+            "description": "The flow was archived meanwhile and the schedule could not be removed",
+        },
+    },
 )
 async def schedule_flow(
     name: str,
@@ -450,6 +481,9 @@ async def schedule_flow(
     "/flows/{name}/schedules",
     summary="List schedules for a specific flow",
     operation_id="listFlowSchedules",
+    responses={
+        404: {"model": Detail, "description": "The flow is not found"},
+    },
 )
 async def list_flow_schedules(
     name: str,

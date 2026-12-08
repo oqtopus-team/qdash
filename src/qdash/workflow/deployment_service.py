@@ -17,11 +17,19 @@ from logging import getLogger
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.actions import DeploymentScheduleCreate, WorkPoolCreate
 from pydantic import BaseModel
 
+from qdash.common.errors import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.workflow.logging_config import setup_logging
 from qdash.workflow.paths import get_path_resolver
 
@@ -29,6 +37,31 @@ setup_logging(service_name="deployment")
 
 app = FastAPI(title="QDash Deployment Service")
 logger = getLogger(__name__)
+
+
+@app.exception_handler(AppError)
+async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+    """Return an ``AppError`` as its public JSON body, as the API's handler does.
+
+    An unexpected operation failure also logs its traceback once under the error ID returned
+    to the caller.
+    """
+    if isinstance(exc, OperationFailedError):
+        logger.error(
+            "Operation failed: %s %s code=%s error_id=%s",
+            request.method,
+            request.url.path,
+            exc.code,
+            exc.error_id,
+            exc_info=exc,
+            extra={"error_id": exc.error_id, "error_code": exc.code},
+        )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=exc.to_response_body(),
+        headers=exc.headers,
+    )
+
 
 # Work pool name for user flows
 WORK_POOL_NAME = "user-flows-pool"
@@ -135,7 +168,7 @@ def _parameter_openapi_schema(flow_obj: Any, deployment_name: str) -> dict[str, 
 
 async def _require_flow_file(file_path: Path) -> None:
     if not await asyncio.to_thread(file_path.exists):
-        raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
+        raise NotFoundError(f"Flow file not found: {file_path}")
 
 
 @contextmanager
@@ -152,17 +185,14 @@ def _load_flow_function(file_path: Path, flow_function_name: str) -> Generator[A
     module_name = f"qdash_deployment_flow_{uuid_module.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, file_path)
     if spec is None or spec.loader is None:
-        raise HTTPException(status_code=400, detail=f"Could not load module from {file_path}")
+        raise ValidationError(f"Could not load module from {file_path}")
 
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     try:
         spec.loader.exec_module(module)
         if not hasattr(module, flow_function_name):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Flow function '{flow_function_name}' not found in {file_path}",
-            )
+            raise ValidationError(f"Flow function '{flow_function_name}' not found in {file_path}")
         yield getattr(module, flow_function_name)
     finally:
         sys.modules.pop(module_name, None)
@@ -288,12 +318,13 @@ async def register_deployment(request: RegisterDeploymentRequest) -> RegisterDep
 
     except FileNotFoundError as e:
         logger.exception("File not found")
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    except HTTPException:
+        raise NotFoundError(f"Flow file not found: {request.file_path}") from e
+    except AppError:
         raise
     except Exception as e:
-        logger.exception("Failed to register deployment: %s", type(e).__name__)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise OperationFailedError(
+            code="deployment_register_failed", message="Failed to register deployment"
+        ) from e
 
 
 @app.get("/health")
@@ -350,13 +381,10 @@ def _reject_duplicate_schedule(
         existing_cron = getattr(existing.schedule, "cron", None)
         existing_timezone = getattr(existing.schedule, "timezone", None)
         if existing_cron == request.cron and existing_timezone == request.timezone:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"A schedule with cron '{request.cron}' and timezone "
-                    f"'{request.timezone}' already exists on deployment "
-                    f"{deployment_name}"
-                ),
+            raise ConflictError(
+                f"A schedule with cron '{request.cron}' and timezone "
+                f"'{request.timezone}' already exists on deployment "
+                f"{deployment_name}"
             )
 
 
@@ -394,9 +422,7 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 logger.info("Found deployment: %s", target_deployment.name)
             except Exception as e:
                 logger.exception("Failed to read deployment %s", request.deployment_id)
-                raise HTTPException(
-                    status_code=404, detail=f"Deployment not found: {request.deployment_id}"
-                ) from e
+                raise NotFoundError(f"Deployment not found: {request.deployment_id}") from e
 
             try:
                 existing_schedules = await client.read_deployment_schedules(deployment_id)
@@ -419,12 +445,12 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                     )
                     response.raise_for_status()
                     logger.info("Successfully updated deployment parameters")
-            except HTTPException:
+            except AppError:
                 raise
             except Exception as e:
-                logger.exception("Failed to update deployment")
-                raise HTTPException(
-                    status_code=500, detail=f"Failed to update deployment: {e!s}"
+                raise OperationFailedError(
+                    code="deployment_schedule_update_failed",
+                    message="Failed to update deployment schedule",
                 ) from e
 
             logger.info(
@@ -442,11 +468,12 @@ async def set_schedule(request: SetScheduleRequest) -> SetScheduleResponse:
                 message=f"Schedule set successfully on deployment {target_deployment.name}",
             )
 
-    except HTTPException:
+    except AppError:
         raise
     except Exception as e:
-        logger.exception("Failed to set schedule (unexpected error)")
-        raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}") from e
+        raise OperationFailedError(
+            code="deployment_schedule_set_failed", message="Failed to set deployment schedule"
+        ) from e
 
 
 @app.post("/create-scheduled-run")
@@ -474,10 +501,7 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
             scheduled_time = datetime.fromisoformat(request.scheduled_time)
             logger.info("Parsed scheduled time: %s", scheduled_time)
         except (TypeError, ValueError) as e:
-            logger.exception("Failed to parse scheduled time")
-            raise HTTPException(
-                status_code=400, detail=f"Invalid scheduled_time format: {e!s}"
-            ) from e
+            raise ValidationError(f"Invalid scheduled_time format: {e!s}") from e
 
         async with get_client() as client:
             try:
@@ -489,9 +513,8 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
                 )
                 logger.info("Successfully created scheduled run %s", flow_run.id)
             except Exception as e:
-                logger.exception("Failed to create flow run")
-                raise HTTPException(
-                    status_code=500, detail=f"Failed to create flow run: {e!s}"
+                raise OperationFailedError(
+                    code="scheduled_run_create_failed", message="Failed to create flow run"
                 ) from e
 
             logger.info("Created scheduled run %s for %s", flow_run.id, scheduled_time)
@@ -502,8 +525,9 @@ async def create_scheduled_run(request: CreateScheduledRunRequest) -> CreateSche
                 message=f"Flow run scheduled successfully for {scheduled_time}",
             )
 
-    except HTTPException:
+    except AppError:
         raise
     except Exception as e:
-        logger.exception("Failed to create scheduled run (unexpected error)")
-        raise HTTPException(status_code=500, detail=f"Unexpected error: {e!s}") from e
+        raise OperationFailedError(
+            code="scheduled_run_create_failed", message="Failed to create scheduled run"
+        ) from e

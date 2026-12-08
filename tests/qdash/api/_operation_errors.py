@@ -23,11 +23,13 @@ def assert_operation_failure(
     message: str,
     cause: type[BaseException],
     hidden: tuple[str, ...],
+    logger: str = ERRORS_LOGGER,
 ) -> None:
     """Check the 500 body is safe and its error ID names the logged traceback.
 
     ``hidden`` lists text of the underlying exception, such as paths, that the response
-    must not carry.
+    must not carry. ``logger`` names the logger of the boundary handler that records the
+    traceback.
     """
     assert response.status_code == 500
     body = response.json()
@@ -41,7 +43,7 @@ def assert_operation_failure(
     records = [
         record
         for record in caplog.records
-        if record.name == ERRORS_LOGGER and getattr(record, "error_id", None) == body["error_id"]
+        if record.name == logger and getattr(record, "error_id", None) == body["error_id"]
     ]
     assert len(records) == 1
     record = records[0]
