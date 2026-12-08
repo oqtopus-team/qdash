@@ -3,7 +3,7 @@
 # QDash from prebuilt images. Copy this directory to the host, copy .env.example to
 # .env, and run `docker compose up -d`; see README.md. It needs no repository
 # checkout and builds nothing. The repository-root compose.yaml is the development
-# stack (source mounts, reloading servers, mongo-express) and is not used here.
+# stack (source mounts and reloading servers) and is not used here.
 name: ${ENV:-qdash}
 
 x-qdash-service: &qdash-service

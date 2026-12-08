@@ -18,7 +18,6 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -433,19 +432,8 @@ def test_mongo_and_its_clients_share_credentials(
         username,
         password,
     )
-    express = environment(services["mongo-express"])
-    assert (
-        express["ME_CONFIG_MONGODB_ADMINUSERNAME"],
-        express["ME_CONFIG_MONGODB_ADMINPASSWORD"],
-    ) == (username, password)
-    url = urlsplit(express["ME_CONFIG_MONGODB_URL"])
-    assert (url.scheme, url.username, url.password, url.hostname, url.port) == (
-        "mongodb",
-        username,
-        password,
-        "mongo",
-        27017,
-    )
+    # The development stack ships no MongoDB web console.
+    assert "mongo-express" not in services
     for name in MONGO_CLIENTS:
         client = environment(services[name])
         assert (client["MONGO_INITDB_ROOT_USERNAME"], client["MONGO_INITDB_ROOT_PASSWORD"]) == (

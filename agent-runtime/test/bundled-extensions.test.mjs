@@ -260,7 +260,7 @@ test("the runtime builds its loader from the bundled packages only", () => {
 });
 
 test("compose mounts no extension directory into the Agent Runtime", () => {
-  const compose = parse(readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8"));
+  const compose = parse(readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8"), { merge: true });
   const volumes = compose.services["agent-runtime"].volumes;
   assert.ok(volumes.length > 0);
   for (const volume of volumes) {
