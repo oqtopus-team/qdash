@@ -755,6 +755,7 @@ export * from './executionResponseSummaryStartAt';
 export * from './executionResponseSummaryUserId';
 export * from './fidelityCondition';
 export * from './fidelityConditionMetric';
+export * from './fidelityConditionWithin';
 export * from './fileTreeNode';
 export * from './fileTreeNodeChildren';
 export * from './filterByMetricStep';
