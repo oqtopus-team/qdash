@@ -17,7 +17,7 @@ export function CalibrationGitHubSyncNotice({
     return <p className="mt-2 text-xs text-success">GitHub synchronized.</p>;
   }
   return (
-    <div className="alert alert-warning mt-3 text-sm" role="status">
+    <div className="alert alert-warning alert-soft mt-3 text-sm" role="status">
       <span>
         Values are applied to the database and local YAML. GitHub synchronization failed.
         {retry.isError && " Retry failed. Please try again."}

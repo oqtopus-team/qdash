@@ -387,7 +387,7 @@ export function AdminPageContent() {
 
       {bulkFeedback && (
         <div
-          className={`alert mb-4 ${
+          className={`alert alert-soft mb-4 ${
             bulkFeedback.tone === "success"
               ? "alert-success"
               : bulkFeedback.tone === "warning"

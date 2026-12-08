@@ -142,10 +142,18 @@ export function AdminUsersPanel({
         </div>
 
         {selectedUsers.length > 0 && (
-          <div className="alert alert-info flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="font-medium">{selectedUsers.length} selected</span>
-              <span className="text-sm opacity-80">
+          <div
+            role="region"
+            aria-label="Bulk actions for selected users"
+            className="flex flex-col items-stretch gap-3 rounded-box border border-base-300 bg-base-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <span className="font-medium text-base-content">{selectedUsers.length} selected</span>
+              <span className="text-sm text-base-content/70">
                 {bulkProjectCandidates.length} can get a default project
               </span>
             </div>
