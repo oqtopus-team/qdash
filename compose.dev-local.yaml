@@ -40,5 +40,3 @@ services:
     depends_on: !override
       agent-exec:
         condition: service_started
-      agent-runtime-auth:
-        condition: service_completed_successfully

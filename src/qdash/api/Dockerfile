@@ -60,7 +60,7 @@ RUN mkdir -p /app/logs
 WORKDIR /app/qdash/api
 ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/api:/app/qdash/dbmodel:/app/qdash/datamodel
 ENV QDASH_SOURCE_ROOT=/app/source/qdash
-# Written once per deployment by the agent-runtime-auth service.
+# Written once per deployment by agent-runtime on its first start; mounted read-only here.
 ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
 
 # Production server; compose.yaml replaces it with a reloading development command.

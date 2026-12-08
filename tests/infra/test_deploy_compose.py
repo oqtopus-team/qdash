@@ -85,3 +85,19 @@ def test_core_stack_starts_without_the_agent_profile() -> None:
         missing = set(service.get("depends_on", {})) - set(services)
         assert not missing, f"{name} depends on services outside the core stack: {missing}"
     assert "agent-runtime-auth" not in render("agent")["services"]["api"].get("depends_on", {})
+
+
+def test_agent_runtime_writes_its_own_credential() -> None:
+    """No init container: the runtime creates the secret, and the API only reads it."""
+    services = render("agent")["services"]
+    assert "agent-runtime-auth" not in services
+    assert not any(
+        "agent-runtime-auth" in service.get("depends_on", {}) for service in services.values()
+    )
+    read_only = {
+        name: bool(volume.get("read_only", False))
+        for name, service in services.items()
+        for volume in service.get("volumes", [])
+        if volume.get("source") == "agent-runtime-auth"
+    }
+    assert read_only == {"api": True, "agent-runtime": False}

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { hasBearerToken, readJsonBody, RequestError, runtimeToken, sendJson } from "./server/http.ts";
+import { ensureRuntimeTokenFile, hasBearerToken, readJsonBody, RequestError, runtimeToken, sendJson } from "./server/http.ts";
 import { handleActiveChat, handleChat } from "./server/chat-routes.ts";
 import { handleEvaluate, handleEvaluationPrompts } from "./server/evaluation-routes.ts";
 import { handleSteer, handleSteerStatus } from "./server/steer-routes.ts";
@@ -23,6 +23,7 @@ const MAX_BODY_BYTES = Number(process.env.MAX_REQUEST_BODY_BYTES ?? 20 * 1024 * 
 // How long a stop of a chat whose work only the store remembers waits for that
 // work to end, when it may start scheduling (see stored-stop.ts).
 const STORED_STOP_SETTLE_MS = Number(process.env.STORED_STOP_SETTLE_MS ?? 5_000);
+ensureRuntimeTokenFile();
 const RUNTIME_TOKEN = runtimeToken();
 
 const runtime = await SharedRuntime.create();

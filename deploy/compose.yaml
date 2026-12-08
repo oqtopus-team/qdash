@@ -87,8 +87,8 @@ services:
       - api-logs:/app/logs
       # Saved flows: the API writes and registers them, the worker runs them.
       - user-flows:/app/qdash/workflow/user_flows
-      # Written by agent-runtime-auth under --profile agent; empty otherwise,
-      # and the API calls the runtime only when a user opens the Agent.
+      # Written by agent-runtime on its first start under --profile agent; empty
+      # otherwise, and the API calls the runtime only when a user opens the Agent.
       - agent-runtime-auth:/run/agent-runtime-auth:ro
       # Metric scripts run in metric-runner, not in the API.
       - metric-runner-socket:/run/metric-runner:ro
@@ -217,37 +217,14 @@ services:
         condition: service_healthy
 
   # --profile agent: the AI Agent (chat and figure analysis).
-  agent-runtime-auth:
-    # Generates the API-to-runtime credential once per deployment.
-    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
-    profiles: [agent]
-    restart: "no"
-    network_mode: none
-    volumes:
-      - agent-runtime-auth:/run/agent-runtime-auth
-    command:
-      - python
-      - -c
-      - |
-        import os, pathlib, secrets
-        path = pathlib.Path('/run/agent-runtime-auth/token')
-        if not path.exists():
-            os.umask(0o077)
-            temporary = path.with_suffix('.tmp')
-            temporary.write_text(secrets.token_hex(32))
-            temporary.chmod(0o400)
-            os.chown(temporary, 1000, 1000)
-            temporary.replace(path)
-        if not path.read_text().strip():
-            raise RuntimeError('Runtime credential file is empty')
-
   agent-runtime:
     <<: *qdash-service
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-runtime:${QDASH_VERSION:-latest}
     profiles: [agent]
     volumes:
       - agent-runtime-state:/app/state
-      - agent-runtime-auth:/run/agent-runtime-auth:ro
+      # Writable: the runtime creates the API-to-runtime credential here on first start.
+      - agent-runtime-auth:/run/agent-runtime-auth
       - agent-exec-socket:/run/agent-exec:ro
       # Agent model and language settings (chat.yaml, evaluation.yaml, config.yaml):
       # - ./config/agent:/app/config/agent:ro
@@ -273,8 +250,6 @@ services:
         condition: service_started
       agent-exec:
         condition: service_started
-      agent-runtime-auth:
-        condition: service_completed_successfully
 
   agent-exec:
     # The Agent workspace: a shell and files per chat, no network, no credentials.
