@@ -82,10 +82,15 @@ When `CheckResonatorQubitMapping` or a qubit spectroscopy finds no response for 
 its MUX siblings map, separate the causes in this order before calling the qubit `DEAD`. Take
 each piece from `qdash_build_execution_triage_context`.
 
-1. Resonator punch-out: evaluate the upstream `CheckResonatorSpectroscopy` figure of the MUX.
-   A resonator of this qubit that shifts with power (punches out) shows that its readout couples
-   to a qubit. When no resonator punches out for this slot, the readout basis is missing, not the
-   qubit.
+1. Resonator punch-out: evaluate the upstream `CheckResonatorSpectroscopy` figure of the MUX
+   and tell three cases apart.
+   - A resonator for this slot that shifts with power (punches out) couples to a live qubit.
+     Look for the cause in the control line, crosstalk, wiring, or multiplexing (steps 2 to 4).
+   - A resonator for this slot that stays a vertical bare line with no dispersive punch-out,
+     while the other resonators of the MUX punch out, is alive on the feedline but sees no
+     qubit shift. That is direct evidence of a dead or uncoupled qubit.
+   - No resonator signal at all, or no punch-out for any resonator of the MUX, means the readout
+     basis, the shared readout chain, or its attenuation is missing, not the qubit.
 2. Mapping crosstalk or control line: look at `mux.unclaimed_candidates` and the siblings'
    claimed frequencies. An unclaimed candidate that punched out, next to a qubit with no
    response, points to drive crosstalk, a swapped or broken control line, or a wiring anomaly
@@ -98,9 +103,18 @@ each piece from `qdash_build_execution_triage_context`.
    approved recovery, run) the same qubit with the unclaimed candidate as a single pair. A
    response in the single pair only is a multiplexing effect, not the qubit.
 5. Classify: `RECOVERED` when a retry maps it, `REANALYZED` when offline reanalysis finds the
-   feature, `CODE_BUG` for an analysis error, `NEEDS_HUMAN` when the evidence points to wiring
-   or conflicts, and `DEAD` only when no resonator punches out for it, no candidate is left, the
-   chip's history shows no earlier response, and the single-pair check shows nothing.
+   feature, and `CODE_BUG` for an analysis error. `NEEDS_HUMAN` takes precedence over `DEAD`
+   when no resonator is visible for the slot, when the whole MUX has no resonator signal or no
+   punch-out (a missing readout basis or a shared readout failure), when an unclaimed resonator
+   for the slot punches out, or when the evidence points to wiring or conflicts, for example an
+   earlier live response in this chip's history. Otherwise, with a resonator visible for the
+   slot and the MUX siblings punching out, classify `DEAD` when either holds:
+   - its resonator is a clear vertical bare line with no punch-out, and
+     `CheckResonatorQubitMapping` shows no response on that column, unless available
+     chip-scoped history shows an earlier live response. This holds even when that resonator is
+     still in `unclaimed_candidates`, provenance is disabled, or no single-pair check has run.
+   - no resonator punches out for it, no candidate is left, the chip's history shows no earlier
+     response, and the single-pair check shows nothing.
 
 ## Triage, offline reanalysis, and recovery
 

@@ -117,6 +117,13 @@ def test_a_missing_response_is_separated_in_order_before_dead():
     positions = [steps.index(marker) for marker in order]
     assert positions == sorted(positions)
     assert "Never use another chip's history of the same qid" in steps
+    assert "dead or uncoupled qubit" in steps
+    assert "even when that resonator stays an unclaimed candidate" in steps
+    assert "provenance is disabled" in steps
+    assert "a resonator candidate that punched out left unclaimed" in steps
+    assert steps.index("`NEEDS_HUMAN` takes precedence over `DEAD`") < steps.index(
+        "`DEAD` needs no punch-out"
+    )
     for classification in ("RECOVERED", "REANALYZED", "CODE_BUG", "NEEDS_HUMAN"):
         assert f"`{classification}`" in steps
 
