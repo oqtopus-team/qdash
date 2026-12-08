@@ -226,6 +226,24 @@ def _runtime_auth_mounts(services: dict[str, Any]) -> dict[str, bool]:
     }
 
 
+def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None:
+    """No one-shot migration service: the API migrates, then listens and turns healthy."""
+    services = render(tmp_path)["services"]
+    assert "calibration-migration" not in services
+    api = services["api"]
+    migrate, _, serve = api["command"][-1].partition(" && ")
+    assert migrate == "python -m qdash.dbmodel.migration run --execute"
+    assert serve.startswith("exec gunicorn main:app ")
+    assert "healthcheck" in api
+    assert services["user-flow-worker"]["depends_on"]["api"]["condition"] == "service_healthy"
+
+    # The development API runs outside Compose; dev-services must not start the api image.
+    dev = render(tmp_path, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))["services"]
+    assert "calibration-migration" not in dev
+    assert set(dev["user-flow-worker"]["depends_on"]) == {"prefect-server", "mongo"}
+    assert dev["user-flow-worker"]["depends_on"]["mongo"]["condition"] == "service_healthy"
+
+
 def test_agent_runtime_writes_its_own_credential(tmp_path: Path) -> None:
     """No init container: the runtime creates the secret, and the API only reads it."""
     for files in ((REPO_ROOT / "compose.yaml",), (REPO_ROOT / "compose.yaml", DEV_OVERLAY)):
@@ -258,10 +276,17 @@ def test_only_host_development_tasks_load_the_dev_overlay() -> None:
         return [command for command in tasks[name]["cmds"] if isinstance(command, str)]
 
     overlay = "docker compose -f compose.yaml -f compose.dev-local.yaml"
-    assert commands("dev-services")[0].startswith(f"{overlay} up -d ")
+    wait_for_mongo, migrate, start = commands("dev-services")
+    # Migrations run in a one-off api container once MongoDB is healthy, before the
+    # worker starts; never on the host, whose CALIB_DATA_PATH differs from the worker's.
+    assert wait_for_mongo == f"{overlay} up -d --wait mongo"
+    assert migrate == (
+        f"{overlay} run --rm --no-deps api python -m qdash.dbmodel.migration run --execute"
+    )
     # Caddy and the Pi Agent Runtime start with the other development services; the
     # API and UI images do not.
-    started = set(commands("dev-services")[0].removeprefix(f"{overlay} up -d ").split())
+    assert start.startswith(f"{overlay} up -d ")
+    started = set(start.removeprefix(f"{overlay} up -d ").split())
     assert {"caddy", "agent-runtime", "prefect-server", "mongo"} <= started
     assert not started & {"api", "ui"}
     assert commands("dev-local-down")[-1] == f"{overlay} down"
@@ -402,7 +427,7 @@ def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> N
     assert "PREFECT_LOGGING_SETTINGS_PATH" not in dockerfile
 
 
-MONGO_CLIENTS = ("calibration-migration", "user-flow-worker", "api")
+MONGO_CLIENTS = ("user-flow-worker", "api")
 
 
 @pytest.mark.parametrize(
@@ -471,7 +496,7 @@ def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> 
     services = render(tmp_path, env)["services"]
 
     assert environment(services["caddy"])["CLIENT_URL"] == "https://qdash.example.com"
-    assert "--forwarded-allow-ips=*" in services["api"]["command"]
+    assert "--forwarded-allow-ips=*" in services["api"]["command"][-1].split()
 
     without_client_url = LEGACY_ENV.replace("CLIENT_URL=http://localhost:${UI_PORT}\n", "")
     caddy = render(tmp_path, without_client_url)["services"]["caddy"]

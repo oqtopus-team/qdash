@@ -54,6 +54,17 @@ def test_deploy_stack_builds_nothing_and_has_no_mongo_express(
     assert not [name for name, service in services.items() if "build" in service]
     assert not [name for name, service in services.items() if "pull_policy" in service]
     assert "mongo-express" not in services
+    assert "calibration-migration" not in services
+
+
+def test_worker_waits_for_the_api_to_apply_migrations(deploy_compose: dict[str, Any]) -> None:
+    """The image's CMD migrates before gunicorn listens, so a healthy api has migrated."""
+    services = deploy_compose["services"]
+    # The image's CMD runs the migrations; a compose command would replace it.
+    assert services["api"].get("command") is None
+    assert services["api"]["healthcheck"]["test"][0] == "CMD"
+    worker = services["user-flow-worker"]["depends_on"]
+    assert worker["api"]["condition"] == "service_healthy"
 
 
 def test_only_caddy_publishes_host_ports(deploy_compose: dict[str, Any]) -> None:

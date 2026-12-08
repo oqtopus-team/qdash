@@ -71,6 +71,7 @@ docker compose pull
 docker compose up -d
 ```
 
-The `calibration-migration` service applies database migrations before the API and workflow
-services start. Back up `mongo_data/` before upgrading. Keep `MONGO_VERSION` at the release
+The `api` service applies pending database migrations when it starts, before it accepts
+requests, and `user-flow-worker` waits until `api` is healthy. A failed migration stops `api`;
+`docker compose logs api` shows the cause. Back up `mongo_data/` before upgrading. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
