@@ -252,21 +252,17 @@ summary, not one of these dashboards.
 
 When running in pi CLI, use `qdash_config_info` if the profile or non-secret connection settings are unclear.
 
-Use these commands to make pi behave like a QDash-specific harness with persistent session-local context:
+When a session starts, the extension restores the saved context. Without a saved profile it connects with the `QDASH_*` environment when `QDASH_BASE_URL` is set, otherwise with the `config.toml` `default_profile` (or `default`); without a saved chip it selects that connection's default chip. Afterwards, tool calls that name a `profile`, `chipId`, `qid`, or `couplingId` record it as the session context. The user can also manage the context directly with the `/qdash` command, which does not call the model:
 
 ```text
-/qdash-use-profile <profile>
-/qdash-use-chip [chip_id]
-/qdash-use-target qid <qid> | coupling <coupling_id>
-/qdash-use-agent-session <session_id>
-/qdash-investigation-setup [json]
-/qdash-clear-investigation
-/qdash-context
-/qdash-dashboard [limit]
-/qdash-wiring-insights
-/qdash-refresh [limit]
-/qdash-clear-context
+/qdash                          show the current context
+/qdash use <profile> [chip_id]  select a profile and chip (default chip when omitted)
+/qdash chip [chip_id]           switch the chip on the active connection
+/qdash config [profile]         show non-secret configuration
+/qdash clear                    clear the saved context
 ```
+
+Reports such as the dashboard, target report, calibration plan, degradation report, and wiring insights are tools; call them when the user asks in natural language.
 
 Prefer the current context when the user has already selected a profile/chip/session. Tools use that context when parameters are omitted.
 
@@ -287,9 +283,8 @@ Before publishing investigated evidence, verify that every date-based claim resp
 ## Generic timeseries comparison
 
 Use `qdash_compare_timeseries` when the investigation needs to align multiple
-QDash metrics/targets, local CSV sensor logs, or both. For repeated calls, use
-`/qdash-investigation-setup` to store the arbitrary series mappings, window,
-timezone, and transform defaults; explicit tool arguments override the preset.
+QDash metrics/targets, local CSV sensor logs, or both. For repeated calls, pass
+the same series mappings, window, timezone, and transform arguments each time.
 Do not assume a specific
 CSV layout, metric name, target, unit, timestamp format, or timezone:
 

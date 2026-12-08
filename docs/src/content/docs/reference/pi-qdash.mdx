@@ -8,21 +8,8 @@ Omitted profile and chip arguments use the session selection.
 
 ## Configuration
 
-For standalone use, install pi and the extension:
-
-```bash
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent
-pi install npm:@oqtopus-team/pi-qdash
-```
-
-If you already use a Python or TypeScript SDK profile, reuse its `config.toml`. For a new
-profile, follow the [SDK setup](/reference/clients/typescript/#connect-to-a-deployment) to run
-`qdash config init`, set your project ID, and supply your API token.
-
-Start `pi` and run `/qdash-setup local <chip_id>`, replacing `local` with your profile name
-and `<chip_id>` with your chip. Check the selected chip on the dashboard. Use `/qdash-config`
-to inspect the connection without displaying credentials. QDash web Agent includes the
-extension and supplies its own connection settings.
+See [Pi CLI](/user-guide/pi-cli/) to install pi-qdash and start a standalone session.
+QDash web Agent includes the extension and supplies its own connection settings.
 
 Standalone pi looks for `config.toml` in `$XDG_CONFIG_HOME/qdash/` (default
 `~/.config/qdash/`). When that file is absent, it reads the existing `config.ini`.
@@ -335,24 +322,19 @@ are preserved; `details.hydration` records origins without image bytes or knowle
 
 ## Commands
 
-| Command | Effect |
+pi-qdash registers one slash command, `/qdash`. It manages the session context without calling
+the model; dashboards, reports, and plans are tools.
+
+| Invocation | Effect |
 | --- | --- |
-| `/qdash-setup [profile] [chip_id]` | Set session profile and chip, refresh footer status, and open the dashboard. |
-| `/qdash-use-profile <profile>` | Select the active profile. |
-| `/qdash-use-chip [chip_id]` | Select the active chip. |
-| `/qdash-use-target qid <qid> \| coupling <coupling_id>` | Select an investigation target. |
-| `/qdash-use-agent-session <session_id>` | Select an agent session. |
-| `/qdash-investigation-setup [json]` | Set a session-local timeseries comparison preset. Local CSV paths do not enter global profile/chip context. |
-| `/qdash-clear-investigation` | Clear the comparison preset without changing the profile or chip. |
-| `/qdash-context` | Show current session context. |
-| `/qdash-dashboard [limit]` | Show the dashboard. |
-| `/qdash-target-report qid <qid> \| coupling <coupling_id>` | Show a target report. |
-| `/qdash-plan-calibration` | Show a dry-run calibration plan. |
-| `/qdash-degradation-report` | Show the degradation report. |
-| `/qdash-wiring-insights` | Show wiring insights. |
-| `/qdash-refresh [limit]` | Refresh the dashboard. |
-| `/qdash-clear-context` | Clear session context. |
-| `/qdash-config [profile]` | Show non-secret configuration. |
+| `/qdash` | Refresh the footer status and show the profile, chip, target, task, last execution, last task, and agent session. |
+| `/qdash use <profile> [chip_id]` | Select a profile and chip; omit `chip_id` for the profile's default chip. |
+| `/qdash chip [chip_id]` | Select a chip on the active connection without selecting a profile; omit `chip_id` for the default chip. |
+| `/qdash config [profile]` | Show non-secret configuration and the active connection source. |
+| `/qdash clear` | Clear the saved context; later calls use the `default_profile` or the `QDASH_*` environment. |
+
+Other arguments show the usage. Connection and configuration errors are reported without
+credentials.
 
 ## Skills
 

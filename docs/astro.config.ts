@@ -215,6 +215,7 @@ const nimbusConfig = defineNimbusConfig({
               { label: "Agent", link: "/user-guide/ai-chat/" },
               { label: "AI Evaluations", link: "/user-guide/ai-evaluations/" },
               { label: "Agent Calibration", link: "/user-guide/agent-calibration/" },
+              { label: "Pi CLI", link: "/user-guide/pi-cli/" },
             ],
           },
         ],

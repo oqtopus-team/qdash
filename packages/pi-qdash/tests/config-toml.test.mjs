@@ -110,15 +110,22 @@ test("a config.toml written by `qdash config init` drives client tools, SDK tool
   assert.equal(info.details.data.active.projectId, "p-1");
 });
 
-test("/qdash-setup without a profile selects the config.toml default_profile", async (t) => {
+test("/qdash config and /qdash use connect through the config.toml default_profile", async (t) => {
   const paths = isolateEnv(t);
   const { baseUrl, requests } = await fakeQDash(t, { "GET /chips": CHIPS });
   writeFileSync(paths.toml, `default_profile = "lab"\n\n[lab]\nbase_url = "${baseUrl}"\napi_token = "${SECRET}"\n`);
   const { commands } = await extension({ requests });
   const notes = [];
-  const ui = { notify: (message, level) => notes.push({ message, level }), setStatus() {}, setWidget() {} };
-  await commands.get("qdash-setup").handler("", { ui });
-  assert.deepEqual(notes.at(-1), { message: "QDash setup complete: profile lab, chip 64Qv3", level: "info" });
+  const widgets = [];
+  const ui = { notify: (message, level) => notes.push({ message, level }), setStatus() {}, setWidget: (_key, lines) => widgets.push(lines) };
+  await commands.get("qdash").handler("config", { ui });
+  const shown = JSON.parse(widgets.at(-1).join("\n"));
+  assert.doesNotMatch(JSON.stringify(shown), new RegExp(SECRET));
+  assert.equal(shown.profiles.defaultProfile, "lab");
+  assert.equal(shown.active.source, "profile:lab");
+  assert.equal(shown.active.baseUrl, baseUrl);
+  await commands.get("qdash").handler("use lab", { ui });
+  assert.deepEqual(notes.at(-1), { message: "QDash profile set to lab, chip 64Qv3", level: "info" });
   assert.ok(requests.length > 0 && authOf(requests).every((value) => value === `Bearer ${SECRET}`));
 });
 
