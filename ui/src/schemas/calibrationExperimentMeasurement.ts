@@ -5,12 +5,9 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { CalibrationExperimentMeasurementCrAmplitude } from './calibrationExperimentMeasurementCrAmplitude';
-import type { CalibrationExperimentMeasurementCrDurationNs } from './calibrationExperimentMeasurementCrDurationNs';
 import type { CalibrationExperimentMeasurementEvidenceStatus } from './calibrationExperimentMeasurementEvidenceStatus';
 import type { CalibrationExperimentMeasurementExecutionSeconds } from './calibrationExperimentMeasurementExecutionSeconds';
-import type { CalibrationExperimentMeasurementGateFidelity } from './calibrationExperimentMeasurementGateFidelity';
-import type { CalibrationExperimentMeasurementGateTimeNs } from './calibrationExperimentMeasurementGateTimeNs';
+import type { CalibrationExperimentMeasurementMeasurements } from './calibrationExperimentMeasurementMeasurements';
 import type { CalibrationExperimentMeasurementPipelineDispatchStatus } from './calibrationExperimentMeasurementPipelineDispatchStatus';
 import type { CalibrationExperimentMeasurementTaskSeconds } from './calibrationExperimentMeasurementTaskSeconds';
 import type { CalibrationMeasuredTask } from './calibrationMeasuredTask';
@@ -30,12 +27,8 @@ export interface CalibrationExperimentMeasurement {
   pipeline_dispatch_status?: CalibrationExperimentMeasurementPipelineDispatchStatus;
   execution_ids?: string[];
   tasks?: CalibrationMeasuredTask[];
-  /** zx90_gate_time of the latest completed task that published it */
-  gate_time_ns?: CalibrationExperimentMeasurementGateTimeNs;
-  cr_duration_ns?: CalibrationExperimentMeasurementCrDurationNs;
-  cr_amplitude?: CalibrationExperimentMeasurementCrAmplitude;
-  /** zx90_gate_fidelity, with the benchmark's error */
-  gate_fidelity?: CalibrationExperimentMeasurementGateFidelity;
+  /** Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name */
+  measurements?: CalibrationExperimentMeasurementMeasurements;
   /** Sum of the target's task durations; null when none ended */
   task_seconds?: CalibrationExperimentMeasurementTaskSeconds;
   /** From the first execution start to the last end; null until all ended */

@@ -188,6 +188,7 @@ class CalibrationSessionService:
             project_id=project_id,
             chip_id=body.chip_id,
             objective=body.objective.strip() or body.objective,
+            tracked_parameters=list(body.tracked_parameters),
             created_by=username,
             created_at=timestamp,
             updated_at=timestamp,

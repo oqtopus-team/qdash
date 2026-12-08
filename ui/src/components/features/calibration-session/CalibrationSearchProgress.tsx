@@ -47,8 +47,26 @@ const OUTCOME_LABELS: Record<string, string> = {
 function measuredText(value: CalibrationMeasuredValue | null | undefined): string {
   if (!value) return "—";
   const digits = Math.abs(value.value) < 1 ? 4 : 1;
-  const error = value.error ? ` ± ${value.error.toPrecision(2)}` : "";
+  const error = value.error != null ? ` ± ${value.error.toPrecision(2)}` : "";
   return `${value.value.toFixed(digits)}${error}${value.unit ? ` ${value.unit}` : ""}`;
+}
+
+/**
+ * Measured-value columns: the session's tracked parameters in their declared order, then any
+ * other parameter an experiment measured, sorted by name.
+ */
+function measurementColumns(
+  trackedParameters: readonly string[],
+  experiments: readonly CalibrationExperimentRow[],
+): string[] {
+  const tracked = new Set(trackedParameters);
+  const others = new Set<string>();
+  for (const row of experiments) {
+    for (const name of Object.keys(row.measured.measurements ?? {})) {
+      if (!tracked.has(name)) others.add(name);
+    }
+  }
+  return [...trackedParameters, ...[...others].sort()];
 }
 
 function seconds(value: number | null | undefined): string {
@@ -189,16 +207,19 @@ function LatestRequestedRunPanel({
  */
 export function CalibrationSearchProgress({
   experiments,
+  trackedParameters,
   recommendation,
   latestRun,
   executionHref,
 }: {
   experiments: CalibrationExperimentRow[];
+  trackedParameters: readonly string[];
   recommendation: CalibrationDecisionResponse | null | undefined;
   latestRun: CalibrationLatestRequestedRun | null | undefined;
   executionHref: (executionId: string) => string;
 }) {
   if (experiments.length === 0 && !recommendation && !latestRun) return null;
+  const columns = measurementColumns(trackedParameters, experiments);
   return (
     <section className="card card-border bg-base-100" aria-labelledby="experiments-heading">
       <div className="card-body gap-3 p-4">
@@ -228,9 +249,11 @@ export function CalibrationSearchProgress({
                   <th>Candidate</th>
                   <th>Requested change</th>
                   <th>Rationale</th>
-                  <th>Gate time</th>
-                  <th>Fidelity</th>
-                  <th>CR duration</th>
+                  {columns.map((name) => (
+                    <th key={name} className="font-mono">
+                      {name}
+                    </th>
+                  ))}
                   <th>Hardware time</th>
                   <th>Evidence</th>
                 </tr>
@@ -269,9 +292,11 @@ export function CalibrationSearchProgress({
                           {row.rationale}
                         </span>
                       </td>
-                      <td className="text-xs">{measuredText(measured.gate_time_ns)}</td>
-                      <td className="text-xs">{measuredText(measured.gate_fidelity)}</td>
-                      <td className="text-xs">{measuredText(measured.cr_duration_ns)}</td>
+                      {columns.map((name) => (
+                        <td key={name} className="text-xs">
+                          {measuredText(measured.measurements?.[name])}
+                        </td>
+                      ))}
                       <td className="text-xs">{seconds(measured.execution_seconds)}</td>
                       <td>
                         <span

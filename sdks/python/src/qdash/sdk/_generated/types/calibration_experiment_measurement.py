@@ -26,16 +26,9 @@ class CalibrationExperimentMeasurement(UniversalBaseModel):
     pipeline_dispatch_status: typing.Optional[CalibrationPipelineRunStatus] = None
     execution_ids: typing.Optional[typing.List[str]] = None
     tasks: typing.Optional[typing.List[CalibrationMeasuredTask]] = None
-    gate_time_ns: typing.Optional[CalibrationMeasuredValue] = pydantic.Field(default=None)
+    measurements: typing.Optional[typing.Dict[str, CalibrationMeasuredValue]] = pydantic.Field(default=None)
     """
-    zx90_gate_time of the latest completed task that published it
-    """
-
-    cr_duration_ns: typing.Optional[CalibrationMeasuredValue] = None
-    cr_amplitude: typing.Optional[CalibrationMeasuredValue] = None
-    gate_fidelity: typing.Optional[CalibrationMeasuredValue] = pydantic.Field(default=None)
-    """
-    zx90_gate_fidelity, with the benchmark's error
+    Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name
     """
 
     task_seconds: typing.Optional[float] = pydantic.Field(default=None)

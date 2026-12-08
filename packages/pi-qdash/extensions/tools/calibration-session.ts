@@ -112,10 +112,16 @@ function agentLine(agent: CalibrationAgentSessionChild): string[] {
   return lines;
 }
 
-function valueText(value: CalibrationMeasuredValue | null | undefined, unit = ""): string {
-  if (!value) return "n/a";
-  const error = value.error ? ` ± ${value.error}` : "";
-  return `${value.value}${error}${value.unit || unit ? ` ${value.unit || unit}` : ""}`;
+function valueText(value: CalibrationMeasuredValue): string {
+  const error = value.error != null ? ` ± ${value.error}` : "";
+  return `${value.value}${error}${value.unit ? ` ${value.unit}` : ""}`;
+}
+
+/** The measured output parameters in the order QDash listed them, or a note that none is. */
+function measurementsText(measurements: Record<string, CalibrationMeasuredValue> | undefined): string {
+  const entries = Object.entries(measurements ?? {});
+  if (!entries.length) return "no output parameter measured";
+  return entries.map(([name, value]) => `${name} ${valueText(value)}`).join(", ");
 }
 
 function experimentLine(row: CalibrationExperimentRow): string[] {
@@ -123,7 +129,7 @@ function experimentLine(row: CalibrationExperimentRow): string[] {
   const measured = row.measured;
   const lines = [
     `- #${row.sequence} ${row.stage} ${row.candidate_id} on ${row.target} (${changes}); decision ${row.decision_id}${row.pipeline_run_id ? `, run ${row.pipeline_run_id}` : ", no run carries it out"}`,
-    `  measured (${measured.evidence_status}): gate time ${valueText(measured.gate_time_ns, "ns")}, fidelity ${valueText(measured.gate_fidelity)}, CR duration ${valueText(measured.cr_duration_ns, "ns")}, CR amplitude ${valueText(measured.cr_amplitude)}${measured.execution_seconds != null ? `, ${Math.round(measured.execution_seconds)} s hardware` : ""}`,
+    `  measured (${measured.evidence_status}): ${measurementsText(measured.measurements)}${measured.execution_seconds != null ? `, ${Math.round(measured.execution_seconds)} s hardware` : ""}`,
   ];
   const mismatched = (row.parameter_checks ?? []).filter((check) => check.consistent === false);
   for (const check of mismatched) {
@@ -186,6 +192,7 @@ export function formatCalibrationSession(detail: CalibrationSessionDetailRespons
   const lines = [
     `Calibration session ${detail.calibration_session_id} (${detail.status}${detail.origin === "automatic" ? ", automatic: QDash created it for a run started without one" : ""}) on chip ${detail.chip_id}`,
     `Objective: ${objectiveLine(detail.objective)}`,
+    ...(detail.tracked_parameters?.length ? [`Tracked parameters: ${detail.tracked_parameters.join(", ")}`] : []),
     `Created by ${detail.created_by}`,
     "",
   ];
@@ -344,26 +351,47 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
       "A calibration session grants nothing: every pipeline run is still approved on its own, and an agent session is still bounded by its own policy. Never describe it as permission.",
       "Write the objective in the user's own terms (target qubits and what should be achieved); do not claim an outcome in it.",
       "One chat may work on several objectives: use a separate calibration session for each, and never move a run into a session it was not started in.",
+      "Pass trackedParameters when the objective is judged by specific task output parameters (for example a gate time and a fidelity), so the experiment comparison shows those in that order; omit it to show every numeric output parameter.",
     ],
     parameters: Type.Object({
       ...connectionParams,
       chipId: Type.Optional(Type.String({ description: "Chip of the objective. Defaults to the session or default chip." })),
       objective: Type.String({ description: "What the calibration is for, in the user's words (at most 500 characters)." }),
+      trackedParameters: Type.Optional(
+        Type.Array(Type.String({ pattern: "^[A-Za-z0-9_.]{1,100}$" }), {
+          maxItems: 20,
+          description:
+            "Task output parameter names the experiment comparison shows, in this order (at most 20; letters, digits, '_' and '.'). Omit to show every numeric output parameter.",
+        }),
+      ),
     }),
-    async execute(toolCallId, params: ConnectionParams & { chipId?: string; objective: string }, _signal, _onUpdate, ctx) {
+    async execute(
+      toolCallId,
+      params: ConnectionParams & { chipId?: string; objective: string; trackedParameters?: string[] },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
       const objective = params.objective?.trim() ?? "";
       if (!objective) throw new Error("objective is required: say what the calibration is for.");
       if (objective.length > 500) throw new Error("objective is longer than 500 characters; shorten it.");
+      const trackedParameters = [...new Set(params.trackedParameters ?? [])];
       const client = await deps.makeClient(params);
       const chipId = await deps.resolveChipId(client, params.chipId);
       await requireWriteApproval("qdash_create_calibration_session", toolCallId, params, ctx, {
         title: "Create QDash calibration session?",
-        message: `This records the objective "${objectiveLine(objective)}" on chip ${chipId}. It starts nothing and grants nothing; each run started in it is still approved on its own.`,
+        message: `This records the objective "${objectiveLine(objective)}" on chip ${chipId}${trackedParameters.length ? `, tracking ${trackedParameters.join(", ")}` : ""}. It starts nothing and grants nothing; each run started in it is still approved on its own.`,
       });
-      const created = (await client.createCalibrationSession({ chip_id: chipId, objective })) as CalibrationSessionResponse;
+      const created = (await client.createCalibrationSession({
+        chip_id: chipId,
+        objective,
+        ...(trackedParameters.length ? { tracked_parameters: trackedParameters } : {}),
+      })) as CalibrationSessionResponse;
+      const tracked = created.tracked_parameters ?? [];
       const text = [
         `Created calibration session ${created.calibration_session_id} on chip ${created.chip_id}.`,
         `Objective: ${objectiveLine(created.objective)}`,
+        ...(tracked.length ? [`Tracked parameters: ${tracked.join(", ")}`] : []),
         "",
         "Pass this calibrationSessionId to qdash_run_pipeline and qdash_create_agent_session to record their runs in it.",
       ].join("\n");

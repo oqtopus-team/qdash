@@ -57,7 +57,11 @@ def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> Paramete
     return param.model_copy(
         update={
             "value": convert_metric_value(param.value, param.unit, target_unit),
-            "error": convert_metric_value(param.error, param.unit, target_unit),
+            "error": (
+                None
+                if param.error is None
+                else convert_metric_value(param.error, param.unit, target_unit)
+            ),
             "unit": target_unit.value,
         }
     )

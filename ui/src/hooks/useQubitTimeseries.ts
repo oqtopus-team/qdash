@@ -57,7 +57,7 @@ export function useQubitTimeseries(options: UseQubitTimeseriesOptions) {
       .map((point: ParameterModel) => ({
         time: formatDateTime(point.calibrated_at),
         value: point.value || 0,
-        error: point.error,
+        error: point.error ?? undefined,
         unit: point.unit || "a.u.",
       }))
       .sort((a, b) => a.time.localeCompare(b.time));

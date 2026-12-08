@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CalibrationSessionPageContent } from "@/components/features/calibration-session/CalibrationSessionPageContent";
 import { formatDateTime } from "@/lib/utils/datetime";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const state = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
@@ -314,7 +315,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(screen.getByText("No agent sessions")).toBeTruthy();
   });
 
-  it("shows the search progression from recorded decisions and the audit for the same project", () => {
+  it("shows the search progression from recorded decisions and the audit for the same project", async () => {
     const measured = (fields: Record<string, unknown>) => ({
       evidence_status: "complete",
       execution_ids: ["exec-9"],
@@ -323,6 +324,7 @@ describe("CalibrationSessionPageContent", () => {
     });
     state.detail = {
       ...DETAIL,
+      tracked_parameters: ["zx90_gate_time", "zx90_gate_fidelity", "cr_amplitude"],
       decision_total: 4,
       experiments: [
         {
@@ -337,20 +339,22 @@ describe("CalibrationSessionPageContent", () => {
           pipeline_run_id: null,
           parameter_checks: [],
           measured: measured({
-            gate_time_ns: {
-              value: 256,
-              unit: "ns",
-              task_id: "t1",
-              task_name: "CreateZX90",
-              execution_id: "e",
-            },
-            gate_fidelity: {
-              value: 0.99,
-              error: 0.002,
-              unit: "",
-              task_id: "t2",
-              task_name: "IRB",
-              execution_id: "e",
+            measurements: {
+              zx90_gate_time: {
+                value: 256,
+                unit: "ns",
+                task_id: "t1",
+                task_name: "CreateZX90",
+                execution_id: "e",
+              },
+              zx90_gate_fidelity: {
+                value: 0.99,
+                error: 0.002,
+                unit: "",
+                task_id: "t2",
+                task_name: "IRB",
+                execution_id: "e",
+              },
             },
           }),
         },
@@ -383,12 +387,22 @@ describe("CalibrationSessionPageContent", () => {
             },
           ],
           measured: measured({
-            gate_time_ns: {
-              value: 208,
-              unit: "ns",
-              task_id: "t3",
-              task_name: "CreateZX90",
-              execution_id: "e",
+            measurements: {
+              zx90_gate_time: {
+                value: 208,
+                unit: "ns",
+                task_id: "t3",
+                task_name: "CreateZX90",
+                execution_id: "e",
+              },
+              x90_gate_fidelity: {
+                value: 0.998,
+                error: 0,
+                unit: "",
+                task_id: "t4",
+                task_name: "X90InterleavedRandomizedBenchmarking",
+                execution_id: "e",
+              },
             },
             execution_seconds: 600,
           }),
@@ -436,8 +450,20 @@ describe("CalibrationSessionPageContent", () => {
     expect(within(progress).queryByRole("list", { name: "Stages reached" })).toBeNull();
     const table = within(progress).getByRole("table", { name: "Candidate comparison" });
     expect(within(table).getAllByText("Screening")).toHaveLength(2);
+    // Tracked parameters in their declared order, then any other measured one by name.
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+    expect(headers.slice(headers.indexOf("Rationale") + 1, -2)).toEqual([
+      "zx90_gate_time",
+      "zx90_gate_fidelity",
+      "cr_amplitude",
+      "x90_gate_fidelity",
+    ]);
     expect(within(table).getByText("256.0 ns")).toBeTruthy();
     expect(within(table).getByText("0.9900 ± 0.0020")).toBeTruthy();
+    // A reported zero uncertainty is shown, not hidden as missing.
+    expect(within(table).getByText("0.9980 ± 0.0")).toBeTruthy();
     expect(within(table).getByText("adiabatic_safe_factor 0.75 → 0.8")).toBeTruthy();
     // What the task executed differs from the request, and it says so.
     expect(within(table).getByText(/Executed adiabatic_safe_factor 0.75/)).toBeTruthy();
@@ -468,6 +494,7 @@ describe("CalibrationSessionPageContent", () => {
     const link = within(table).getAllByRole("link", { name: "Execution" })[0];
     expect(link.getAttribute("href")).toBe("/execution/64Qv3/exec-9?project=lab-a");
     expect(screen.getByTestId("calibration-audit").getAttribute("data-project")).toBe("lab-a");
+    await expectNoA11yViolations();
   });
 
   it("reports a refused latest request as never run, not as a write", () => {

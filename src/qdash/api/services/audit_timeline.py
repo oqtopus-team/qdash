@@ -95,7 +95,7 @@ def scalar_parameters(raw: Mapping[str, Any] | None) -> tuple[dict[str, dict[str
             if entry.get("unit"):
                 row["unit"] = bounded_text(entry.get("unit"), 50)
             error = scalar(entry.get("error"))
-            if isinstance(error, (int, float)) and not isinstance(error, bool) and error:
+            if isinstance(error, (int, float)) and not isinstance(error, bool):
                 row["error"] = error
         else:
             value = scalar(entry)

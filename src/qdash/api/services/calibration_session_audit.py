@@ -78,7 +78,6 @@ from qdash.api.services.calibration_audit_records import (
 )
 from qdash.api.services.calibration_audit_search import (
     MAX_DETAIL_DECISIONS,
-    MEASURED_PARAMETERS,
     OPEN_TASK_STATUSES,
     STOPPED_STATUSES,
     SearchView,
@@ -110,7 +109,6 @@ __all__ = [
     "MAX_DETAIL_DECISIONS",
     "MAX_SNAPSHOT_TASKS",
     "MAX_TASKS_PER_EVENT",
-    "MEASURED_PARAMETERS",
     "OPEN_TASK_STATUSES",
     "PAIR_STEP_TYPES",
     "STOPPED_STATUSES",

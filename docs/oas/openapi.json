@@ -28188,47 +28188,13 @@
             "type": "array",
             "title": "Tasks"
           },
-          "gate_time_ns": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CalibrationMeasuredValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "zx90_gate_time of the latest completed task that published it"
-          },
-          "cr_duration_ns": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CalibrationMeasuredValue"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "cr_amplitude": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CalibrationMeasuredValue"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "gate_fidelity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CalibrationMeasuredValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "zx90_gate_fidelity, with the benchmark's error"
+          "measurements": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CalibrationMeasuredValue"
+            },
+            "type": "object",
+            "title": "Measurements",
+            "description": "Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name"
           },
           "task_seconds": {
             "anyOf": [
@@ -29605,6 +29571,14 @@
             "type": "string",
             "title": "Objective"
           },
+          "tracked_parameters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tracked Parameters",
+            "description": "Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter"
+          },
           "created_by": {
             "type": "string",
             "title": "Created By",
@@ -29946,6 +29920,14 @@
           "objective": {
             "type": "string",
             "title": "Objective"
+          },
+          "tracked_parameters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tracked Parameters",
+            "description": "Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter"
           },
           "created_by": {
             "type": "string",
@@ -31547,6 +31529,16 @@
             "minLength": 1,
             "title": "Objective",
             "description": "What the calibration is for, in a person's words; shown with every run"
+          },
+          "tracked_parameters": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.]{1,100}$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Tracked Parameters",
+            "description": "Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published"
           }
         },
         "type": "object",
@@ -40390,9 +40382,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -40511,9 +40509,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -42027,9 +42031,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -42148,9 +42158,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -43109,9 +43125,15 @@
             "default": "float"
           },
           "error": {
-            "type": "number",
-            "title": "Error",
-            "default": 0
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
           },
           "unit": {
             "type": "string",
@@ -43142,7 +43164,7 @@
         },
         "type": "object",
         "title": "ParameterModel",
-        "description": "Common persisted metadata for resolved calibration parameters.\n\nAttributes\n----------\n    parameter_name: The actual DB parameter name. If empty, the dict key is used.\n    source: Explicit source for dependency resolution. ``\"database\"`` declares\n        that the value must be loaded from calibration state.\n    required: Whether resolution must fail when the declared source has no value.\n    qid_role: The qid role for 2-qubit tasks. One of:\n        - \"\" or \"self\": Use task's qid as-is (default, for 1-qubit tasks)\n        - \"control\": Use control qubit's qid (for 2-qubit tasks)\n        - \"target\": Use target qubit's qid (for 2-qubit tasks)\n        - \"coupling\": Use coupling qid as-is (for 2-qubit tasks)\n    value: The parameter value.\n    value_type: The type of the value (default: \"float\").\n    error: The error/uncertainty of the value.\n    unit: The unit of measurement.\n    description: Description of the parameter.\n    calibrated_at: When the calibration was performed.\n    execution_id: The execution that produced this value.\n    task_id: The task that produced this value."
+        "description": "Common persisted metadata for resolved calibration parameters.\n\nAttributes\n----------\n    parameter_name: The actual DB parameter name. If empty, the dict key is used.\n    source: Explicit source for dependency resolution. ``\"database\"`` declares\n        that the value must be loaded from calibration state.\n    required: Whether resolution must fail when the declared source has no value.\n    qid_role: The qid role for 2-qubit tasks. One of:\n        - \"\" or \"self\": Use task's qid as-is (default, for 1-qubit tasks)\n        - \"control\": Use control qubit's qid (for 2-qubit tasks)\n        - \"target\": Use target qubit's qid (for 2-qubit tasks)\n        - \"coupling\": Use coupling qid as-is (for 2-qubit tasks)\n    value: The parameter value.\n    value_type: The type of the value (default: \"float\").\n    error: The error/uncertainty of the value; None when not reported, distinct from\n        a measured zero.\n    unit: The unit of measurement.\n    description: Description of the parameter.\n    calibrated_at: When the calibration was performed.\n    execution_id: The execution that produced this value.\n    task_id: The task that produced this value."
       },
       "ParameterVersionResponse": {
         "properties": {
@@ -47160,9 +47182,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -47281,9 +47309,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -48221,9 +48255,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -48342,9 +48382,15 @@
                           "default": ""
                         },
                         "error": {
-                          "type": "number",
-                          "title": "Error",
-                          "default": 0
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "title": "Error"
                         },
                         "unit": {
                           "type": "string",
@@ -48963,9 +49009,15 @@
                       "default": ""
                     },
                     "error": {
-                      "type": "number",
-                      "title": "Error",
-                      "default": 0
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Error"
                     },
                     "unit": {
                       "type": "string",
@@ -49077,9 +49129,15 @@
                       "default": ""
                     },
                     "error": {
-                      "type": "number",
-                      "title": "Error",
-                      "default": 0
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Error"
                     },
                     "unit": {
                       "type": "string",
