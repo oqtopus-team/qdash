@@ -26,12 +26,14 @@ import type {
 
 import type {
   ChipMetricsResponse,
+  Detail,
   DownloadMetricsPdfParams,
   GetChipMetricsParams,
   GetCouplingMetricHistoryParams,
   GetMetricsConfig200,
   GetQubitMetricHistoryParams,
   HTTPValidationError,
+  OperationErrorDetail,
   QubitMetricHistoryResponse
 } from '../../schemas';
 
@@ -209,7 +211,7 @@ export const getGetChipMetricsQueryKey = (chipId: string,
     }
 
 
-export const getGetChipMetricsQueryOptions = <TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = HTTPValidationError>(chipId: string,
+export const getGetChipMetricsQueryOptions = <TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(chipId: string,
     params?: GetChipMetricsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipMetrics>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
@@ -229,10 +231,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetChipMetricsQueryResult = NonNullable<Awaited<ReturnType<typeof getChipMetrics>>>
-export type GetChipMetricsQueryError = HTTPValidationError
+export type GetChipMetricsQueryError = Detail | HTTPValidationError | OperationErrorDetail
 
 
-export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = HTTPValidationError>(
+export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  chipId: string,
     params: undefined |  GetChipMetricsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipMetrics>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -243,7 +245,7 @@ export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetri
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = HTTPValidationError>(
+export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  chipId: string,
     params?: GetChipMetricsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipMetrics>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -254,7 +256,7 @@ export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetri
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = HTTPValidationError>(
+export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  chipId: string,
     params?: GetChipMetricsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipMetrics>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -263,7 +265,7 @@ export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetri
  * @summary Get Chip Metrics
  */
 
-export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = HTTPValidationError>(
+export function useGetChipMetrics<TData = Awaited<ReturnType<typeof getChipMetrics>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  chipId: string,
     params?: GetChipMetricsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipMetrics>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -571,7 +573,7 @@ export const downloadMetricsPdf = (
 
 
 
-export const getDownloadMetricsPdfMutationOptions = <TError = HTTPValidationError,
+export const getDownloadMetricsPdfMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof downloadMetricsPdf>>, TError,{chipId: string;params?: DownloadMetricsPdfParams}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof downloadMetricsPdf>>, TError,{chipId: string;params?: DownloadMetricsPdfParams}, TContext> => {
 
@@ -600,12 +602,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DownloadMetricsPdfMutationResult = NonNullable<Awaited<ReturnType<typeof downloadMetricsPdf>>>
 
-    export type DownloadMetricsPdfMutationError = HTTPValidationError
+    export type DownloadMetricsPdfMutationError = Detail | HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Download metrics as PDF report
  */
-export const useDownloadMetricsPdf = <TError = HTTPValidationError,
+export const useDownloadMetricsPdf = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof downloadMetricsPdf>>, TError,{chipId: string;params?: DownloadMetricsPdfParams}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof downloadMetricsPdf>>,

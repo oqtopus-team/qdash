@@ -7,9 +7,15 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
+from qdash.api.lib.errors import (
+    ConflictError,
+    ExternalDependencyError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.api.lib.python_format import format_source_for_save
 from qdash.api.schemas.flow import (
     ArchiveFlowResponse,
@@ -39,6 +45,12 @@ if TYPE_CHECKING:
     from qdash.repository import MongoFlowRepository
 
 logger = logging.getLogger("uvicorn.app")
+
+# Codes of unexpected flow library failures; the handler logs the cause under an error ID.
+FLOW_DEPLOYMENT_REGISTER_FAILED = "flow_deployment_register_failed"
+FLOW_METADATA_SAVE_FAILED = "flow_metadata_save_failed"
+FLOW_METADATA_DELETE_FAILED = "flow_metadata_delete_failed"
+FLOW_LIST_FAILED = "flow_list_failed"
 
 
 class FlowLibrary:
@@ -131,13 +143,13 @@ class FlowLibrary:
             )
             logger.info("Registered deployment: %s", deployment_id)
         except Exception as exc:
-            logger.exception("Failed to register deployment")
             if existing_flow is not None and old_source is not None:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
-            raise HTTPException(
-                status_code=500, detail=f"Failed to register deployment: {exc}"
+            raise OperationFailedError(
+                code=FLOW_DEPLOYMENT_REGISTER_FAILED,
+                message=f"Failed to register the deployment of flow '{request.name}'",
             ) from exc
 
         try:
@@ -195,7 +207,6 @@ class FlowLibrary:
                 self._discard_file(file_path)
             raise _flow_exists(request.name) from exc
         except Exception as exc:
-            logger.exception("Failed to save flow to database")
             # On an update, restore the previous source rather than deleting
             # the new file. The deployment was already registered against the
             # new path, so removing it would leave a dangling registration.
@@ -205,8 +216,9 @@ class FlowLibrary:
                 self._sources.write(file_path, old_source)
             else:
                 self._discard_file(file_path)
-            raise HTTPException(
-                status_code=500, detail=f"Failed to save flow metadata: {exc}"
+            raise OperationFailedError(
+                code=FLOW_METADATA_SAVE_FAILED,
+                message=f"Failed to save the metadata of flow '{request.name}'",
             ) from exc
 
         return SaveFlowResponse(
@@ -246,19 +258,20 @@ class FlowLibrary:
 
             return ListFlowsResponse(flows=flow_summaries)
         except Exception as exc:
-            logger.exception("Failed to list flows")
-            raise HTTPException(status_code=500, detail=f"Failed to list flows: {exc}") from exc
+            raise OperationFailedError(
+                code=FLOW_LIST_FAILED, message="Failed to list the flows"
+            ) from exc
 
     def get_flow(self, name: str, username: str, project_id: str) -> GetFlowResponse:
         """Return a flow's metadata together with its stored source."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
 
         file_path = Path(flow.file_path)
         if not self._sources.exists(file_path):
             logger.error("Flow file not found: %s", file_path)
-            raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
+            raise NotFoundError(f"Flow file not found: {file_path}")
 
         code = self._sources.read(file_path)
         logger.info("[TRACE] get_flow default_run_parameters=%s", flow.default_run_parameters)
@@ -292,7 +305,7 @@ class FlowLibrary:
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
         if flow.is_archived:
             raise _flow_archived(name)
         normalized = normalize_folder(folder)
@@ -319,7 +332,7 @@ class FlowLibrary:
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
 
         was_archived = flow.is_archived
         if was_archived == archived and not archived:
@@ -344,9 +357,8 @@ class FlowLibrary:
                     if unchanged
                     else "and the flow stays archived"
                 )
-                raise HTTPException(
-                    status_code=503,
-                    detail=f"Could not stop the schedules of flow '{name}', {outcome}. Try again.",
+                raise ExternalDependencyError(
+                    f"Could not stop the schedules of flow '{name}', {outcome}. Try again."
                 ) from exc
 
         if was_archived == archived:
@@ -394,7 +406,7 @@ class FlowLibrary:
         """Delete a flow's deployment, source file and metadata."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
 
         if flow.deployment_id is not None and flow.deployment_id != "":
             await self._coordinator.delete_deployment(str(flow.deployment_id))
@@ -409,9 +421,9 @@ class FlowLibrary:
                 "Deleted flow '%s' from project '%s' by user '%s'", name, project_id, username
             )
         except Exception as exc:
-            logger.exception("Failed to delete flow from database")
-            raise HTTPException(
-                status_code=500, detail=f"Failed to delete flow metadata: {exc}"
+            raise OperationFailedError(
+                code=FLOW_METADATA_DELETE_FAILED,
+                message=f"Failed to delete the metadata of flow '{name}'",
             ) from exc
 
         return {"message": f"Flow '{name}' deleted successfully"}
@@ -423,16 +435,13 @@ class FlowLibrary:
             file_path.unlink()
 
 
-def _flow_exists(name: str) -> HTTPException:
+def _flow_exists(name: str) -> ConflictError:
     """The conflict a create-only save reports for a name that is already taken."""
-    return HTTPException(
-        status_code=409, detail=f"Flow '{name}' already exists. Choose another name."
-    )
+    return ConflictError(f"Flow '{name}' already exists. Choose another name.")
 
 
-def _flow_archived(name: str) -> HTTPException:
+def _flow_archived(name: str) -> ValidationError:
     """The refusal of a change to an archived flow, which is read-only until restored."""
-    return HTTPException(
-        status_code=400,
-        detail=f"Flow '{name}' is archived and read-only. Restore it before making changes.",
+    return ValidationError(
+        f"Flow '{name}' is archived and read-only. Restore it before making changes."
     )

@@ -4,8 +4,8 @@ import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.execution import (
     EXECUTION_IN_PROGRESS_DETAIL,
     ExecutionCoordinator,
@@ -88,7 +88,7 @@ class TestExecutionCoordinatorAvailability:
         )
 
     def test_missing_lock_repository_answers_503(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _coordinator(lock=None).availability(
                 project_id="proj-1",
                 chip_id="chip-1",
@@ -115,7 +115,7 @@ class TestExecutionCoordinatorEnsureAvailable:
     def test_refuses_a_conflict_with_the_claims_409(self):
         lock = _lock(conflict=True)
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _coordinator(lock=lock).ensure_available(
                 project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
             )
@@ -190,11 +190,11 @@ class TestExecutionCoordinatorEnsureAvailable:
                 )
 
         check(("mux:1", "channel:Q04"))
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             check(("mux:0", "channel:Q01"))
         assert exc_info.value.status_code == 409
         # Unknown hardware is the whole chip, and the whole chip overlaps every claim.
-        with pytest.raises(HTTPException):
+        with pytest.raises(AppError):
             coordinator.ensure_available(
                 project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
             )
@@ -236,7 +236,7 @@ class TestExecutionCoordinatorClaim:
         lock.try_lock.assert_not_called()
 
     def test_conflict_raises_409(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _coordinator(lock=_lock(granted=False))._claim(
                 project_id="proj-1",
                 username="user-1",
@@ -320,7 +320,7 @@ class TestExecutionCoordinatorConflictReconciliation:
         lock = _lock(conflict=True)
         reconcile = MagicMock()
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _coordinator(lock=lock, reconcile=reconcile).ensure_available(
                 project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
             )
@@ -350,7 +350,7 @@ class TestExecutionCoordinatorConflictReconciliation:
         lock = _lock(granted=False)
         reconcile = MagicMock()
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _coordinator(lock=lock, reconcile=reconcile)._claim(
                 project_id="proj-1",
                 username="alice",
@@ -370,11 +370,11 @@ class TestExecutionCoordinatorConflictReconciliation:
         coordinator = _coordinator(lock=lock, reconcile=reconcile)
 
         with caplog.at_level(logging.WARNING, logger="uvicorn.app"):
-            with pytest.raises(HTTPException) as checked:
+            with pytest.raises(AppError) as checked:
                 coordinator.ensure_available(
                     project_id="proj-1", chip_id="chip-1", parameters={}, workflow=True
                 )
-            with pytest.raises(HTTPException) as claimed:
+            with pytest.raises(AppError) as claimed:
                 coordinator._claim(
                     project_id="proj-1",
                     username="alice",

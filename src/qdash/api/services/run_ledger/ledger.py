@@ -33,6 +33,7 @@ from uuid import uuid4
 from fastapi import HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
+from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.services.run_ledger.dispatch_state import DEFINITE_REFUSALS, dispatch_status
 from qdash.api.services.run_ledger.hashing import scoped_request_hash
 from qdash.api.services.run_ledger.types import RecordedPlan, RunDispatch, run_provenance
@@ -330,7 +331,9 @@ class RunLedger:
                 execution_id=execution_id if execution_id != dispatched.flow_run_id else None,
             )
             return
-        definite = isinstance(error, HTTPException) and error.status_code in DEFINITE_REFUSALS
+        definite = (
+            isinstance(error, HTTPException | AppError) and error.status_code in DEFINITE_REFUSALS
+        )
         cls.settle(
             claim,
             RunDispatchStatus.REJECTED if definite else RunDispatchStatus.UNKNOWN,
@@ -508,7 +511,7 @@ class RunLedger:
         )
         try:
             dispatched = await dispatch(validated, identity)
-        except HTTPException as exc:
+        except (HTTPException, AppError) as exc:
             definite = exc.status_code in DEFINITE_REFUSALS
             self.settle(
                 claim,
@@ -522,13 +525,11 @@ class RunLedger:
                 if calibration_session_id is not None and calibration_session_id != ""
                 else ""
             )
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=(
-                    f"{exc.detail}. The run may have started anyway: run {claim.run_id}{where} "
-                    "is recorded with an unknown outcome and is not launched again with this "
-                    "key. Check the Execution list before starting another."
-                ),
+            raise _unknown_outcome(
+                exc,
+                f"{exc.detail}. The run may have started anyway: run {claim.run_id}{where} "
+                "is recorded with an unknown outcome and is not launched again with this "
+                "key. Check the Execution list before starting another.",
             ) from exc
         except BaseException as exc:
             self.settle(claim, RunDispatchStatus.UNKNOWN, error=type(exc).__name__)
@@ -786,3 +787,18 @@ class RunLedger:
                 outcome.value,
                 claim.run_id,
             )
+
+
+def _unknown_outcome(exc: HTTPException | AppError, detail: str) -> HTTPException | AppError:
+    """The error of a failed dispatch, reworded to say the run may have started anyway.
+
+    It keeps the status, and for an :class:`OperationFailedError` the code and error ID, so
+    the logged cause and the response still match.
+    """
+    if isinstance(exc, OperationFailedError):
+        error = OperationFailedError(code=exc.code, message=detail, status_code=exc.status_code)
+        error.error_id = exc.error_id
+        return error
+    if isinstance(exc, AppError):
+        return AppError(detail, status_code=exc.status_code, headers=exc.headers)
+    return HTTPException(status_code=exc.status_code, detail=detail)

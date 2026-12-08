@@ -64,6 +64,11 @@ def download_file(
     summary="Download file or directory as zip",
     operation_id="downloadZipFile",
     response_class=FileResponse,
+    responses={
+        400: {"model": Detail, "description": "The path is outside the config directory"},
+        404: {"model": Detail, "description": "The path is not found"},
+        500: {"model": OperationErrorDetail, "description": "The ZIP archive could not be created"},
+    },
 )
 def download_zip_file(
     path: str,
@@ -156,6 +161,10 @@ def _workspace_router(
         f"{prefix}/validate",
         summary="Validate file content (YAML/JSON)",
         operation_id=f"validate{operation_prefix}FileContent",
+        responses={
+            400: {"model": Detail, "description": "The file type is not supported"},
+            500: {"model": OperationErrorDetail, "description": "The content could not be checked"},
+        },
     )
     def validate_file_content(
         request: ValidateFileRequest, service: FileService = service_dep
@@ -166,6 +175,10 @@ def _workspace_router(
         f"{prefix}/git/status",
         summary=f"Get Git status of the {label} directory",
         operation_id=f"get{operation_prefix}GitStatus",
+        responses={
+            404: {"model": Detail, "description": "The workspace directory is not found"},
+            500: {"model": OperationErrorDetail, "description": "The Git status could not be read"},
+        },
     )
     def get_git_status(service: FileService = service_dep) -> dict[str, Any]:
         return service.get_git_status()
@@ -174,6 +187,12 @@ def _workspace_router(
         f"{prefix}/git/pull",
         summary=f"Pull the latest {label} from its Git repository",
         operation_id=f"gitPull{title}",
+        responses={
+            500: {
+                "model": OperationErrorDetail,
+                "description": "The repository is not configured or could not be pulled",
+            },
+        },
     )
     def git_pull(
         _current_user: User = user_dep, service: FileService = service_dep
@@ -184,6 +203,15 @@ def _workspace_router(
         f"{prefix}/git/push",
         summary=f"Open a pull request with the {label} changes",
         operation_id=f"gitPush{title}",
+        responses={
+            500: {
+                "model": OperationErrorDetail,
+                "description": (
+                    "The repository is not configured, or the changes could not be pushed or "
+                    "opened as a pull request"
+                ),
+            },
+        },
     )
     def git_push(
         request: GitPushRequest, _current_user: User = user_dep, service: FileService = service_dep

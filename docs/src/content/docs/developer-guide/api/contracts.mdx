@@ -52,28 +52,56 @@ Return 404 for a resource outside the resolved project to avoid revealing its ex
 Use the JSON `detail` field, without exposing credentials or internal exception details.
 Declare public errors in route metadata and test their status and payload.
 
-### Report Unexpected File Operation Failures
+### Raise Application Errors from Services
 
-Workspace text-file reads and saves, and workflow source reads, writes, creation, and deletion,
-report unexpected failures with a safe `detail` string, a stable operation `code`, and an opaque
-`error_id`. The API logs the same ID with the underlying traceback. Expected 4xx responses keep
-their existing payloads.
+A service raises an `AppError` subclass from `qdash.api.lib.errors` instead of FastAPI's
+`HTTPException`, so it does not depend on the web framework. That module does not import
+FastAPI or Starlette, and each error builds its own body with `to_response_body()`. The
+handler that `register_error_handlers` in `qdash.api.app.error_handlers` installs in the app
+factory turns each error into a response.
 
-Raise `OperationFailedError` from `qdash.api.lib.errors` with a fixed public message and chain
-the original exception with `from exc`. Do not include exception text or internal paths in the
-message, or log the same failure again in the service. The handler registered in the app factory
-owns diagnostic logging. This exception currently extends `HTTPException` so existing HTTP-error
-pass-through handlers preserve it.
+| Class | Default status |
+| --- | --- |
+| `ValidationError` | 400 |
+| `AuthenticationError` | 401 |
+| `PermissionDeniedError` | 403 |
+| `NotFoundError` | 404 |
+| `ConflictError` | 409 |
+| `PayloadTooLargeError` | 413 |
+| `ExternalDependencyError` | 503, or 502 with `status_code=502` |
+| `OperationFailedError` | 500 |
+
+An expected error returns `{"detail": ...}` with optional `headers` and is not logged.
+In a service, put `except AppError: raise` before a broad `except Exception`;
+`tests/infra/test_code_quality_guardrails.py` fails when a broad handler swallows one.
+A caller that inspects a refusal's status checks `AppError` as well as `HTTPException`.
+
+The file workspace, metrics, and flow services use these classes. Other services still raise
+`HTTPException`; migrate one service at a time and assert the `AppError` subclass in its
+service tests.
+
+### Report Unexpected Failures
+
+Report a failure the client cannot fix with `OperationFailedError`. Give it a stable snake_case
+`code`, such as `git_pull_failed`, and a fixed public message, and chain the original
+exception with `from exc`. The response carries the message, the code, and an opaque
+`error_id`. The handler logs the same ID with the traceback.
+
+Do not put exception text, internal paths, or an upstream response body in the message, and do
+not log the same failure again in the service. When the cause must stay out of the log, as
+with a Git error that can carry a credentialed URL, raise `from None` and log a summary with
+credentials removed under the error's `error_id`. Outside an HTTP request, such as a metric script data request, the code that catches
+the error logs it with its ID.
 
 Declare `OperationErrorDetail` from `qdash.api.schemas.error` in the route's `responses` metadata.
-Its `code` and `error_id` fields are optional because other failure paths on the same routes still
-return only `detail`. Directory preparation, deployment, dispatch, Git operations, and post-save
-hooks are outside this migration; clients must continue to accept responses without an error ID.
+Its `code` and `error_id` fields are optional because routes backed by services that still raise
+`HTTPException` return only `detail`; clients must accept responses without an error ID.
 The UI's `getApiErrorMessage` appends the ID when present. See
 [error investigation](/user-guide/operations/#investigate-an-error-id) for the operator procedure.
 
-Test the HTTP response and matching traceback log together, including absence of internal
-exception text in the response. Keep regression coverage for expected errors and successful calls.
+Test the HTTP response and matching traceback log together with `assert_operation_failure` from
+`tests/qdash/api/_operation_errors.py`, including absence of internal exception text in the
+response. Keep regression coverage for expected errors and successful calls.
 
 ## Keep OpenAPI and Clients Synchronized
 

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,
     ORPHAN_LOCK_GRACE_SECONDS,
@@ -152,7 +153,7 @@ def settle_failed_apply_dispatch(
         "backend_status": "dispatching",
     }
     collection = AgentCandidateCommitDocument.get_collection()
-    if isinstance(error, HTTPException) and error.status_code == 503:
+    if isinstance(error, HTTPException | AppError) and error.status_code == 503:
         collection.update_one(
             still_dispatching, {"$set": {"backend_status": "failed", "backend_error": str(error)}}
         )

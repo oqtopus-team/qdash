@@ -5,8 +5,8 @@ from __future__ import annotations
 import ast
 
 import pytest
-from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.validation import (
     _has_flow_decorator,
     normalize_folder,
@@ -32,33 +32,33 @@ class TestValidateFlowName:
         validate_flow_name("__")
 
     def test_invalid_name_with_dot(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_name("my.flow")
         assert exc_info.value.status_code == 400
         assert "alphanumeric" in exc_info.value.detail
 
     def test_invalid_name_with_hyphen(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_name("my-flow")
         assert exc_info.value.status_code == 400
 
     def test_invalid_name_with_space(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_name("my flow")
         assert exc_info.value.status_code == 400
 
     def test_invalid_name_empty(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_name("")
         assert exc_info.value.status_code == 400
 
     def test_invalid_name_with_trailing_newline(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_name("my_flow\n")
         assert exc_info.value.status_code == 400
 
     def test_invalid_name_with_unicode(self):
-        with pytest.raises(HTTPException):
+        with pytest.raises(AppError):
             validate_flow_name("föö")
 
 
@@ -89,13 +89,13 @@ class TestNormalizeFolder:
         assert normalize_folder("/daily/t1/monitoring/") == "daily/t1/monitoring"
 
     def test_invalid_segment_rejected(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             normalize_folder("/daily/my flow/")
         assert exc_info.value.status_code == 400
         assert "segments" in exc_info.value.detail
 
     def test_invalid_segment_with_internal_newline_rejected(self):
-        with pytest.raises(HTTPException):
+        with pytest.raises(AppError):
             normalize_folder("daily/my_flow\nstuff")
 
 
@@ -112,20 +112,20 @@ class TestValidateFlowCode:
 
     def test_syntax_error_rejected(self):
         code = "def my_flow():"
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_code(code, "my_flow")
         assert exc_info.value.status_code == 400
         assert "syntax error" in exc_info.value.detail.lower()
 
     def test_no_flow_decorator_rejected(self):
         code = "\ndef regular_function():\n    pass\n"
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_code(code, "my_flow")
         assert "No @flow" in exc_info.value.detail
 
     def test_expected_function_not_found_rejected(self):
         code = "\n@flow\ndef other_function():\n    pass\n"
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             validate_flow_code(code, "my_flow")
         assert "Flow function 'my_flow'" in exc_info.value.detail
         assert "other_function" in exc_info.value.detail
@@ -140,7 +140,7 @@ class TestValidateFlowCode:
 
     def test_class_method_without_flow_decorator_rejected(self):
         code = "\nclass Runner:\n    def run(self):\n        pass\n"
-        with pytest.raises(HTTPException):
+        with pytest.raises(AppError):
             validate_flow_code(code, "my_flow")
 
 

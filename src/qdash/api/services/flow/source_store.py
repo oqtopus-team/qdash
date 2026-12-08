@@ -9,10 +9,9 @@ import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
 from filelock import FileLock, Timeout
 
-from qdash.api.lib.errors import OperationFailedError
+from qdash.api.lib.errors import ExternalDependencyError, OperationFailedError
 from qdash.common.config.path_resolver import resolve_user_flows_dir, to_container_user_flow_path
 
 if TYPE_CHECKING:
@@ -92,9 +91,8 @@ class FlowSourceStore:
                 break
             except Timeout:
                 if time.monotonic() >= deadline:
-                    raise HTTPException(
-                        status_code=503,
-                        detail=f"Flow '{path.stem}' is being saved by another request; try again",
+                    raise ExternalDependencyError(
+                        f"Flow '{path.stem}' is being saved by another request; try again"
                     ) from None
                 await asyncio.sleep(_LOCK_POLL_SECONDS)
         try:

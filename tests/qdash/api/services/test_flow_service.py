@@ -9,10 +9,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 from typing_extensions import override
 
+from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
 from qdash.api.services.flow import library as flow_library_module
@@ -318,7 +318,7 @@ async def test_save_flow_removes_the_file_when_registration_fails(
         ),
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1"),
             "operator",
@@ -326,7 +326,10 @@ async def test_save_flow_removes_the_file_when_registration_fails(
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to register deployment: 500: worker is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_deployment_register_failed"
+    assert exc_info.value.detail == "Failed to register the deployment of flow 'my_flow'"
+    assert "is down" in str(exc_info.value.__cause__)
     assert not (tmp_path / "user_flows" / "project-1" / "my_flow.py").exists()
 
 
@@ -341,7 +344,7 @@ async def test_save_flow_removes_the_file_when_metadata_cannot_be_saved(
     repo.create_failure = RuntimeError("mongo is down")
     service = _service(tmp_path, repo=repo)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1"),
             "operator",
@@ -349,7 +352,10 @@ async def test_save_flow_removes_the_file_when_metadata_cannot_be_saved(
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to save flow metadata: mongo is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_metadata_save_failed"
+    assert exc_info.value.detail == "Failed to save the metadata of flow 'my_flow'"
+    assert "is down" in str(exc_info.value.__cause__)
     assert not (tmp_path / "user_flows" / "project-1" / "my_flow.py").exists()
 
 
@@ -361,7 +367,7 @@ async def test_save_flow_rejects_an_invalid_name_before_touching_storage(
     repo = _FakeFlowRepository()
     service = _service(tmp_path, repo=repo)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my flow", code=FLOW_CODE, chip_id="chip-1"),
             "operator",
@@ -392,7 +398,7 @@ def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
 
 def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """A flow without metadata is reported as not found."""
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         _service(tmp_path).get_flow("missing", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
@@ -403,7 +409,7 @@ def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(file_path)))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         service.get_flow("my_flow", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
@@ -424,7 +430,7 @@ def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
 
 def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Moving a flow that does not exist is reported as not found."""
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         _service(tmp_path).move_flow("missing", "project-1", "daily")
 
     assert exc_info.value.status_code == 404
@@ -452,11 +458,14 @@ def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
     repo = _FakeFlowRepository()
     repo.list_failure = RuntimeError("mongo is down")
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         _service(tmp_path, repo=repo).list_flows("operator", "project-1")
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to list flows: mongo is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_list_failed"
+    assert exc_info.value.detail == "Failed to list the flows"
+    assert "is down" in str(exc_info.value.__cause__)
 
 
 @pytest.mark.asyncio
@@ -487,17 +496,20 @@ async def test_delete_flow_reports_a_metadata_failure(tmp_path: Path) -> None:
     repo.delete_failure = RuntimeError("mongo is down")
     service = _service(tmp_path, repo=repo)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.delete_flow("my_flow", "operator", "project-1")
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to delete flow metadata: mongo is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_metadata_delete_failed"
+    assert exc_info.value.detail == "Failed to delete the metadata of flow 'my_flow'"
+    assert "is down" in str(exc_info.value.__cause__)
 
 
 @pytest.mark.asyncio
 async def test_delete_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Deleting a flow that does not exist is reported as not found."""
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await _service(tmp_path).delete_flow("missing", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
@@ -584,7 +596,7 @@ async def test_execute_flow_requires_a_registered_deployment(tmp_path: Path) -> 
     repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py"), deployment_id=""))
     service = _service(tmp_path, repo=repo)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_flow(
             name="my_flow",
             request=ExecuteFlowRequest(parameters={}),
@@ -598,7 +610,7 @@ async def test_execute_flow_requires_a_registered_deployment(tmp_path: Path) -> 
 @pytest.mark.asyncio
 async def test_execute_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Executing an unknown flow is reported as not found."""
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await _service(tmp_path).execute_flow(
             name="missing",
             request=ExecuteFlowRequest(parameters={}),
@@ -619,7 +631,7 @@ async def test_execute_flow_reports_a_dispatch_failure(tmp_path: Path) -> None:
         coordinator=_StubCoordinator(dispatch_failure=FlowDispatchError("prefect is down")),
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_flow(
             name="my_flow",
             request=ExecuteFlowRequest(parameters={}),
@@ -628,7 +640,10 @@ async def test_execute_flow_reports_a_dispatch_failure(tmp_path: Path) -> None:
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to execute flow: prefect is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_dispatch_failed"
+    assert exc_info.value.detail == "Failed to execute flow 'my_flow'"
+    assert "is down" in str(exc_info.value.__cause__)
 
 
 @pytest.mark.asyncio
@@ -700,7 +715,7 @@ async def test_execute_single_task_reports_an_unavailable_system_deployment(
     """A worker that has not registered the deployment yet answers 503."""
     service = _service(tmp_path, coordinator=_StubCoordinator(unavailable=True))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_single_task_from_snapshot(
             task_name="CheckRabi",
             qid="Q00",
@@ -722,7 +737,7 @@ async def test_execute_single_task_reports_a_dispatch_failure(tmp_path: Path) ->
         coordinator=_StubCoordinator(dispatch_failure=FlowDispatchError("prefect is down")),
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_single_task_from_snapshot(
             task_name="CheckRabi",
             qid="Q00",
@@ -733,7 +748,10 @@ async def test_execute_single_task_reports_a_dispatch_failure(tmp_path: Path) ->
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to execute single task: prefect is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_task_dispatch_failed"
+    assert exc_info.value.detail == "Failed to execute single task 'CheckRabi'"
+    assert "is down" in str(exc_info.value.__cause__)
 
 
 @pytest.mark.asyncio
@@ -828,7 +846,7 @@ async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path:
         coordinator=_StubCoordinator(dispatch_failure=FlowDispatchError("prefect is down")),
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_calibration_pipeline(
             spec={"name": "pipe", "steps": []},
             chip_id="chip-1",
@@ -837,7 +855,10 @@ async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path:
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to execute calibration pipeline: prefect is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "pipeline_dispatch_failed"
+    assert exc_info.value.detail == "Failed to execute calibration pipeline 'pipe'"
+    assert "is down" in str(exc_info.value.__cause__)
 
 
 @pytest.mark.asyncio
@@ -896,7 +917,7 @@ async def test_execute_agent_candidate_apply_refuses_a_deployment_that_cannot_fe
     coordinator = _StubCoordinator(parameter_schema=schema)
     service = _service(tmp_path, coordinator=coordinator)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_agent_candidate_apply(
             project_id="project-1",
             session_id="session-1",
@@ -916,7 +937,7 @@ async def test_execute_agent_candidate_apply_reports_an_unregistered_deployment(
 ) -> None:
     service = _service(tmp_path, coordinator=_StubCoordinator(unavailable=True))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_agent_candidate_apply(
             project_id="project-1",
             session_id="session-1",
@@ -937,7 +958,7 @@ async def test_execute_agent_candidate_apply_reports_a_dispatch_failure(
         coordinator=_StubCoordinator(background_failure=FlowDispatchError("prefect is down")),
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_agent_candidate_apply(
             project_id="project-1",
             session_id="session-1",
@@ -946,7 +967,10 @@ async def test_execute_agent_candidate_apply_reports_a_dispatch_failure(
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to dispatch agent candidate apply: prefect is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "agent_apply_dispatch_failed"
+    assert exc_info.value.detail == "Failed to dispatch agent candidate apply of commit 'commit-1'"
+    assert "is down" in str(exc_info.value.__cause__)
 
 
 def test_check_execution_availability_delegates_the_conflict_decision(tmp_path: Path) -> None:
@@ -976,7 +1000,7 @@ def test_check_execution_availability_delegates_the_conflict_decision(tmp_path: 
 
 def test_availability_rejects_missing_flow(tmp_path: Path) -> None:
     """Availability for an unknown flow is reported as not found."""
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         _service(tmp_path).check_execution_availability(
             ExecutionAvailabilityRequest(flow_name="missing"),
             "project-1",
@@ -1033,7 +1057,7 @@ async def test_save_flow_restores_old_source_when_update_metadata_fails(
     service = _service(tmp_path, repo=repo)
 
     new_code = FLOW_CODE + "\n# updated\n"
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=new_code, chip_id="chip-1"),
             "operator",
@@ -1041,7 +1065,10 @@ async def test_save_flow_restores_old_source_when_update_metadata_fails(
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to save flow metadata: mongo is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_metadata_save_failed"
+    assert exc_info.value.detail == "Failed to save the metadata of flow 'my_flow'"
+    assert "is down" in str(exc_info.value.__cause__)
     assert file_path.exists()
     assert file_path.read_text(encoding="utf-8") == FLOW_CODE
 
@@ -1066,7 +1093,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
     )
 
     new_code = FLOW_CODE + "\n# updated\n"
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=new_code, chip_id="chip-1"),
             "operator",
@@ -1074,7 +1101,10 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
         )
 
     assert exc_info.value.status_code == 500
-    assert exc_info.value.detail == "Failed to register deployment: 500: worker is down"
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "flow_deployment_register_failed"
+    assert exc_info.value.detail == "Failed to register the deployment of flow 'my_flow'"
+    assert "is down" in str(exc_info.value.__cause__)
     assert file_path.exists()
     assert file_path.read_text(encoding="utf-8") == FLOW_CODE
     assert repo.updated == []
@@ -1138,7 +1168,7 @@ async def test_create_only_save_rejects_an_existing_flow_without_changes(
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(
                 name="my_flow", code=FLOW_CODE + "# new\n", chip_id="chip-2", create_only=True
@@ -1169,7 +1199,7 @@ async def test_create_only_save_never_replaces_a_source_without_metadata(
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", create_only=True),
             "operator",
@@ -1193,7 +1223,7 @@ async def test_create_only_save_reports_a_concurrent_metadata_insert_as_conflict
     repo.create_failure = DuplicateKeyError("E11000 duplicate key")
     service = _service(tmp_path, repo=repo)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", create_only=True),
             "operator",
@@ -1231,7 +1261,7 @@ async def test_concurrent_create_only_saves_create_the_flow_once(
         return_exceptions=True,
     )
 
-    conflicts = [r for r in results if isinstance(r, HTTPException) and r.status_code == 409]
+    conflicts = [r for r in results if isinstance(r, AppError) and r.status_code == 409]
     successes = [r for r in results if not isinstance(r, BaseException)]
     assert len(successes) == 1
     assert len(conflicts) == 1
@@ -1282,7 +1312,7 @@ async def test_create_only_save_waits_for_a_save_in_another_process(
         deployment = _StubDeploymentClient()
         service = _service(tmp_path, deployment=deployment)
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             await service.save_flow(
                 SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", create_only=True),
                 "operator",
@@ -1429,7 +1459,7 @@ async def test_invalid_pair_overrides_are_rejected_before_dispatch(
     service = _pair_service(tmp_path, coordinator)
     request = ExecuteFlowRequest(target_override=FlowTargetOverride.model_validate(override))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.execute_flow("my_flow", request, "user", "project-1")
 
     assert exc_info.value.status_code == 400
@@ -1452,7 +1482,7 @@ async def test_pair_override_is_rejected_for_qubit_flows(tmp_path: Path) -> None
     )
     request = ExecuteFlowRequest(target_override=FlowTargetOverride(coupling_pairs=[["0", "1"]]))
 
-    with pytest.raises(HTTPException, match="does not accept coupling_pairs"):
+    with pytest.raises(AppError, match="does not accept coupling_pairs"):
         await service.execute_flow("my_flow", request, "user", "project-1")
     assert coordinator.run_calls == []
 
@@ -1572,7 +1602,7 @@ async def test_archive_flow_is_refused_when_schedules_cannot_be_paused(tmp_path:
     coordinator.pause_failure = SchedulePauseError("deployment-1")
     service = _service(tmp_path, repo=repo, coordinator=coordinator)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.archive_flow("my_flow", "operator", "project-1", archived=True)
 
     assert exc_info.value.status_code == 503
@@ -1586,7 +1616,7 @@ async def test_archive_flow_is_refused_when_schedules_cannot_be_paused(tmp_path:
 @pytest.mark.asyncio
 async def test_archive_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Archiving an unknown flow is reported as not found."""
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await _service(tmp_path).archive_flow("missing", "operator", "project-1", archived=True)
 
     assert exc_info.value.status_code == 404
@@ -1603,7 +1633,7 @@ async def test_archived_flow_cannot_be_saved(
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.save_flow(
             SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1"),
             "operator",
@@ -1622,7 +1652,7 @@ def test_archived_flow_cannot_be_moved(tmp_path: Path) -> None:
     flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True)
     repo = _FakeFlowRepository(flow=flow)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         _service(tmp_path, repo=repo).move_flow("my_flow", "project-1", "daily")
 
     assert exc_info.value.status_code == 400
@@ -1634,7 +1664,7 @@ def test_archived_flow_cannot_be_executed(tmp_path: Path) -> None:
     flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True)
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=flow))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         service.prepare_flow_run(
             "my_flow", ExecuteFlowRequest(parameters={}), "operator", "project-1"
         )
@@ -1655,7 +1685,7 @@ async def test_flow_archived_after_preparation_is_not_dispatched(tmp_path: Path)
     )
     flow.is_archived = True
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.dispatch_flow_run(prepared)
 
     assert exc_info.value.status_code == 400
@@ -1672,7 +1702,7 @@ async def test_archive_retry_failure_keeps_an_archived_flow_archived(tmp_path: P
     coordinator.pause_failure = SchedulePauseError("deployment-1")
     service = _service(tmp_path, repo=repo, coordinator=coordinator)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.archive_flow("my_flow", "operator", "project-1", archived=True)
 
     assert exc_info.value.status_code == 503
@@ -1728,7 +1758,7 @@ async def test_archive_flow_stays_archived_when_the_rollback_fails(tmp_path: Pat
     coordinator.pause_failure = SchedulePauseError("deployment-1")
     service = _service(tmp_path, repo=repo, coordinator=coordinator)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         await service.archive_flow("my_flow", "operator", "project-1", archived=True)
 
     assert exc_info.value.status_code == 503

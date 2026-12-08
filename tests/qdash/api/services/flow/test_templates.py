@@ -7,8 +7,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.schemas.flow import FlowTemplate, FlowTemplateWithCode
 from qdash.api.services.flow.templates import TemplateCatalog
 
@@ -83,26 +83,27 @@ class TestListTemplates:
         entry = {key: value for key, value in TEMPLATE.items() if key != "backend"}
         _write_index(templates_dir, [entry])
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.list_templates()
 
         assert exc_info.value.status_code == 500
 
-    def test_invalid_json_raises_500(self, tmp_path: Path, caplog):
+    def test_invalid_json_raises_500(self, tmp_path: Path):
         catalog, templates_dir, _ = _catalog(tmp_path)
         (templates_dir / "templates.json").write_text("not json", encoding="utf-8")
 
-        with caplog.at_level(logging.ERROR), pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(OperationFailedError) as exc_info:
             catalog.list_templates()
 
         assert exc_info.value.status_code == 500
-        assert "Failed to list flow templates" in caplog.text
+        assert exc_info.value.code == "flow_template_list_failed"
+        assert exc_info.value.__cause__ is not None
 
     def test_unreadable_index_raises_500(self, tmp_path: Path):
         catalog, templates_dir, _ = _catalog(tmp_path)
         (templates_dir / "templates.json").mkdir()
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.list_templates()
 
         assert exc_info.value.status_code == 500
@@ -111,7 +112,7 @@ class TestListTemplates:
         catalog, templates_dir, _ = _catalog(tmp_path)
         _write_index(templates_dir, [{"id": "daily", "filename": "daily.py"}])
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.list_templates()
 
         assert exc_info.value.status_code == 500
@@ -123,7 +124,7 @@ class TestGetTemplate:
     def test_missing_index_raises_404(self, tmp_path: Path):
         catalog, _, _ = _catalog(tmp_path)
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.get_template("daily")
 
         assert exc_info.value.status_code == 404
@@ -133,7 +134,7 @@ class TestGetTemplate:
         catalog, templates_dir, _ = _catalog(tmp_path)
         _write_index(templates_dir, [TEMPLATE])
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.get_template("t1")
 
         assert exc_info.value.status_code == 404
@@ -143,7 +144,7 @@ class TestGetTemplate:
         catalog, templates_dir, _ = _catalog(tmp_path)
         _write_index(templates_dir, [{**TEMPLATE, "filename": "missing.py"}])
 
-        with caplog.at_level(logging.ERROR), pytest.raises(HTTPException) as exc_info:
+        with caplog.at_level(logging.ERROR), pytest.raises(AppError) as exc_info:
             catalog.get_template("daily")
 
         assert exc_info.value.status_code == 404
@@ -160,16 +161,17 @@ class TestGetTemplate:
         assert template.id == "daily"
         assert template.code == "# flow\n"
 
-    def test_incomplete_entry_raises_500(self, tmp_path: Path, caplog):
+    def test_incomplete_entry_raises_500(self, tmp_path: Path):
         catalog, templates_dir, _ = _catalog(tmp_path)
         _write_index(templates_dir, [{"id": "daily", "filename": "daily.py"}])
         (templates_dir / "daily.py").write_text("# flow\n", encoding="utf-8")
 
-        with caplog.at_level(logging.ERROR), pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(OperationFailedError) as exc_info:
             catalog.get_template("daily")
 
         assert exc_info.value.status_code == 500
-        assert "Failed to get flow template" in caplog.text
+        assert exc_info.value.code == "flow_template_read_failed"
+        assert exc_info.value.__cause__ is not None
 
 
 class TestListHelperFiles:
@@ -205,16 +207,17 @@ class TestListHelperFiles:
 
         assert catalog.list_helper_files() == ["a.py", "z.py"]
 
-    def test_unlistable_helpers_dir_raises_500(self, tmp_path: Path, caplog):
+    def test_unlistable_helpers_dir_raises_500(self, tmp_path: Path):
         helpers_file = tmp_path / "helpers.py"
         helpers_file.write_text("# not a directory\n", encoding="utf-8")
         catalog, _, _ = _catalog(tmp_path, helpers_dir=helpers_file)
 
-        with caplog.at_level(logging.ERROR), pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(OperationFailedError) as exc_info:
             catalog.list_helper_files()
 
         assert exc_info.value.status_code == 500
-        assert "Failed to list flow helper files" in caplog.text
+        assert exc_info.value.code == "flow_helper_list_failed"
+        assert exc_info.value.__cause__ is not None
 
     def test_logs_the_listing(self, tmp_path: Path, caplog):
         """Listing helper files logs how many were found."""
@@ -234,7 +237,7 @@ class TestGetHelperFile:
     def test_rejects_path_segments(self, tmp_path: Path, filename: str):
         catalog, _, _ = _catalog(tmp_path)
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.get_helper_file(filename)
 
         assert exc_info.value.status_code == 400
@@ -243,7 +246,7 @@ class TestGetHelperFile:
     def test_rejects_non_python_files(self, tmp_path: Path):
         catalog, _, _ = _catalog(tmp_path)
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.get_helper_file("readme.md")
 
         assert exc_info.value.status_code == 400
@@ -252,7 +255,7 @@ class TestGetHelperFile:
     def test_missing_file_raises_404(self, tmp_path: Path):
         catalog, _, _ = _catalog(tmp_path)
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             catalog.get_helper_file("missing.py")
 
         assert exc_info.value.status_code == 404
@@ -269,15 +272,16 @@ class TestGetHelperFile:
         assert content == "def helper():\n    return 1\n"
         assert "Read flow helper file" in caplog.text
 
-    def test_unreadable_file_raises_500(self, tmp_path: Path, caplog):
+    def test_unreadable_file_raises_500(self, tmp_path: Path):
         catalog, _, helpers_dir = _catalog(tmp_path)
         (helpers_dir / "bad.py").mkdir()
 
-        with caplog.at_level(logging.ERROR), pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(OperationFailedError) as exc_info:
             catalog.get_helper_file("bad.py")
 
         assert exc_info.value.status_code == 500
-        assert "Failed to read flow helper file" in caplog.text
+        assert exc_info.value.code == "flow_helper_read_failed"
+        assert exc_info.value.__cause__ is not None
 
 
 def test_metadata_file_points_at_the_index(tmp_path: Path):

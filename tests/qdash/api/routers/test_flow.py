@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+from qdash.api.services.flow.deployment_client import (
+    DeploymentRegistrationError,
+    DeploymentServiceClient,
+)
 from qdash.api.services.flow.prefect_gateway import SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -1144,6 +1147,88 @@ class TestFlowSourceFailures:
         fetched = test_client.get("/flows/first_calibration", headers=auth_headers)
         assert fetched.status_code == 200
         assert fetched.json()["code"] == FLOW_SOURCE
+
+    def test_registration_failure_returns_code_and_logged_error_id(
+        self, test_client, test_project, auth_headers, flow_service_on_tmp, monkeypatch, caplog
+    ):
+        """A deployment the worker refuses answers 500 without the upstream response."""
+        upstream = "500: worker at http://prefect-internal:4200 is down"
+
+        async def refuse(**_kwargs):
+            raise DeploymentRegistrationError(upstream)
+
+        monkeypatch.setattr(flow_service_on_tmp.deployment, "register", refuse)
+
+        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+            response = self._save(test_client, auth_headers)
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="flow_deployment_register_failed",
+            message="Failed to register the deployment of flow 'first_calibration'",
+            cause=DeploymentRegistrationError,
+            hidden=("prefect-internal", "is down"),
+        )
+        assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
+
+    def test_registration_failure_logs_one_traceback(
+        self, test_client, test_project, auth_headers, tmp_path, caplog
+    ):
+        """The real deployment client leaves logging the refused registration to the handler."""
+        import httpx
+
+        from qdash.api.dependencies import get_flow_repository, get_flow_service
+        from qdash.api.main import app
+        from qdash.api.services.flow.service import FlowService
+        from qdash.api.services.flow.source_store import FlowSourceStore
+
+        def refuse(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(500, text="worker at http://prefect-internal:4200 is down")
+
+        client = DeploymentServiceClient(
+            "http://deployment.test", transport=httpx.MockTransport(refuse)
+        )
+        previous = app.dependency_overrides.copy()
+        app.dependency_overrides[get_flow_service] = lambda: FlowService(
+            flow_repository=get_flow_repository(),
+            source_store=FlowSourceStore(tmp_path / "user_flows"),
+            deployment_client=client,
+        )
+        try:
+            with caplog.at_level(logging.DEBUG):
+                response = self._save(test_client, auth_headers)
+        finally:
+            app.dependency_overrides.clear()
+            app.dependency_overrides.update(previous)
+
+        assert response.status_code == 500
+        assert response.json()["code"] == "flow_deployment_register_failed"
+        assert "prefect-internal" not in response.text
+        tracebacks = [record for record in caplog.records if record.exc_info is not None]
+        assert len(tracebacks) == 1
+        [record] = tracebacks
+        assert record.name == ERRORS_LOGGER
+        assert getattr(record, "error_id", None) == response.json()["error_id"]
+        assert isinstance(record.exc_info, tuple)
+        error = record.exc_info[1]
+        assert error is not None
+        assert isinstance(error.__cause__, DeploymentRegistrationError)
+
+    def test_catalog_expected_errors_keep_their_payloads(
+        self, test_client, test_project, auth_headers, flow_service_on_tmp
+    ):
+        """Refused helper and template requests keep their status and detail."""
+        not_python = test_client.get("/flows/helpers/readme.md", headers=auth_headers)
+        assert not_python.status_code == 400
+        assert not_python.json() == {"detail": "Only Python files are allowed"}
+
+        missing = test_client.get("/flows/helpers/missing_helper.py", headers=auth_headers)
+        assert missing.status_code == 404
+        assert missing.json() == {"detail": "File not found: missing_helper.py"}
+
+        unknown = test_client.get("/flows/templates/no_such_template", headers=auth_headers)
+        assert unknown.status_code == 404
 
 
 PAUSE_SCHEDULES = (
