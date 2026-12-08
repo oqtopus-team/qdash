@@ -303,10 +303,31 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
             server.server_close()
 
 
+def server_command(command: str | list[str]) -> list[str]:
+    """Return the server part of a Compose command, without the steps that run before it.
+
+    The api service runs ``sh -c "<migrations> && exec gunicorn ..."``; only the gunicorn
+    command is kept, so these tests never migrate a database. A plain string or list
+    command is returned as its arguments.
+    """
+    arguments = shlex.split(command) if isinstance(command, str) else list(command)
+    if arguments[:2] == ["sh", "-c"] and len(arguments) == 3:
+        arguments = shlex.split(arguments[2].rsplit("&&", 1)[-1])
+    return arguments[1:] if arguments[:1] == ["exec"] else arguments
+
+
+def compose_environment(service: dict[str, Any]) -> dict[str, str]:
+    """Return a Compose service's environment, written as a mapping or as KEY=VALUE items."""
+    environment = service.get("environment") or {}
+    if isinstance(environment, dict):
+        return {key: "" if value is None else str(value) for key, value in environment.items()}
+    return dict(item.split("=", 1) if "=" in item else (item, "") for item in environment)
+
+
 def compose_api_command(module: str, port: int) -> list[str]:
     """Return the api service command of compose.yaml for a local app module and port."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    command = shlex.split(compose["services"]["api"]["command"])
+    command = server_command(compose["services"]["api"]["command"])
     assert command[:2] == ["gunicorn", "main:app"], command
     local: list[str] = [sys.executable, "-m", "gunicorn", module]
     arguments = iter(command[2:])
@@ -319,6 +340,53 @@ def compose_api_command(module: str, port: int) -> list[str]:
             continue
         local.append(argument)
     return local
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gunicorn main:app --bind :5715",
+        ["gunicorn", "main:app", "--bind", ":5715"],
+        [
+            "sh",
+            "-c",
+            "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --bind :5715",
+        ],
+    ],
+    ids=["string", "list", "shell-with-migrations"],
+)
+def test_server_command_keeps_only_the_server(command: str | list[str]) -> None:
+    """These tests run compose.yaml's server, never the migrations that precede it."""
+    assert server_command(command) == ["gunicorn", "main:app", "--bind", ":5715"]
+
+
+def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
+    command = compose_api_command("caddy_test_api:app", 8123)
+
+    assert command[:4] == [sys.executable, "-m", "gunicorn", "caddy_test_api:app"]
+    assert "--reload" not in command
+    assert command[command.index("--workers") + 1] == "1"
+    assert command[command.index("--bind") + 1] == "127.0.0.1:8123"
+    assert "--forwarded-allow-ips=*" in command
+    assert not [argument for argument in command if "migration" in argument]
+
+
+def test_compose_environment_reads_mappings_and_lists() -> None:
+    assert compose_environment({"environment": {"A": "1", "B": True, "C": None}}) == {
+        "A": "1",
+        "B": "True",
+        "C": "",
+    }
+    assert compose_environment({"environment": ["A=1", "B=x=y", "C"]}) == {
+        "A": "1",
+        "B": "x=y",
+        "C": "",
+    }
+    assert compose_environment({}) == {}
+    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
+    prefect = compose_environment(compose["services"]["prefect-server"])
+    assert prefect["PREFECT_SERVER_UI_SERVE_BASE"] == "/prefect"
+    assert prefect["PREFECT_SERVER_UI_API_URL"] == "/prefect/api"
 
 
 # The QDash API app without its database startup; routing and redirects are unchanged.
@@ -410,9 +478,7 @@ def prefect_ui_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[
     tmp_path = tmp_path_factory.mktemp("prefect-ui")
     (tmp_path / "caddy_test_prefect.py").write_text(PREFECT_UI_MODULE)
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    settings = dict(
-        setting.split("=", 1) for setting in compose["services"]["prefect-server"]["environment"]
-    )
+    settings = compose_environment(compose["services"]["prefect-server"])
     port = free_port()
     env = {
         "PYTHONPATH": os.pathsep.join([str(tmp_path), os.environ.get("PYTHONPATH", "")]),

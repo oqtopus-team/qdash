@@ -142,9 +142,10 @@ services:
       - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
     # Migrations first, as in the image's CMD; trust Caddy's X-Forwarded-Proto.
     command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker --reload --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level debug"]
-    # Healthy once gunicorn listens, i.e. after migrations; start_period allows a long one.
+    # GET /health answers only after migrations; start_period allows a long migration.
+    # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', ${API_PORT:-5715}), 5).close()"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; r = u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:${API_PORT:-5715}/health', timeout=2); raise SystemExit(0 if r.status == 200 else 1)"]
       interval: 5s
       timeout: 5s
       retries: 12

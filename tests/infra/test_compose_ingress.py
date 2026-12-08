@@ -234,7 +234,10 @@ def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None
     migrate, _, serve = api["command"][-1].partition(" && ")
     assert migrate == "python -m qdash.dbmodel.migration run --execute"
     assert serve.startswith("exec gunicorn main:app ")
-    assert "healthcheck" in api
+    probe = api["healthcheck"]["test"][-1]
+    assert "http://127.0.0.1:5715/health" in probe
+    # A proxy from .env must not intercept the loopback probe.
+    assert "ProxyHandler({})" in probe
     assert services["user-flow-worker"]["depends_on"]["api"]["condition"] == "service_healthy"
 
     # The development API runs outside Compose; dev-services must not start the api image.

@@ -32,6 +32,7 @@ from qdash.api.routers import (
     file,
     flow,
     forum,
+    health,
     metric_script,
     metrics,
     note,
@@ -59,6 +60,8 @@ class RouterRegistration:
 
 
 PUBLIC_ROUTERS: tuple[RouterRegistration, ...] = (
+    # Container healthchecks probe it; it is left out of the OpenAPI document.
+    RouterRegistration(health.router, tags=("health",), requires_auth=False),
     RouterRegistration(auth.router, tags=("auth",), requires_auth=False),
     RouterRegistration(admin.router, tags=("admin",), requires_auth=False),
     RouterRegistration(project.router, tags=("projects",), requires_auth=False),
