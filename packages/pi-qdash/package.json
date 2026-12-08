@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "author": "OQTOPUS Team <oqtopus-team@googlegroups.com>",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.19.0"
   },
   "repository": {
     "type": "git",
