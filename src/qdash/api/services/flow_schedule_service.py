@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -50,6 +51,9 @@ if TYPE_CHECKING:
     from qdash.repository import MongoFlowRepository
 
 logger = logging.getLogger("uvicorn.app")
+
+# The most rows one Prefect filter request may ask for (PREFECT_API_DEFAULT_LIMIT).
+_PREFECT_PAGE_SIZE = 200
 
 
 def _target_chip_id(parameters: dict[str, Any] | None, flow: FlowDocument) -> str | None:
@@ -101,6 +105,67 @@ def _one_time_summaries(
                 created_at=flow_run.created or datetime.now(UTC),
                 chip_id=_target_chip_id(flow_run.parameters, flow),
             )
+
+
+def _flows_by_deployment(flows: list[FlowDocument]) -> dict[uuid.UUID, list[FlowDocument]]:
+    """The project's flows grouped by deployment UUID, skipping flows without a valid one."""
+    grouped: dict[uuid.UUID, list[FlowDocument]] = {}
+    for flow in flows:
+        if flow.deployment_id is None or flow.deployment_id == "":
+            continue
+        try:
+            deployment_uuid = uuid.UUID(flow.deployment_id)
+        except ValueError:
+            logger.warning(
+                "Skipping flow '%s' with invalid deployment ID %s", flow.name, flow.deployment_id
+            )
+            continue
+        grouped.setdefault(deployment_uuid, []).append(flow)
+    return grouped
+
+
+def _upcoming_runs_filter(now: datetime) -> FlowRunFilter:
+    """Flow runs still in the Scheduled state that start after ``now``."""
+    return FlowRunFilter(
+        state=FlowRunFilterState(type=FlowRunFilterStateType(any_=[StateType.SCHEDULED])),
+        next_scheduled_start_time=FlowRunFilterNextScheduledStartTime.model_validate(
+            {"after_": now}
+        ),
+    )
+
+
+async def _read_deployments_batched(client: Any, deployment_uuids: list[uuid.UUID]) -> list[Any]:
+    """Read the given deployments with one filtered request per page of IDs."""
+    deployments: list[Any] = []
+    for start in range(0, len(deployment_uuids), _PREFECT_PAGE_SIZE):
+        chunk = deployment_uuids[start : start + _PREFECT_PAGE_SIZE]
+        deployments.extend(
+            await client.read_deployments(
+                deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=chunk)),
+                limit=len(chunk),
+            )
+        )
+    return deployments
+
+
+async def _read_upcoming_runs_batched(
+    client: Any, deployment_uuids: list[uuid.UUID], now: datetime, wanted: int
+) -> list[Any]:
+    """The ``wanted`` soonest upcoming runs across the deployments, paged by Prefect's limit."""
+    runs: list[Any] = []
+    while len(runs) < wanted:
+        page_size = min(wanted - len(runs), _PREFECT_PAGE_SIZE)
+        page = await client.read_flow_runs(
+            deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=deployment_uuids)),
+            flow_run_filter=_upcoming_runs_filter(now),
+            sort=FlowRunSort.NEXT_SCHEDULED_START_TIME_ASC,
+            limit=page_size,
+            offset=len(runs),
+        )
+        runs.extend(page)
+        if len(page) < page_size:
+            break
+    return runs
 
 
 def _deployment_uuid(deployment_id: str) -> uuid.UUID:
@@ -210,7 +275,7 @@ class FlowScheduleService:
         ):
             raise ValidationError("Cannot provide both 'cron' and 'scheduled_time'")
 
-        flow = self._flow_repo.find_by_project_and_name(project_id, name)
+        flow = await asyncio.to_thread(self._flow_repo.find_by_project_and_name, project_id, name)
         if flow is None:
             raise NotFoundError(f"Flow '{name}' not found")
 
@@ -257,7 +322,7 @@ class FlowScheduleService:
         # An archive records itself before it stops the flow's schedules, so one this re-read
         # misses stops the new schedule itself; one it sees may have stopped them before this
         # write, so remove the new schedule and refuse.
-        if self._archived_meanwhile(project_id, name):
+        if await self._archived_meanwhile(project_id, name):
             await self._remove_new_schedule(name, flow.deployment_id, response)
             raise _flow_archived_for_scheduling(name)
         return response
@@ -290,43 +355,47 @@ class FlowScheduleService:
         """
         limit = min(limit, 100)
         # Archived flows keep their (paused) schedules visible so they can be deleted.
-        flows = self._flow_repo.list_by_project(project_id, include_archived=True)
+        flows = await asyncio.to_thread(
+            self._flow_repo.list_by_project, project_id, include_archived=True
+        )
+        flows_by_deployment = _flows_by_deployment(flows)
+        deployment_uuids = list(flows_by_deployment)
+
+        if not deployment_uuids:
+            return ListFlowSchedulesResponse(schedules=[])
 
         all_schedules: list[FlowScheduleSummary] = []
 
+        # One filtered request each for the deployments and their upcoming runs, instead of
+        # two requests per flow.
         async with get_client() as client:
-            for flow in flows:
-                if flow.deployment_id is None or flow.deployment_id == "":
-                    continue
+            try:
+                deployments = {
+                    deployment.id: deployment
+                    for deployment in await _read_deployments_batched(client, deployment_uuids)
+                }
+                for deployment_uuid, deployment_flows in flows_by_deployment.items():
+                    deployment = deployments.get(deployment_uuid)
+                    if deployment is None:
+                        logger.warning("Deployment %s not found in Prefect", deployment_uuid)
+                        continue
+                    for flow in deployment_flows:
+                        all_schedules.extend(_cron_summaries(deployment, flow))
+            except Exception as e:
+                logger.warning("Failed to read deployment schedules: %s", e)
 
-                # Get cron schedules (Prefect 3: deployment.schedules is a list)
-                try:
-                    deployment = await client.read_deployment(flow.deployment_id)
-                    all_schedules.extend(_cron_summaries(deployment, flow))
-                except Exception as e:
-                    logger.warning("Failed to read deployment schedule for %s: %s", flow.name, e)
-
-                # Get one-time scheduled runs
-                try:
-                    state_filter = FlowRunFilterStateType(any_=[StateType.SCHEDULED])
-                    now = datetime.now(UTC)
-                    flow_runs = await client.read_flow_runs(
-                        deployment_filter=DeploymentFilter(
-                            id=DeploymentFilterId(any_=[uuid.UUID(flow.deployment_id)])
-                        ),
-                        flow_run_filter=FlowRunFilter(
-                            state=FlowRunFilterState(type=state_filter),
-                            next_scheduled_start_time=FlowRunFilterNextScheduledStartTime.model_validate(
-                                {"after_": now}
-                            ),
-                        ),
-                        sort=FlowRunSort.NEXT_SCHEDULED_START_TIME_ASC,
-                        limit=limit,
-                    )
-
-                    all_schedules.extend(_one_time_summaries(flow_runs, now, flow))
-                except Exception as e:
-                    logger.warning("Failed to read scheduled flow runs for %s: %s", flow.name, e)
+            try:
+                now = datetime.now(UTC)
+                # Cron summaries sort after every run, so the page needs at most the
+                # ``offset + limit`` soonest runs.
+                flow_runs = await _read_upcoming_runs_batched(
+                    client, deployment_uuids, now, offset + limit
+                )
+                for flow_run in flow_runs:
+                    for flow in flows_by_deployment.get(flow_run.deployment_id, []):
+                        all_schedules.extend(_one_time_summaries([flow_run], now, flow))
+            except Exception as e:
+                logger.warning("Failed to read scheduled flow runs: %s", e)
 
         all_schedules.sort(
             key=lambda x: (
@@ -369,7 +438,7 @@ class FlowScheduleService:
         """
         limit = min(limit, 100)
 
-        flow = self._flow_repo.find_by_project_and_name(project_id, name)
+        flow = await asyncio.to_thread(self._flow_repo.find_by_project_and_name, project_id, name)
         if flow is None:
             raise NotFoundError(f"Flow '{name}' not found")
 
@@ -387,18 +456,12 @@ class FlowScheduleService:
                 logger.warning("Failed to read deployment schedule: %s", e)
 
             try:
-                state_filter = FlowRunFilterStateType(any_=[StateType.SCHEDULED])
                 now = datetime.now(UTC)
                 flow_runs = await client.read_flow_runs(
                     deployment_filter=DeploymentFilter(
                         id=DeploymentFilterId(any_=[uuid.UUID(flow.deployment_id)])
                     ),
-                    flow_run_filter=FlowRunFilter(
-                        state=FlowRunFilterState(type=state_filter),
-                        next_scheduled_start_time=FlowRunFilterNextScheduledStartTime.model_validate(
-                            {"after_": now}
-                        ),
-                    ),
+                    flow_run_filter=_upcoming_runs_filter(now),
                     sort=FlowRunSort.NEXT_SCHEDULED_START_TIME_ASC,
                     limit=limit,
                     offset=offset,
@@ -522,7 +585,7 @@ class FlowScheduleService:
                 flow_run = await client.read_flow_run(flow_run_id)
 
                 if flow_run.deployment_id:
-                    self._require_project_deployment(str(flow_run.deployment_id), project_id)
+                    await self._require_project_deployment(str(flow_run.deployment_id), project_id)
 
                 await client.delete_flow_run(flow_run_id)
                 logger.info("Deleted one-time schedule: %s", schedule_id)
@@ -542,9 +605,11 @@ class FlowScheduleService:
 
     # --- Private helpers ---
 
-    def _archived_meanwhile(self, project_id: str, name: str) -> bool:
+    async def _archived_meanwhile(self, project_id: str, name: str) -> bool:
         """Whether the flow, read again now, has been archived."""
-        current = self._flow_repo.find_by_project_and_name(project_id, name)
+        current = await asyncio.to_thread(
+            self._flow_repo.find_by_project_and_name, project_id, name
+        )
         return current is not None and current.is_archived
 
     async def _pause_if_archived_meanwhile(
@@ -561,7 +626,7 @@ class FlowScheduleService:
         re-read does not see stops this schedule itself, and one it does see may have read the
         schedules before this activation; pausing again covers that case.
         """
-        if not self._archived_meanwhile(project_id, name):
+        if not await self._archived_meanwhile(project_id, name):
             return
         try:
             await client.update_deployment_schedule(deployment_uuid, schedule_id, active=False)
@@ -613,9 +678,11 @@ class FlowScheduleService:
             raise NotFoundError("Schedule not found")
         return resolved
 
-    def _require_project_deployment(self, deployment_id: str, project_id: str) -> None:
+    async def _require_project_deployment(self, deployment_id: str, project_id: str) -> None:
         """Raise a 404 unless the deployment belongs to a flow of the project."""
-        flow = self._flow_repo.find_one({"project_id": project_id, "deployment_id": deployment_id})
+        flow = await asyncio.to_thread(
+            self._flow_repo.find_one, {"project_id": project_id, "deployment_id": deployment_id}
+        )
         if flow is None:
             raise NotFoundError("Schedule not found")
 
@@ -636,7 +703,10 @@ class FlowScheduleService:
         except ValueError:
             return None
 
-        for flow in self._flow_repo.list_by_project(project_id, include_archived=True):
+        flows = await asyncio.to_thread(
+            self._flow_repo.list_by_project, project_id, include_archived=True
+        )
+        for flow in flows:
             if flow.deployment_id is None or flow.deployment_id == "":
                 continue
             try:

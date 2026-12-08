@@ -232,6 +232,8 @@ def _metric_match_stage(
         "task_type": entity_type,
         "status": "completed",
         "excluded": {"$ne": True},
+        # Test the stored outputs, not ``output_parameter_names``: legacy rows may carry
+        # outputs with an empty or missing name list.
         "$or": [{f"output_parameters.{m}": {"$exists": True}} for m in metric_keys],
     }
     start_at_filter = _build_start_at_filter(cutoff_time, end_time)

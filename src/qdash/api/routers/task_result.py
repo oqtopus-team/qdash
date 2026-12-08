@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from datetime import datetime  # noqa: TC003
@@ -680,9 +681,9 @@ async def re_execute_task_result(
 
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
-    doc = TaskResultHistoryDocument.find_one(
-        {"project_id": ctx.project_id, "task_id": task_id}
-    ).run()
+    doc = await asyncio.to_thread(
+        TaskResultHistoryDocument.find_one({"project_id": ctx.project_id, "task_id": task_id}).run
+    )
 
     if doc is None:
         raise HTTPException(
@@ -698,8 +699,9 @@ async def re_execute_task_result(
         )
 
     readout_duration = _reexecution_readout_duration(doc, parameter_overrides)
-    parameter_overrides = _validated_reexecution_overrides(
-        task_file_service, doc.name, parameter_overrides
+    # Reads and parses the task definition from disk, so keep it off the event loop.
+    parameter_overrides = await asyncio.to_thread(
+        _validated_reexecution_overrides, task_file_service, doc.name, parameter_overrides
     )
     default_run_parameters = (
         {

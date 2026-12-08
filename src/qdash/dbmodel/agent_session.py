@@ -315,6 +315,17 @@ class AgentActionDocument(Document):
                     ("created_at", ASCENDING),
                 ]
             ),
+            # Resolve the action that dispatched an operation or an execution.
+            # Partial, not sparse: a compound sparse index still holds every row with a
+            # project_id, and most actions never dispatch.
+            IndexModel(
+                [("project_id", ASCENDING), ("operation_id", ASCENDING)],
+                partialFilterExpression={"operation_id": {"$type": "string"}},
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("execution_id", ASCENDING)],
+                partialFilterExpression={"execution_id": {"$type": "string"}},
+            ),
         ]
 
 

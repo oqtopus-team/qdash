@@ -60,7 +60,13 @@ class ExecutionHistoryDocument(Document):
             IndexModel(
                 [("project_id", ASCENDING), ("chip_id", ASCENDING), ("start_at", DESCENDING)]
             ),
-            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)]),
+            IndexModel([("project_id", ASCENDING), ("start_at", DESCENDING)]),
+            # Resolve an execution from its Prefect flow run. Partial, not sparse: a compound
+            # sparse index still holds every row with a project_id.
+            IndexModel(
+                [("project_id", ASCENDING), ("note.flow_run_id", ASCENDING)],
+                partialFilterExpression={"note.flow_run_id": {"$type": "string"}},
+            ),
             # The step executions of a calibration run, which the worker stamps in the note.
             IndexModel(
                 [("project_id", ASCENDING), ("note.calibration_run_id", ASCENDING)],

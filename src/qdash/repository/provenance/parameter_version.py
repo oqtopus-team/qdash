@@ -349,6 +349,71 @@ class MongoParameterVersionRepository:
             .run()
         )
 
+    def get_recent_changes(
+        self,
+        project_id: str,
+        *,
+        limit: int,
+        parameter_names: list[str] | None = None,
+    ) -> list[ParameterVersionDocument]:
+        """The most recent versions after the first, optionally for some parameters only.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+        limit : int
+            Maximum number of versions to return
+        parameter_names : list[str] | None
+            Parameter names to keep; None or empty keeps every parameter
+
+        Returns
+        -------
+        list[ParameterVersionDocument]
+            Versions newer than version 1, most recent first
+
+        """
+        query: dict[str, Any] = {"project_id": project_id, "version": {"$gt": 1}}
+        if parameter_names is not None and len(parameter_names) > 0:
+            query["parameter_name"] = {"$in": parameter_names}
+        return list(
+            ParameterVersionDocument.find(query)
+            .sort([("valid_from", SortDirection.DESCENDING)])
+            .limit(limit)
+            .run()
+        )
+
+    def get_versions_many(
+        self,
+        project_id: str,
+        *,
+        keys: list[tuple[str, str, int]],
+    ) -> list[ParameterVersionDocument]:
+        """Specific versions of many parameters in one query.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+        keys : list[tuple[str, str, int]]
+            ``(parameter_name, qid, version)`` triples to fetch
+
+        Returns
+        -------
+        list[ParameterVersionDocument]
+            The stored versions among ``keys``, in no particular order
+
+        """
+        if not keys:
+            return []
+        or_clauses = [
+            {"parameter_name": name, "qid": qid, "version": version}
+            for name, qid, version in dict.fromkeys(keys)
+        ]
+        return list(
+            ParameterVersionDocument.find({"project_id": project_id, "$or": or_clauses}).run()
+        )
+
     def get_recent_execution_ids(
         self,
         project_id: str,
@@ -453,21 +518,26 @@ class MongoParameterVersionRepository:
         if parameter_names is not None and len(parameter_names) > 0:
             match_stage["parameter_name"] = {"$in": parameter_names}
 
+        # $topN keeps only ``versions_per_param`` rows per group instead of sorting the whole
+        # match and pushing every version before slicing (MongoDB 5.2+).
         pipeline: list[dict[str, Any]] = [
             {"$match": match_stage},
-            {"$sort": {"version": -1}},
             {
                 "$group": {
                     "_id": {"parameter_name": "$parameter_name", "qid": "$qid"},
                     "versions": {
-                        "$push": {
-                            "version": "$version",
-                            "value": "$value",
-                            "unit": "$unit",
-                            "error": "$error",
-                            "entity_id": "$entity_id",
-                            "valid_from": "$valid_from",
-                            "valid_until": "$valid_until",
+                        "$topN": {
+                            "n": versions_per_param,
+                            "sortBy": {"version": -1},
+                            "output": {
+                                "version": "$version",
+                                "value": "$value",
+                                "unit": "$unit",
+                                "error": "$error",
+                                "entity_id": "$entity_id",
+                                "valid_from": "$valid_from",
+                                "valid_until": "$valid_until",
+                            },
                         }
                     },
                 }
@@ -477,7 +547,7 @@ class MongoParameterVersionRepository:
                     "_id": 0,
                     "parameter_name": "$_id.parameter_name",
                     "qid": "$_id.qid",
-                    "versions": {"$slice": ["$versions", versions_per_param]},
+                    "versions": 1,
                 }
             },
         ]
