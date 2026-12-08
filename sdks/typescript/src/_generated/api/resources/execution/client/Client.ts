@@ -1164,6 +1164,7 @@ export class ExecutionClient {
      * @param {ExecutionClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -1214,6 +1215,11 @@ export class ExecutionClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,

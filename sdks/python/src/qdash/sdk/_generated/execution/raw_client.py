@@ -15,6 +15,7 @@ from ..core.serialization import convert_and_respect_annotation_metadata
 from ..errors.bad_request_error import BadRequestError
 from ..errors.conflict_error import ConflictError
 from ..errors.forbidden_error import ForbiddenError
+from ..errors.internal_server_error import InternalServerError
 from ..errors.not_found_error import NotFoundError
 from ..errors.service_unavailable_error import ServiceUnavailableError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
@@ -30,6 +31,7 @@ from ..types.execution_triage_response import ExecutionTriageResponse
 from ..types.execution_triages_response import ExecutionTriagesResponse
 from ..types.list_execution_groups_response import ListExecutionGroupsResponse
 from ..types.list_executions_response import ListExecutionsResponse
+from ..types.operation_error_detail import OperationErrorDetail
 from ..types.triage_execution_request import TriageExecutionRequest
 from .types.get_execution_activity_request_granularity import GetExecutionActivityRequestGranularity
 from pydantic import ValidationError
@@ -1150,6 +1152,17 @@ class RawExecutionClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -2277,6 +2290,17 @@ class AsyncRawExecutionClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

@@ -28,7 +28,7 @@ from qdash.api.lib.project import (
     get_project_context,
     get_project_context_editor,
 )
-from qdash.api.schemas.error import Detail
+from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.execution import (
     ArtifactPreviewResponse,
     CancelExecutionResponse,
@@ -567,6 +567,9 @@ def get_execution_triage(
     response_model=CancelExecutionResponse,
     summary="Cancel a running or scheduled execution",
     operation_id="cancelExecution",
+    responses={
+        500: {"model": OperationErrorDetail, "description": "The execution could not be cancelled"},
+    },
 )
 async def cancel_execution(
     flow_run_id: str,

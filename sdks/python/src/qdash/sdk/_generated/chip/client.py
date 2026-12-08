@@ -117,6 +117,8 @@ class ChipClient:
         HTTPException
             If chip_id already exists, size is invalid, or the configuration
             source cannot be used
+        HTTP 500 with code ``chip_create_failed``
+            If the chip cannot be created for an unexpected reason
 
         Parameters
         ----------
@@ -1255,6 +1257,8 @@ class AsyncChipClient:
         HTTPException
             If chip_id already exists, size is invalid, or the configuration
             source cannot be used
+        HTTP 500 with code ``chip_create_failed``
+            If the chip cannot be created for an unexpected reason
 
         Parameters
         ----------

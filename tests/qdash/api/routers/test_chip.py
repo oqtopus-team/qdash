@@ -1,7 +1,9 @@
 """Tests for chip router endpoints."""
 
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -18,6 +20,7 @@ from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.user import UserDocument
+from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
 @pytest.fixture
@@ -664,17 +667,30 @@ class TestChipRouter:
         assert (config_tree / "racing_chip/config/wiring.yaml").exists()
 
     def test_create_chip_failure_rolls_back_config(
-        self, test_client, test_project, auth_headers, config_tree, monkeypatch
+        self, test_client, test_project, auth_headers, config_tree, monkeypatch, caplog
     ):
         def failed_save(self, *args, **kwargs):
-            raise RuntimeError("database unavailable")
+            raise RuntimeError("database unavailable at mongodb://db:27017")
 
         monkeypatch.setattr(ChipDocument, "save", failed_save)
-        response = test_client.post(
-            "/chips", headers=auth_headers, json={"chip_id": "failed_chip", "size": 64}
+        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+            response = test_client.post(
+                "/chips", headers=auth_headers, json={"chip_id": "failed_chip", "size": 64}
+            )
+        assert_operation_failure(
+            response,
+            caplog,
+            code="chip_create_failed",
+            message="Failed to create chip",
+            cause=RuntimeError,
+            hidden=("database unavailable", "mongodb://db:27017"),
         )
-        assert response.status_code == 500
         assert not (config_tree / "failed_chip").exists()
+        # The boundary handler logs the traceback once; the route does not log it again.
+        tracebacks = [
+            r for r in caplog.records if isinstance(r.exc_info, tuple) and r.exc_info[1] is not None
+        ]
+        assert [r.name for r in tracebacks] == [ERRORS_LOGGER]
 
     def test_list_chips_requires_authentication(self, test_client, test_project):
         """Test that listing chips without auth returns 401."""
@@ -749,3 +765,58 @@ class TestChipRouter:
         )
 
         assert response.status_code == 403
+
+
+class TestReanalyzeFigureFailures:
+    """A stored figure that cannot be parsed returns a safe message and a logged error ID."""
+
+    @pytest.mark.parametrize(
+        ("path_suffix", "task_name"),
+        [
+            ("resonator-spectroscopy", "CheckResonatorSpectroscopy"),
+            ("qubit-spectroscopy", "CheckQubitSpectroscopy"),
+        ],
+    )
+    def test_figure_parse_failure_returns_code_message_and_logged_error_id(
+        self,
+        test_client,
+        test_project,
+        auth_headers,
+        tmp_path,
+        monkeypatch,
+        caplog,
+        path_suffix,
+        task_name,
+    ):
+        """An invalid figure answers 500 without the file content or parser message."""
+        malformed = tmp_path / f"{task_name}_0_raw_1.json"
+        # Parses as JSON, but Plotly's error quotes the invalid trace type.
+        malformed.write_text('{"data": [{"type": "secret-figure-content"}]}', encoding="utf-8")
+        doc = SimpleNamespace(
+            task_id="task-1",
+            name=task_name,
+            chip_id="chip-1",
+            qid="0",
+            run_parameters={},
+            json_figure_path=[str(malformed)],
+        )
+        monkeypatch.setattr(
+            "qdash.api.services.reanalysis.source_loader.load_source_doc",
+            lambda **_: doc,
+        )
+
+        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+            response = test_client.post(
+                f"/chips/chip-1/qubits/0/reanalyze/{path_suffix}",
+                headers=auth_headers,
+                json={"source_task_id": "task-1", "include_image": False},
+            )
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="figure_parse_failed",
+            message="Failed to parse figure JSON",
+            cause=ValueError,
+            hidden=("secret-figure-content", str(tmp_path)),
+        )

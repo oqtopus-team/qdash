@@ -176,52 +176,46 @@ class ChipInitializer:
         # Check if chip already exists (scoped by project)
         cls.check_chip_available(chip_id, project_id)
 
+        # Get qubit positions and couplings from topology
+        topology_qubits = topology.qubits
+        bi_edges = cls._bi_direction(topology.couplings)
+
+        # Create and save ChipDocument (without embedded qubits/couplings)
+        chip = ChipDocument(
+            project_id=project_id,
+            user_id=user_id_for_username(username),
+            username=username,
+            chip_id=chip_id,
+            size=size,
+            topology_id=topology_id,
+            system_info={},
+        )
         try:
-            # Get qubit positions and couplings from topology
-            topology_qubits = topology.qubits
-            bi_edges = cls._bi_direction(topology.couplings)
+            chip.save()
+        except DuplicateKeyError as exc:
+            raise ChipAlreadyExistsError(f"Chip {chip_id} already exists in this project") from exc
 
-            # Create and save ChipDocument (without embedded qubits/couplings)
-            chip = ChipDocument(
-                project_id=project_id,
-                user_id=user_id_for_username(username),
-                username=username,
-                chip_id=chip_id,
-                size=size,
-                topology_id=topology_id,
-                system_info={},
-            )
-            try:
-                chip.save()
-            except DuplicateKeyError as exc:
-                raise ChipAlreadyExistsError(
-                    f"Chip {chip_id} already exists in this project"
-                ) from exc
+        # Generate and insert individual qubit documents
+        qubit_documents = cls._generate_qubit_documents(
+            topology_qubits, username, chip_id, project_id
+        )
+        if qubit_documents:
+            QubitDocument.insert_many(qubit_documents)
 
-            # Generate and insert individual qubit documents
-            qubit_documents = cls._generate_qubit_documents(
-                topology_qubits, username, chip_id, project_id
-            )
-            if qubit_documents:
-                QubitDocument.insert_many(qubit_documents)
+        # Generate and insert individual coupling documents
+        coupling_documents = cls._generate_coupling_documents(
+            bi_edges, username, chip_id, project_id
+        )
+        if coupling_documents:
+            CouplingDocument.insert_many(coupling_documents)
 
-            # Generate and insert individual coupling documents
-            coupling_documents = cls._generate_coupling_documents(
-                bi_edges, username, chip_id, project_id
-            )
-            if coupling_documents:
-                CouplingDocument.insert_many(coupling_documents)
-
-            logger.info(
-                "Successfully created chip %s for user %s (project=%s) with topology %s",
-                chip_id,
-                username,
-                project_id,
-                topology_id,
-            )
-        except Exception:
-            logger.exception("Error creating chip %s", chip_id)
-            raise
+        logger.info(
+            "Successfully created chip %s for user %s (project=%s) with topology %s",
+            chip_id,
+            username,
+            project_id,
+            topology_id,
+        )
         return chip
 
     @staticmethod

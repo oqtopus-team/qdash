@@ -21,6 +21,7 @@ from qdash.analysis.spectroscopy import (
     guess_sorted_slots_for_partial_mux,
 )
 from qdash.analysis.spectroscopy.estimate_resonator_frequency import Peak, Resonance
+from qdash.api.lib.errors import OperationFailedError
 from qdash.api.schemas import reanalysis as reanalysis_schema
 from qdash.api.schemas.reanalysis import (
     ReanalyzeQubitSpectroscopyParams,
@@ -203,10 +204,13 @@ def test_load_raw_figure_rejects_marked_with_malformed_raw(tmp_path: Path) -> No
         str(malformed),
     ]
 
-    with pytest.raises(HTTPException) as excinfo:
+    with pytest.raises(OperationFailedError) as excinfo:
         ReanalysisService._load_raw_figure(_doc(paths, name="CheckQubitSpectroscopy"))
 
     assert excinfo.value.status_code == 500
+    assert excinfo.value.code == "figure_parse_failed"
+    assert excinfo.value.detail == "Failed to parse figure JSON"
+    assert "not json" not in excinfo.value.detail
 
 
 def test_load_raw_figure_rejects_single_marked_figure(tmp_path: Path) -> None:

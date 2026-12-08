@@ -45,6 +45,7 @@ import type {
   ListExecutionGroupsResponse,
   ListExecutionsParams,
   ListExecutionsResponse,
+  OperationErrorDetail,
   PreviewArtifactByPathParams,
   TriageExecutionBody
 } from '../../schemas';
@@ -1370,7 +1371,7 @@ export const cancelExecution = (
 
 
 
-export const getCancelExecutionMutationOptions = <TError = HTTPValidationError,
+export const getCancelExecutionMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelExecution>>, TError,{flowRunId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof cancelExecution>>, TError,{flowRunId: string}, TContext> => {
 
@@ -1399,12 +1400,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CancelExecutionMutationResult = NonNullable<Awaited<ReturnType<typeof cancelExecution>>>
 
-    export type CancelExecutionMutationError = HTTPValidationError
+    export type CancelExecutionMutationError = HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Cancel a running or scheduled execution
  */
-export const useCancelExecution = <TError = HTTPValidationError,
+export const useCancelExecution = <TError = HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelExecution>>, TError,{flowRunId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof cancelExecution>>,
