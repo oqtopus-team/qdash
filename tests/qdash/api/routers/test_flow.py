@@ -1,11 +1,13 @@
 """Tests for flow router endpoints."""
 
 import logging
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from typing_extensions import override
 
@@ -1348,3 +1350,128 @@ class TestFlowArchive:
         listed = test_client.get("/flows", headers=auth_headers).json()["flows"]
 
         assert [(flow["name"], flow["is_archived"]) for flow in listed] == [("legacy_flow", False)]
+
+
+SCHEDULE_GET_CLIENT = "qdash.api.services.flow_schedule_service.get_client"
+SCHEDULE_POST = "qdash.api.services.flow_schedule_service.FlowScheduleService._http_post_with_retry"
+
+
+class _PrefectClientCtx:
+    """Async-context-manager stand-in for the Prefect ``get_client()``."""
+
+    def __init__(self, client: object) -> None:
+        self._client = client
+
+    async def __aenter__(self) -> object:
+        return self._client
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+
+class TestFlowScheduleErrors:
+    """Schedule endpoints answer expected failures with their detail and hide unexpected ones."""
+
+    def test_schedule_unknown_flow_is_not_found(self, test_client, test_project, auth_headers):
+        response = test_client.post(
+            "/flows/missing/schedule", headers=auth_headers, json={"cron": "0 2 * * *"}
+        )
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Flow 'missing' not found"}
+
+    def test_schedule_without_cron_or_time_is_rejected(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        response = test_client.post("/flows/test_flow/schedule", headers=auth_headers, json={})
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Either 'cron' or 'scheduled_time' must be provided"}
+
+    def test_schedule_passes_on_a_deployment_service_conflict(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        request = httpx.Request("POST", "http://deployment-service/set-schedule")
+        upstream = httpx.Response(409, json={"detail": "Duplicate schedule"}, request=request)
+        conflict = httpx.HTTPStatusError("conflict", request=request, response=upstream)
+        client = SimpleNamespace(read_deployment=AsyncMock())
+
+        with (
+            patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)),
+            patch(SCHEDULE_POST, new=AsyncMock(side_effect=conflict)),
+        ):
+            response = test_client.post(
+                "/flows/test_flow/schedule", headers=auth_headers, json={"cron": "0 2 * * *"}
+            )
+
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Failed to set cron schedule: Duplicate schedule"}
+
+    def test_list_schedules_of_unknown_flow_is_not_found(
+        self, test_client, test_project, auth_headers
+    ):
+        response = test_client.get("/flows/missing/schedules", headers=auth_headers)
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Flow 'missing' not found"}
+
+    def test_delete_malformed_schedule_id_is_rejected(
+        self, test_client, test_project, auth_headers
+    ):
+        with patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(SimpleNamespace())):
+            response = test_client.delete("/flows/schedules/not-a-uuid", headers=auth_headers)
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid schedule_id format"}
+
+    def test_update_unknown_schedule_is_not_found(self, test_client, test_project, auth_headers):
+        client = SimpleNamespace(read_deployment_schedules=AsyncMock(return_value=[]))
+
+        with patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)):
+            response = test_client.patch(
+                f"/flows/schedules/{uuid.uuid4()}", headers=auth_headers, json={"active": False}
+            )
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Schedule not found"}
+
+    def test_update_failure_returns_code_message_and_logged_error_id(
+        self, test_client, test_project, auth_headers, caplog
+    ):
+        deployment_id = uuid.uuid4()
+        schedule_id = uuid.uuid4()
+        FlowDocument(
+            project_id="test_project",
+            name="scheduled_flow",
+            username="test_user",
+            chip_id="test_chip",
+            flow_function_name="scheduled_flow",
+            file_path="/app/flows/test_user/scheduled_flow.py",
+            deployment_id=str(deployment_id),
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        ).insert()
+        schedule = SimpleNamespace(id=schedule_id)
+        client = SimpleNamespace(
+            read_deployment_schedules=AsyncMock(return_value=[schedule]),
+            update_deployment_schedule=AsyncMock(
+                side_effect=RuntimeError("prefect unreachable at /srv/secret")
+            ),
+        )
+
+        with (
+            patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)),
+            caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER),
+        ):
+            response = test_client.patch(
+                f"/flows/schedules/{schedule_id}", headers=auth_headers, json={"active": False}
+            )
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="schedule_update_failed",
+            message="Failed to update schedule",
+            cause=RuntimeError,
+            hidden=("/srv/secret", "unreachable"),
+        )

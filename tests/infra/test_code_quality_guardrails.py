@@ -187,7 +187,8 @@ def _exception_name(node: ast.expr) -> str | None:
     return None
 
 
-# `AppError` subclasses from `qdash.api.lib.errors`, which services raise instead of HTTPException.
+# `AppError` subclasses from `qdash.common.errors` (re-exported by `qdash.api.lib.errors`),
+# which services raise instead of HTTPException.
 _APP_ERROR_NAMES = frozenset(
     {
         "AppError",

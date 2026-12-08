@@ -796,7 +796,7 @@ export const deleteFlowSchedule = (
 
 
 
-export const getDeleteFlowScheduleMutationOptions = <TError = HTTPValidationError,
+export const getDeleteFlowScheduleMutationOptions = <TError = Detail | HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteFlowSchedule>>, TError,{scheduleId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deleteFlowSchedule>>, TError,{scheduleId: string}, TContext> => {
 
@@ -825,12 +825,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeleteFlowScheduleMutationResult = NonNullable<Awaited<ReturnType<typeof deleteFlowSchedule>>>
 
-    export type DeleteFlowScheduleMutationError = HTTPValidationError
+    export type DeleteFlowScheduleMutationError = Detail | HTTPValidationError
 
     /**
  * @summary Delete a flow schedule
  */
-export const useDeleteFlowSchedule = <TError = HTTPValidationError,
+export const useDeleteFlowSchedule = <TError = Detail | HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteFlowSchedule>>, TError,{scheduleId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteFlowSchedule>>,
@@ -862,7 +862,7 @@ export const updateFlowSchedule = (
 
 
 
-export const getUpdateFlowScheduleMutationOptions = <TError = HTTPValidationError,
+export const getUpdateFlowScheduleMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFlowSchedule>>, TError,{scheduleId: string;data: UpdateScheduleRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateFlowSchedule>>, TError,{scheduleId: string;data: UpdateScheduleRequest}, TContext> => {
 
@@ -891,12 +891,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateFlowScheduleMutationResult = NonNullable<Awaited<ReturnType<typeof updateFlowSchedule>>>
     export type UpdateFlowScheduleMutationBody = UpdateScheduleRequest
-    export type UpdateFlowScheduleMutationError = HTTPValidationError
+    export type UpdateFlowScheduleMutationError = Detail | HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Update a flow schedule
  */
-export const useUpdateFlowSchedule = <TError = HTTPValidationError,
+export const useUpdateFlowSchedule = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFlowSchedule>>, TError,{scheduleId: string;data: UpdateScheduleRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateFlowSchedule>>,
@@ -1402,7 +1402,7 @@ export const scheduleFlow = (
 
 
 
-export const getScheduleFlowMutationOptions = <TError = HTTPValidationError,
+export const getScheduleFlowMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleFlow>>, TError,{name: string;data: ScheduleFlowRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof scheduleFlow>>, TError,{name: string;data: ScheduleFlowRequest}, TContext> => {
 
@@ -1431,12 +1431,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ScheduleFlowMutationResult = NonNullable<Awaited<ReturnType<typeof scheduleFlow>>>
     export type ScheduleFlowMutationBody = ScheduleFlowRequest
-    export type ScheduleFlowMutationError = HTTPValidationError
+    export type ScheduleFlowMutationError = Detail | HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Schedule a flow execution (cron or one-time)
  */
-export const useScheduleFlow = <TError = HTTPValidationError,
+export const useScheduleFlow = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scheduleFlow>>, TError,{name: string;data: ScheduleFlowRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof scheduleFlow>>,
@@ -1475,7 +1475,7 @@ export const getListFlowSchedulesQueryKey = (name: string,
     }
 
 
-export const getListFlowSchedulesQueryOptions = <TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = HTTPValidationError>(name: string,
+export const getListFlowSchedulesQueryOptions = <TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = Detail | HTTPValidationError>(name: string,
     params?: ListFlowSchedulesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowSchedules>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
@@ -1495,10 +1495,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListFlowSchedulesQueryResult = NonNullable<Awaited<ReturnType<typeof listFlowSchedules>>>
-export type ListFlowSchedulesQueryError = HTTPValidationError
+export type ListFlowSchedulesQueryError = Detail | HTTPValidationError
 
 
-export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = HTTPValidationError>(
+export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = Detail | HTTPValidationError>(
  name: string,
     params: undefined |  ListFlowSchedulesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowSchedules>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1509,7 +1509,7 @@ export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowS
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = HTTPValidationError>(
+export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = Detail | HTTPValidationError>(
  name: string,
     params?: ListFlowSchedulesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowSchedules>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1520,7 +1520,7 @@ export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowS
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = HTTPValidationError>(
+export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = Detail | HTTPValidationError>(
  name: string,
     params?: ListFlowSchedulesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowSchedules>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
@@ -1529,7 +1529,7 @@ export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowS
  * @summary List schedules for a specific flow
  */
 
-export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = HTTPValidationError>(
+export function useListFlowSchedules<TData = Awaited<ReturnType<typeof listFlowSchedules>>, TError = Detail | HTTPValidationError>(
  name: string,
     params?: ListFlowSchedulesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowSchedules>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient

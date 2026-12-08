@@ -1,3 +1,4 @@
+import logging
 import sys
 import uuid
 from pathlib import Path
@@ -6,8 +7,14 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
+from qdash.common.errors import (
+    ConflictError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.workflow import deployment_service
 from qdash.workflow.deployment_service import (
     WORK_POOL_NAME,
@@ -16,6 +23,7 @@ from qdash.workflow.deployment_service import (
     _load_flow_function,
 )
 from qdash.workflow.register_system_flows import get_system_flows
+from tests.qdash.api._operation_errors import assert_operation_failure
 
 SRC_ROOT = Path(__file__).resolve().parents[3] / "src"
 
@@ -328,7 +336,7 @@ async def test_register_deployment_reports_missing_flow_file_as_404(tmp_path: Pa
         flow_function_name="my_flow",
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(NotFoundError) as exc_info:
         await deployment_service.register_deployment(request)
 
     assert exc_info.value.status_code == 404
@@ -341,7 +349,7 @@ async def test_create_scheduled_run_rejects_malformed_time_with_400() -> None:
         scheduled_time="not-a-time",
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         await deployment_service.create_scheduled_run(request)
 
     assert exc_info.value.status_code == 400
@@ -426,7 +434,7 @@ async def test_set_schedule_duplicate_cron_and_timezone_raises_409(
         active=True,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         await deployment_service.set_schedule(request)
 
     assert exc_info.value.status_code == 409
@@ -616,7 +624,7 @@ async def test_register_deployment_reports_missing_flow_function_as_400(
     flow_file = _make_flow_file(tmp_path)
     _patch_register_deps(monkeypatch, client, tmp_path)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         await deployment_service.register_deployment(
             deployment_service.RegisterDeploymentRequest(
                 file_path=str(flow_file), flow_function_name="missing_flow"
@@ -637,7 +645,7 @@ async def test_register_deployment_reports_attribute_error_in_flow_import_as_500
     flow_file.write_text("None.missing\n\ndef my_flow():\n    return None\n")
     _patch_register_deps(monkeypatch, client, tmp_path)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(OperationFailedError) as exc_info:
         await deployment_service.register_deployment(
             deployment_service.RegisterDeploymentRequest(
                 file_path=str(flow_file), flow_function_name="my_flow"
@@ -645,5 +653,114 @@ async def test_register_deployment_reports_attribute_error_in_flow_import_as_500
         )
 
     assert exc_info.value.status_code == 500
-    assert "missing" in exc_info.value.detail
+    assert exc_info.value.code == "deployment_register_failed"
+    assert "missing" not in exc_info.value.detail
+    assert isinstance(exc_info.value.__cause__, AttributeError)
     client.create_flow.assert_not_awaited()
+
+
+# --- HTTP boundary ---
+
+DEPLOYMENT_LOGGER = "qdash.workflow.deployment_service"
+
+
+def _http_client() -> TestClient:
+    return TestClient(deployment_service.app, raise_server_exceptions=False)
+
+
+def test_http_missing_flow_file_is_404(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.py"
+
+    response = _http_client().post(
+        "/register-deployment",
+        json={"file_path": str(missing), "flow_function_name": "my_flow"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": f"Flow file not found: {missing}"}
+
+
+def test_http_malformed_scheduled_time_is_400() -> None:
+    response = _http_client().post(
+        "/create-scheduled-run",
+        json={
+            "deployment_id": "00000000-0000-0000-0000-000000000000",
+            "scheduled_time": "not-a-time",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith("Invalid scheduled_time format")
+
+
+def test_http_duplicate_schedule_is_409(monkeypatch: pytest.MonkeyPatch) -> None:
+    existing = _fake_schedule(uuid.uuid4(), "0 2 * * *", "Asia/Tokyo")
+    client = _ScheduleFakeClient(SimpleNamespace(name="myflow"), [existing], [])
+    monkeypatch.setattr(deployment_service, "get_client", lambda: _SharedClientCtx(client))
+
+    response = _http_client().post(
+        "/set-schedule",
+        json={"deployment_id": str(uuid.uuid4()), "cron": "0 2 * * *"},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": (
+            "A schedule with cron '0 2 * * *' and timezone 'Asia/Tokyo' already exists on "
+            "deployment myflow"
+        )
+    }
+
+
+def test_http_flow_run_failure_returns_code_message_and_logged_error_id(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = SimpleNamespace(
+        create_flow_run_from_deployment=AsyncMock(
+            side_effect=RuntimeError("prefect unreachable at /srv/secret")
+        )
+    )
+    monkeypatch.setattr(deployment_service, "get_client", lambda: _SharedClientCtx(client))
+
+    with caplog.at_level(logging.ERROR, logger=DEPLOYMENT_LOGGER):
+        response = _http_client().post(
+            "/create-scheduled-run",
+            json={
+                "deployment_id": str(uuid.uuid4()),
+                "scheduled_time": "2030-01-01T00:00:00+00:00",
+            },
+        )
+
+    assert_operation_failure(
+        response,
+        caplog,
+        code="scheduled_run_create_failed",
+        message="Failed to create flow run",
+        cause=RuntimeError,
+        hidden=("/srv/secret", "unreachable"),
+        logger=DEPLOYMENT_LOGGER,
+    )
+
+
+def test_http_schedule_update_failure_hides_the_exception_text(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = _ScheduleFakeClient(SimpleNamespace(name="myflow"), [], [])
+    client.create_deployment_schedules = AsyncMock(side_effect=OSError("disk /srv/secret full"))
+    monkeypatch.setattr(deployment_service, "get_client", lambda: _SharedClientCtx(client))
+
+    with caplog.at_level(logging.ERROR, logger=DEPLOYMENT_LOGGER):
+        response = _http_client().post(
+            "/set-schedule",
+            json={"deployment_id": str(uuid.uuid4()), "cron": "0 3 * * *"},
+        )
+
+    assert_operation_failure(
+        response,
+        caplog,
+        code="deployment_schedule_update_failed",
+        message="Failed to update deployment schedule",
+        cause=OSError,
+        hidden=("/srv/secret", "disk"),
+        logger=DEPLOYMENT_LOGGER,
+    )
