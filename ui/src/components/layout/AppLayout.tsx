@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { FolderLock, Settings, ShieldCheck } from "lucide-react";
 
 import { GlobalKeyboardShortcuts } from "./GlobalKeyboardShortcuts";
@@ -15,7 +15,7 @@ import { MobileTabBar } from "./MobileTabBar";
 import { ChatNotifier } from "@/components/features/chat/ChatNotifier";
 
 import { FirstCalibrationBanner } from "@/components/features/first-calibration/FirstCalibrationBanner";
-import { FirstCalibrationCoachmarks } from "@/components/features/first-calibration/FirstCalibrationCoachmarks";
+import { LazyFirstCalibrationCoachmarks } from "@/components/features/first-calibration/LazyFirstCalibrationCoachmarks";
 import { SidebarProvider } from "@/contexts/SidebarContext";
 import { ChatDockProvider } from "@/contexts/ChatDockContext";
 import { AgentChatSessionProvider } from "@/contexts/AgentChatSessionContext";
@@ -110,7 +110,12 @@ export function AppLayout({ children }: AppLayoutProps) {
   // Authenticated pages - render with sidebar and navbar
   return (
     <SidebarProvider>
-      <AgentChatSessionProvider owner={username ?? null} project={projectId ?? null}>
+      <AgentChatSessionProvider
+        owner={username ?? null}
+        project={projectId ?? null}
+        // The list is fetched when a chat surface opens, not on every page load.
+        deferSessionList
+      >
         <ChatDockProvider>
           <ChatNotifier owner={username ?? null} project={projectId ?? null} />
           <GlobalKeyboardShortcuts />
@@ -134,11 +139,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             <AgentDockSidebar />
           </div>
           {!showProjectAccessState && <MiniChatWindow />}
-          {!showProjectAccessState && (
-            <Suspense fallback={null}>
-              <FirstCalibrationCoachmarks />
-            </Suspense>
-          )}
+          {!showProjectAccessState && <LazyFirstCalibrationCoachmarks />}
         </ChatDockProvider>
       </AgentChatSessionProvider>
     </SidebarProvider>

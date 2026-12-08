@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo, useRef } from "react";
 
 import { MessageSquare, StickyNote } from "lucide-react";
 
@@ -11,7 +11,11 @@ import { type ColorRange, getValueExtent, pickColor } from "@/lib/utils/color-sc
 import { getQubitGridPosition } from "@/lib/utils/grid-position";
 
 import type { NoteEntryWithMetric, TargetNoteEntry } from "./MetricNotePanel";
-import { MetricNoteTooltip, type ForumLinkEntry } from "./MetricNoteTooltip";
+import {
+  MetricNoteTooltipLayer,
+  type ForumLinkEntry,
+  type MetricNoteTooltipContent,
+} from "./MetricNoteTooltip";
 
 interface MetricValue {
   value: number | null;
@@ -58,7 +62,7 @@ interface CouplingMetricGridProps {
  * CouplingMetricsGrid layout but skips zoom/pan/region/modal so several
  * instances can be stacked on one page.
  */
-export function CouplingMetricGrid({
+export const CouplingMetricGrid = memo(function CouplingMetricGrid({
   metricData,
   unit,
   topologyId,
@@ -113,6 +117,19 @@ export function CouplingMetricGrid({
     [hasMux, muxSize, gridRows, gridCols, layoutType],
   );
 
+  // "row,col" -> qubit, so each background cell finds its qubit without a scan.
+  const qubitAt = useMemo(() => {
+    const map = new Map<string, number>();
+    if (topologyQubits) {
+      for (const [k, p] of Object.entries(topologyQubits)) {
+        const key = `${p.row},${p.col}`;
+        // The first qubit at a position wins, as a scan in key order would find it.
+        if (!map.has(key)) map.set(key, Number(k));
+      }
+    }
+    return map;
+  }, [topologyQubits]);
+
   const getPos = (qid: number) => {
     if (topologyQubits && topologyQubits[qid]) return topologyQubits[qid];
     return getQubitGridPosition(qid, layoutParams);
@@ -150,26 +167,34 @@ export function CouplingMetricGrid({
   const width = gridCols * cellSize + (gridCols - 1) * gap;
   const height = gridRows * cellSize + (gridRows - 1) * gap;
 
+  const gridRef = useRef<HTMLDivElement>(null);
+  const tooltipFor = (couplingId: string): MetricNoteTooltipContent => {
+    const value = metricData?.[couplingId]?.value ?? null;
+    const allNotes = notesByTarget?.[couplingId] ?? [];
+    const [sourceQid, targetQid] = couplingId.split("-");
+    return {
+      header:
+        value !== null
+          ? `Q${sourceQid} → Q${targetQid}: ${value.toFixed(4)} ${unit}`
+          : `Q${sourceQid} → Q${targetQid}: No data`,
+      targetNote: targetNotesByTarget?.[couplingId],
+      current: allNotes.find((n) => n.metricKey === metricKey),
+      others: allNotes.filter((n) => n.metricKey !== metricKey),
+      forumLinks: forumLinksByTarget?.[couplingId] ?? [],
+    };
+  };
+
   return (
     <div className="w-full overflow-x-auto">
-      <div className="relative mx-auto" style={{ width, height, maxWidth: "100%" }}>
+      <div ref={gridRef} className="relative mx-auto" style={{ width, height, maxWidth: "100%" }}>
         {/* Qubit cells (background) */}
         {Array.from({ length: gridRows * gridCols }).map((_, idx) => {
           const row = Math.floor(idx / gridCols);
           const col = idx % gridCols;
           const x = col * (cellSize + gap);
           const y = row * (cellSize + gap);
-          // Find qubit at this position
-          let qid: number | null = null;
-          if (topologyQubits) {
-            for (const [k, p] of Object.entries(topologyQubits)) {
-              if (p.row === row && p.col === col) {
-                qid = Number(k);
-                break;
-              }
-            }
-          }
-          if (qid === null) {
+          const qid = qubitAt.get(`${row},${col}`);
+          if (qid === undefined) {
             return (
               <div
                 key={`bg-${row}-${col}`}
@@ -250,114 +275,102 @@ export function CouplingMetricGrid({
                   : "") +
             (hasForumDiscussion ? " · has linked forum discussion" : "") +
             (onCouplingClick ? " (click to edit pinned summary)" : "");
-          const allNotes = notesByTarget?.[couplingId] ?? [];
-          const [sourceQid, targetQid] = couplingId.split("-");
-          const tooltipHeader =
-            value !== null
-              ? `Q${sourceQid} → Q${targetQid}: ${value.toFixed(4)} ${unit}`
-              : `Q${sourceQid} → Q${targetQid}: No data`;
           return (
-            <MetricNoteTooltip
+            <Tag
               key={couplingId}
-              header={tooltipHeader}
-              targetNote={targetNotesByTarget?.[couplingId]}
-              current={allNotes.find((n) => n.metricKey === metricKey)}
-              others={allNotes.filter((n) => n.metricKey !== metricKey)}
-              forumLinks={forumLinksByTarget?.[couplingId] ?? []}
+              data-tooltip-target={couplingId}
+              onClick={onCouplingClick ? handleClick : undefined}
+              className={`absolute flex items-center justify-center transition-colors ${
+                isSummaryPresentation
+                  ? "rounded-full"
+                  : "rounded-md shadow-sm flex-col -translate-x-1/2 -translate-y-1/2"
+              } ${onCouplingClick ? "cursor-pointer hover:ring-2 hover:ring-primary/60" : ""} ${
+                isSummaryPresentation ? `border ${summaryChipClass}` : !bg ? "bg-base-300/60" : ""
+              }`}
+              style={{
+                top: centerY,
+                left: centerX,
+                width: isSummaryPresentation ? cellSize * 0.74 : cellSize * 0.72,
+                height: isSummaryPresentation ? Math.max(6, cellSize * 0.12) : cellSize * 0.5,
+                backgroundColor: isSummaryPresentation ? undefined : (bg ?? undefined),
+                transform: isSummaryPresentation
+                  ? `translate(-50%, -50%) rotate(${arrowAngle}deg)`
+                  : undefined,
+              }}
+              aria-label={titleText}
             >
-              <Tag
-                onClick={onCouplingClick ? handleClick : undefined}
-                className={`absolute flex items-center justify-center transition-colors ${
-                  isSummaryPresentation
-                    ? "rounded-full"
-                    : "rounded-md shadow-sm flex-col -translate-x-1/2 -translate-y-1/2"
-                } ${onCouplingClick ? "cursor-pointer hover:ring-2 hover:ring-primary/60" : ""} ${
-                  isSummaryPresentation ? `border ${summaryChipClass}` : !bg ? "bg-base-300/60" : ""
-                }`}
-                style={{
-                  top: centerY,
-                  left: centerX,
-                  width: isSummaryPresentation ? cellSize * 0.74 : cellSize * 0.72,
-                  height: isSummaryPresentation ? Math.max(6, cellSize * 0.12) : cellSize * 0.5,
-                  backgroundColor: isSummaryPresentation ? undefined : (bg ?? undefined),
-                  transform: isSummaryPresentation
-                    ? `translate(-50%, -50%) rotate(${arrowAngle}deg)`
-                    : undefined,
-                }}
-                aria-label={titleText}
-              >
-                {isSummaryPresentation ? (
-                  <span className="sr-only">
-                    Q{qid1}→Q{qid2}
-                  </span>
-                ) : value !== null ? (
-                  <span className="text-xs font-medium text-white drop-shadow leading-none">
-                    {value.toFixed(2)}
-                  </span>
-                ) : (
-                  <span className="text-xs text-base-content/50 leading-none">—</span>
-                )}
-                {!isSummaryPresentation && (
-                  <svg
-                    width="12"
-                    height="5"
-                    viewBox="0 0 18 7"
-                    className="mt-px drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
-                    style={{ transform: `rotate(${arrowAngle}deg)` }}
-                  >
-                    <line
-                      x1="1"
-                      y1="3.5"
-                      x2="14"
-                      y2="3.5"
-                      stroke={bg ? "white" : "currentColor"}
-                      strokeWidth="1.5"
-                    />
-                    <polyline
-                      points="11,0.5 16,3.5 11,6.5"
-                      fill="none"
-                      stroke={bg ? "white" : "currentColor"}
-                      strokeWidth="1.5"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                )}
-                {(hasNote || hasTargetNote) && (
-                  <span
-                    className={`absolute rounded-full bg-warning text-warning-content p-0.5 shadow ${
-                      isSummaryPresentation ? "-top-2 -right-2" : "-top-1 -right-1"
-                    }`}
-                    title={hasNote ? "Has legacy metric note" : "Has pinned summary"}
-                  >
-                    <StickyNote className="h-2.5 w-2.5" />
-                  </span>
-                )}
-                {hasCrossMetricNote && (
-                  <span
-                    className={`absolute rounded-full bg-base-100/90 text-base-content/60 p-0.5 shadow border border-base-300 ${
-                      isSummaryPresentation ? "-top-2 -right-2" : "-top-1 -right-1"
-                    }`}
-                    title="Legacy note exists on another metric"
-                  >
-                    <StickyNote className="h-2.5 w-2.5" />
-                  </span>
-                )}
-                {hasForumDiscussion && (
-                  <span
-                    className={`absolute rounded-full p-0.5 shadow ${
-                      isSummaryPresentation ? "-bottom-2 -right-2" : "-bottom-1 -right-1"
-                    }`}
-                    style={forumMarkerStyle}
-                    title="Linked forum discussion"
-                  >
-                    <MessageSquare className="h-2.5 w-2.5" />
-                  </span>
-                )}
-              </Tag>
-            </MetricNoteTooltip>
+              {isSummaryPresentation ? (
+                <span className="sr-only">
+                  Q{qid1}→Q{qid2}
+                </span>
+              ) : value !== null ? (
+                <span className="text-xs font-medium text-white drop-shadow leading-none">
+                  {value.toFixed(2)}
+                </span>
+              ) : (
+                <span className="text-xs text-base-content/50 leading-none">—</span>
+              )}
+              {!isSummaryPresentation && (
+                <svg
+                  width="12"
+                  height="5"
+                  viewBox="0 0 18 7"
+                  className="mt-px drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
+                  style={{ transform: `rotate(${arrowAngle}deg)` }}
+                >
+                  <line
+                    x1="1"
+                    y1="3.5"
+                    x2="14"
+                    y2="3.5"
+                    stroke={bg ? "white" : "currentColor"}
+                    strokeWidth="1.5"
+                  />
+                  <polyline
+                    points="11,0.5 16,3.5 11,6.5"
+                    fill="none"
+                    stroke={bg ? "white" : "currentColor"}
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              {(hasNote || hasTargetNote) && (
+                <span
+                  className={`absolute rounded-full bg-warning text-warning-content p-0.5 shadow ${
+                    isSummaryPresentation ? "-top-2 -right-2" : "-top-1 -right-1"
+                  }`}
+                  title={hasNote ? "Has legacy metric note" : "Has pinned summary"}
+                >
+                  <StickyNote className="h-2.5 w-2.5" />
+                </span>
+              )}
+              {hasCrossMetricNote && (
+                <span
+                  className={`absolute rounded-full bg-base-100/90 text-base-content/60 p-0.5 shadow border border-base-300 ${
+                    isSummaryPresentation ? "-top-2 -right-2" : "-top-1 -right-1"
+                  }`}
+                  title="Legacy note exists on another metric"
+                >
+                  <StickyNote className="h-2.5 w-2.5" />
+                </span>
+              )}
+              {hasForumDiscussion && (
+                <span
+                  className={`absolute rounded-full p-0.5 shadow ${
+                    isSummaryPresentation ? "-bottom-2 -right-2" : "-bottom-1 -right-1"
+                  }`}
+                  style={forumMarkerStyle}
+                  title="Linked forum discussion"
+                >
+                  <MessageSquare className="h-2.5 w-2.5" />
+                </span>
+              )}
+            </Tag>
           );
         })}
+        <MetricNoteTooltipLayer containerRef={gridRef} getContent={tooltipFor} />
       </div>
     </div>
   );
-}
+});

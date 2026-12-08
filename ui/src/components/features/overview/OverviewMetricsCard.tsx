@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { ArrowRightLeft, ChevronDown } from "lucide-react";
 
@@ -139,10 +139,51 @@ export function OverviewMetricsCard({
     targetNotedCouplings,
   } = annotations;
 
+  // Read by each metric's click handler, which keeps one identity so the memoized grids
+  // re-render only when their own data changes.
+  const onTargetClickRef = useRef(onTargetClick);
+  useEffect(() => {
+    onTargetClickRef.current = onTargetClick;
+  });
+
+  const rows = useMemo(
+    () =>
+      metrics.map((m) => {
+        const noted = new Set(Object.keys(notesByMetric[m.key] ?? {}));
+        const crossMetricNoted = new Set<string>();
+        Object.keys(notesByTarget).forEach((targetId) => {
+          // Coupling IDs contain "-"; keep only targets of this card's kind.
+          if (targetId.includes("-") !== (kind === "coupling")) return;
+          if (!noted.has(targetId)) crossMetricNoted.add(targetId);
+        });
+        const total =
+          kind === "qubit"
+            ? qubitCount
+            : metricData[m.key]
+              ? Object.keys(metricData[m.key] ?? {}).length
+              : 0;
+        return {
+          m,
+          noted,
+          crossMetricNoted,
+          cov: coverageOf(metricData[m.key], total),
+          colorRange: resolveMetricColorRange(
+            Object.values(metricData[m.key] ?? {}).map((v) => v.value),
+            m.colorRange,
+            m.scale,
+            colorRangeOverrides[m.key],
+          ),
+          onClick: (targetId: string) => onTargetClickRef.current(targetId, m),
+        };
+      }),
+    [metrics, kind, notesByMetric, notesByTarget, metricData, qubitCount, colorRangeOverrides],
+  );
+
   const renderGrid = (
     m: MetricConfig,
     noted: Set<string>,
     crossMetricNoted: Set<string>,
+    onClick: (targetId: string) => void,
     colorRange?: ColorRange | null,
   ) =>
     kind === "qubit" ? (
@@ -161,9 +202,7 @@ export function OverviewMetricsCard({
         notesByTarget={notesByTarget}
         targetNotesByTarget={targetNotesByTarget}
         metricKey={m.key}
-        onQubitClick={(qid) => {
-          onTargetClick(qid, m);
-        }}
+        onQubitClick={onClick}
       />
     ) : (
       <CouplingMetricGrid
@@ -182,9 +221,7 @@ export function OverviewMetricsCard({
         notesByTarget={notesByTarget}
         targetNotesByTarget={targetNotesByTarget}
         metricKey={m.key}
-        onCouplingClick={(couplingId) => {
-          onTargetClick(couplingId, m);
-        }}
+        onCouplingClick={onClick}
       />
     );
 
@@ -223,28 +260,8 @@ export function OverviewMetricsCard({
         </div>
       )}
       <div className={copy.listSpacingClass}>
-        {metrics.map((m) => {
-          const noted = new Set(Object.keys(notesByMetric[m.key] ?? {}));
-          const crossMetricNoted = new Set<string>();
-          Object.keys(notesByTarget).forEach((targetId) => {
-            // Coupling IDs contain "-"; keep only targets of this card's kind.
-            if (targetId.includes("-") !== (kind === "coupling")) return;
-            if (!noted.has(targetId)) crossMetricNoted.add(targetId);
-          });
-          const total =
-            kind === "qubit"
-              ? qubitCount
-              : metricData[m.key]
-                ? Object.keys(metricData[m.key] ?? {}).length
-                : 0;
-          const cov = coverageOf(metricData[m.key], total);
+        {rows.map(({ m, noted, crossMetricNoted, cov, colorRange, onClick }) => {
           if (cov.current === 0 && !showEmptyMetrics) return null;
-          const colorRange = resolveMetricColorRange(
-            Object.values(metricData[m.key] ?? {}).map((v) => v.value),
-            m.colorRange,
-            m.scale,
-            colorRangeOverrides[m.key],
-          );
           return (
             <div
               key={m.key}
@@ -270,7 +287,7 @@ export function OverviewMetricsCard({
               </div>
               {cov.current === 0 ? (
                 <EmptyMetricDisclosure>
-                  {renderGrid(m, noted, crossMetricNoted)}
+                  {renderGrid(m, noted, crossMetricNoted, onClick)}
                 </EmptyMetricDisclosure>
               ) : (
                 <div className="space-y-3">
@@ -287,7 +304,13 @@ export function OverviewMetricsCard({
                   )}
                   <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
                     <div className="min-w-0 xl:col-span-2">
-                      {renderGrid(m, noted, crossMetricNoted, colorRange?.effective ?? null)}
+                      {renderGrid(
+                        m,
+                        noted,
+                        crossMetricNoted,
+                        onClick,
+                        colorRange?.effective ?? null,
+                      )}
                     </div>
                     <div className="min-w-0 xl:col-span-1">
                       <OverviewCdfChart

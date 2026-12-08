@@ -10,7 +10,7 @@ const { nav } = vi.hoisted(() => ({ nav: { pathname: "/workflow/flow_a" } }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
-  useAgentChatSessionContext: () => ({ activeSession: null }),
+  useAgentChatSessionContext: () => ({ activeSession: null, requestSessions: () => {} }),
 }));
 vi.mock("@/client/agent/agent", () => ({
   useGetAgentPreferences: () => ({ data: undefined }),

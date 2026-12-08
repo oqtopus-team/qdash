@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { ChevronDown, Minimize2, MoveHorizontal } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme } from "@/lib/chartTheme";
 
@@ -81,17 +81,25 @@ function calculateCdf(data: { [key: string]: MetricDataItem } | null): CdfDataPo
   return { cdfX, cdfY, median };
 }
 
-export function MetricsCdfChart(props: MetricsCdfChartProps) {
+const PLOT_CONFIG = { displayModeBar: false, responsive: true };
+const PLOT_STYLE = { width: "100%", height: "100%" };
+
+export const MetricsCdfChart = memo(function MetricsCdfChart(props: MetricsCdfChartProps) {
   const isDark = useIsDarkTheme();
   const palette = chartTheme(isDark);
   const isGrouped = isGroupedProps(props);
+  // The fields the traces read, so they are rebuilt only when one of them changes.
+  const metricsData = isGrouped ? props.metricsData : null;
+  const metricData = isGrouped ? null : props.metricData;
+  const title = isGrouped ? props.groupTitle : props.title;
+  const unit = props.unit;
 
   const plotData = useMemo(() => {
     const traces: Record<string, unknown>[] = [];
 
-    if (isGrouped) {
+    if (metricsData) {
       // Grouped metrics mode
-      props.metricsData.forEach((metric, index) => {
+      metricsData.forEach((metric, index) => {
         const cdf = calculateCdf(metric.data);
         if (!cdf) return;
 
@@ -124,7 +132,7 @@ export function MetricsCdfChart(props: MetricsCdfChartProps) {
       return traces.length > 0 ? traces : null;
     } else {
       // Single metric mode
-      const cdf = calculateCdf(props.metricData);
+      const cdf = calculateCdf(metricData);
       if (!cdf) return null;
 
       const n = cdf.cdfX.length - 2;
@@ -135,9 +143,9 @@ export function MetricsCdfChart(props: MetricsCdfChartProps) {
           y: cdf.cdfY,
           type: "scatter",
           mode: "lines",
-          name: `${props.title} (n=${n})`,
+          name: `${title} (n=${n})`,
           line: { color: palette.accent, width: 2, shape: "hv" },
-          hovertemplate: `${props.title}: %{x:.3f} ${props.unit}<br>Percentile: %{y:.1f}%<extra></extra>`,
+          hovertemplate: `${title}: %{x:.3f} ${unit}<br>Percentile: %{y:.1f}%<extra></extra>`,
         },
         {
           x: [cdf.median, cdf.median],
@@ -152,10 +160,37 @@ export function MetricsCdfChart(props: MetricsCdfChartProps) {
 
       return traces;
     }
-  }, [palette, isGrouped, props]);
+  }, [palette, metricsData, metricData, title, unit]);
 
-  const title = isGrouped ? props.groupTitle : props.title;
-  const unit = props.unit;
+  const layout = useMemo(
+    () => ({
+      autosize: true,
+      height: 250,
+      margin: { l: 50, r: 20, t: 10, b: 50 },
+      xaxis: {
+        title: { text: `${title} (${unit})`, font: { size: 11 } },
+        zeroline: false,
+        automargin: true,
+      },
+      yaxis: {
+        title: { text: "Cumulative %", font: { size: 11 } },
+        range: [0, 100],
+        zeroline: false,
+        automargin: true,
+      },
+      showlegend: true,
+      legend: {
+        orientation: "h" as const,
+        y: -0.3,
+        x: 0.5,
+        xanchor: "center" as const,
+        font: { size: 10 },
+        yref: "container" as const,
+      },
+      hovermode: "x unified" as const,
+    }),
+    [title, unit],
+  );
 
   const [isCompact, setIsCompact] = useState(true);
   const [isOpen, setIsOpen] = useState(true);
@@ -210,41 +245,13 @@ export function MetricsCdfChart(props: MetricsCdfChartProps) {
         >
           <Plot
             data={plotData}
-            layout={{
-              autosize: true,
-              height: 250,
-              margin: { l: 50, r: 20, t: 10, b: 50 },
-              xaxis: {
-                title: { text: `${title} (${unit})`, font: { size: 11 } },
-                zeroline: false,
-                automargin: true,
-              },
-              yaxis: {
-                title: { text: "Cumulative %", font: { size: 11 } },
-                range: [0, 100],
-                zeroline: false,
-                automargin: true,
-              },
-              showlegend: true,
-              legend: {
-                orientation: "h",
-                y: -0.3,
-                x: 0.5,
-                xanchor: "center",
-                font: { size: 10 },
-                yref: "container",
-              },
-              hovermode: "x unified",
-            }}
-            config={{
-              displayModeBar: false,
-              responsive: true,
-            }}
+            layout={layout}
+            config={PLOT_CONFIG}
             useResizeHandler={true}
-            style={{ width: "100%", height: "100%" }}
+            style={PLOT_STYLE}
           />
         </div>
       )}
     </div>
   );
-}
+});

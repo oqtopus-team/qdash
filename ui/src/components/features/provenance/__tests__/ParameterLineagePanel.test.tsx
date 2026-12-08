@@ -166,14 +166,15 @@ describe("ParameterLineagePanel", () => {
     expect(screen.getByText("7.15723 GHz")).toBeTruthy();
   });
 
-  it("opens the full graph only on demand", () => {
+  it("opens the full graph only on demand", async () => {
     mocks.history["qubit_frequency:1"] = [current];
     render(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
 
     expect(mocks.graphOpened).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Full graph/ }));
     expect(mocks.graphOpened).toBe(current.entity_id);
-    expect(screen.getByTestId("graph")).toBeTruthy();
+    // The graph and React Flow load on demand, after the dialog opens.
+    expect(await screen.findByTestId("graph")).toBeTruthy();
   });
 
   it("explains when nothing was published", () => {

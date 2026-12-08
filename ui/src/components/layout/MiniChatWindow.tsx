@@ -2,16 +2,29 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { GripHorizontal, Minus, PanelRight, SquarePen, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import { CHAT_PAGE_PATH, sessionToFollow } from "@/lib/followStreamingChat";
-import { ChatThread } from "@/components/features/chat/ChatThread";
 import {
   RecentChatsMenu,
   SurfaceButton,
   SurfaceTitle,
 } from "@/components/features/chat/ChatSurfaceControls";
+
+// The thread (markdown, charts, the composer) loads the first time the window opens.
+const ChatThread = dynamic(
+  () => import("@/components/features/chat/ChatThread").then((m) => m.ChatThread),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex flex-1 items-center justify-center">
+        <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
+      </div>
+    ),
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Drag hook

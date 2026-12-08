@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo, useRef } from "react";
 
 import { MessageSquare, StickyNote } from "lucide-react";
 
@@ -11,7 +11,11 @@ import { type ColorRange, getValueExtent, pickColor } from "@/lib/utils/color-sc
 import { getQubitGridPosition, type TopologyLayoutParams } from "@/lib/utils/grid-position";
 
 import type { NoteEntryWithMetric, TargetNoteEntry } from "./MetricNotePanel";
-import { MetricNoteTooltip, type ForumLinkEntry } from "./MetricNoteTooltip";
+import {
+  MetricNoteTooltipLayer,
+  type ForumLinkEntry,
+  type MetricNoteTooltipContent,
+} from "./MetricNoteTooltip";
 
 interface MetricValue {
   value: number | null;
@@ -63,7 +67,7 @@ interface QubitMetricGridProps {
  * Skips zoom/pan/region controls so multiple instances can be stacked on a single page. Cells are
  * clickable and show a note indicator when a note exists.
  */
-export function QubitMetricGrid({
+export const QubitMetricGrid = memo(function QubitMetricGrid({
   metricData,
   unit,
   topologyId,
@@ -142,15 +146,32 @@ export function QubitMetricGrid({
     return map;
   }, [topologyQubits, gridRows, gridCols, layoutParams]);
 
-  const cells: Array<{ row: number; col: number; qid?: string }> = [];
-  for (let r = 0; r < gridRows; r++) {
-    for (let c = 0; c < gridCols; c++) {
-      cells.push({ row: r, col: c, qid: cellMap.get(`${r}-${c}`) });
+  const cells = useMemo(() => {
+    const list: Array<{ row: number; col: number; qid?: string }> = [];
+    for (let r = 0; r < gridRows; r++) {
+      for (let c = 0; c < gridCols; c++) {
+        list.push({ row: r, col: c, qid: cellMap.get(`${r}-${c}`) });
+      }
     }
-  }
+    return list;
+  }, [gridRows, gridCols, cellMap]);
+
+  const gridRef = useRef<HTMLDivElement>(null);
+  const tooltipFor = (qid: string): MetricNoteTooltipContent => {
+    const value = metricData?.[qid]?.value ?? null;
+    const allNotes = notesByTarget?.[qid] ?? [];
+    return {
+      header: value !== null ? `Q${qid}: ${value.toFixed(4)} ${unit}` : `Q${qid}: No data`,
+      targetNote: targetNotesByTarget?.[qid],
+      current: allNotes.find((n) => n.metricKey === metricKey),
+      others: allNotes.filter((n) => n.metricKey !== metricKey),
+      forumLinks: forumLinksByTarget?.[qid] ?? [],
+    };
+  };
 
   return (
     <div
+      ref={gridRef}
       className="grid gap-0.5 mx-auto w-full"
       style={{
         gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
@@ -202,76 +223,67 @@ export function QubitMetricGrid({
           (hasForumDiscussion ? " · has linked forum discussion" : "") +
           (onQubitClick ? " (click to edit pinned summary)" : "");
         const Tag = onQubitClick ? "button" : "div";
-        const allNotes = notesByTarget?.[qid] ?? [];
-        const tooltipHeader =
-          value !== null ? `Q${qid}: ${value.toFixed(4)} ${unit}` : `Q${qid}: No data`;
         return (
-          <MetricNoteTooltip
+          <Tag
             key={`${row}-${col}`}
-            header={tooltipHeader}
-            targetNote={targetNotesByTarget?.[qid]}
-            current={allNotes.find((n) => n.metricKey === metricKey)}
-            others={allNotes.filter((n) => n.metricKey !== metricKey)}
-            forumLinks={forumLinksByTarget?.[qid] ?? []}
+            data-tooltip-target={qid}
+            onClick={onQubitClick ? handleClick : undefined}
+            className={`aspect-square rounded-md flex flex-col items-center justify-center relative shadow-sm text-left transition-colors ${
+              isSummaryPresentation ? `border ${summaryTileClass}` : ""
+            } ${onQubitClick ? "cursor-pointer hover:ring-2 hover:ring-primary/60" : ""}`}
+            style={{
+              backgroundColor: isSummaryPresentation ? undefined : (bg ?? undefined),
+            }}
+            aria-label={titleText}
           >
-            <Tag
-              onClick={onQubitClick ? handleClick : undefined}
-              className={`aspect-square rounded-md flex flex-col items-center justify-center relative shadow-sm text-left transition-colors ${
-                isSummaryPresentation ? `border ${summaryTileClass}` : ""
-              } ${onQubitClick ? "cursor-pointer hover:ring-2 hover:ring-primary/60" : ""}`}
-              style={{
-                backgroundColor: isSummaryPresentation ? undefined : (bg ?? undefined),
-              }}
-              aria-label={titleText}
+            <span
+              className={
+                isSummaryPresentation
+                  ? "text-sm font-medium leading-none"
+                  : `absolute top-0.5 left-0.5 text-xs font-medium px-1 rounded leading-tight ${
+                      bg ? "bg-black/30 text-white" : "bg-base-200 text-base-content"
+                    }`
+              }
             >
+              {isSummaryPresentation ? `Q${qid}` : qid}
+            </span>
+            {(hasNote || hasTargetNote) && (
               <span
-                className={
-                  isSummaryPresentation
-                    ? "text-sm font-medium leading-none"
-                    : `absolute top-0.5 left-0.5 text-xs font-medium px-1 rounded leading-tight ${
-                        bg ? "bg-black/30 text-white" : "bg-base-200 text-base-content"
-                      }`
-                }
+                className="absolute top-1 right-1 rounded-full bg-warning/90 text-warning-content p-0.5 shadow"
+                title={hasNote ? "Has legacy metric note" : "Has pinned summary"}
               >
-                {isSummaryPresentation ? `Q${qid}` : qid}
+                <StickyNote className="h-3 w-3" />
               </span>
-              {(hasNote || hasTargetNote) && (
-                <span
-                  className="absolute top-1 right-1 rounded-full bg-warning/90 text-warning-content p-0.5 shadow"
-                  title={hasNote ? "Has legacy metric note" : "Has pinned summary"}
-                >
-                  <StickyNote className="h-3 w-3" />
+            )}
+            {hasCrossMetricNote && (
+              <span
+                className="absolute top-1 right-1 rounded-full bg-base-100/80 text-base-content/60 p-0.5 shadow border border-base-300"
+                title="Legacy note exists on another metric"
+              >
+                <StickyNote className="h-3 w-3" />
+              </span>
+            )}
+            {hasForumDiscussion && (
+              <span
+                className="absolute bottom-1 right-1 rounded-full p-0.5 shadow"
+                style={forumMarkerStyle}
+                title="Linked forum discussion"
+              >
+                <MessageSquare className="h-3 w-3" />
+              </span>
+            )}
+            {!isSummaryPresentation &&
+              (value !== null ? (
+                <span className="text-xs font-medium text-white drop-shadow leading-tight mt-1.5">
+                  {value.toFixed(2)}
                 </span>
-              )}
-              {hasCrossMetricNote && (
-                <span
-                  className="absolute top-1 right-1 rounded-full bg-base-100/80 text-base-content/60 p-0.5 shadow border border-base-300"
-                  title="Legacy note exists on another metric"
-                >
-                  <StickyNote className="h-3 w-3" />
-                </span>
-              )}
-              {hasForumDiscussion && (
-                <span
-                  className="absolute bottom-1 right-1 rounded-full p-0.5 shadow"
-                  style={forumMarkerStyle}
-                  title="Linked forum discussion"
-                >
-                  <MessageSquare className="h-3 w-3" />
-                </span>
-              )}
-              {!isSummaryPresentation &&
-                (value !== null ? (
-                  <span className="text-xs font-medium text-white drop-shadow leading-tight mt-1.5">
-                    {value.toFixed(2)}
-                  </span>
-                ) : (
-                  <span className="text-xs text-base-content/40 mt-1.5">N/A</span>
-                ))}
-            </Tag>
-          </MetricNoteTooltip>
+              ) : (
+                <span className="text-xs text-base-content/40 mt-1.5">N/A</span>
+              ))}
+          </Tag>
         );
       })}
+      <MetricNoteTooltipLayer containerRef={gridRef} getContent={tooltipFor} />
     </div>
   );
-}
+});

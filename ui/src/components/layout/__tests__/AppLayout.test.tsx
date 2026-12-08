@@ -56,8 +56,8 @@ vi.mock("@/components/ui/EnvironmentBadge", () => ({ EnvironmentBadge: () => nul
 vi.mock("@/components/features/first-calibration/FirstCalibrationBanner", () => ({
   FirstCalibrationBanner: () => null,
 }));
-vi.mock("@/components/features/first-calibration/FirstCalibrationCoachmarks", () => ({
-  FirstCalibrationCoachmarks: () => null,
+vi.mock("@/components/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
+  LazyFirstCalibrationCoachmarks: () => null,
 }));
 
 function renderLayout() {

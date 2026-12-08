@@ -96,7 +96,8 @@ interface GridCellProps {
   showValues: boolean;
   showUnits: boolean;
   cellSize: number;
-  onClick: () => void;
+  /** Called with the cell's qid; one stable function for every cell, so `memo` holds. */
+  onSelect: (qid: string) => void;
 }
 
 /** Renders a single qubit cell with its QID label, metric value, and hover tooltip. */
@@ -111,8 +112,9 @@ const GridCell = memo(function GridCell({
   showValues,
   showUnits,
   cellSize,
-  onClick,
+  onSelect,
 }: GridCellProps) {
+  const onClick = () => onSelect(qid);
   const fontSizes = getCellFontSizes(cellSize);
   // When cells are small, hide stddev and unit to prevent text from being crushed
   const effectiveShowUnits = showUnits && !fontSizes.hideExtras;
@@ -374,6 +376,24 @@ export function QubitMetricsGrid({
   const showValues = lodLevel !== "low" || viewMode === "region";
   const showUnits = lodLevel === "high" || viewMode === "region";
 
+  // "row,col" -> qid, built once instead of scanned for every cell. The first qid at a
+  // position wins, as a scan in key order would find it.
+  const qidAt = useMemo(() => {
+    const map = new Map<string, string>();
+    const place = (qid: string, pos: { row: number; col: number }) => {
+      const key = `${pos.row},${pos.col}`;
+      if (!map.has(key)) map.set(key, qid);
+    };
+    if (topologyQubits) {
+      for (const [qid, pos] of Object.entries(topologyQubits)) place(qid, pos);
+    } else {
+      for (const qid of Object.keys(displayData)) {
+        place(qid, getQubitGridPosition(qid, layoutParams));
+      }
+    }
+    return map;
+  }, [topologyQubits, displayData, layoutParams]);
+
   // Pre-compute grid cells data for memoization
   const gridCellsData = useMemo(() => {
     const cells: Array<{
@@ -383,7 +403,6 @@ export function QubitMetricsGrid({
       stddev: number | null;
       bgColor: string | null;
       muxBgClass: string;
-      metric: MetricValue | null;
     }> = [];
 
     for (let index = 0; index < displayRows * displayCols; index++) {
@@ -394,17 +413,8 @@ export function QubitMetricsGrid({
 
       const muxBox = muxCellMap.get(`${actualRow},${actualCol}`);
 
-      let qid: string | undefined;
-      if (topologyQubits) {
-        const foundEntry = Object.entries(topologyQubits).find(
-          ([, pos]) => pos.row === actualRow && pos.col === actualCol,
-        );
-        if (foundEntry) qid = foundEntry[0];
-      } else {
-        qid = Object.keys(displayData).find((key) => {
-          const pos = getQubitGridPosition(key, layoutParams);
-          return pos.row === actualRow && pos.col === actualCol;
-        });
+      let qid = qidAt.get(`${actualRow},${actualCol}`);
+      if (!topologyQubits) {
         if (!qid) {
           const expectedQid = actualRow * gridSize + actualCol;
           if (expectedQid < gridSize * gridSize) qid = String(expectedQid);
@@ -422,7 +432,7 @@ export function QubitMetricsGrid({
           : "";
       const bgColor = stats ? getColor(value, stats.min, stats.max) : null;
 
-      cells.push({ index, qid, value, stddev, bgColor, muxBgClass, metric });
+      cells.push({ index, qid, value, stddev, bgColor, muxBgClass });
     }
     return cells;
   }, [
@@ -430,9 +440,9 @@ export function QubitMetricsGrid({
     displayCols,
     displayGridStart,
     muxCellMap,
+    qidAt,
     topologyQubits,
     displayData,
-    layoutParams,
     gridSize,
     hasMux,
     showMuxBoundaries,
@@ -440,10 +450,14 @@ export function QubitMetricsGrid({
     getColor,
   ]);
 
-  // Stable click handler
-  const handleCellClick = useCallback((qid: string, metric: MetricValue) => {
-    setSelectedQubitInfo({ qid, metric });
-  }, []);
+  // One click handler for every cell; a cell without data opens nothing.
+  const handleCellSelect = useCallback(
+    (qid: string) => {
+      const metric = displayData[qid];
+      if (metric) setSelectedQubitInfo({ qid, metric });
+    },
+    [displayData],
+  );
 
   // Grid content
   const gridContent = useMemo(
@@ -480,7 +494,7 @@ export function QubitMetricsGrid({
               showValues={showValues}
               showUnits={showUnits}
               cellSize={displayCellSize}
-              onClick={() => cell.metric && handleCellClick(cell.qid!, cell.metric)}
+              onSelect={handleCellSelect}
             />
           );
         })}
@@ -557,7 +571,7 @@ export function QubitMetricsGrid({
       showLabels,
       showValues,
       showUnits,
-      handleCellClick,
+      handleCellSelect,
       hasMux,
       showMuxBoundaries,
       muxGroups,

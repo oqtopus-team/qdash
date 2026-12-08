@@ -282,8 +282,14 @@ function createChatStore(
  * The provider's state and the store its hooks share. The refs that mirror props and
  * state are refreshed on every render, so async stream code never reads a stale closure.
  */
-export function useChatStore(owner: string | null | undefined, project: string | null | undefined) {
+export function useChatStore(
+  owner: string | null | undefined,
+  project: string | null | undefined,
+  deferSessionList = false,
+) {
   const [sessions, setSessions] = useState<AgentChatSession[]>([]);
+  // Whether the session list should be fetched: at once, or once a chat surface asks for it.
+  const [sessionsWanted, setSessionsWanted] = useState(!deferSessionList);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isLoadingSessions, setIsLoadingSessions] = useState(true);
   const [runs, setRuns] = useState<Record<string, SessionRun>>({});
@@ -333,6 +339,8 @@ export function useChatStore(owner: string | null | undefined, project: string |
     sessions,
     activeSessionId,
     isLoadingSessions,
+    sessionsWanted,
+    setSessionsWanted,
     runs,
     steers,
     notices,

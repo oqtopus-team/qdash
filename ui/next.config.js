@@ -24,7 +24,18 @@ const nextConfig = {
       { source: "/knowledge/files", destination: "/knowledge", permanent: false },
     ];
   },
-  transpilePackages: ["react-plotly.js", "plotly.js-dist-min"],
+  experimental: {
+    // Import only the used exports of these multi-export libraries instead of their barrels.
+    optimizePackageImports: [
+      "lucide-react",
+      "date-fns",
+      "@radix-ui/react-dialog",
+      "@radix-ui/react-dropdown-menu",
+      "@radix-ui/react-popover",
+      "@radix-ui/react-tooltip",
+      "@xyflow/react",
+    ],
+  },
   images: {
     remotePatterns: [
       {
