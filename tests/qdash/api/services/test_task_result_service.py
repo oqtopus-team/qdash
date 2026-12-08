@@ -379,6 +379,26 @@ def test_get_timeseries_filters_by_tag() -> None:
     assert repo.last_query["output_parameter_names"] == "t1"
 
 
+def test_get_timeseries_filters_by_qid_in_the_query() -> None:
+    repo = _TaskResultRepo([])
+
+    _service(repo).get_timeseries(
+        chip_id="chip-1", tag=None, parameter="t1", project_id="proj-1", target_qid="3"
+    )
+
+    assert repo.last_query is not None
+    assert repo.last_query["qid"] == "3"
+
+
+def test_get_timeseries_reads_every_qid_without_a_target() -> None:
+    repo = _TaskResultRepo([])
+
+    _service(repo).get_timeseries(chip_id="chip-1", tag=None, parameter="t1", project_id="proj-1")
+
+    assert repo.last_query is not None
+    assert "qid" not in repo.last_query
+
+
 def _timeseries_row(qid: str, parameter: str, data: dict[str, Any]) -> _TaskResultDoc:
     return _TaskResultDoc(
         qid=qid,
@@ -545,3 +565,82 @@ def test_task_result_schemas_read_legacy_rows_without_warnings_as_empty(init_db:
 
     assert _document_to_task_result(doc).warnings == []
     assert TaskResultService._row_to_list_item(_list_row(doc)).warnings == []
+
+
+def _insert_raw_task_result(**fields: Any) -> None:
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    start_at = fields.pop("start_at", datetime(2026, 5, 5, 9, tzinfo=UTC))
+    row: dict[str, Any] = {
+        "project_id": "proj-1",
+        "username": "alice",
+        "task_id": "task-1",
+        "name": "CheckRabi",
+        "upstream_id": "",
+        "status": "completed",
+        "message": "",
+        "stack_trace": "",
+        "input_parameters": {},
+        "output_parameters": {},
+        "output_parameter_names": [],
+        "note": {},
+        "figure_path": [],
+        "start_at": start_at,
+        "end_at": start_at + timedelta(minutes=1),
+        "elapsed_time": 60.0,
+        "task_type": "qubit",
+        "system_info": {},
+        "qid": "0",
+        "execution_id": "exec-1",
+        "tags": [],
+        "chip_id": "chip-1",
+        **fields,
+    }
+    TaskResultHistoryDocument.get_collection().insert_one(row)
+
+
+def test_get_historical_results_keeps_the_latest_result_per_qid_in_the_window(
+    init_db: Any,
+) -> None:
+    day = datetime(2026, 5, 5, tzinfo=UTC)
+    _insert_raw_task_result(task_id="q0-early", qid="0", start_at=day.replace(hour=1))
+    _insert_raw_task_result(task_id="q0-late", qid="0", start_at=day.replace(hour=5))
+    _insert_raw_task_result(task_id="q1", qid="1", start_at=day.replace(hour=3))
+    # Outside the window, or another task: never chosen even when newer.
+    _insert_raw_task_result(task_id="q1-next-day", qid="1", start_at=day + timedelta(days=1))
+    _insert_raw_task_result(
+        task_id="q0-other-task", qid="0", name="CheckT1", start_at=day.replace(hour=9)
+    )
+
+    resp = _service(_TaskResultRepo([])).get_historical_results(
+        "proj-1",
+        "chip-1",
+        "CheckRabi",
+        "qubit",
+        "20260505",
+        start_at=day,
+        end_at=day + timedelta(days=1),
+    )
+
+    assert resp.result["0"].task_id == "q0-late"
+    assert resp.result["1"].task_id == "q1"
+    # qid "2" exists on the chip but ran nothing in the window.
+    assert resp.result["2"].task_id is None
+
+
+def test_get_historical_results_breaks_end_at_ties_by_task_id(init_db: Any) -> None:
+    day = datetime(2026, 5, 5, tzinfo=UTC)
+    for task_id in ("tie-b", "tie-a", "tie-c"):
+        _insert_raw_task_result(task_id=task_id, qid="0", start_at=day.replace(hour=4))
+
+    resp = _service(_TaskResultRepo([])).get_historical_results(
+        "proj-1",
+        "chip-1",
+        "CheckRabi",
+        "qubit",
+        "20260505",
+        start_at=day,
+        end_at=day + timedelta(days=1),
+    )
+
+    assert resp.result["0"].task_id == "tie-a"

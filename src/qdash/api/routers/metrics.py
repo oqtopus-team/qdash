@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import StreamingResponse
 
 from qdash.api.dependencies import get_metrics_service
+from qdash.api.lib.cache_control import STATIC_CONFIG_CACHE_CONTROL
 from qdash.api.lib.project import (
     ProjectContext,
     get_project_context,
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/config", summary="Get metrics configuration", operation_id="getMetricsConfig")
-def get_metrics_config() -> dict[str, Any]:
+def get_metrics_config(response: Response) -> dict[str, Any]:
     """Get metrics metadata configuration for visualization.
 
     Retrieves the metrics configuration loaded from YAML, including display
@@ -41,6 +42,7 @@ def get_metrics_config() -> dict[str, Any]:
         - color_scale: Color scale configuration for heatmap visualization
 
     """
+    response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
     config = load_metrics_config()
     return dict(config.model_dump())
 

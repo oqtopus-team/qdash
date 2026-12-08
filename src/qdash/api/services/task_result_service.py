@@ -315,18 +315,16 @@ class TaskResultService:
         else:
             qids = self._get_historical_entity_ids(project_id, chip_id, entity_type, date)
 
-        all_results = self._task_result_repo.find(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "name": task,
-                "qid": {"$in": qids},
-                "start_at": {"$gte": start_time, "$lt": end_time},
-            },
-            sort=[("end_at", SortDirection.DESCENDING)],
+        task_results = self._organize_by_qid(
+            self._find_latest_in_window(
+                project_id=project_id,
+                chip_id=chip_id,
+                task=task,
+                qids=qids,
+                start_time=start_time,
+                end_time=end_time,
+            )
         )
-
-        task_results = self._organize_by_qid(all_results)
 
         results = {}
         for qid in qids:
@@ -341,6 +339,53 @@ class TaskResultService:
                 )
 
         return LatestTaskResultResponse(task_name=task, result=results)
+
+    @staticmethod
+    def _find_latest_in_window(
+        *,
+        project_id: str,
+        chip_id: str,
+        task: str,
+        qids: list[str],
+        start_time: datetime,
+        end_time: datetime,
+    ) -> list[TaskResultHistoryDocument]:
+        """Return the latest result per qid that started in ``[start_time, end_time)``.
+
+        Collapses to one row per qid inside MongoDB, like
+        ``find_latest_by_chip_and_qids``, so a busy day does not ship every repetition of
+        the task to the API only to drop all but the newest.
+        """
+        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+        pipeline: list[dict[str, Any]] = [
+            {
+                "$match": {
+                    "project_id": project_id,
+                    "chip_id": chip_id,
+                    "name": task,
+                    "qid": {"$in": qids},
+                    "start_at": {"$gte": start_time, "$lt": end_time},
+                }
+            },
+            # task_id breaks end_at ties so the same row wins on every request.
+            {"$sort": {"qid": 1, "end_at": -1, "task_id": 1}},
+            {"$group": {"_id": "$qid", "doc": {"$first": "$$ROOT"}}},
+            {"$replaceRoot": {"newRoot": "$doc"}},
+            # Coerce legacy null values so historical dirty rows still parse.
+            {
+                "$set": {
+                    "upstream_id": {"$ifNull": ["$upstream_id", ""]},
+                    "message": {"$ifNull": ["$message", ""]},
+                    "warnings": {"$ifNull": ["$warnings", []]},
+                }
+            },
+        ]
+        return list(
+            TaskResultHistoryDocument.aggregate(
+                pipeline, projection_model=TaskResultHistoryDocument
+            ).run()
+        )
 
     def get_history(
         self,
@@ -436,6 +481,8 @@ class TaskResultService:
         }
         if tag is not None:
             query_filter["tags"] = tag
+        if target_qid is not None:
+            query_filter["qid"] = target_qid
 
         task_results = self._task_result_repo.find_with_projection(
             query_filter,
@@ -448,8 +495,6 @@ class TaskResultService:
 
         for task_result in task_results:
             qid = task_result.qid
-            if target_qid is not None and qid != target_qid:
-                continue
             if qid not in timeseries_by_qid:
                 timeseries_by_qid[qid] = []
             if parameter not in task_result.output_parameters:

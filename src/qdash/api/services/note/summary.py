@@ -39,6 +39,14 @@ class _TargetNoteFields(BaseModel):
     metric_notes: dict[str, NoteModel] = Field(default_factory=dict)
 
 
+class _TaskNoteFields(BaseModel):
+    """The fields of a task result row the summary reads, without its calibration data."""
+
+    task_id: str
+    qid: str = ""
+    user_note: NoteModel = Field(default_factory=NoteModel)
+
+
 def _split_legacy_ai_generated_note(content: str) -> tuple[str, str]:
     match = _AI_GENERATED_NOTE_RE.search(content or "")
     if match is None:
@@ -46,7 +54,7 @@ def _split_legacy_ai_generated_note(content: str) -> tuple[str, str]:
     return content[match.end() :].strip(), match.group(0).strip()
 
 
-def _task_note_entry(doc: TaskResultHistoryDocument) -> TaskNoteEntry | None:
+def _task_note_entry(doc: _TaskNoteFields) -> TaskNoteEntry | None:
     user_content, _legacy_ai_text = _split_legacy_ai_generated_note(doc.user_note.content or "")
     user_note = (
         doc.user_note.model_copy(update={"content": user_content}) if user_content else NoteModel()
@@ -199,16 +207,19 @@ def chip_notes_summary(
         .project(_TargetNoteFields)
         .to_list()
     )
-    # The partial sparse note index keeps this to task results with a
-    # user-authored note.
-    task_docs = list(
+    # Filter with the same ``$type: "date"`` predicate as the partial
+    # project_chip_user_note_idx; the planner only picks a partial index for a
+    # query its filter provably covers, and ``$ne: None`` is not one.
+    task_docs = (
         TaskResultHistoryDocument.find(
             {
                 "project_id": project_id,
                 "chip_id": chip_id,
-                "user_note.updated_at": {"$ne": None},
+                "user_note.updated_at": {"$type": "date"},
             }
-        ).run()
+        )
+        .project(_TaskNoteFields)
+        .to_list()
     )
 
     scope = resolve_metric_note_scope(

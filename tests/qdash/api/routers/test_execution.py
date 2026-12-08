@@ -658,6 +658,7 @@ def test_get_figure_by_path_maps_container_calib_data_path(
 
     assert response.status_code == 200
     assert response.content == b"png"
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
 
 
 def test_download_artifact_by_path(
@@ -673,6 +674,7 @@ def test_download_artifact_by_path(
     assert response.status_code == 200
     assert response.content == b"netcdf"
     assert response.headers["content-disposition"] == 'attachment; filename="raw_data.nc"'
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
 
 
 def test_download_artifacts_as_archive(

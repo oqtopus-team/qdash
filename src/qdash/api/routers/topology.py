@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 
+from qdash.api.lib.cache_control import STATIC_CONFIG_CACHE_CONTROL
 from qdash.common.config.topology import (
     list_topologies,
     load_topology,
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/list", summary="List available topologies", operation_id="listTopologies")
-def get_topology_list(size: int | None = None) -> dict[str, Any]:
+def get_topology_list(response: Response, size: int | None = None) -> dict[str, Any]:
     """List all available topology definitions.
 
     Args:
@@ -29,11 +30,12 @@ def get_topology_list(size: int | None = None) -> dict[str, Any]:
         dict: List of topology summaries with id, name, and num_qubits
 
     """
+    response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
     return {"topologies": list_topologies(size=size)}
 
 
 @router.get("/{topology_id}", summary="Get topology by ID", operation_id="getTopologyById")
-def get_topology(topology_id: str) -> dict[str, Any]:
+def get_topology(topology_id: str, response: Response) -> dict[str, Any]:
     """Get a specific topology definition.
 
     Args:
@@ -62,4 +64,5 @@ def get_topology(topology_id: str) -> dict[str, Any]:
     data = topology.model_dump()
     data["mux_slots"] = topology.mux_slots()
     data["standalone_qubits"] = topology.standalone_qubits()
+    response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
     return {"data": data}

@@ -23,6 +23,7 @@ from qdash.api.dependencies import (
     get_execution_triage_service,
     get_flow_service,
 )
+from qdash.api.lib.cache_control import IMMUTABLE_ARTIFACT_CACHE_CONTROL
 from qdash.api.lib.project import (
     ProjectContext,
     get_project_context,
@@ -114,7 +115,11 @@ def get_figure_by_path(path: str) -> FileResponse:
     """
     resolved_path = _served_file(path)
     # FileResponse sets Content-Length, avoiding chunked encoding
-    return FileResponse(resolved_path, media_type="image/png")
+    return FileResponse(
+        resolved_path,
+        media_type="image/png",
+        headers={"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL},
+    )
 
 
 @router.get(
@@ -127,7 +132,11 @@ def get_figure_by_path(path: str) -> FileResponse:
 def download_artifact_by_path(path: str) -> FileResponse:
     """Download a calibration artifact such as figure JSON or raw NetCDF data."""
     resolved_path = _served_file(path)
-    return FileResponse(resolved_path, filename=resolved_path.name)
+    return FileResponse(
+        resolved_path,
+        filename=resolved_path.name,
+        headers={"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL},
+    )
 
 
 def _unique_archive_name(path: Path, used_names: set[str]) -> str:
