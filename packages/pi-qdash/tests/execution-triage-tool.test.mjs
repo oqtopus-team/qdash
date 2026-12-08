@@ -92,8 +92,11 @@ function versions(parameter, qid) {
   ];
 }
 
-/** The tool over a QDash client answering GETs from fixtures; `overrides` replaces a route's body by path. */
-function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: bringUpTasks(), note: {} }, cooldowns, historyFails = new Set(), historyVersions, activityLineage } = {}) {
+const DEFAULT_COOLDOWN = { cooldown_id: "cd-1", cryo_id: "mackerel", description: "", started_at: "2026-11-01T00:00:00Z", ended_at: null, chip_ids: [CHIP] };
+
+/** The tool over a QDash client answering GETs from fixtures. The cooldown list is lean, as the API serves it; `wiring` holds each cooldown's wiring table, read from the cooldown itself. */
+function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: CHIP, start_at: at(0), end_at: at(9), task: bringUpTasks(), note: {} }, cooldowns, wiring = { "cd-1": WIRING }, cooldownFails = new Set(), historyFails = new Set(), historyVersions, activityLineage } = {}) {
+  const listed = (cooldowns ?? [DEFAULT_COOLDOWN]).map((cooldown) => ({ ...cooldown, wiring_info: "", wiring_blocks: [] }));
   const requests = [];
   const client = new QDashConnection(new QDash({ baseUrl: "http://qdash.test/api", apiToken: "token", readAttempts: 1 }, {
     fetch: async (input, init) => {
@@ -133,8 +136,13 @@ function toolWith({ execution = { name: "bringupv3", status: "failed", chip_id: 
           edges: [],
         });
       }
-      if (path === "/api/cooldowns") {
-        return reply(200, { cooldowns: cooldowns ?? [{ cooldown_id: "cd-1", cryo_id: "mackerel", description: "", started_at: "2026-11-01T00:00:00Z", ended_at: null, chip_ids: [CHIP], wiring_info: WIRING }] });
+      if (path === "/api/cooldowns") return reply(200, { cooldowns: listed });
+      if (path.startsWith("/api/cooldowns/")) {
+        const cooldownId = path.slice("/api/cooldowns/".length);
+        const cooldown = listed.find((entry) => entry.cooldown_id === cooldownId);
+        if (!cooldown) return reply(404, { detail: "Cooldown not found" });
+        if (cooldownFails.has(cooldownId)) return reply(500, { detail: "boom" });
+        return reply(200, { ...cooldown, wiring_info: wiring[cooldownId] ?? "" });
       }
       return reply(404, { detail: "not found" });
     },
@@ -345,7 +353,7 @@ test("includeProvenance false skips every provenance and lineage read but keeps 
   const data = result.details.data;
 
   assert.ok(requests.every((request) => !request.path.startsWith("/api/provenance/")));
-  assert.deepEqual(requests.map((request) => request.path), ["/api/executions/e-1", "/api/cooldowns"]);
+  assert.deepEqual(requests.map((request) => request.path), ["/api/executions/e-1", "/api/cooldowns", "/api/cooldowns/cd-1"]);
   assert.deepEqual(data.flagged_qids, ["46", "45"]);
   for (const qubit of data.qubits) {
     assert.deepEqual(qubit.provenance, { status: "not_applicable", reason: "Disabled for this diagnosis (includeProvenance=false)." });
@@ -382,6 +390,20 @@ test("a chip without a cooldown covering the run omits cooldown and wiring with 
   const bare = (await noWiring.tool.execute("call", { executionId: "e-1", qid: "46" })).details.data;
   assert.equal(bare.cooldown.status, "ok");
   assert.equal(bare.cooldown.wiring.status, "not_configured");
+});
+
+test("the wiring is read from the covering cooldown, and a failed read is reported apart from a missing table", async () => {
+  const { tool, requests } = toolWith();
+  const data = (await tool.execute("call", { executionId: "e-1", qid: "46" })).details.data;
+  assert.equal(data.cooldown.wiring.status, "ok");
+  assert.ok(requests.some((request) => request.path === "/api/cooldowns/cd-1"));
+
+  const failing = toolWith({ cooldownFails: new Set(["cd-1"]) });
+  const failed = (await failing.tool.execute("call", { executionId: "e-1", qid: "46" })).details.data;
+  assert.equal(failed.cooldown.status, "ok");
+  assert.equal(failed.cooldown.cooldown_id, "cd-1");
+  assert.equal(failed.cooldown.wiring.status, "failed");
+  assert.match(failed.cooldown.wiring.error, /500|boom/);
 });
 
 test("an execution without flags returns no qubits", async () => {

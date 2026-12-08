@@ -6,7 +6,9 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeVar
+
+from pydantic import BaseModel, Field
 
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
@@ -14,7 +16,14 @@ from qdash.common.units.metrics import (
     merge_unit_average_buckets,
 )
 from qdash.datamodel.execution import ExecutionModel
-from qdash.datamodel.task import BaseTaskResultModel
+from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
+from qdash.datamodel.task import (
+    BaseTaskResultModel,
+    TaskResultInputParameter,
+    TaskResultOutputParameter,
+    TaskWarning,
+)
+from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
@@ -27,6 +36,144 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ProjectionT = TypeVar("ProjectionT")
+
+
+class TaskResultListRow(BaseModel):
+    """Projection of a task result to the fields an investigation list row shows.
+
+    Parameters, notes, figures and system info are left in MongoDB: a list page reads only
+    these, and the full document is read when one result is opened.
+    """
+
+    task_id: str
+    name: str
+    qid: str = ""
+    chip_id: str
+    status: str
+    execution_id: str
+    user_id: str | None = None
+    username: str = ""
+    message: str | None = ""
+    stack_trace: str | None = ""
+    source_task_id: str | None = None
+    invocation: TaskInvocation | None = None
+    warnings: Annotated[list[TaskWarning] | None, Field(default_factory=list)]
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+
+    class Settings:
+        """Read only the list fields."""
+
+        projection: ClassVar[dict[str, int]] = {
+            "_id": 0,
+            "task_id": 1,
+            "name": 1,
+            "qid": 1,
+            "chip_id": 1,
+            "status": 1,
+            "execution_id": 1,
+            "user_id": 1,
+            "username": 1,
+            "message": 1,
+            "stack_trace": 1,
+            "source_task_id": 1,
+            "invocation": 1,
+            "warnings": 1,
+            "start_at": 1,
+            "end_at": 1,
+            "elapsed_time": 1,
+        }
+
+
+class MuxTaskRow(BaseModel):
+    """Projection of a task result to the fields a MUX detail cell shows.
+
+    Run parameters, system info, the stack trace and user notes stay in MongoDB.
+    """
+
+    task_id: str
+    qid: str = ""
+    name: str
+    status: str
+    message: str = ""
+    input_parameters: dict[str, TaskResultInputParameter] = Field(default_factory=dict)
+    output_parameters: dict[str, TaskResultOutputParameter] = Field(default_factory=dict)
+    output_parameter_names: list[str] = Field(default_factory=list)
+    note: dict[str, Any] = Field(default_factory=dict)
+    figure_path: list[str] = Field(default_factory=list)
+    json_figure_path: list[str] = Field(default_factory=list)
+    raw_data_path: list[str] = Field(default_factory=list)
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+    task_type: str | None = None
+    warnings: list[TaskWarning] = Field(default_factory=list)
+
+    class Settings:
+        """Read only the MUX cell fields."""
+
+        projection: ClassVar[dict[str, int]] = {
+            "_id": 0,
+            "task_id": 1,
+            "qid": 1,
+            "name": 1,
+            "status": 1,
+            "message": 1,
+            "input_parameters": 1,
+            "output_parameters": 1,
+            "output_parameter_names": 1,
+            "note": 1,
+            "figure_path": 1,
+            "json_figure_path": 1,
+            "raw_data_path": 1,
+            "start_at": 1,
+            "end_at": 1,
+            "elapsed_time": 1,
+            "task_type": 1,
+            "warnings": 1,
+        }
+
+
+def _latest_per_qid_and_name(
+    *,
+    project_id: str,
+    chip_id: str,
+    qids: list[str],
+    task_names: list[str],
+    fields: "Mapping[str, int] | None" = None,
+) -> list[dict[str, Any]]:
+    """Pipeline keeping the latest result (by ``end_at``) of each (qid, task name) pair.
+
+    ``fields`` projects each result before grouping, so the group stage carries only them.
+    """
+    pipeline: list[dict[str, Any]] = [
+        {
+            "$match": {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "qid": {"$in": qids},
+                "name": {"$in": task_names},
+            }
+        },
+        {"$sort": {"name": 1, "qid": 1, "end_at": -1}},
+    ]
+    if fields is not None:
+        # The grouping keys must survive the projection.
+        pipeline.append({"$project": {**fields, "qid": 1, "name": 1}})
+    pipeline += [
+        {"$group": {"_id": {"qid": "$qid", "name": "$name"}, "doc": {"$first": "$$ROOT"}}},
+        {"$replaceRoot": {"newRoot": "$doc"}},
+        # Coerce legacy null values so historical dirty rows still parse.
+        {
+            "$set": {
+                "upstream_id": {"$ifNull": ["$upstream_id", ""]},
+                "message": {"$ifNull": ["$message", ""]},
+                "warnings": {"$ifNull": ["$warnings", []]},
+            }
+        },
+    ]
+    return pipeline
 
 
 def _number(value: Any) -> float | None:
@@ -186,27 +333,9 @@ class MongoTaskResultHistoryRepository:
             One task result document per (qid, name) — the latest by end_at.
 
         """
-        pipeline: list[dict[str, Any]] = [
-            {
-                "$match": {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "qid": {"$in": qids},
-                    "name": {"$in": task_names},
-                }
-            },
-            {"$sort": {"name": 1, "qid": 1, "end_at": -1}},
-            {"$group": {"_id": {"qid": "$qid", "name": "$name"}, "doc": {"$first": "$$ROOT"}}},
-            {"$replaceRoot": {"newRoot": "$doc"}},
-            # Coerce legacy null values so historical dirty rows still parse.
-            {
-                "$set": {
-                    "upstream_id": {"$ifNull": ["$upstream_id", ""]},
-                    "message": {"$ifNull": ["$message", ""]},
-                    "warnings": {"$ifNull": ["$warnings", []]},
-                }
-            },
-        ]
+        pipeline = _latest_per_qid_and_name(
+            project_id=project_id, chip_id=chip_id, qids=qids, task_names=task_names
+        )
         results: list[TaskResultHistoryDocument] = list(
             TaskResultHistoryDocument.aggregate(
                 pipeline,
@@ -214,6 +343,28 @@ class MongoTaskResultHistoryRepository:
             ).run()
         )
         return results
+
+    def find_latest_mux_tasks(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> list[MuxTaskRow]:
+        """The latest result of each (qid, task name) pair, read as MUX detail cells.
+
+        Same selection as ``find_latest_by_chip_and_qids``, but only the fields a MUX cell
+        returns leave MongoDB, and they are not parsed into full documents.
+        """
+        pipeline = _latest_per_qid_and_name(
+            project_id=project_id,
+            chip_id=chip_id,
+            qids=qids,
+            task_names=task_names,
+            fields=MuxTaskRow.Settings.projection,
+        )
+        return TaskResultHistoryDocument.aggregate(pipeline, projection_model=MuxTaskRow).run()
 
     def find(
         self,

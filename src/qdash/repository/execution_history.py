@@ -6,10 +6,11 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.odm import SortDirection
 
@@ -21,6 +22,53 @@ class ExecutionStartRow(BaseModel):
 
     start_at: datetime | None = None
     status: str
+
+
+# The note keys a list row keeps. A note can hold megabytes of stage results, which only
+# the execution detail shows; a list reads the IDs that relate a row and the step kind.
+LIST_NOTE_KEYS: tuple[str, ...] = ("flow_run_id", "calibration_run_id", "step_kind")
+
+
+class ExecutionListRow(BaseModel):
+    """Projection of an execution to what a list row shows and relates it through.
+
+    ``note`` holds only the ``LIST_NOTE_KEYS`` the stored note has. A row is read-only: it is
+    not a document and cannot be saved over the full one.
+    """
+
+    project_id: str | None = None
+    execution_id: str
+    name: str
+    status: str
+    message: str
+    user_id: str | None = None
+    username: str
+    chip_id: str
+    tags: list[str] = Field(default_factory=list)
+    note: Annotated[dict[str, Any], Field(default_factory=dict)]
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+
+    class Settings:
+        """Read only the row's fields and the small note keys."""
+
+        projection: ClassVar[dict[str, int]] = {
+            "_id": 0,
+            "project_id": 1,
+            "execution_id": 1,
+            "name": 1,
+            "status": 1,
+            "message": 1,
+            "user_id": 1,
+            "username": 1,
+            "chip_id": 1,
+            "tags": 1,
+            "start_at": 1,
+            "end_at": 1,
+            "elapsed_time": 1,
+            **{f"note.{key}": 1 for key in LIST_NOTE_KEYS},
+        }
 
 
 class MongoExecutionHistoryRepository:
@@ -62,12 +110,13 @@ class MongoExecutionHistoryRepository:
         skip: int = 0,
         limit: int = 20,
         started_between: tuple[datetime, datetime] | None = None,
-    ) -> list[ExecutionHistoryDocument]:
+    ) -> list[ExecutionListRow]:
         """List a chip's executions, newest first, with pagination.
 
         ``started_between`` restricts the list to executions whose start time falls in
         the half-open window ``[start, end)``; executions without a start time are
-        excluded by it.
+        excluded by it. Rows carry only the list fields; read one execution with
+        ``find_by_id`` for its full note.
         """
         return (
             ExecutionHistoryDocument.find(
@@ -76,6 +125,7 @@ class MongoExecutionHistoryRepository:
             )
             .skip(skip)
             .limit(limit)
+            .project(ExecutionListRow)
             .run()
         )
 

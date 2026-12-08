@@ -33,9 +33,7 @@ def _make_service() -> ExecutionService:
 def _list_executions_after_reconciliation() -> list[Any]:
     """Exercise reconciliation explicitly, then return the execution summaries."""
     service = _make_service()
-    docs = service._history_repo.list_by_chip(
-        project_id=PROJECT_ID, chip_id=CHIP_ID, skip=0, limit=20
-    )
+    docs = ExecutionHistoryDocument.find({"project_id": PROJECT_ID, "chip_id": CHIP_ID}).run()
     service._reconcile_with_prefect(docs)
     return service.list_executions(project_id=PROJECT_ID, chip_id=CHIP_ID, skip=0, limit=20)
 
@@ -188,6 +186,29 @@ def test_list_executions_does_not_query_prefect(monkeypatch: Any, init_db: Any) 
 
     assert call_count == []
     assert executions[0].status == "running"
+
+
+def test_list_executions_returns_only_the_small_note_keys(init_db: Any) -> None:
+    """A list row leaves heavy note entries such as stage results to the detail."""
+    flow_run_id = str(uuid4())
+    note = {
+        "flow_run_id": flow_run_id,
+        "calibration_run_id": "run-1",
+        "step_kind": "transform",
+        "stage_results": {"stage": {"payload": "x" * 1000}},
+    }
+    _make_execution(execution_id="exec-1", status="completed", note=note)
+
+    service = _make_service()
+    rows = service._history_repo.list_by_chip(project_id=PROJECT_ID, chip_id=CHIP_ID)
+    executions = service.list_executions(project_id=PROJECT_ID, chip_id=CHIP_ID)
+    detail = service.get_execution(PROJECT_ID, "exec-1")
+
+    small = {"flow_run_id": flow_run_id, "calibration_run_id": "run-1", "step_kind": "transform"}
+    assert rows[0].note == small
+    assert executions[0].note == small
+    assert detail is not None
+    assert detail.note == note
 
 
 def test_list_executions_closes_running_execution_on_failed_flow_run(

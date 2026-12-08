@@ -485,7 +485,6 @@ export function AgentSessionGraphPageContent({
       queryKey: [...getGetAgentSessionGraphQueryKey(sessionId), projectId],
       enabled: projectId !== null,
       refetchInterval: 5000,
-      refetchIntervalInBackground: true,
     },
     request: projectId ? projectRequest(projectId) : undefined,
   });

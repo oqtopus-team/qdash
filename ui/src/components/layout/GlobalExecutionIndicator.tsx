@@ -7,6 +7,7 @@ import { Activity, ExternalLink } from "lucide-react";
 
 import { useGetExecutionLockStatus } from "@/client/execution/execution";
 import { useToast } from "@/components/ui/Toast";
+import { lockStatusPollInterval } from "@/lib/executionPolling";
 import { isExecutionInProgress, isExecutionTerminal } from "@/lib/executionStatus";
 
 interface ExecutionStatusSnapshot {
@@ -21,8 +22,7 @@ export function GlobalExecutionIndicator() {
   const initialized = useRef(false);
   const { data } = useGetExecutionLockStatus({
     query: {
-      refetchInterval: 2000,
-      refetchIntervalInBackground: true,
+      refetchInterval: (query) => lockStatusPollInterval(query.state.data?.data.lock),
     },
   });
   const lockStatus = data?.data;

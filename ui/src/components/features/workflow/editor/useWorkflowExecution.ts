@@ -56,7 +56,6 @@ export function useWorkflowExecution({ onRunStopped }: { onRunStopped: () => voi
         const status = (query.state.data?.data as ExecutionResponseDetail | undefined)?.status;
         return isExecutionTerminal(status) ? false : 2000;
       },
-      refetchIntervalInBackground: true,
     },
   });
   const latestExecution = executionResponse?.data as ExecutionResponseDetail | undefined;

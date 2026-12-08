@@ -140,8 +140,9 @@ services:
       # Read-only source the Agent searches when investigating a failure
       - ./src/qdash:/app/source/qdash:ro
       - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
-    # Migrations first, as in the image's CMD; trust Caddy's X-Forwarded-Proto.
-    command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker --reload --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level debug"]
+    # Migrations first, as in the image's CMD; trust Caddy's X-Forwarded-Proto. No --reload:
+    # its file watcher restarts workers and costs CPU; restart the service to load new code.
+    command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level ${API_LOG_LEVEL:-info}"]
     # GET /health answers only after migrations; start_period allows a long migration.
     # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
     healthcheck:

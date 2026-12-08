@@ -165,8 +165,19 @@ class TaskResultHistoryDocument(Document):
             # Primary indexes
             IndexModel([("project_id", ASCENDING), ("task_id", ASCENDING)], unique=True),
             IndexModel([("project_id", ASCENDING), ("execution_id", ASCENDING)]),
+            # Newest-first task result lists (GET /task-results) sort by start_at, then task_id
+            # for a stable page order; these serve that sort with and without a chip filter.
+            # The chip index also serves (project_id, chip_id, start_at) range reads.
             IndexModel(
-                [("project_id", ASCENDING), ("chip_id", ASCENDING), ("start_at", DESCENDING)]
+                [
+                    ("project_id", ASCENDING),
+                    ("chip_id", ASCENDING),
+                    ("start_at", DESCENDING),
+                    ("task_id", ASCENDING),
+                ]
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("start_at", DESCENDING), ("task_id", ASCENDING)]
             ),
             # Index for latest task result queries (task_result.py: get_latest_*_task_results)
             IndexModel(

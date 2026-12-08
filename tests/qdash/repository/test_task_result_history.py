@@ -15,6 +15,7 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import (
     MetricAggregateResult,
     MongoTaskResultHistoryRepository,
+    MuxTaskRow,
 )
 
 
@@ -174,6 +175,50 @@ def test_find_latest_by_chip_and_qids_coerces_null_upstream_id(init_db) -> None:
 
     assert len(results) == 1
     assert results[0].upstream_id == ""
+
+
+def test_find_latest_mux_tasks_selects_like_the_full_read(init_db) -> None:
+    """The MUX read keeps the latest result per (qid, name), as the full read does."""
+    dt = lambda d: datetime(2026, 1, d, tzinfo=UTC)  # noqa: E731
+    _insert_task_result_row(_seq=1, qid="0", name="CheckRabi", end_at=dt(1))
+    _insert_task_result_row(_seq=2, qid="0", name="CheckRabi", end_at=dt(3))
+    _insert_task_result_row(_seq=3, qid="1", name="CheckT1", end_at=dt(1), message=None)
+
+    repo = MongoTaskResultHistoryRepository()
+    scope: dict[str, Any] = {
+        "project_id": "proj-1",
+        "chip_id": "chip-1",
+        "qids": ["0", "1"],
+        "task_names": ["CheckRabi", "CheckT1"],
+    }
+    rows = repo.find_latest_mux_tasks(**scope)
+    full = repo.find_latest_by_chip_and_qids(**scope)
+
+    assert all(isinstance(row, MuxTaskRow) for row in rows)
+    assert {(r.qid, r.name, r.task_id) for r in rows} == {(r.qid, r.name, r.task_id) for r in full}
+    assert {r.task_id: r.message for r in rows}["task-3"] == ""
+
+
+def test_find_latest_mux_tasks_leaves_unshown_fields_in_mongo(init_db) -> None:
+    """Fields a MUX cell does not return are not read, so malformed ones do not matter."""
+    _insert_task_result_row(
+        _seq=1,
+        run_parameters={"blob": "x" * 1000},
+        stack_trace="Traceback...",
+        system_info="not a system info",
+        output_parameters={"qubit_frequency": {"value": 5.0, "unit": "GHz"}},
+        note={"progress": {"done": 1}},
+    )
+
+    rows = MongoTaskResultHistoryRepository().find_latest_mux_tasks(
+        project_id="proj-1", chip_id="chip-1", qids=["0"], task_names=["CheckRabi"]
+    )
+
+    assert len(rows) == 1
+    assert rows[0].output_parameters["qubit_frequency"]["value"] == 5.0
+    assert rows[0].note == {"progress": {"done": 1}}
+    assert "run_parameters" not in MuxTaskRow.Settings.projection
+    assert "system_info" not in MuxTaskRow.Settings.projection
 
 
 def test_find_accepts_a_query_time_limit_inside_a_pymongo_timeout(init_db) -> None:

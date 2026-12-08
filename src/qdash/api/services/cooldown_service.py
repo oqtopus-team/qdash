@@ -53,8 +53,26 @@ class CooldownService:
         cryo_id: str | None = None,
         chip_id: str | None = None,
     ) -> ListCooldownsResponse:
-        docs = self._repo.list_all(project_id=project_id, cryo_id=cryo_id, chip_id=chip_id)
-        return ListCooldownsResponse(cooldowns=[self._to_response(d) for d in docs])
+        """List cool-downs without their wiring; ``get`` returns one with it.
+
+        ``wiring_info`` and ``wiring_blocks`` are left at their empty defaults, since the
+        wiring document, with its inline images, can reach megabytes per cool-down.
+        """
+        rows = self._repo.list_all(project_id=project_id, cryo_id=cryo_id, chip_id=chip_id)
+        return ListCooldownsResponse(
+            cooldowns=[
+                CooldownResponse(
+                    cooldown_id=row.cooldown_id,
+                    cryo_id=row.cryo_id,
+                    description=row.description,
+                    started_at=row.started_at,
+                    ended_at=row.ended_at,
+                    chip_ids=row.chip_ids,
+                    note=row.note,
+                )
+                for row in rows
+            ]
+        )
 
     def get(self, *, project_id: str, cooldown_id: str) -> CooldownResponse:
         doc = self._repo.get(project_id=project_id, cooldown_id=cooldown_id)
