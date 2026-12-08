@@ -45,11 +45,23 @@ COPY --from=builder /app/.venv /app/.venv
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Compose bind-mounts ./src/qdash at /app/qdash, a read-only copy at
-# /app/source/qdash for the Agent's source search, and the SDK's qdash/calibration
-# at /app/sdk/qdash/calibration, where the qdash namespace package picks it up.
+# The image carries the source, the SDK's qdash/calibration (picked up by the qdash
+# namespace package from /app/sdk) and the default config, so it runs without the
+# repository. The development compose.yaml bind-mounts the same paths over these copies.
+COPY src/qdash /app/qdash
+COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
+COPY config /app/config
+# The Agent searches /app/source/qdash when it investigates a failure. A real copy,
+# not a symlink: Docker resolves a mount target through a symlink, so compose.yaml's
+# read-only mount there would land on /app/qdash instead.
+COPY src/qdash /app/source/qdash
+RUN mkdir -p /app/logs
+
 WORKDIR /app/qdash/api
 ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/api:/app/qdash/dbmodel:/app/qdash/datamodel
 ENV QDASH_SOURCE_ROOT=/app/source/qdash
 # Written once per deployment by the agent-runtime-auth service.
 ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
+
+# Production server; compose.yaml replaces it with a reloading development command.
+CMD ["sh", "-c", "exec gunicorn main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=*"]

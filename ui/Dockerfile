@@ -1,6 +1,7 @@
+# The API URL is inlined into the browser bundle at build time. The environment
+# badge (ENV) and default theme (DEFAULT_THEME) are read per request at runtime,
+# so one image serves every deployment.
 ARG NEXT_PUBLIC_API_URL=/api
-ARG NEXT_PUBLIC_ENV
-ARG NEXT_PUBLIC_DEFAULT_THEME=light
 
 FROM oven/bun:1.4.0 AS base
 WORKDIR /app
@@ -14,11 +15,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 
 FROM deps AS builder
 ARG NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_ENV
-ARG NEXT_PUBLIC_DEFAULT_THEME
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_ENV=$NEXT_PUBLIC_ENV
-ENV NEXT_PUBLIC_DEFAULT_THEME=$NEXT_PUBLIC_DEFAULT_THEME
 COPY ./ui .
 # UI contract tests reference this fixture relative to the UI root at /app.
 COPY ./agent-runtime/testdata/presentation-v1.json /agent-runtime/testdata/presentation-v1.json
@@ -29,15 +26,13 @@ RUN --mount=type=cache,target=/app/.next/cache \
 # Standalone output - no need for bun install in runner
 FROM node:26.13.1-alpine AS runner
 ARG NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_ENV
-ARG NEXT_PUBLIC_DEFAULT_THEME
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     NEXT_TELEMETRY_DISABLED=1
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_ENV=$NEXT_PUBLIC_ENV
-ENV NEXT_PUBLIC_DEFAULT_THEME=$NEXT_PUBLIC_DEFAULT_THEME
+# ENV and DEFAULT_THEME come from the container environment at runtime;
+# src/lib/runtimeConfig.ts defaults them when unset.
 
 # Copy standalone output (includes minimal node_modules)
 COPY --from=builder /app/.next/standalone ./

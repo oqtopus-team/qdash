@@ -104,7 +104,7 @@ function hoverOpen(element: Element) {
 describe("link hover cards", () => {
   it("are kept off page navigation links by the root providers", () => {
     render(
-      <Providers>
+      <Providers runtimeConfig={{ env: "", defaultTheme: "light" }}>
         <nav aria-label="Primary navigation">
           <Link href="/">Home</Link>
         </nav>
@@ -404,7 +404,7 @@ describe("link hover cards", () => {
 
   it("shows one card for chat links under the root provider, with the chat's click preview", () => {
     render(
-      <Providers>
+      <Providers runtimeConfig={{ env: "", defaultTheme: "light" }}>
         <ChatLinkPreviewProvider>
           <ChatMarkdown>
             {"See [the Rabi result](http://localhost:28005/task-results/t1) and [docs](/chip)."}

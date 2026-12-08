@@ -1,0 +1,342 @@
+# QDash from prebuilt images. Copy this directory to the host, copy .env.example to
+# .env, and run `docker compose up -d`; see README.md. It needs no repository
+# checkout and builds nothing. The repository-root compose.yaml is the development
+# stack (source mounts, reloading servers, mongo-express) and is not used here.
+name: ${ENV:-qdash}
+
+x-qdash-service: &qdash-service
+  restart: always
+  # Optional so `docker compose config` works before .env exists; the stack
+  # itself needs .env for the administrator account and integrations.
+  env_file:
+    - path: .env
+      required: false
+  networks:
+    - custom_net
+
+x-mongo-credentials: &mongo-credentials
+  MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
+  MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-example}
+
+x-workflow-environment: &workflow-environment
+  <<: *mongo-credentials
+  PREFECT_API_URL: http://prefect-server:4200/api
+  DEFAULT_BACKEND: ${DEFAULT_BACKEND:-qubex}
+
+# The sandbox shared by agent-exec and metric-runner: no network, a read-only
+# root, and root only to prepare per-user directories and drop to that uid.
+x-isolated-runner: &isolated-runner
+  restart: always
+  read_only: true
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    - KILL
+    - SETGID
+    - SETUID
+  security_opt:
+    - no-new-privileges:true
+  network_mode: none
+
+services:
+  caddy:
+    # The only published port: the UI at /, the API at /api, Prefect at /prefect.
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-caddy:${QDASH_VERSION:-latest}
+    env_file: []
+    environment:
+      QDASH_API_UPSTREAM: api:${API_PORT:-5715}
+      QDASH_UI_UPSTREAM: ui:${UI_PORT:-5714}
+      # Its scheme and host tell Caddy which browser requests use HTTPS.
+      CLIENT_URL: ${CLIENT_URL:-}
+    ports:
+      - "${UI_PORT:-5714}:80"
+    depends_on:
+      - ui
+      - api
+      - prefect-server
+
+  ui:
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-ui:${QDASH_VERSION:-latest}
+    # Read per request: change them in .env and run `docker compose up -d ui`.
+    environment:
+      PORT: ${UI_PORT:-5714}
+      ENV: ${ENV:-qdash}
+      DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
+    depends_on:
+      - api
+
+  api:
+    # The image's default command runs gunicorn with API_WORKERS workers on API_PORT.
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+    environment:
+      <<: *workflow-environment
+      CALIB_DATA_PATH: /app/calib_data
+      PI_AGENT_RUNTIME_URL: http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
+      AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
+    volumes:
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - api-logs:/app/logs
+      # Saved flows: the API writes them, the deployment service and worker run them.
+      - user-flows:/app/qdash/workflow/user_flows
+      # Written by agent-runtime-auth under --profile agent; empty otherwise,
+      # and the API calls the runtime only when a user opens the Agent.
+      - agent-runtime-auth:/run/agent-runtime-auth:ro
+      # Metric scripts run in metric-runner, not in the API.
+      - metric-runner-socket:/run/metric-runner:ro
+      # Custom calibration tasks (also mount them in deployment-service and
+      # user-flow-worker); the second mount lets the Agent search them:
+      # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
+      # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
+      # QDash config overrides, one file or directory at a time:
+      # - ./config/app/settings.yaml:/app/config/app/settings.yaml:ro
+    depends_on:
+      mongo:
+        condition: service_healthy
+      prefect-server:
+        condition: service_started
+      deployment-service:
+        condition: service_started
+      calibration-migration:
+        condition: service_completed_successfully
+      metric-runner:
+        condition: service_started
+
+  calibration-migration:
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+    restart: "no"
+    command: ["python", "-m", "qdash.dbmodel.migration", "run", "--execute"]
+    environment:
+      <<: *mongo-credentials
+      CALIB_DATA_PATH: /app/calib_data
+    volumes:
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  deployment-service:
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-workflow:${QDASH_VERSION:-latest}
+    command: ["uvicorn", "deployment_service:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *workflow-environment
+    volumes:
+      - deployment-logs:/app/logs
+      - user-flows:/app/qdash/workflow/user_flows
+      # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
+    depends_on:
+      prefect-server:
+        condition: service_started
+      calibration-migration:
+        condition: service_completed_successfully
+
+  user-flow-worker:
+    # The image's default command starts the Prefect worker that runs calibrations.
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-workflow:${QDASH_VERSION:-latest}
+    environment:
+      <<: *workflow-environment
+      PREFECT_LOGGING_SETTINGS_PATH: /app/config/app/logging/prefect.yaml
+    volumes:
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - worker-logs:/app/logs
+      - user-flows:/app/qdash/workflow/user_flows
+      # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
+      # quelware-client credentials for QuEL hardware:
+      # - ${QUELWARE_CLIENT_PATH:-~/.config/quelware-client}:/root/.config/quelware-client:ro
+    depends_on:
+      prefect-server:
+        condition: service_started
+      deployment-service:
+        condition: service_started
+      calibration-migration:
+        condition: service_completed_successfully
+
+  metric-runner:
+    # Runs the API's metric scripts with no network and no QDash credentials.
+    <<: *isolated-runner
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-metric-runner:${QDASH_VERSION:-latest}
+    # Job directories live here; tmpfs pages count against the memory limit.
+    tmpfs:
+      - /tmp:size=${METRIC_RUNNER_TMPFS_SIZE:-256m}
+    volumes:
+      - metric-runner-socket:/run/metric-runner
+    environment:
+      METRIC_RUNNER_CONCURRENCY: ${METRIC_RUNNER_CONCURRENCY:-2}
+      METRIC_RUNNER_QUEUE_LIMIT: ${METRIC_RUNNER_QUEUE_LIMIT:-16}
+      METRIC_RUNNER_QUEUE_WAIT_SECONDS: ${METRIC_RUNNER_QUEUE_WAIT_SECONDS:-5}
+      METRIC_RUNNER_MAX_TIMEOUT_SECONDS: ${METRIC_RUNNER_MAX_TIMEOUT_SECONDS:-300}
+      METRIC_RUNNER_MAX_MEMORY_MB: ${METRIC_RUNNER_MAX_MEMORY_MB:-1024}
+    deploy:
+      resources:
+        limits:
+          pids: ${METRIC_RUNNER_PIDS_LIMIT:-256}
+          memory: ${METRIC_RUNNER_MEMORY_LIMIT:-3g}
+          cpus: ${METRIC_RUNNER_CPU_LIMIT:-2}
+
+  mongo:
+    # Required, with no default: the release must match the data in MONGO_DATA_PATH.
+    <<: *qdash-service
+    image: mongo:${MONGO_VERSION:?Set MONGO_VERSION in .env to the running MongoDB release}
+    environment:
+      <<: *mongo-credentials
+      MONGO_INIT_DATABASE: qubex
+    volumes:
+      - ${MONGO_DATA_PATH:-./mongo_data/data/db}:/data/db
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval ''db.adminCommand({ ping: 1 })''',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  postgres:
+    <<: *qdash-service
+    image: postgres:14
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prefect}
+      POSTGRES_DB: ${POSTGRES_DB:-prefect}
+    volumes:
+      - ${POSTGRES_DATA_PATH:-./postgres_data}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  prefect-server:
+    # Keep aligned with the root compose.yaml and the Prefect version in uv.lock.
+    <<: *qdash-service
+    image: prefecthq/prefect:3.9.6-python3.11
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["prefect server start --host 0.0.0.0"]
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-prefect}@postgres:5432/${POSTGRES_DB:-prefect}
+      # The browser opens the Prefect UI through Caddy at /prefect.
+      PREFECT_SERVER_UI_SERVE_BASE: /prefect
+      PREFECT_SERVER_UI_API_URL: /prefect/api
+      PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --profile agent: the AI Agent (chat and figure analysis).
+  agent-runtime-auth:
+    # Generates the API-to-runtime credential once per deployment.
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+    profiles: [agent]
+    restart: "no"
+    network_mode: none
+    volumes:
+      - agent-runtime-auth:/run/agent-runtime-auth
+    command:
+      - python
+      - -c
+      - |
+        import os, pathlib, secrets
+        path = pathlib.Path('/run/agent-runtime-auth/token')
+        if not path.exists():
+            os.umask(0o077)
+            temporary = path.with_suffix('.tmp')
+            temporary.write_text(secrets.token_hex(32))
+            temporary.chmod(0o400)
+            os.chown(temporary, 1000, 1000)
+            temporary.replace(path)
+        if not path.read_text().strip():
+            raise RuntimeError('Runtime credential file is empty')
+
+  agent-runtime:
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-runtime:${QDASH_VERSION:-latest}
+    profiles: [agent]
+    volumes:
+      - agent-runtime-state:/app/state
+      - agent-runtime-auth:/run/agent-runtime-auth:ro
+      - agent-exec-socket:/run/agent-exec:ro
+      # Agent model and language settings (chat.yaml, evaluation.yaml, config.yaml):
+      # - ./config/agent:/app/config/agent:ro
+    # Per-turn credential profiles are transient, including on crashes.
+    tmpfs:
+      - /tmp
+    environment:
+      PORT: ${AGENT_RUNTIME_PORT:-8002}
+      AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
+      CHAT_WRAP_UP_MS: ${AGENT_RUNTIME_WRAP_UP_MS:-0}
+      CHAT_TIMEOUT_MS: ${AGENT_RUNTIME_TIMEOUT_MS:-0}
+      CHAT_PING_MS: ${AGENT_RUNTIME_PING_MS:-15000}
+      MODEL_STREAM_TIMEOUT_MS: ${AGENT_RUNTIME_MODEL_STREAM_TIMEOUT_MS:-180000}
+      QDASH_BASE_URL: http://api:${API_PORT:-5715}
+      # Links in Agent answers point at the browser-facing address.
+      QDASH_WEB_URL: ${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
+      # Pi hides models whose provider has no credential; keyless local endpoints
+      # keep a placeholder.
+      OPENAI_COMPATIBLE_API_KEY_CHAT: ${OPENAI_COMPATIBLE_API_KEY_CHAT:-openai-compatible}
+      OPENAI_COMPATIBLE_API_KEY_EVALUATION: ${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}
+    depends_on:
+      api:
+        condition: service_started
+      agent-exec:
+        condition: service_started
+      agent-runtime-auth:
+        condition: service_completed_successfully
+
+  agent-exec:
+    # The Agent workspace: a shell and files per chat, no network, no credentials.
+    <<: *isolated-runner
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-exec:${QDASH_VERSION:-latest}
+    profiles: [agent]
+    tmpfs:
+      - /tmp
+    volumes:
+      - agent-exec-workspace:/workspace
+      - agent-exec-socket:/run/agent-exec
+    deploy:
+      resources:
+        limits:
+          pids: 512
+          memory: ${AGENT_EXEC_MEMORY_LIMIT:-2g}
+          cpus: ${AGENT_EXEC_CPU_LIMIT:-2}
+
+  # --profile tunnel: Cloudflare Tunnel with TUNNEL_TOKEN from .env.
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.3
+    profiles: [tunnel]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --no-chunked-encoding
+      - run
+    network_mode: host
+
+networks:
+  custom_net:
+
+volumes:
+  # Saved user flows; shared by api, deployment-service and user-flow-worker.
+  user-flows:
+  deployment-logs:
+  worker-logs:
+  api-logs:
+  agent-runtime-state:
+  agent-runtime-auth:
+  agent-exec-workspace:
+  agent-exec-socket:
+  metric-runner-socket:

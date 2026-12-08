@@ -405,16 +405,17 @@ services:
       args:
         # The browser reaches the API through Caddy on the same origin.
         NEXT_PUBLIC_API_URL: /api
-        NEXT_PUBLIC_ENV: ${ENV:-dev-fake}
-        NEXT_PUBLIC_DEFAULT_THEME: ${NEXT_PUBLIC_DEFAULT_THEME:-light}
     # Rebuild on every `docker compose up`, so a plain `up -d` after `git pull`
     # does not keep serving an old UI image. Unchanged sources hit the cache.
     pull_policy: build
     restart: always
     env_file:
       - .env
+    # Read per request, so changing them needs only `docker compose up -d ui`.
     environment:
       - PORT=${UI_PORT:-5714}
+      - ENV=${ENV:-dev-fake}
+      - DEFAULT_THEME=${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
     depends_on:
       - api
     networks:

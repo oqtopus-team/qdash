@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 
 vi.mock("theme-change", () => ({
@@ -59,5 +60,34 @@ describe("ThemeProvider", () => {
 
     await waitFor(() => expect(screen.getByText("light")).toBeTruthy());
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  });
+
+  it("uses the runtime DEFAULT_THEME over the build-time default", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "light");
+
+    render(
+      <RuntimeConfigProvider value={{ env: "", defaultTheme: "dark" }}>
+        <ThemeProvider>
+          <ThemeValue />
+        </ThemeProvider>
+      </RuntimeConfigProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("dark")).toBeTruthy());
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("prefers a saved theme over the runtime default", async () => {
+    localStorage.setItem("theme", "synthwave");
+
+    render(
+      <RuntimeConfigProvider value={{ env: "", defaultTheme: "dark" }}>
+        <ThemeProvider>
+          <ThemeValue />
+        </ThemeProvider>
+      </RuntimeConfigProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("synthwave")).toBeTruthy());
   });
 });

@@ -1,11 +1,12 @@
 "use client";
 
+import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
+
 /**
- * Environment badge component that displays the current environment name.
- * Uses NEXT_PUBLIC_ENV environment variable.
+ * Shows the deployment's environment name (the server's ENV), or nothing when unset.
  */
 export function EnvironmentBadge({ className }: { className?: string }) {
-  const env = process.env.NEXT_PUBLIC_ENV;
+  const { env } = useRuntimeConfig();
 
   if (!env) {
     return null;

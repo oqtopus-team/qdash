@@ -1,0 +1,87 @@
+"""Check the rendered deploy/compose.yaml, the image-only stack operators run.
+
+It must build nothing, publish only Caddy, share saved user flows between the services
+that write and run them, and start its core services without the optional profiles.
+These tests need the Docker Compose CLI and skip without it.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEPLOY_DIR = REPO_ROOT / "deploy"
+USER_FLOWS_DIR = "/app/qdash/workflow/user_flows"
+
+
+def render(*profiles: str) -> dict[str, Any]:
+    """Render deploy/compose.yaml with its .env.example and only the given profiles."""
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose CLI is not installed")
+    command = ["docker", "compose", "-f", str(DEPLOY_DIR / "compose.yaml")]
+    command += ["--env-file", str(DEPLOY_DIR / ".env.example")]
+    for profile in profiles:
+        command += ["--profile", profile]
+    command += ["config", "--format", "json", "--no-env-resolution"]
+    # Keep the caller's shell variables (UI_PORT, COMPOSE_PROFILES and so on) out of it.
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key in {"PATH", "HOME"} or key.startswith("DOCKER_")
+    }
+    result = subprocess.run(  # noqa: S603
+        command, capture_output=True, check=False, cwd=DEPLOY_DIR, env=environment, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    compose: dict[str, Any] = json.loads(result.stdout)
+    return compose
+
+
+@pytest.fixture(params=[(), ("agent", "tunnel")], ids=["core", "all-profiles"])
+def deploy_compose(request: pytest.FixtureRequest) -> dict[str, Any]:
+    return render(*request.param)
+
+
+def test_deploy_stack_builds_nothing_and_has_no_mongo_express(
+    deploy_compose: dict[str, Any],
+) -> None:
+    services = deploy_compose["services"]
+    assert not [name for name, service in services.items() if "build" in service]
+    assert not [name for name, service in services.items() if "pull_policy" in service]
+    assert "mongo-express" not in services
+
+
+def test_only_caddy_publishes_host_ports(deploy_compose: dict[str, Any]) -> None:
+    publishing = {
+        name for name, service in deploy_compose["services"].items() if service.get("ports")
+    }
+    assert publishing == {"caddy"}
+
+
+def test_saved_user_flows_share_one_volume(deploy_compose: dict[str, Any]) -> None:
+    services = deploy_compose["services"]
+    sources = {
+        name: {
+            (volume["type"], volume["source"])
+            for volume in services[name].get("volumes", [])
+            if volume["target"] == USER_FLOWS_DIR
+        }
+        for name in ("api", "deployment-service", "user-flow-worker")
+    }
+    (shared,) = sources["api"]
+    assert shared[0] == "volume", "a named volume keeps saved flows across container recreation"
+    assert all(mounts == {shared} for mounts in sources.values()), sources
+
+
+def test_core_stack_starts_without_the_agent_profile() -> None:
+    services = render()["services"]
+    assert not {"agent-runtime", "agent-runtime-auth", "agent-exec", "tunnel"} & set(services)
+    for name, service in services.items():
+        missing = set(service.get("depends_on", {})) - set(services)
+        assert not missing, f"{name} depends on services outside the core stack: {missing}"
+    assert "agent-runtime-auth" not in render("agent")["services"]["api"].get("depends_on", {})
