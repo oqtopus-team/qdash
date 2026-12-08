@@ -38,6 +38,7 @@ import { AssignUsersToProjectModal } from "@/components/features/admin/AssignUse
 import { BulkImportUsersModal } from "@/components/features/admin/BulkImportUsersModal";
 import { CreateUserModal } from "@/components/features/admin/CreateUserModal";
 import { EditUserModal } from "@/components/features/admin/EditUserModal";
+import { ExecutionLocksCard } from "@/components/features/admin/ExecutionLocksCard";
 import { MembersModal } from "@/components/features/admin/ProjectMembersModal";
 import { SettingsCard } from "@/components/features/admin/SettingsCard";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -483,7 +484,12 @@ export function AdminPageContent() {
       )}
 
       {/* System Tab */}
-      {activeTab === "system" && <SettingsCard />}
+      {activeTab === "system" && (
+        <div className="space-y-6">
+          <ExecutionLocksCard />
+          <SettingsCard />
+        </div>
+      )}
 
       {/* Edit Modal */}
       {isEditModalOpen && selectedUser && (

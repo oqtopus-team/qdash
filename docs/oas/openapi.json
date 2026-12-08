@@ -968,6 +968,148 @@
         }
       }
     },
+    "/admin/execution-locks": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List held execution locks",
+        "description": "List every project whose execution lock is held, with its claims and open executions.",
+        "operationId": "listAdminExecutionLocks",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExecutionLockListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/execution-locks/{project_id}/reconcile": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reconcile an execution lock against Prefect",
+        "description": "Release claims whose flow runs Prefect reports as ended; running claims are kept.",
+        "operationId": "reconcileAdminExecutionLock",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconcileExecutionLockResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project has no execution lock"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/execution-locks/{project_id}/release": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Force-release an execution lock",
+        "description": "Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.\n\nOmitting ``execution_id`` releases every claim on the project. Prefect errors are\nreturned as warnings and never block the release.",
+        "operationId": "forceReleaseAdminExecutionLock",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForceReleaseExecutionLockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForceReleaseExecutionLockResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The lock or the claim owner was not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects": {
       "get": {
         "tags": [
@@ -22599,6 +22741,195 @@
         "title": "AddMemberRequest",
         "description": "Request to add a member to a project."
       },
+      "AdminExecutionLockClaim": {
+        "properties": {
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id"
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id",
+            "default": ""
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "exclusive": {
+            "type": "boolean",
+            "title": "Exclusive",
+            "default": false
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          }
+        },
+        "type": "object",
+        "title": "AdminExecutionLockClaim",
+        "description": "One hardware-resource claim held on a project's execution lock."
+      },
+      "AdminExecutionLockItem": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id",
+            "description": "Top-level lock owner, set by legacy project-wide locks"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/AdminExecutionLockClaim"
+            },
+            "type": "array",
+            "title": "Claims"
+          },
+          "open_executions": {
+            "items": {
+              "$ref": "#/components/schemas/AdminOpenExecution"
+            },
+            "type": "array",
+            "title": "Open Executions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "locked"
+        ],
+        "title": "AdminExecutionLockItem",
+        "description": "A project's execution lock, with its claims and open executions."
+      },
+      "AdminExecutionLockListResponse": {
+        "properties": {
+          "locks": {
+            "items": {
+              "$ref": "#/components/schemas/AdminExecutionLockItem"
+            },
+            "type": "array",
+            "title": "Locks"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "locks",
+          "total"
+        ],
+        "title": "AdminExecutionLockListResponse",
+        "description": "Execution locks that are held or still carry claims."
+      },
+      "AdminOpenExecution": {
+        "properties": {
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          },
+          "flow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Run Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "execution_id",
+          "name",
+          "chip_id",
+          "status"
+        ],
+        "title": "AdminOpenExecution",
+        "description": "An execution of a locked project that is still open."
+      },
       "AgentActionDecision": {
         "type": "string",
         "enum": [
@@ -37449,6 +37780,65 @@
         "title": "FlowTemplateWithCode",
         "description": "Flow template with code content."
       },
+      "ForceReleaseExecutionLockRequest": {
+        "properties": {
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id",
+            "description": "Claim owner to release; omit to release every claim on the project"
+          }
+        },
+        "type": "object",
+        "title": "ForceReleaseExecutionLockRequest",
+        "description": "Release one claim owner, or the whole project lock when omitted."
+      },
+      "ForceReleaseExecutionLockResponse": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "released": {
+            "type": "boolean",
+            "title": "Released"
+          },
+          "cancelled_flow_run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cancelled Flow Run Ids"
+          },
+          "closed_execution_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Closed Execution Ids"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "released"
+        ],
+        "title": "ForceReleaseExecutionLockResponse",
+        "description": "Outcome of a force release of an execution lock."
+      },
       "FormatSourceDiagnostic": {
         "properties": {
           "message": {
@@ -45441,6 +45831,30 @@
         ],
         "title": "RecommendedTaskResponse",
         "description": "Response model for a recommended recalibration task.\n\nAttributes\n----------\ntask_name : str\n    Name of the task to re-run\npriority : int\n    Priority level (1=highest, larger=lower priority)\naffected_parameters : list[str]\n    Parameters that would be recalibrated by this task\naffected_qids : list[str]\n    Qubit/coupling IDs affected\nreason : str\n    Human-readable explanation"
+      },
+      "ReconcileExecutionLockResponse": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked"
+          },
+          "remaining_claim_count": {
+            "type": "integer",
+            "title": "Remaining Claim Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "locked",
+          "remaining_claim_count"
+        ],
+        "title": "ReconcileExecutionLockResponse",
+        "description": "A project's execution lock state after reconciliation against Prefect."
       },
       "RecordAgentDecisionRequest": {
         "properties": {

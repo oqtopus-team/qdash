@@ -6,20 +6,25 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, UploadFile, status
 
 from qdash.agent.config import clear_agent_config_cache
-from qdash.api.dependencies import get_admin_service
+from qdash.api.dependencies import get_admin_execution_lock_service, get_admin_service
 from qdash.api.lib.auth import get_admin_user
 from qdash.api.schemas.admin import (
     AddMemberRequest,
+    AdminExecutionLockListResponse,
     BulkUserImportResponse,
     ConfigReloadResponse,
+    ForceReleaseExecutionLockRequest,
+    ForceReleaseExecutionLockResponse,
     MemberItem,
     MemberListResponse,
     ProjectListResponse,
+    ReconcileExecutionLockResponse,
     UpdateUserRequest,
     UserDetailResponse,
     UserListResponse,
 )
 from qdash.api.schemas.auth import User
+from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.metrics import clear_metrics_config_cache
@@ -248,3 +253,60 @@ def create_project_for_user(
     """Create a default project for a user who doesn't have one (admin only)."""
     logger.debug("Admin %s creating project for user %s", admin.username, username)
     return service.create_project_for_user(username)
+
+
+# --- Execution Locks ---
+
+
+@router.get(
+    "/execution-locks",
+    summary="List held execution locks",
+    operation_id="listAdminExecutionLocks",
+)
+def list_admin_execution_locks(
+    admin: Annotated[User, Depends(get_admin_user)],
+    service: Annotated[AdminExecutionLockService, Depends(get_admin_execution_lock_service)],
+) -> AdminExecutionLockListResponse:
+    """List every project whose execution lock is held, with its claims and open executions."""
+    logger.debug("Admin %s listing execution locks", admin.username)
+    return service.list_locks()
+
+
+@router.post(
+    "/execution-locks/{project_id}/reconcile",
+    summary="Reconcile an execution lock against Prefect",
+    operation_id="reconcileAdminExecutionLock",
+    responses={404: {"description": "The project has no execution lock"}},
+)
+def reconcile_admin_execution_lock(
+    project_id: str,
+    admin: Annotated[User, Depends(get_admin_user)],
+    service: Annotated[AdminExecutionLockService, Depends(get_admin_execution_lock_service)],
+) -> ReconcileExecutionLockResponse:
+    """Release claims whose flow runs Prefect reports as ended; running claims are kept."""
+    logger.info("Admin %s reconciling the execution lock of %s", admin.username, project_id)
+    return service.reconcile(project_id)
+
+
+@router.post(
+    "/execution-locks/{project_id}/release",
+    summary="Force-release an execution lock",
+    operation_id="forceReleaseAdminExecutionLock",
+    responses={404: {"description": "The lock or the claim owner was not found"}},
+)
+def force_release_admin_execution_lock(
+    project_id: str,
+    request: ForceReleaseExecutionLockRequest,
+    admin: Annotated[User, Depends(get_admin_user)],
+    service: Annotated[AdminExecutionLockService, Depends(get_admin_execution_lock_service)],
+) -> ForceReleaseExecutionLockResponse:
+    """Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+
+    Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+    returned as warnings and never block the release.
+    """
+    return service.force_release(
+        project_id=project_id,
+        execution_id=request.execution_id,
+        admin_username=admin.username,
+    )

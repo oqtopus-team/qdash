@@ -63,6 +63,31 @@ class ActivityResponse(BaseModel):
     chip_id: Annotated[str, Field(title="Chip Id")] = ""
 
 
+class AdminExecutionLockClaim(BaseModel):
+    """
+    One hardware-resource claim held on a project's execution lock.
+    """
+
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    chip_id: Annotated[str, Field(title="Chip Id")] = ""
+    resources: Annotated[list[str] | None, Field(title="Resources")] = None
+    exclusive: Annotated[bool, Field(title="Exclusive")] = False
+    claimed_at: Annotated[AwareDatetime | None, Field(title="Claimed At")] = None
+
+
+class AdminOpenExecution(BaseModel):
+    """
+    An execution of a locked project that is still open.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    name: Annotated[str, Field(title="Name")]
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    status: Annotated[str, Field(title="Status")]
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    flow_run_id: Annotated[str | None, Field(title="Flow Run Id")] = None
+
+
 class AgentActionDecision(StrEnum):
     """
     Platform authorization decision for an action proposal.
@@ -3236,6 +3261,31 @@ class FlowTemplateWithCode(BaseModel):
     """
 
 
+class ForceReleaseExecutionLockRequest(BaseModel):
+    """
+    Release one claim owner, or the whole project lock when omitted.
+    """
+
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    Claim owner to release; omit to release every claim on the project
+    """
+
+
+class ForceReleaseExecutionLockResponse(BaseModel):
+    """
+    Outcome of a force release of an execution lock.
+    """
+
+    project_id: Annotated[str, Field(title="Project Id")]
+    released: Annotated[bool, Field(title="Released")]
+    cancelled_flow_run_ids: Annotated[list[str] | None, Field(title="Cancelled Flow Run Ids")] = (
+        None
+    )
+    closed_execution_ids: Annotated[list[str] | None, Field(title="Closed Execution Ids")] = None
+    warnings: Annotated[list[str] | None, Field(title="Warnings")] = None
+
+
 class FormatSourceDiagnostic(BaseModel):
     """
     Why the source could not be formatted.
@@ -5559,6 +5609,16 @@ class RecommendedTaskResponse(BaseModel):
     """
 
 
+class ReconcileExecutionLockResponse(BaseModel):
+    """
+    A project's execution lock state after reconciliation against Prefect.
+    """
+
+    project_id: Annotated[str, Field(title="Project Id")]
+    locked: Annotated[bool, Field(title="Locked")]
+    remaining_claim_count: Annotated[int, Field(title="Remaining Claim Count")]
+
+
 class EvidenceActionId(RootModel[str]):
     root: Annotated[str, Field(max_length=200, min_length=1)]
 
@@ -7747,6 +7807,34 @@ class AddMemberRequest(BaseModel):
 
     username: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$", title="Username")]
     role: ProjectRole = ProjectRole.viewer
+
+
+class AdminExecutionLockItem(BaseModel):
+    """
+    A project's execution lock, with its claims and open executions.
+    """
+
+    project_id: Annotated[str, Field(title="Project Id")]
+    project_name: Annotated[str | None, Field(title="Project Name")] = None
+    locked: Annotated[bool, Field(title="Locked")]
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    Top-level lock owner, set by legacy project-wide locks
+    """
+    updated_at: Annotated[AwareDatetime | None, Field(title="Updated At")] = None
+    claims: Annotated[list[AdminExecutionLockClaim] | None, Field(title="Claims")] = None
+    open_executions: Annotated[list[AdminOpenExecution] | None, Field(title="Open Executions")] = (
+        None
+    )
+
+
+class AdminExecutionLockListResponse(BaseModel):
+    """
+    Execution locks that are held or still carry claims.
+    """
+
+    locks: Annotated[list[AdminExecutionLockItem], Field(title="Locks")]
+    total: Annotated[int, Field(title="Total")]
 
 
 class AgentActionResponse(BaseModel):

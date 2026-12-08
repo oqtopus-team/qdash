@@ -21,6 +21,7 @@ from qdash.api.dependencies.cache import (
 from qdash.api.dependencies.cache import (
     clear_dependency_caches as _clear_dependency_caches,
 )
+from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
 from qdash.api.services.agent_chat import AgentChatSessionService
 from qdash.api.services.agent_chat_share_service import AgentChatShareService
@@ -448,6 +449,15 @@ def get_agent_investigation_service() -> AgentInvestigationService:
 def get_admin_service() -> AdminService:
     """Get the admin service instance."""
     return AdminService()
+
+
+@cached_dependency_provider
+def get_admin_execution_lock_service() -> AdminExecutionLockService:
+    """Get the service that inspects and force-releases execution locks."""
+    return AdminExecutionLockService(
+        history_repo=get_execution_history_repository(),
+        lock_repo=get_execution_lock_repository(),
+    )
 
 
 @cached_dependency_provider
