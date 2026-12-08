@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import {
   Command,
@@ -224,20 +225,16 @@ export function DeleteFlowDialog({
   children: ReactNode;
 }) {
   return (
-    <Dialog open onOpenChange={(open) => !open && !isPending && onCancel()}>
-      <DialogContent>
-        <DialogTitle>Delete Flow</DialogTitle>
-        <DialogDescription className="py-4">{children}</DialogDescription>
-        <div className="modal-action">
-          <button type="button" onClick={onCancel} className="btn btn-ghost" disabled={isPending}>
-            Cancel
-          </button>
-          <button type="button" onClick={onConfirm} className="btn btn-error" disabled={isPending}>
-            {isPending ? <span className="loading loading-spinner"></span> : "Delete"}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open
+      title="Delete Flow"
+      description={children}
+      confirmLabel="Delete"
+      onConfirm={onConfirm}
+      onOpenChange={(open) => !open && onCancel()}
+      pending={isPending}
+      destructive
+    />
   );
 }
 
