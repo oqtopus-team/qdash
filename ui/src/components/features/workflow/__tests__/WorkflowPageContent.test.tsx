@@ -290,7 +290,17 @@ describe("WorkflowPageContent", () => {
     expect(within(dialog).getByRole("list", { name: "Workflows to delete" })).toHaveTextContent(
       "my_flow",
     );
+    expect(dialog).toHaveAccessibleName("Delete workflow");
+    expect(dialog).toHaveAccessibleDescription(/removes its source file/);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await expectNoA11yViolations();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.deleteFlow).not.toHaveBeenCalled();
+
+    // Escape also dismisses the idle dialog without deleting.
+    fireEvent.click(deleteButton("my_flow"));
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mocks.deleteFlow).not.toHaveBeenCalled();
 

@@ -14,7 +14,7 @@ import {
 } from "@/components/features/workflow/FlowFolderTree";
 import { FlowSchedulesSection } from "@/components/features/workflow/FlowSchedulesSection";
 import { useFlowArchiveBatch } from "@/components/features/workflow/useFlowArchiveBatch";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -47,7 +47,10 @@ function tabForKey(key: string, current: FlowView): FlowView | undefined {
   }
 }
 
-const VIEW_LABEL: Record<FlowView, string> = { active: "Active", archived: "Archived" };
+const VIEW_LABEL: Record<FlowView, string> = {
+  active: "Active",
+  archived: "Archived",
+};
 
 export function WorkflowPageContent() {
   const { username } = useAuth();
@@ -420,58 +423,41 @@ export function WorkflowPageContent() {
       )}
 
       {confirmTargets && (
-        <Dialog open onOpenChange={(open) => !open && closeConfirm()}>
-          <DialogContent className="max-w-md">
-            <DialogTitle>
-              {confirmTargets.length === 1
-                ? "Delete workflow"
-                : `Delete ${workflowCount(confirmTargets.length)}`}
-            </DialogTitle>
-            <DialogDescription className="mt-2 text-sm text-base-content/70">
-              Deleting a workflow removes its source file and saved definition. Removal of its
-              Prefect deployment and schedules is also attempted; if that fails, schedules may
-              remain active. Past executions are kept. This cannot be undone.
-            </DialogDescription>
-            <ul
-              className="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-box bg-base-200 p-3 text-sm"
-              aria-label="Workflows to delete"
-            >
-              {confirmTargets.map((name) => (
-                <li key={name} className="truncate font-medium">
-                  {name}
-                </li>
-              ))}
-            </ul>
-            {deleting && confirmTargets.length > 1 && (
-              <p className="mt-3 text-xs text-base-content/70" aria-live="polite">
-                Processed {progress} of {confirmTargets.length}…
-              </p>
-            )}
-            <div className="modal-action">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={closeConfirm}
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-error"
-                onClick={() => deleteMutation.mutate(confirmTargets)}
-                disabled={deleting || confirmTargets.length === 0}
-              >
-                {deleting && (
-                  <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
-                )}
-                {confirmTargets.length === 1
-                  ? "Delete"
-                  : `Delete ${workflowCount(confirmTargets.length)}`}
-              </button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <ConfirmDialog
+          open
+          title={
+            confirmTargets.length === 1
+              ? "Delete workflow"
+              : `Delete ${workflowCount(confirmTargets.length)}`
+          }
+          description="Deleting a workflow removes its source file and saved definition. Removal of its Prefect deployment and schedules is also attempted; if that fails, schedules may remain active. Past executions are kept. This cannot be undone."
+          confirmLabel={
+            confirmTargets.length === 1
+              ? "Delete"
+              : `Delete ${workflowCount(confirmTargets.length)}`
+          }
+          onConfirm={() => deleteMutation.mutate(confirmTargets)}
+          onOpenChange={(open) => !open && closeConfirm()}
+          pending={deleting}
+          confirmDisabled={confirmTargets.length === 0}
+          destructive
+        >
+          <ul
+            className="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-box bg-base-200 p-3 text-sm"
+            aria-label="Workflows to delete"
+          >
+            {confirmTargets.map((name) => (
+              <li key={name} className="truncate font-medium">
+                {name}
+              </li>
+            ))}
+          </ul>
+          {deleting && confirmTargets.length > 1 && (
+            <p className="mt-3 text-xs text-base-content/70" aria-live="polite">
+              Processed {progress} of {confirmTargets.length}…
+            </p>
+          )}
+        </ConfirmDialog>
       )}
     </PageContainer>
   );
