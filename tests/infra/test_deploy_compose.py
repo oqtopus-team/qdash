@@ -62,7 +62,11 @@ def test_worker_waits_for_the_api_to_apply_migrations(deploy_compose: dict[str, 
     services = deploy_compose["services"]
     # The image's CMD runs the migrations; a compose command would replace it.
     assert services["api"].get("command") is None
-    assert services["api"]["healthcheck"]["test"][0] == "CMD"
+    probe = services["api"]["healthcheck"]["test"]
+    assert probe[0] == "CMD"
+    assert "http://127.0.0.1:5715/health" in probe[-1]
+    # A proxy from .env must not intercept the loopback probe.
+    assert "ProxyHandler({})" in probe[-1]
     worker = services["user-flow-worker"]["depends_on"]
     assert worker["api"]["condition"] == "service_healthy"
 

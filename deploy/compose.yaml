@@ -104,9 +104,10 @@ services:
         condition: service_started
       metric-runner:
         condition: service_started
-    # Healthy once gunicorn listens, i.e. after migrations; start_period allows a long one.
+    # GET /health answers only after migrations; start_period allows a long migration.
+    # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', ${API_PORT:-5715}), 5).close()"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; r = u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:${API_PORT:-5715}/health', timeout=2); raise SystemExit(0 if r.status == 200 else 1)"]
       interval: 5s
       timeout: 5s
       retries: 12
