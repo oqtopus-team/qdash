@@ -127,9 +127,16 @@ def build_step(step: PipelineStep) -> Step:
     if isinstance(step, BringUpStep):
         if step.tasks is not None:
             return BringUp(
-                tasks=list(step.tasks), execution_mode=step.execution_mode, step_id=step.step_id
+                tasks=list(step.tasks),
+                execution_mode=step.execution_mode,
+                continue_on_failure=step.continue_on_failure,
+                step_id=step.step_id,
             )
-        return BringUp(execution_mode=step.execution_mode, step_id=step.step_id)
+        return BringUp(
+            execution_mode=step.execution_mode,
+            continue_on_failure=step.continue_on_failure,
+            step_id=step.step_id,
+        )
     if isinstance(step, OneQubitStep):
         return OneQubit(
             tasks=list(step.tasks),

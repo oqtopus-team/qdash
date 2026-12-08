@@ -140,6 +140,7 @@ class BringUp(ExecutionStep):
     step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     tasks: list[TaskCall] | None = None
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
+    continue_on_failure: bool = False
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 

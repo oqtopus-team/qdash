@@ -37,6 +37,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.datamodel.task_settings import INPUT
+from qdash.workflow.service._internal.lifecycle import is_cancellation, is_external_termination
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,6 +63,15 @@ STOPPED_AFTER_FAILURE: Final = "stopped_after_failure"
 MULTIPLEX_QUBITS: Final = "multiplex_qubits"
 
 _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
+
+
+def _ends_run(exc: BaseException) -> bool:
+    """Whether the exception cancels or terminates the run instead of failing a call.
+
+    Such an exception always propagates: it is never recorded as a call failure,
+    so ``continue_on_failure`` and ``on_failure="continue"`` cannot run later calls.
+    """
+    return is_cancellation(exc) or is_external_termination(exc)
 
 
 def format_exception_details(e: BaseException) -> str:
@@ -253,6 +263,8 @@ def _run_target_call(
     try:
         skipped = skip_call is not None and skip_call(call, target)
     except Exception as exc:
+        if _ends_run(exc):
+            raise
         # The call cannot run on this target at all (for example a MUX task
         # on a standalone qubit): record it as failed, never on guessed hardware.
         entry = _failure_entry(call, exc, target)
@@ -294,6 +306,8 @@ def _run_target_call(
             invocation=plan.invocation(call),
         )
     except Exception as exc:
+        if _ends_run(exc):
+            raise
         entry = _failure_entry(call, exc, target)
         # error_details already holds the formatted traceback.
         logger.error(  # noqa: TRY400
@@ -381,6 +395,8 @@ def _run_batch_call(
             invocation=plan.invocation(call),
         )
     except Exception as exc:
+        if _ends_run(exc):
+            raise
         logger.exception("Batch call %s failed", call.resolved_call_id)
         return {qid: _failure_entry(call, exc, qid) for qid in qids}
     entries: dict[str, CallResultDict] = {}
@@ -437,7 +453,9 @@ def _batches_call(
         return True
     try:
         return not any(skip_call(call, qid) for qid in active)
-    except Exception:
+    except Exception as exc:
+        if _ends_run(exc):
+            raise
         return False
 
 

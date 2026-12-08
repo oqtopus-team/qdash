@@ -45,7 +45,11 @@ EVERY_STEP: list[dict[str, object]] = [
         "mux_ids": [0],
         "call": {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr"}},
     },
-    {"type": "BringUp", "tasks": [{"name": "CheckResonatorSpectroscopy"}]},
+    {
+        "type": "BringUp",
+        "tasks": [{"name": "CheckResonatorSpectroscopy"}],
+        "continue_on_failure": True,
+    },
     {
         "type": "OneQubit",
         "step_id": "check",
@@ -108,6 +112,9 @@ def test_fields_reach_the_step_objects() -> None:
     parsed = spec(EVERY_STEP)
     built = build_steps(parsed)
     assert isinstance(built[1], BringUp)
+    assert built[1].continue_on_failure is True
+    # The step policy reaches the plan the workers run.
+    assert built[1].step_calls(MagicMock(plan_digest=None)).continue_on_failure
     check = built[2]
     assert isinstance(check, OneQubit)
     assert (check.resolved_step_id, check.execution_mode) == ("check", "parallel_by_mux")

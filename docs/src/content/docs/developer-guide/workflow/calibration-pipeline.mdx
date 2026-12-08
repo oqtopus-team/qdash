@@ -123,7 +123,8 @@ on every target. Only `BringUp` has a default task list (`BRINGUP_TASKS`). Calib
 need unique `step_id` values matching `^[a-z][a-z0-9_]{0,63}$`; an omitted ID defaults to
 `one_qubit`, `two_qubit`, or `bringup`, so set it when a pipeline runs the same type twice.
 To configure each qubit before its tasks, put a `{"name": "Configure"}` call first in `tasks`.
-`continue_on_failure` keeps a target's later calls running after one fails.
+`BringUp`, `OneQubit`, and `TwoQubit` accept `continue_on_failure`, which keeps a target's later
+calls running after one fails; it defaults to `False`. See the [failure policy](/developer-guide/workflow/task-calls/#failure-policy).
 
 The first `OneQubit` step runs on the pipeline targets. After a filter or an earlier `OneQubit`
 or `BringUp` step, it runs on the current candidate qubits. `TwoQubit` runs on the candidate

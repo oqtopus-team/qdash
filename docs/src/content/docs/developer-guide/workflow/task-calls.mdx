@@ -43,8 +43,39 @@ Use plain input values and plain or `sweep` run values. Session constraints stil
 ## Failure Policy
 
 `on_failure="stop"` skips that target's remaining calls; `"continue"` runs them. An unset value
-inherits the step's `continue_on_failure`. One target's failure does not stop another target.
-Failed outputs do not replace accepted calibration values.
+inherits the step's `continue_on_failure`, which `BringUp`, `OneQubit`, and `TwoQubit` accept and
+which defaults to `False`. One target's failure does not stop another target. A skipped call is
+recorded with `reason: "stopped_after_failure"` and the ID of the call that failed.
+
+A failed call writes no accepted calibration values, so a later call that reads its output gets
+the latest accepted value instead. When no accepted value exists, the input's declared
+resolution decides: a `database_required` input fails the later call, and a
+`database_or_default` input uses its fallback (see
+[Parameter Resolution](/developer-guide/workflow/parameter-resolution/)). A continuing call can
+therefore measure with stale settings. Mark each call that later calls depend on with
+`on_failure="stop"`, and let only the independent measurements continue:
+
+```python
+OneQubit(
+    step_id="coherence",
+    tasks=[
+        TaskCall(name="Configure", on_failure="stop"),
+        TaskCall(name="CheckRabi", on_failure="stop"),
+        TaskCall(name="CheckT1"),
+        TaskCall(name="CheckT2Echo"),
+    ],
+    continue_on_failure=True,
+)
+```
+
+Here a failed `Configure` or `CheckRabi` skips the target's remaining calls, while a failed
+`CheckT1` still lets `CheckT2Echo` run. The `coherence_check` template uses this policy.
+Under a continuing policy, a MUX member records a MUX task its representative failed as skipped
+and goes on; set `on_failure="stop"` on that MUX task to stop the members too.
+
+Cancellation and external termination are not call failures. When a run is cancelled or its
+process receives a termination signal, the exception propagates and the run stops, whatever
+`continue_on_failure` or `on_failure` says.
 
 ## Scheduling
 

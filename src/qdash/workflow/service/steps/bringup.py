@@ -63,6 +63,13 @@ class BringUp(CalibrationStep):
     explicit qubit targets run directly in parallel. The modes are described in
     :mod:`qdash.datamodel.one_qubit_execution_mode`.
 
+    ``continue_on_failure`` keeps a qubit's later calls running after one of its
+    calls fails. Bring-up calls usually feed each other, so the default stays
+    fail-fast; a call's ``on_failure`` overrides the step's policy for that call.
+    Under a continuing policy, a MUX member records a MUX call its representative
+    failed as skipped and runs its own later calls; set ``on_failure="stop"`` on
+    the MUX call to keep the members fail-fast.
+
     Provides: bringup
 
     Metrics extracted:
@@ -85,6 +92,7 @@ class BringUp(CalibrationStep):
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
+    continue_on_failure: bool = False
 
     step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
 
