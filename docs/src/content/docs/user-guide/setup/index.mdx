@@ -76,8 +76,8 @@ With Go Task, `task deploy-local` also pulls the configured knowledge repository
 ## Verify the Installation
 
 Run `docker compose ps --all`. Long-running services should be running, MongoDB should be healthy,
-and the one-shot `calibration-migration` and `agent-runtime-auth` services should have exited
-with code 0. If startup fails, read [service logs](/user-guide/operations/#inspect-logs) before continuing.
+and the one-shot `calibration-migration` service should have exited with code 0. If startup
+fails, read [service logs](/user-guide/operations/#inspect-logs) before continuing.
 
 Open these addresses using your configured `UI_PORT`:
 

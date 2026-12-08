@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { hasBearerToken, readJsonBody, RequestError, runtimeToken } from "../src/server/http.ts";
+import {
+  ensureRuntimeTokenFile,
+  hasBearerToken,
+  readJsonBody,
+  RequestError,
+  runtimeToken,
+} from "../src/server/http.ts";
 
 async function* chunks(...values) {
   for (const value of values) yield Buffer.from(value);
@@ -53,4 +59,55 @@ test("runtime credentials load from a file and fail closed when absent or empty"
   assert.equal(hasBearerToken("Bearer ", runtimeToken(env)), false);
   assert.equal(runtimeToken({}), undefined);
   assert.equal(runtimeToken({ ...env, AGENT_RUNTIME_TOKEN: "explicit" }), "explicit");
+});
+
+function withTokenDir(run) {
+  const directory = mkdtempSync(join(tmpdir(), "agent-runtime-token-"));
+  try {
+    run(directory, join(directory, "token"));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("ensureRuntimeTokenFile creates a read-only random secret when the file is missing", () => {
+  withTokenDir((directory, path) => {
+    ensureRuntimeTokenFile({ AGENT_RUNTIME_TOKEN_FILE: path });
+
+    const token = readFileSync(path, "utf8");
+    assert.match(token, /^[0-9a-f]{64}$/);
+    assert.equal(statSync(path).mode & 0o777, 0o400);
+    assert.deepEqual(readdirSync(directory), ["token"]);
+    assert.equal(runtimeToken({ AGENT_RUNTIME_TOKEN_FILE: path }), token);
+  });
+});
+
+test("ensureRuntimeTokenFile keeps an existing secret", () => {
+  withTokenDir((_directory, path) => {
+    writeFileSync(path, "existing-secret\n");
+
+    ensureRuntimeTokenFile({ AGENT_RUNTIME_TOKEN_FILE: path });
+
+    assert.equal(readFileSync(path, "utf8"), "existing-secret\n");
+  });
+});
+
+test("ensureRuntimeTokenFile refuses an empty secret file", () => {
+  withTokenDir((_directory, path) => {
+    writeFileSync(path, "\n");
+
+    assert.throws(() => ensureRuntimeTokenFile({ AGENT_RUNTIME_TOKEN_FILE: path }), {
+      message: "Runtime credential file is empty",
+    });
+  });
+});
+
+test("ensureRuntimeTokenFile writes nothing with an explicit token or no file path", () => {
+  withTokenDir((directory, path) => {
+    ensureRuntimeTokenFile({ AGENT_RUNTIME_TOKEN: "explicit", AGENT_RUNTIME_TOKEN_FILE: path });
+    ensureRuntimeTokenFile({ AGENT_RUNTIME_TOKEN_FILE: "" });
+    ensureRuntimeTokenFile({});
+
+    assert.deepEqual(readdirSync(directory), []);
+  });
 });

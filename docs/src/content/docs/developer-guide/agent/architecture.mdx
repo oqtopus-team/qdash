@@ -19,8 +19,9 @@ responses. Without a project header, it uses the user's default project. A separ
 secret authenticates API-to-runtime requests. Neither credential belongs in model input or
 conversation storage.
 
-Compose's `agent-runtime-auth` service creates the shared secret in a dedicated volume. The API
-and runtime read it through `AGENT_RUNTIME_TOKEN_FILE`.
+On its first start, the runtime creates the shared secret at `AGENT_RUNTIME_TOKEN_FILE` in the
+`agent-runtime-auth` volume and keeps it across restarts. The API mounts the same volume read-only
+and reads the secret from that path. An explicit `AGENT_RUNTIME_TOKEN` replaces the file.
 
 ## Durable conversations
 

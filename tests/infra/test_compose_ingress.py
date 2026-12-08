@@ -209,12 +209,36 @@ def test_dev_overlay_points_caddy_at_the_development_servers(
     assert caddy["extra_hosts"] == ["host.docker.internal=host-gateway"]
     # Starting caddy or agent-runtime must not build and start the api and ui images.
     assert set(caddy["depends_on"]) == {"prefect-server"}
-    assert set(services["agent-runtime"]["depends_on"]) == {"agent-exec", "agent-runtime-auth"}
+    assert set(services["agent-runtime"]["depends_on"]) == {"agent-exec"}
     # The runtime calls the development API back; the browser never reaches it.
     runtime = environment(services["agent-runtime"])
     assert runtime["QDASH_BASE_URL"] == f"http://{dev_host}:5730"
     # Same Caddyfile in both stacks.
     assert caddy["volumes"] == render(tmp_path)["services"]["caddy"]["volumes"]
+
+
+def _runtime_auth_mounts(services: dict[str, Any]) -> dict[str, bool]:
+    """Whether each service mounts the runtime credential volume read-only."""
+    return {
+        name: bool(volume.get("read_only", False))
+        for name, service in services.items()
+        for volume in service.get("volumes", [])
+        if volume.get("source") == "agent-runtime-auth"
+    }
+
+
+def test_agent_runtime_writes_its_own_credential(tmp_path: Path) -> None:
+    """No init container: the runtime creates the secret, and the API only reads it."""
+    for files in ((REPO_ROOT / "compose.yaml",), (REPO_ROOT / "compose.yaml", DEV_OVERLAY)):
+        services = render(tmp_path, files=files)["services"]
+        assert "agent-runtime-auth" not in services
+        assert not any(
+            "agent-runtime-auth" in service.get("depends_on", {}) for service in services.values()
+        )
+    assert _runtime_auth_mounts(render(tmp_path)["services"]) == {
+        "api": True,
+        "agent-runtime": False,
+    }
 
 
 def test_devcontainer_marks_itself_as_the_development_host(tmp_path: Path) -> None:

@@ -187,6 +187,7 @@ services:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
+      # The runtime credential agent-runtime writes on its first start.
       - agent-runtime-auth:/run/agent-runtime-auth:ro
       # The metric runner's socket: metric scripts run in metric-runner, not in the API.
       - metric-runner-socket:/run/metric-runner:ro
@@ -210,8 +211,6 @@ services:
         condition: service_started
       calibration-migration:
         condition: service_completed_successfully
-      agent-runtime-auth:
-        condition: service_completed_successfully
       metric-runner:
         condition: service_started
     # The Dockerfile sets the source paths and the runtime credential file; the
@@ -227,30 +226,6 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
     networks:
       - custom_net
-  agent-runtime-auth:
-    # Generate once per deployment; only API and runtime can read the secret.
-    build:
-      context: .
-      dockerfile: ./src/qdash/api/Dockerfile
-    restart: "no"
-    network_mode: none
-    volumes:
-      - agent-runtime-auth:/run/agent-runtime-auth
-    command:
-      - python
-      - -c
-      - |
-        import os, pathlib, secrets
-        path = pathlib.Path('/run/agent-runtime-auth/token')
-        if not path.exists():
-            os.umask(0o077)
-            temporary = path.with_suffix('.tmp')
-            temporary.write_text(secrets.token_hex(32))
-            temporary.chmod(0o400)
-            os.chown(temporary, 1000, 1000)
-            temporary.replace(path)
-        if not path.read_text().strip():
-            raise RuntimeError('Runtime credential file is empty')
   agent-runtime:
     # Pi Agent Runtime backing Agent chat and figure analysis.
     build:
@@ -265,7 +240,8 @@ services:
       - ./ui/src/lib/agentUiSpec.ts:/app/ui/src/lib/agentUiSpec.ts:ro # render_ui catalog shared with the chat
       - ./config:/app/config # Read for agent language and model settings only
       - agent-runtime-state:/app/state
-      - agent-runtime-auth:/run/agent-runtime-auth:ro
+      # Writable: the runtime creates the API-to-runtime credential here on first start.
+      - agent-runtime-auth:/run/agent-runtime-auth
       - agent-exec-socket:/run/agent-exec:ro
     # Per-turn pi-qdash credential profiles are transient, including on crashes.
     tmpfs:
@@ -302,8 +278,6 @@ services:
         condition: service_started
       agent-exec:
         condition: service_started
-      agent-runtime-auth:
-        condition: service_completed_successfully
     networks:
       - custom_net
   agent-exec:
