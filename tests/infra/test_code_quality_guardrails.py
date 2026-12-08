@@ -187,8 +187,25 @@ def _exception_name(node: ast.expr) -> str | None:
     return None
 
 
-def _raises_http_exception(body: list[ast.stmt]) -> bool:
-    """Return whether a try body raises HTTPException outside nested try blocks and scopes."""
+# `AppError` subclasses from `qdash.api.lib.errors`, which services raise instead of HTTPException.
+_APP_ERROR_NAMES = frozenset(
+    {
+        "AppError",
+        "ValidationError",
+        "AuthenticationError",
+        "PermissionDeniedError",
+        "NotFoundError",
+        "ConflictError",
+        "PayloadTooLargeError",
+        "ExternalDependencyError",
+        "OperationFailedError",
+    }
+)
+
+
+def _raised_http_errors(body: list[ast.stmt]) -> set[str]:
+    """Return the HTTP error classes a try body raises outside nested try blocks and scopes."""
+    raised: set[str] = set()
     stack: list[ast.AST] = list(body)
     while stack:
         node = stack.pop()
@@ -199,10 +216,18 @@ def _raises_http_exception(body: list[ast.stmt]) -> bool:
             continue
         if isinstance(node, ast.Raise) and node.exc is not None:
             exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-            if _exception_name(exc) == "HTTPException":
-                return True
+            name = _exception_name(exc)
+            if name == "HTTPException" or name in _APP_ERROR_NAMES:
+                raised.add(name)
         stack.extend(ast.iter_child_nodes(node))
-    return False
+    return raised
+
+
+def _catches(handler_names: set[str], raised: str) -> bool:
+    """Return whether a handler catching ``handler_names`` passes ``raised`` through."""
+    if raised == "HTTPException":
+        return "HTTPException" in handler_names
+    return raised in handler_names or "AppError" in handler_names
 
 
 def _handler_names(handler: ast.ExceptHandler) -> set[str]:
@@ -214,7 +239,7 @@ def _handler_names(handler: ast.ExceptHandler) -> set[str]:
 
 
 def test_api_services_do_not_swallow_http_exception() -> None:
-    """A broad handler does not catch an HTTPException raised in its own try body."""
+    """A broad handler does not catch an HTTPException or AppError raised in its try body."""
     services = REPO_ROOT / "src/qdash/api/services"
     paths = [
         *sorted(services.rglob("*.py")),
@@ -224,18 +249,20 @@ def test_api_services_do_not_swallow_http_exception() -> None:
     for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Try | ast.TryStar) or not _raises_http_exception(node.body):
+            if not isinstance(node, ast.Try | ast.TryStar):
                 continue
+            pending = _raised_http_errors(node.body)
             for handler in node.handlers:
-                names = _handler_names(handler)
-                if "HTTPException" in names:
+                if not pending:
                     break
-                if names & _BROAD_EXCEPTION_NAMES:
+                names = _handler_names(handler)
+                pending = {raised for raised in pending if not _catches(names, raised)}
+                if pending and names & _BROAD_EXCEPTION_NAMES:
                     violations.append(f"{_relative(path)}:{handler.lineno}")
                     break
 
     assert not violations, (
-        "A broad `except Exception` catches the HTTPException raised in its try body and "
-        "replaces the intended status code. Add `except HTTPException: raise` before the "
-        "broad handler:\n" + "\n".join(violations)
+        "A broad `except Exception` catches the HTTPException or AppError raised in its try "
+        "body and replaces the intended status code. Add `except HTTPException: raise` or "
+        "`except AppError: raise` before the broad handler:\n" + "\n".join(violations)
     )

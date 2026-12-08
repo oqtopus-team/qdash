@@ -5,8 +5,7 @@ from __future__ import annotations
 import ast
 import re
 
-from fastapi import HTTPException
-
+from qdash.api.lib.errors import ValidationError
 from qdash.api.services.flow.flow_metadata import (
     is_flow_decorator,
     validate_session_name_declaration,
@@ -19,10 +18,7 @@ _NAME_PATTERN = re.compile(r"^[a-zA-Z0-9_]+$")
 def validate_flow_name(name: str) -> None:
     """Reject a flow name that is not alphanumeric or underscores."""
     if not _NAME_PATTERN.fullmatch(name):
-        raise HTTPException(
-            status_code=400,
-            detail="Flow name must contain only alphanumeric characters and underscores",
-        )
+        raise ValidationError("Flow name must contain only alphanumeric characters and underscores")
 
 
 def normalize_folder(folder: str) -> str:
@@ -36,9 +32,8 @@ def normalize_folder(folder: str) -> str:
     if normalized == "":
         return ""
     if not all(_NAME_PATTERN.fullmatch(part) for part in normalized.split("/")):
-        raise HTTPException(
-            status_code=400,
-            detail="Folder must be segments of alphanumeric characters and underscores separated by /",
+        raise ValidationError(
+            "Folder must be segments of alphanumeric characters and underscores separated by /"
         )
     return normalized
 
@@ -48,17 +43,14 @@ def validate_flow_code(code: str, expected_function_name: str) -> None:
     try:
         tree = ast.parse(code)
     except SyntaxError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Python syntax error in code: {exc}",
-        ) from exc
+        raise ValidationError(f"Python syntax error in code: {exc}") from exc
 
     try:
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 validate_session_name_declaration(node)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise ValidationError(str(exc)) from exc
 
     flow_functions = [
         node.name
@@ -67,23 +59,17 @@ def validate_flow_code(code: str, expected_function_name: str) -> None:
     ]
 
     if not flow_functions:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "No @flow or @calibration_flow decorated function found in code. Please add "
-                "@calibration_flow (or Prefect's @flow) to your flow function."
-            ),
+        raise ValidationError(
+            "No @flow or @calibration_flow decorated function found in code. Please add "
+            "@calibration_flow (or Prefect's @flow) to your flow function."
         )
 
     if expected_function_name not in flow_functions:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Flow function '{expected_function_name}' not found"
-                f" in code. Found: {', '.join(flow_functions)}."
-                " Please ensure your flow function name"
-                " matches the flow name."
-            ),
+        raise ValidationError(
+            f"Flow function '{expected_function_name}' not found"
+            f" in code. Found: {', '.join(flow_functions)}."
+            " Please ensure your flow function name"
+            " matches the flow name."
         )
 
 

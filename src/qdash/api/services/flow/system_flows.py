@@ -9,8 +9,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
+from qdash.api.lib.errors import ExternalDependencyError, OperationFailedError
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.services.flow.agent_apply import (
     AGENT_CANDIDATE_APPLY_DEPLOYMENT,
@@ -43,6 +42,11 @@ if TYPE_CHECKING:
     from qdash.datamodel.run import RunIdentity
 
 logger = logging.getLogger("uvicorn.app")
+
+# Codes of unexpected system flow dispatch failures; the handler logs the cause under an ID.
+FLOW_TASK_DISPATCH_FAILED = "flow_task_dispatch_failed"
+PIPELINE_DISPATCH_FAILED = "pipeline_dispatch_failed"
+AGENT_APPLY_DISPATCH_FAILED = "agent_apply_dispatch_failed"
 
 
 class SystemFlowLauncher:
@@ -123,9 +127,9 @@ class SystemFlowLauncher:
                 context=context or None,
             )
         except FlowDispatchError as exc:
-            logger.exception("Failed to execute single task")
-            raise HTTPException(
-                status_code=500, detail=f"Failed to execute single task: {exc}"
+            raise OperationFailedError(
+                code=FLOW_TASK_DISPATCH_FAILED,
+                message=f"Failed to execute single task '{task_name}'",
             ) from exc
 
         logger.info("Single-task flow run created: %s", result.flow_run_id)
@@ -204,9 +208,9 @@ class SystemFlowLauncher:
                 context=with_calibration_run({}, calibration_run) or None,
             )
         except FlowDispatchError as exc:
-            logger.exception("Failed to execute calibration pipeline")
-            raise HTTPException(
-                status_code=500, detail=f"Failed to execute calibration pipeline: {exc}"
+            raise OperationFailedError(
+                code=PIPELINE_DISPATCH_FAILED,
+                message=f"Failed to execute calibration pipeline '{name}'",
             ) from exc
 
         logger.info("Pipeline flow run created: %s", result.flow_run_id)
@@ -227,7 +231,7 @@ class SystemFlowLauncher:
         try:
             deployment = await self._coordinator.read_deployment(PIPELINE_DEPLOYMENT)
         except SystemDeploymentUnavailable as exc:
-            raise HTTPException(status_code=503, detail=PIPELINE_UNAVAILABLE) from exc
+            raise ExternalDependencyError(PIPELINE_UNAVAILABLE) from exc
         advertised = approved_plan_contract(deployment.parameter_schema)
         # Exactly the integer: a bool or a float that compares equal is not this contract.
         if type(advertised) is not int or advertised != APPROVED_PLAN_CONTRACT:
@@ -238,13 +242,10 @@ class SystemFlowLauncher:
                 found,
                 APPROVED_PLAN_CONTRACT,
             )
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    "The calibration pipeline deployment does not accept approved plans "
-                    f"(contract {found}, need {APPROVED_PLAN_CONTRACT}); the worker must be "
-                    "restarted with the current code to register it. Nothing was started."
-                ),
+            raise ExternalDependencyError(
+                "The calibration pipeline deployment does not accept approved plans "
+                f"(contract {found}, need {APPROVED_PLAN_CONTRACT}); the worker must be "
+                "restarted with the current code to register it. Nothing was started."
             )
         return deployment.id
 
@@ -262,7 +263,7 @@ class SystemFlowLauncher:
             deployment = await self._coordinator.read_deployment(AGENT_CANDIDATE_APPLY_DEPLOYMENT)
         except SystemDeploymentUnavailable as exc:
             detail = "Agent candidate apply deployment is not available"
-            raise HTTPException(status_code=503, detail=detail) from exc
+            raise ExternalDependencyError(detail) from exc
         parameters = agent_apply_parameters(
             deployment,
             project_id=project_id,
@@ -278,9 +279,10 @@ class SystemFlowLauncher:
                 idempotency_key=agent_apply_idempotency_key(commit_id, dispatch_token),
             )
         except FlowDispatchError as exc:
-            detail = f"Failed to dispatch agent candidate apply: {exc}"
-            logger.exception(detail)
-            raise HTTPException(status_code=500, detail=detail) from exc
+            raise OperationFailedError(
+                code=AGENT_APPLY_DISPATCH_FAILED,
+                message=f"Failed to dispatch agent candidate apply of commit '{commit_id}'",
+            ) from exc
 
         settings = get_settings()
         return ExecuteFlowResponse(
@@ -303,4 +305,4 @@ class SystemFlowLauncher:
         try:
             return await self._coordinator.read_deployment_id(deployment_name)
         except SystemDeploymentUnavailable as exc:
-            raise HTTPException(status_code=503, detail=unavailable_detail) from exc
+            raise ExternalDependencyError(unavailable_detail) from exc

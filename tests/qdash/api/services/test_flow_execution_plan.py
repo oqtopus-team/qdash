@@ -8,8 +8,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.execution_plan import (
     manual_step_literals,
     resolve_execution_plan,
@@ -568,13 +568,13 @@ def test_service_previews_the_saved_source_read_only(
 
 def test_service_rejects_unknown_flows_and_chips(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path, MANUAL, {"chip-1"})
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         service.get_execution_plan("my_flow", "alice", "project-1", "other-chip")
     assert error.value.status_code == 404 and "other-chip" in str(error.value.detail)
 
     empty, _, _ = _service(tmp_path, MANUAL, set())
     cast("Any", empty)._flow_repo.flow = None
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         empty.get_execution_plan("my_flow", "alice", "project-1", "chip-1")
     assert error.value.status_code == 404
 
@@ -586,7 +586,7 @@ async def test_execute_rejects_target_overrides_for_manual_flows(tmp_path: Path)
 
     service, _, _ = _service(tmp_path, MANUAL, {"chip-1"})
     request = ExecuteFlowRequest(target_override=FlowTargetOverride(qids=["0"]))
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         await service.execute_flow("my_flow", request, "alice", "project-1")
     assert error.value.status_code == 400
     assert "Target overrides are not accepted" in str(error.value.detail)

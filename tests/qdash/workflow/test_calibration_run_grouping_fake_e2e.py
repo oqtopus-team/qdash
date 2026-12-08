@@ -670,7 +670,11 @@ class TestLaunchChecks:
         monkeypatch.setattr(coordinator, "dispatch_run", lost)
         failed = self._execute(test_client, idempotency_key="click-1")
         assert failed.status_code == 500
-        assert "may have started anyway" in failed.json()["detail"]
+        body = failed.json()
+        assert "may have started anyway" in body["detail"]
+        assert body["code"] == "flow_dispatch_failed"
+        assert len(body["error_id"]) == 32
+        assert "connection reset" not in failed.text
         [run] = CalibrationPipelineRunDocument.find_all().to_list()
         assert run.status == "unknown"
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
+from qdash.api.lib.errors import ExternalDependencyError
 
 if TYPE_CHECKING:
     from qdash.api.services.flow.prefect_gateway import SystemDeployment
@@ -40,13 +40,10 @@ def agent_apply_parameters(
     if dispatch_token is None:
         return parameters
     if not deployment.declares("dispatch_token"):
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The agent candidate apply deployment does not accept a dispatch token; the "
-                "worker must be restarted with the current code to register it. Nothing was "
-                "applied."
-            ),
+        raise ExternalDependencyError(
+            "The agent candidate apply deployment does not accept a dispatch token; the "
+            "worker must be restarted with the current code to register it. Nothing was "
+            "applied."
         )
     return {**parameters, "dispatch_token": dispatch_token}
 

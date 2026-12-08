@@ -2705,6 +2705,36 @@
           "200": {
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The path is outside the config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The path is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The ZIP archive could not be created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -2973,6 +3003,26 @@
               }
             }
           },
+          "400": {
+            "description": "The file type is not supported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The content could not be checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3010,6 +3060,26 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "The workspace directory is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The Git status could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3035,6 +3105,16 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Gitpullconfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The repository is not configured or could not be pulled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
                 }
               }
             }
@@ -3073,6 +3153,16 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Gitpushconfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The repository is not configured, or the changes could not be pushed or opened as a pull request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
                 }
               }
             }
@@ -14145,6 +14235,16 @@
               }
             }
           },
+          "500": {
+            "description": "The flows could not be listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -14291,6 +14391,16 @@
               }
             }
           },
+          "500": {
+            "description": "The templates could not be listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -14339,6 +14449,26 @@
               }
             }
           },
+          "404": {
+            "description": "The template or its file is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The template could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -14371,6 +14501,16 @@
                   },
                   "type": "array",
                   "title": "Response Listflowhelperfiles"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The helper files could not be listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
                 }
               }
             }
@@ -14415,6 +14555,36 @@
                 "schema": {
                   "type": "string",
                   "title": "Response Getflowhelperfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The filename is invalid or not a Python file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The helper file is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The helper file could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
                 }
               }
             }
@@ -15496,6 +15666,36 @@
               }
             }
           },
+          "400": {
+            "description": "The date range is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The chip is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The metrics could not be queried",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -15874,6 +16074,36 @@
                 "schema": {}
               },
               "application/pdf": {}
+            }
+          },
+          "400": {
+            "description": "The date range is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The chip is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The metrics could not be queried or the report could not be generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
             }
           },
           "422": {

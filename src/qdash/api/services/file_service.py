@@ -17,13 +17,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import yaml
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks
 from fastapi.responses import FileResponse
 from git import Repo
 from git.exc import GitCommandError
 
 from qdash.api.lib.confined_tree import ConfinedTree
-from qdash.api.lib.errors import OperationFailedError
+from qdash.api.lib.errors import (
+    AppError,
+    NotFoundError,
+    OperationFailedError,
+    PayloadTooLargeError,
+    ValidationError,
+)
 from qdash.api.lib.file_utils import validate_relative_path
 from qdash.api.schemas.file import FileTreeNode
 from qdash.common.config.path_resolver import (
@@ -42,6 +48,26 @@ logger = logging.getLogger(__name__)
 # Codes of unexpected workspace file failures; the handler logs the cause under an error ID.
 FILE_READ_FAILED = "file_read_failed"
 FILE_SAVE_FAILED = "file_save_failed"
+FILE_ZIP_FAILED = "file_zip_failed"
+FILE_VALIDATION_FAILED = "file_validation_failed"
+WORKSPACE_HOOK_FAILED = "workspace_hook_failed"
+GIT_CONFIG_INVALID = "git_config_invalid"
+GIT_STATUS_FAILED = "git_status_failed"
+GIT_PULL_FAILED = "git_pull_failed"
+GIT_PUSH_FAILED = "git_push_failed"
+GIT_PR_CREATE_FAILED = "git_pr_create_failed"
+
+
+# The user and password part of a URL, e.g. ``https://user:token@github.com``.
+_URL_CREDENTIALS = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^@/\s]+@")
+
+
+def _redact_credentials(text: str, token: str) -> str:
+    """Return ``text`` without URL credentials or the GitHub token."""
+    redacted = _URL_CREDENTIALS.sub(r"\g<scheme>***@", text)
+    if token:
+        redacted = redacted.replace(token, "***")
+    return redacted
 
 
 class FileService:
@@ -121,12 +147,13 @@ class FileService:
         github_token = os.getenv("GITHUB_TOKEN", "")
         repo_url = os.getenv(self._repo_url_env, "")
         if not (github_user and github_token and repo_url):
-            raise HTTPException(
-                status_code=500,
-                detail=(
-                    "Missing required environment variables:"
-                    f" GITHUB_USER, GITHUB_TOKEN, {self._repo_url_env}"
-                ),
+            # The cause names the variables in the server log only.
+            raise OperationFailedError(
+                code=GIT_CONFIG_INVALID,
+                message=f"The {self._label} Git repository is not configured",
+            ) from RuntimeError(
+                "Missing required environment variables:"
+                f" GITHUB_USER, GITHUB_TOKEN, {self._repo_url_env}"
             )
         return github_token, repo_url
 
@@ -134,9 +161,37 @@ class FileService:
         """Return the ``(owner, name)`` of a GitHub repository URL, or raise a 500."""
         match = re.match(r"https?://[^/]+/([^/]+)/([^/]+?)(?:\.git)?$", repo_url)
         if not match:
-            raise HTTPException(status_code=500, detail=f"Invalid {self._repo_url_env} format")
+            raise OperationFailedError(
+                code=GIT_CONFIG_INVALID,
+                message=f"The {self._label} Git repository is not configured",
+            ) from ValueError(f"Invalid {self._repo_url_env} format")
         owner, name = match.group(1, 2)
         return str(owner), str(name)
+
+    def _git_command_failed(
+        self,
+        exc: GitCommandError,
+        error: OperationFailedError,
+        *,
+        action: str,
+        repo_url: str,
+        token: str,
+    ) -> OperationFailedError:
+        """Log a Git failure with credentials removed, under the ID of ``error``.
+
+        No traceback is logged and the caller drops the cause: the command, its output, and
+        the remote URL can all carry the token.
+        """
+        logger.error(
+            "Git %s failed for %s (error_id=%s, code=%s): %s",
+            action,
+            _redact_credentials(repo_url, token),
+            error.error_id,
+            error.code,
+            _redact_credentials(str(exc.stderr), token),
+            extra={"error_id": error.error_id, "error_code": error.code},
+        )
+        return error
 
     def _open_repo(self) -> Repo:
         """Open the workspace repository with :meth:`_git_env` applied."""
@@ -165,10 +220,9 @@ class FileService:
         try:
             hook()
         except Exception as e:
-            logger.exception("%s workspace %s hook failed", self._label, stage)
-            raise HTTPException(
-                status_code=500,
-                detail=f"{self._label.capitalize()} {stage} done, but applying it failed: {e!s}",
+            raise OperationFailedError(
+                code=WORKSPACE_HOOK_FAILED,
+                message=f"{self._label.capitalize()} {stage} done, but applying it failed",
             ) from e
 
     def _workspace_files(self) -> Iterator[Path]:
@@ -198,9 +252,9 @@ class FileService:
         try:
             resolved_path = resolve_served_calib_data_path(path)
         except PathOutsideCalibData:
-            raise HTTPException(status_code=404, detail=f"File not found: {path}") from None
+            raise NotFoundError(f"File not found: {path}") from None
         if not resolved_path.is_file():
-            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+            raise NotFoundError(f"File not found: {path}")
 
         return FileResponse(path=resolved_path)
 
@@ -228,7 +282,7 @@ class FileService:
         try:
             tree = ConfinedTree(base_path)
         except OSError:
-            raise HTTPException(status_code=404, detail=f"Path not found: {path}") from None
+            raise NotFoundError(f"Path not found: {path}") from None
 
         with tree:
             # The resolved path is opened again below without following links, so a
@@ -238,7 +292,7 @@ class FileService:
             except OSError:
                 source_mode = 0
             if not (stat.S_ISDIR(source_mode) or stat.S_ISREG(source_mode)):
-                raise HTTPException(status_code=404, detail=f"Path not found: {path}")
+                raise NotFoundError(f"Path not found: {path}")
 
             temp_dir = tempfile.mkdtemp()
             temp_dir_path = Path(temp_dir)
@@ -271,9 +325,8 @@ class FileService:
 
             except Exception as e:
                 shutil.rmtree(temp_dir, ignore_errors=True)
-                logger.exception("Error creating zip file")
-                raise HTTPException(
-                    status_code=500, detail=f"Error creating zip file: {e!s}"
+                raise OperationFailedError(
+                    code=FILE_ZIP_FAILED, message="Failed to create the ZIP archive"
                 ) from e
 
     def _write_zip(
@@ -358,13 +411,13 @@ class FileService:
             resolved_path = requested_path.resolve()
         except RuntimeError:
             # Path.resolve() raises RuntimeError for a link loop on Python < 3.13.
-            raise HTTPException(status_code=404, detail=f"Path not found: {path}") from None
+            raise NotFoundError(f"Path not found: {path}") from None
 
         if resolved_path == base_path.parent:
             return base_path
 
         if not resolved_path.is_relative_to(base_path):
-            raise HTTPException(status_code=400, detail="Path outside config directory")
+            raise ValidationError("Path outside config directory")
 
         return resolved_path
 
@@ -378,9 +431,7 @@ class FileService:
 
         """
         if not self._base_path.exists():
-            raise HTTPException(
-                status_code=404, detail=f"Config directory not found: {self._base_path}"
-            )
+            raise NotFoundError(f"Config directory not found: {self._base_path}")
 
         return self._build_file_tree(self._base_path, self._base_path)
 
@@ -401,10 +452,10 @@ class FileService:
         file_path = validate_relative_path(path, self._base_path)
 
         if not file_path.exists():
-            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+            raise NotFoundError(f"File not found: {path}")
 
         if not file_path.is_file():
-            raise HTTPException(status_code=400, detail=f"Not a file: {path}")
+            raise ValidationError(f"Not a file: {path}")
 
         try:
             content = file_path.read_text(encoding="utf-8")
@@ -434,7 +485,7 @@ class FileService:
                 "modified": datetime.fromtimestamp(file_path.stat().st_mtime, tz=UTC).isoformat(),
             }
         except UnicodeDecodeError:
-            raise HTTPException(status_code=400, detail="File is not a text file") from None
+            raise ValidationError("File is not a text file") from None
         except Exception as e:
             raise OperationFailedError(
                 code=FILE_READ_FAILED, message="Failed to read the file"
@@ -467,11 +518,11 @@ class FileService:
         file_path = validate_relative_path(path, self._base_path)
         media_type = self.IMAGE_MEDIA_TYPES.get(file_path.suffix.lower())
         if media_type is None:
-            raise HTTPException(status_code=400, detail=f"Not an image: {path}")
+            raise ValidationError(f"Not an image: {path}")
         if not file_path.is_file():
-            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+            raise NotFoundError(f"File not found: {path}")
         if file_path.stat().st_size > self.MAX_IMAGE_BYTES:
-            raise HTTPException(status_code=413, detail=f"Image is too large: {path}")
+            raise PayloadTooLargeError(f"Image is too large: {path}")
         return FileResponse(file_path, media_type=media_type)
 
     def save_file_content(self, path: str, content: str) -> dict[str, str]:
@@ -527,9 +578,7 @@ class FileService:
 
         kind = file_type.lower()
         if kind not in ("yaml", "yml", "json"):
-            raise HTTPException(
-                status_code=400, detail="Unsupported file type. Use 'yaml' or 'json'"
-            )
+            raise ValidationError("Unsupported file type. Use 'yaml' or 'json'")
         try:
             if kind == "json":
                 json.loads(content)
@@ -548,8 +597,9 @@ class FileService:
                 "error": str(e),
             }
         except Exception as e:
-            logger.exception("Error validating file content")
-            raise HTTPException(status_code=500, detail=f"Validation error: {e!s}") from e
+            raise OperationFailedError(
+                code=FILE_VALIDATION_FAILED, message="Failed to validate the file content"
+            ) from e
         return {"valid": True, "message": "Valid JSON" if kind == "json" else "Valid YAML"}
 
     def get_git_status(self) -> dict[str, Any]:
@@ -562,9 +612,8 @@ class FileService:
 
         """
         if not self._base_path.exists():
-            raise HTTPException(
-                status_code=404,
-                detail=f"{self._label.capitalize()} directory not found: {self._base_path}",
+            raise NotFoundError(
+                f"{self._label.capitalize()} directory not found: {self._base_path}"
             )
         try:
             git_dir = self._base_path / ".git"
@@ -594,11 +643,10 @@ class FileService:
                     has_remote_updates = local_sha != remote_sha
                 except Exception:
                     logger.debug("Failed to fetch remote for update check")
-        except HTTPException:
-            raise
         except Exception as e:
-            logger.exception("Error getting Git status")
-            raise HTTPException(status_code=500, detail=f"Error getting Git status: {e!s}") from e
+            raise OperationFailedError(
+                code=GIT_STATUS_FAILED, message="Failed to get the Git status"
+            ) from e
         return {
             "is_git_repo": True,
             "branch": current_branch,
@@ -620,9 +668,8 @@ class FileService:
 
         """
         import shutil
-        from urllib.parse import urlparse, urlunparse
 
-        _, repo_url = self._github_settings()
+        github_token, repo_url = self._github_settings()
 
         try:
             if (self._base_path / ".git").exists():
@@ -659,27 +706,22 @@ class FileService:
             }
 
         except GitCommandError as e:
-            error_msg = str(e.stderr)
-            parsed_err = urlparse(repo_url)
-            masked_url: str = urlunparse(
-                (
-                    parsed_err.scheme,
-                    str(parsed_err.netloc).split("@")[-1],
-                    parsed_err.path,
-                    "",
-                    "",
-                    "",
-                )
-            )
-            # No traceback: the GitCommandError message can carry the credentialed URL.
-            logger.error("Git pull failed for %s: %s", masked_url, error_msg)  # noqa: TRY400
             # Drop the raw GitCommandError: its message can carry the credentialed URL.
-            raise HTTPException(status_code=500, detail=f"Git pull failed: {error_msg}") from None
-        except HTTPException:
+            raise self._git_command_failed(
+                e,
+                OperationFailedError(
+                    code=GIT_PULL_FAILED, message=f"Failed to pull the {self._label} repository"
+                ),
+                action="pull",
+                repo_url=repo_url,
+                token=github_token,
+            ) from None
+        except AppError:
             raise
         except Exception as e:
-            logger.exception("Error pulling from Git")
-            raise HTTPException(status_code=500, detail=f"Error pulling from Git: {e!s}") from e
+            raise OperationFailedError(
+                code=GIT_PULL_FAILED, message=f"Failed to pull the {self._label} repository"
+            ) from e
 
     def git_push_config(self, commit_message: str) -> dict[str, Any]:
         """Push config changes to Git repository.
@@ -697,7 +739,6 @@ class FileService:
         """
         import shutil
         import tempfile
-        from urllib.parse import urlparse, urlunparse
 
         import httpx
 
@@ -795,32 +836,34 @@ class FileService:
                     shutil.rmtree(temp_dir)
 
         except GitCommandError as e:
-            error_msg = str(e.stderr)
-            parsed_err = urlparse(repo_url)
-            masked_url: str = urlunparse(
-                (
-                    parsed_err.scheme,
-                    str(parsed_err.netloc).split("@")[-1],
-                    parsed_err.path,
-                    "",
-                    "",
-                    "",
-                )
-            )
-            # No traceback: the GitCommandError message can carry the credentialed URL.
-            logger.error("Git push failed for %s: %s", masked_url, error_msg)  # noqa: TRY400
             # Drop the raw GitCommandError: its message can carry the credentialed URL.
-            raise HTTPException(status_code=500, detail=f"Git push failed: {error_msg}") from None
+            raise self._git_command_failed(
+                e,
+                OperationFailedError(
+                    code=GIT_PUSH_FAILED, message=f"Failed to push the {self._label} changes"
+                ),
+                action="push",
+                repo_url=repo_url,
+                token=github_token,
+            ) from None
         except httpx.HTTPStatusError as e:
-            logger.exception("GitHub API error: %s", e.response.text)
-            raise HTTPException(
-                status_code=500, detail=f"Failed to create pull request: {e.response.text}"
-            ) from e
-        except HTTPException:
+            error = OperationFailedError(
+                code=GIT_PR_CREATE_FAILED, message="Failed to create the pull request"
+            )
+            # The traceback omits the GitHub response body, which names the refusal reason.
+            logger.warning(
+                "GitHub refused the pull request (error_id=%s): %s %s",
+                error.error_id,
+                e.response.status_code,
+                e.response.text,
+            )
+            raise error from e
+        except AppError:
             raise
         except Exception as e:
-            logger.exception("Error pushing to Git")
-            raise HTTPException(status_code=500, detail=f"Error pushing to Git: {e!s}") from e
+            raise OperationFailedError(
+                code=GIT_PUSH_FAILED, message=f"Failed to push the {self._label} changes"
+            ) from e
 
     # --- Private helpers ---
 

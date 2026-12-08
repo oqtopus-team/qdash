@@ -102,6 +102,9 @@ def format_flow_source(
     "/flows",
     summary="List all flows",
     operation_id="listFlows",
+    responses={
+        500: {"model": OperationErrorDetail, "description": "The flows could not be listed"},
+    },
 )
 def list_flows(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
@@ -119,6 +122,9 @@ def list_flows(
     "/flows/templates",
     summary="List all flow templates",
     operation_id="listFlowTemplates",
+    responses={
+        500: {"model": OperationErrorDetail, "description": "The templates could not be listed"},
+    },
 )
 def list_flow_templates(
     service: Annotated[FlowService, Depends(get_flow_service)],
@@ -135,6 +141,10 @@ def list_flow_templates(
     "/flows/templates/{template_id}",
     summary="Get a flow template",
     operation_id="getFlowTemplate",
+    responses={
+        404: {"model": Detail, "description": "The template or its file is not found"},
+        500: {"model": OperationErrorDetail, "description": "The template could not be read"},
+    },
 )
 def get_flow_template(
     template_id: str,
@@ -151,6 +161,12 @@ def get_flow_template(
     "/flows/helpers",
     summary="List flow helper files",
     operation_id="listFlowHelperFiles",
+    responses={
+        500: {
+            "model": OperationErrorDetail,
+            "description": "The helper files could not be listed",
+        },
+    },
 )
 def list_flow_helper_files(
     service: Annotated[FlowService, Depends(get_flow_service)],
@@ -163,6 +179,11 @@ def list_flow_helper_files(
     "/flows/helpers/{filename}",
     summary="Get flow helper file content",
     operation_id="getFlowHelperFile",
+    responses={
+        400: {"model": Detail, "description": "The filename is invalid or not a Python file"},
+        404: {"model": Detail, "description": "The helper file is not found"},
+        500: {"model": OperationErrorDetail, "description": "The helper file could not be read"},
+    },
 )
 def get_flow_helper_file(
     filename: str,

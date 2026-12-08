@@ -6,8 +6,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
+from qdash.api.lib.errors import ConflictError, ExternalDependencyError
 from qdash.api.services.flow.prefect_gateway import PrefectGateway, SystemDeployment
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
@@ -93,7 +92,7 @@ class ExecutionCoordinator:
     ) -> tuple[bool, str | None]:
         """Report whether the hardware a run needs is free, without claiming it."""
         if self._locks is None:
-            raise HTTPException(status_code=503, detail="Execution availability is unavailable")
+            raise ExternalDependencyError("Execution availability is unavailable")
 
         scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
         if self._locks.has_conflict(project_id, scope):
@@ -122,7 +121,7 @@ class ExecutionCoordinator:
         if self._locks.has_conflict(project_id, scope) and (
             not self._reconciled(project_id) or self._locks.has_conflict(project_id, scope)
         ):
-            raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
+            raise ConflictError(EXECUTION_IN_PROGRESS_DETAIL)
 
     async def dispatch_run(
         self,
@@ -248,7 +247,7 @@ class ExecutionCoordinator:
             )
 
         if not claim() and (not self._reconciled(project_id) or not claim()):
-            raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
+            raise ConflictError(EXECUTION_IN_PROGRESS_DETAIL)
         return execution_id
 
     def _reconciled(self, project_id: str) -> bool:

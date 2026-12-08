@@ -175,7 +175,7 @@ export const getListFlowsQueryKey = (params?: ListFlowsParams,) => {
     }
 
 
-export const getListFlowsQueryOptions = <TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListFlowsQueryOptions = <TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError | OperationErrorDetail>(params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -194,10 +194,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListFlowsQueryResult = NonNullable<Awaited<ReturnType<typeof listFlows>>>
-export type ListFlowsQueryError = HTTPValidationError
+export type ListFlowsQueryError = HTTPValidationError | OperationErrorDetail
 
 
-export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
+export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError | OperationErrorDetail>(
  params: undefined |  ListFlowsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlows>>,
@@ -207,7 +207,7 @@ export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TErr
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
+export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError | OperationErrorDetail>(
  params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlows>>,
@@ -217,7 +217,7 @@ export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TErr
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
+export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError | OperationErrorDetail>(
  params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -225,7 +225,7 @@ export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TErr
  * @summary List all flows
  */
 
-export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError>(
+export function useListFlows<TData = Awaited<ReturnType<typeof listFlows>>, TError = HTTPValidationError | OperationErrorDetail>(
  params?: ListFlowsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlows>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -337,7 +337,7 @@ export const getListFlowTemplatesQueryKey = (params?: ListFlowTemplatesParams,) 
     }
 
 
-export const getListFlowTemplatesQueryOptions = <TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError>(params?: ListFlowTemplatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowTemplates>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListFlowTemplatesQueryOptions = <TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError | OperationErrorDetail>(params?: ListFlowTemplatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowTemplates>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -356,10 +356,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListFlowTemplatesQueryResult = NonNullable<Awaited<ReturnType<typeof listFlowTemplates>>>
-export type ListFlowTemplatesQueryError = HTTPValidationError
+export type ListFlowTemplatesQueryError = HTTPValidationError | OperationErrorDetail
 
 
-export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError>(
+export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError | OperationErrorDetail>(
  params: undefined |  ListFlowTemplatesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowTemplates>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlowTemplates>>,
@@ -369,7 +369,7 @@ export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowT
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError>(
+export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError | OperationErrorDetail>(
  params?: ListFlowTemplatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowTemplates>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlowTemplates>>,
@@ -379,7 +379,7 @@ export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowT
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError>(
+export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError | OperationErrorDetail>(
  params?: ListFlowTemplatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowTemplates>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -387,7 +387,7 @@ export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowT
  * @summary List all flow templates
  */
 
-export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError>(
+export function useListFlowTemplates<TData = Awaited<ReturnType<typeof listFlowTemplates>>, TError = HTTPValidationError | OperationErrorDetail>(
  params?: ListFlowTemplatesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowTemplates>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -430,7 +430,7 @@ export const getGetFlowTemplateQueryKey = (templateId: string,) => {
     }
 
 
-export const getGetFlowTemplateQueryOptions = <TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = HTTPValidationError>(templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowTemplate>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetFlowTemplateQueryOptions = <TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowTemplate>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -449,10 +449,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetFlowTemplateQueryResult = NonNullable<Awaited<ReturnType<typeof getFlowTemplate>>>
-export type GetFlowTemplateQueryError = HTTPValidationError
+export type GetFlowTemplateQueryError = Detail | HTTPValidationError | OperationErrorDetail
 
 
-export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = HTTPValidationError>(
+export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  templateId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowTemplate>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFlowTemplate>>,
@@ -462,7 +462,7 @@ export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemp
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = HTTPValidationError>(
+export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowTemplate>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFlowTemplate>>,
@@ -472,7 +472,7 @@ export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemp
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = HTTPValidationError>(
+export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowTemplate>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -480,7 +480,7 @@ export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemp
  * @summary Get a flow template
  */
 
-export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = HTTPValidationError>(
+export function useGetFlowTemplate<TData = Awaited<ReturnType<typeof getFlowTemplate>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  templateId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowTemplate>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -523,7 +523,7 @@ export const getListFlowHelperFilesQueryKey = () => {
     }
 
 
-export const getListFlowHelperFilesQueryOptions = <TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowHelperFiles>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListFlowHelperFilesQueryOptions = <TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = OperationErrorDetail>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowHelperFiles>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -542,10 +542,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListFlowHelperFilesQueryResult = NonNullable<Awaited<ReturnType<typeof listFlowHelperFiles>>>
-export type ListFlowHelperFilesQueryError = unknown
+export type ListFlowHelperFilesQueryError = OperationErrorDetail
 
 
-export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = unknown>(
+export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = OperationErrorDetail>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowHelperFiles>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlowHelperFiles>>,
@@ -555,7 +555,7 @@ export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlo
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = unknown>(
+export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = OperationErrorDetail>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowHelperFiles>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listFlowHelperFiles>>,
@@ -565,7 +565,7 @@ export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlo
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = unknown>(
+export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = OperationErrorDetail>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowHelperFiles>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -573,7 +573,7 @@ export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlo
  * @summary List flow helper files
  */
 
-export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = unknown>(
+export function useListFlowHelperFiles<TData = Awaited<ReturnType<typeof listFlowHelperFiles>>, TError = OperationErrorDetail>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFlowHelperFiles>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -616,7 +616,7 @@ export const getGetFlowHelperFileQueryKey = (filename: string,) => {
     }
 
 
-export const getGetFlowHelperFileQueryOptions = <TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = HTTPValidationError>(filename: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowHelperFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetFlowHelperFileQueryOptions = <TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(filename: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowHelperFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -635,10 +635,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetFlowHelperFileQueryResult = NonNullable<Awaited<ReturnType<typeof getFlowHelperFile>>>
-export type GetFlowHelperFileQueryError = HTTPValidationError
+export type GetFlowHelperFileQueryError = Detail | HTTPValidationError | OperationErrorDetail
 
 
-export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = HTTPValidationError>(
+export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  filename: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowHelperFile>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFlowHelperFile>>,
@@ -648,7 +648,7 @@ export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHe
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = HTTPValidationError>(
+export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  filename: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowHelperFile>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFlowHelperFile>>,
@@ -658,7 +658,7 @@ export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHe
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = HTTPValidationError>(
+export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  filename: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowHelperFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -666,7 +666,7 @@ export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHe
  * @summary Get flow helper file content
  */
 
-export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = HTTPValidationError>(
+export function useGetFlowHelperFile<TData = Awaited<ReturnType<typeof getFlowHelperFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  filename: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFlowHelperFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

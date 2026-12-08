@@ -6,8 +6,12 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
-
+from qdash.api.lib.errors import (
+    AppError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.api.schemas.flow import FlowTemplate, FlowTemplateWithCode
 from qdash.common.config.path_resolver import (
     resolve_workflow_service_dir,
@@ -18,6 +22,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 logger = logging.getLogger("uvicorn.app")
+
+# Codes of unexpected template catalog failures; the handler logs the cause under an error ID.
+FLOW_TEMPLATE_LIST_FAILED = "flow_template_list_failed"
+FLOW_TEMPLATE_READ_FAILED = "flow_template_read_failed"
+FLOW_HELPER_LIST_FAILED = "flow_helper_list_failed"
+FLOW_HELPER_READ_FAILED = "flow_helper_read_failed"
 
 
 class TemplateCatalog:
@@ -53,10 +63,8 @@ class TemplateCatalog:
                 templates = [template for template in templates if template.backend == backend]
             logger.info("Listed %s flow templates (backend=%s)", len(templates), backend or "all")
         except Exception as exc:
-            logger.exception("Failed to list flow templates")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to list flow templates: {exc}",
+            raise OperationFailedError(
+                code=FLOW_TEMPLATE_LIST_FAILED, message="Failed to list flow templates"
             ) from exc
         return templates
 
@@ -64,20 +72,18 @@ class TemplateCatalog:
         """Return one template together with its flow source."""
         try:
             template = self._load_template(template_id)
-        except HTTPException:
+        except AppError:
             raise
         except Exception as exc:
-            logger.exception("Failed to get flow template")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to get flow template: {exc}",
+            raise OperationFailedError(
+                code=FLOW_TEMPLATE_READ_FAILED, message="Failed to get flow template"
             ) from exc
         return template
 
     def _load_template(self, template_id: str) -> FlowTemplateWithCode:
         """Read one template from the index and its file, raising a 404 when either is missing."""
         if not self.metadata_file.exists():
-            raise HTTPException(status_code=404, detail="Templates metadata file not found")
+            raise NotFoundError("Templates metadata file not found")
 
         templates_data = json.loads(self.metadata_file.read_text(encoding="utf-8"))
         template_data = next(
@@ -85,12 +91,12 @@ class TemplateCatalog:
             None,
         )
         if not template_data:
-            raise HTTPException(status_code=404, detail=f"Template '{template_id}' not found")
+            raise NotFoundError(f"Template '{template_id}' not found")
 
         code_file = self._templates_dir / template_data["filename"]
         if not code_file.exists():
             logger.error("Template file not found: %s", code_file)
-            raise HTTPException(status_code=404, detail=f"Template file not found: {code_file}")
+            raise NotFoundError(f"Template file not found: {code_file}")
 
         code = code_file.read_text(encoding="utf-8")
         return FlowTemplateWithCode(**template_data, code=code)
@@ -113,32 +119,28 @@ class TemplateCatalog:
             files = sorted(set(files), key=lambda name: (name != "__init__.py", name))
             logger.info("Listed %s flow helper files", len(files))
         except Exception as exc:
-            logger.exception("Failed to list flow helper files")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to list flow helper files: {exc}",
+            raise OperationFailedError(
+                code=FLOW_HELPER_LIST_FAILED, message="Failed to list flow helper files"
             ) from exc
         return files
 
     def get_helper_file(self, filename: str) -> str:
         """Return the source of one helper module."""
         if ".." in filename or "/" in filename or "\\" in filename:
-            raise HTTPException(status_code=400, detail="Invalid filename")
+            raise ValidationError("Invalid filename")
 
         if not filename.endswith(".py"):
-            raise HTTPException(status_code=400, detail="Only Python files are allowed")
+            raise ValidationError("Only Python files are allowed")
 
         file_path = self._helpers_dir / filename
         if not file_path.exists():
-            raise HTTPException(status_code=404, detail=f"File not found: {filename}")
+            raise NotFoundError(f"File not found: {filename}")
 
         try:
             content = file_path.read_text(encoding="utf-8")
         except Exception as exc:
-            logger.exception("Failed to read flow helper file %s", filename)
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to read file: {exc}",
+            raise OperationFailedError(
+                code=FLOW_HELPER_READ_FAILED, message="Failed to read the flow helper file"
             ) from exc
 
         logger.info("Read flow helper file: %s", filename)

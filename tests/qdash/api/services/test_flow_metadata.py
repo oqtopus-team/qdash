@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.execution_plan import resolve_execution_plan
 from qdash.api.services.flow.flow_metadata import (
     declared_session_name,
@@ -85,7 +85,7 @@ def test_the_name_belongs_to_the_entrypoint_and_nothing_is_evaluated() -> None:
 def test_calibration_flow_counts_as_a_flow_decorator() -> None:
     validate_flow_code(_flow('@calibration_flow(session_name="X")', RUN), "my_flow")
     validate_flow_code(_flow("@calibration_flow", RUN), "my_flow")
-    with pytest.raises(HTTPException, match="calibration_flow"):
+    with pytest.raises(AppError, match="calibration_flow"):
         validate_flow_code(HEADER + "\ndef my_flow():\n    pass\n", "my_flow")
     import ast
 
@@ -158,7 +158,7 @@ return session.run(targets=targets, steps=[TwoQubit(tasks=FULL_2Q_TASKS)], name=
 )
 def test_invalid_session_names_are_rejected_before_saving(value: str) -> None:
     code = _flow(f"@calibration_flow(session_name={value})", RUN)
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(AppError) as caught:
         validate_flow_code(code, "my_flow")
     assert caught.value.status_code == 400
     assert "session_name" in caught.value.detail
@@ -176,5 +176,5 @@ def test_invalid_helper_decorator_also_blocks_save_without_evaluating_source() -
         + _flow('@qdash.workflow.calibration_flow(session_name=" ")', RUN, name="helper")
         + _flow("@flow", RUN)
     )
-    with pytest.raises(HTTPException, match="helper: session_name"):
+    with pytest.raises(AppError, match="helper: session_name"):
         validate_flow_code(code, "my_flow")

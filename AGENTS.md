@@ -112,7 +112,7 @@ regardless of change size, including documentation-only changes.
 - Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
 - Persistence uses the synchronous PyMongo + Pydantic ODM in `qdash.dbmodel.odm`. Import ODM primitives from there; Ruff `TID251` bans direct `bunnet` imports.
 - Trust typed schemas and ODM documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
-- In API and workflow services, re-raise `HTTPException` before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
+- In API and workflow services, re-raise `AppError` (or `HTTPException` where still raised) before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
 - Suppress a `ty` diagnostic only with a rule-scoped `# ty: ignore[<rule>]`, such as `# ty: ignore[missing-attribute]`. `ty` does not honor mypy-style `# type: ignore[<code>]`, and Ruff rule `PGH003` rejects a blanket `# type: ignore`.
 
 ## UI Conventions

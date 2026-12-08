@@ -13,6 +13,7 @@ from qdash.api.lib.project import (
     ProjectContext,
     get_project_context,
 )
+from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.metrics import (
     ChipMetricsResponse,
     QubitMetricHistoryResponse,
@@ -45,7 +46,14 @@ def get_metrics_config() -> dict[str, Any]:
 
 
 @router.get(
-    "/chips/{chip_id}/metrics", response_model=ChipMetricsResponse, operation_id="getChipMetrics"
+    "/chips/{chip_id}/metrics",
+    response_model=ChipMetricsResponse,
+    operation_id="getChipMetrics",
+    responses={
+        400: {"model": Detail, "description": "The date range is invalid"},
+        404: {"model": Detail, "description": "The chip is not found"},
+        500: {"model": OperationErrorDetail, "description": "The metrics could not be queried"},
+    },
 )
 def get_chip_metrics(
     chip_id: str,
@@ -219,7 +227,13 @@ def get_coupling_metric_history(
         200: {
             "content": {"application/pdf": {}},
             "description": "PDF report file",
-        }
+        },
+        400: {"model": Detail, "description": "The date range is invalid"},
+        404: {"model": Detail, "description": "The chip is not found"},
+        500: {
+            "model": OperationErrorDetail,
+            "description": "The metrics could not be queried or the report could not be generated",
+        },
     },
 )
 def download_metrics_pdf(
