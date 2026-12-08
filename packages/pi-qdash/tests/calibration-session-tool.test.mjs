@@ -49,6 +49,29 @@ test("creating a calibration session is confirmation-gated and returns its ID", 
   assert.equal(result.details.calibrationSessionId, "cs-1");
   assert.equal(result.details.chipId, "64Qv3");
   assert.match(result.content[0].text, /calibrationSessionId to qdash_run_pipeline/);
+  assert.doesNotMatch(result.content[0].text, /Tracked parameters/);
+});
+
+test("a calibration session can declare the output parameters its comparison tracks", async () => {
+  const calls = [];
+  const tools = registeredTools({
+    async createCalibrationSession(body) {
+      calls.push(body);
+      return { ...SESSION, tracked_parameters: body.tracked_parameters };
+    },
+  });
+  const create = tools.get("qdash_create_calibration_session");
+  const result = await create.execute(
+    "c2",
+    { objective: "Shorten ZX90 on 0-1", trackedParameters: ["zx90_gate_time", "zx90_gate_fidelity", "zx90_gate_time"] },
+    undefined,
+    undefined,
+    approved("c2", "qdash_create_calibration_session"),
+  );
+  assert.deepEqual(calls, [
+    { chip_id: "64Qv3", objective: "Shorten ZX90 on 0-1", tracked_parameters: ["zx90_gate_time", "zx90_gate_fidelity"] },
+  ]);
+  assert.match(result.content[0].text, /Tracked parameters: zx90_gate_time, zx90_gate_fidelity/);
 });
 
 test("a calibration session reads as its runs, each with every step execution, and its agent sessions", async () => {
@@ -254,6 +277,7 @@ test("the audit reads as events marked server-recorded or stated, with unrecorde
 test("the session detail shows experiments, mismatched parameters, and a recommendation that differs from the latest requested run", () => {
   const text = formatCalibrationSession({
     ...SESSION,
+    tracked_parameters: ["zx90_gate_time", "zx90_gate_fidelity"],
     pipeline_runs: [],
     agent_sessions: [],
     decision_total: 3,
@@ -271,17 +295,35 @@ test("the session detail shows experiments, mismatched parameters, and a recomme
         parameter_checks: [{ task_name: "CheckCrossResonance", parameter: "adiabatic_safe_factor", requested: 0.8, in_spec: 0.8, executed: 0.75, consistent: false, missing: [] }],
         measured: {
           evidence_status: "complete",
-          gate_time_ns: { value: 192, unit: "ns", task_id: "t", task_name: "CreateZX90", execution_id: "e" },
-          gate_fidelity: { value: 0.991, error: 0.002, unit: "", task_id: "t2", task_name: "ZX90InterleavedRandomizedBenchmarking", execution_id: "e" },
+          measurements: {
+            zx90_gate_time: { value: 192, unit: "ns", task_id: "t", task_name: "CreateZX90", execution_id: "e" },
+            zx90_gate_fidelity: { value: 0.991, error: 0.002, unit: "", task_id: "t2", task_name: "ZX90InterleavedRandomizedBenchmarking", execution_id: "e" },
+            x90_gate_fidelity: { value: 0.998, error: 0, unit: "", task_id: "t3", task_name: "X90InterleavedRandomizedBenchmarking", execution_id: "e" },
+          },
           execution_seconds: 600,
         },
+      },
+      {
+        sequence: 2,
+        decision_id: "cd-2",
+        stage: "screening",
+        candidate_id: "c04",
+        target: "0-1",
+        requested_changes: [],
+        rationale: "y",
+        recorded_at: "2026-11-23T00:05:00Z",
+        pipeline_run_id: null,
+        parameter_checks: [],
+        measured: { evidence_status: "not_run" },
       },
     ],
     recommendation: { decision_id: "cd-3", conclusion: { outcome: "keep_baseline", recommended_candidate_id: "incumbent" } },
     latest_requested_run: { pipeline_run_id: "cpr-1", requested_at: "2026-01-01T00:00:00Z", dispatch_status: "dispatched", execution_outcome: "completed", candidate_id: "c03", candidate_is_recommended: false, execution_ids: [], missing: [] },
   });
   assert.match(text, /#1 screening c03 on 0-1 .*run cpr-1/);
-  assert.match(text, /gate time 192 ns, fidelity 0.991 ± 0.002/);
+  assert.match(text, /zx90_gate_time 192 ns, zx90_gate_fidelity 0.991 ± 0.002, x90_gate_fidelity 0.998 ± 0, 600 s hardware/);
+  assert.match(text, /measured \(not_run\): no output parameter measured/);
+  assert.match(text, /Tracked parameters: zx90_gate_time, zx90_gate_fidelity/);
   assert.match(text, /executed 0.75: NOT consistent/);
   assert.match(text, /Recommendation .*keep_baseline incumbent/);
   assert.match(text, /Latest requested run in this session \(by request time\): cpr-1 \(candidate c03\), dispatch dispatched, execution outcome completed: every execution completed\./);

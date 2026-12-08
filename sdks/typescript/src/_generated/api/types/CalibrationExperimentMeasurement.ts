@@ -17,12 +17,8 @@ export interface CalibrationExperimentMeasurement {
     pipeline_dispatch_status?: (QDashApi.CalibrationPipelineRunStatus | null) | undefined;
     execution_ids?: string[] | undefined;
     tasks?: QDashApi.CalibrationMeasuredTask[] | undefined;
-    /** zx90_gate_time of the latest completed task that published it */
-    gate_time_ns?: (QDashApi.CalibrationMeasuredValue | null) | undefined;
-    cr_duration_ns?: (QDashApi.CalibrationMeasuredValue | null) | undefined;
-    cr_amplitude?: (QDashApi.CalibrationMeasuredValue | null) | undefined;
-    /** zx90_gate_fidelity, with the benchmark's error */
-    gate_fidelity?: (QDashApi.CalibrationMeasuredValue | null) | undefined;
+    /** Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name */
+    measurements?: Record<string, QDashApi.CalibrationMeasuredValue> | undefined;
     /** Sum of the target's task durations; null when none ended */
     task_seconds?: (number | null) | undefined;
     /** From the first execution start to the last end; null until all ended */

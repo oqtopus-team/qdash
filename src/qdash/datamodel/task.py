@@ -402,7 +402,8 @@ class ParameterModel(BaseModel):
             - "coupling": Use coupling qid as-is (for 2-qubit tasks)
         value: The parameter value.
         value_type: The type of the value (default: "float").
-        error: The error/uncertainty of the value.
+        error: The error/uncertainty of the value; None when not reported, distinct from
+            a measured zero.
         unit: The unit of measurement.
         description: Description of the parameter.
         calibrated_at: When the calibration was performed.
@@ -417,7 +418,7 @@ class ParameterModel(BaseModel):
     required: bool = False
     value: float | int | None = 0
     value_type: str = "float"
-    error: float = 0
+    error: float | None = None
     unit: str = ""
     description: str = ""
     calibrated_at: datetime = Field(
@@ -456,7 +457,7 @@ class TaskResultParameterModel(BaseModel):
     required: bool = False
     value: Any = None
     value_type: str = ""
-    error: float = 0
+    error: float | None = None
     unit: str = ""
     description: str = ""
     calibrated_at: datetime | None = None

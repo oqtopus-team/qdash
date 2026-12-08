@@ -2014,6 +2014,10 @@ class CalibrationSessionId1(RootModel[str]):
     """
 
 
+class TrackedParameter(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[A-Za-z0-9_.]{1,100}$")]
+
+
 class CreateCalibrationSessionRequest(BaseModel):
     """
     Start a calibration session for one objective on one chip.
@@ -2023,6 +2027,12 @@ class CreateCalibrationSessionRequest(BaseModel):
     objective: Annotated[str, Field(max_length=500, min_length=1, title="Objective")]
     """
     What the calibration is for, in a person's words; shown with every run
+    """
+    tracked_parameters: Annotated[
+        list[TrackedParameter] | None, Field(max_length=20, title="Tracked Parameters")
+    ] = None
+    """
+    Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
     """
 
 
@@ -4176,7 +4186,7 @@ class InputParameters(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4219,7 +4229,7 @@ class OutputParameters(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4557,7 +4567,7 @@ class InputParameters1(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4589,7 +4599,7 @@ class OutputParameters1(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4900,7 +4910,8 @@ class ParameterModel(BaseModel):
             - "coupling": Use coupling qid as-is (for 2-qubit tasks)
         value: The parameter value.
         value_type: The type of the value (default: "float").
-        error: The error/uncertainty of the value.
+        error: The error/uncertainty of the value; None when not reported, distinct from
+            a measured zero.
         unit: The unit of measurement.
         description: Description of the parameter.
         calibrated_at: When the calibration was performed.
@@ -4914,7 +4925,7 @@ class ParameterModel(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[float | int | None, Field(title="Value")] = 0
     value_type: Annotated[str, Field(title="Value Type")] = "float"
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6339,7 +6350,7 @@ class InputParameters2(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6371,7 +6382,7 @@ class OutputParameters2(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6641,7 +6652,7 @@ class InputParameters3(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6673,7 +6684,7 @@ class OutputParameters3(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6728,7 +6739,7 @@ class InputParameters4(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6760,7 +6771,7 @@ class OutputParameters4(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -8419,15 +8430,11 @@ class CalibrationExperimentMeasurement(BaseModel):
     pipeline_dispatch_status: CalibrationPipelineRunStatus | None = None
     execution_ids: Annotated[list[str] | None, Field(title="Execution Ids")] = None
     tasks: Annotated[list[CalibrationMeasuredTask] | None, Field(title="Tasks")] = None
-    gate_time_ns: CalibrationMeasuredValue | None = None
+    measurements: Annotated[
+        dict[str, CalibrationMeasuredValue] | None, Field(title="Measurements")
+    ] = None
     """
-    zx90_gate_time of the latest completed task that published it
-    """
-    cr_duration_ns: CalibrationMeasuredValue | None = None
-    cr_amplitude: CalibrationMeasuredValue | None = None
-    gate_fidelity: CalibrationMeasuredValue | None = None
-    """
-    zx90_gate_fidelity, with the benchmark's error
+    Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name
     """
     task_seconds: Annotated[float | None, Field(title="Task Seconds")] = None
     """
@@ -8614,6 +8621,10 @@ class CalibrationSessionResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     chip_id: Annotated[str, Field(title="Chip Id")]
     objective: Annotated[str, Field(title="Objective")]
+    tracked_parameters: Annotated[list[str] | None, Field(title="Tracked Parameters")] = None
+    """
+    Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter
+    """
     created_by: Annotated[str, Field(title="Created By")]
     """
     The signed-in user who created it
@@ -12402,6 +12413,10 @@ class CalibrationSessionDetailResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     chip_id: Annotated[str, Field(title="Chip Id")]
     objective: Annotated[str, Field(title="Objective")]
+    tracked_parameters: Annotated[list[str] | None, Field(title="Tracked Parameters")] = None
+    """
+    Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter
+    """
     created_by: Annotated[str, Field(title="Created By")]
     """
     The signed-in user who created it

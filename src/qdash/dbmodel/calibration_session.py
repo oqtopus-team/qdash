@@ -43,6 +43,9 @@ class CalibrationSessionDocument(Document):
     project_id: str
     chip_id: str
     objective: str
+    # Output parameters the experiment comparison shows, in order; empty shows every numeric
+    # output parameter. Sessions recorded before this field existed declare none.
+    tracked_parameters: list[str] = Field(default_factory=list)
     # The signed-in user who created it, from the request's authentication.
     created_by: str
     status: CalibrationSessionStatus = CalibrationSessionStatus.OPEN

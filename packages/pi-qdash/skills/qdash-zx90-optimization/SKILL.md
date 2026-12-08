@@ -71,7 +71,10 @@ purpose; it never replaces the scope record or any approval.
 1. **One session.** Before the first run, reuse the open calibration session the user names, or
    one `qdash_list_calibration_sessions` finds for this chip and objective once the user confirms
    it; otherwise create one with `qdash_create_calibration_session` (a reviewed write) whose
-   objective names the directed pair, the cooldown, and the goal. Use that one session for the
+   objective names the directed pair, the cooldown, and the goal, and whose `trackedParameters`
+   are `["zx90_gate_time", "zx90_gate_fidelity", "cr_duration", "cr_amplitude"]` (name
+   `zx90_gate_fidelity_v2` instead when every arm is benchmarked with the V2 task), so the
+   session's experiment comparison shows those values in that order. Use that one session for the
    whole search, including the final comparison; never start a second one for the same search.
 2. **Baseline.** Record the incumbent with `qdash_record_calibration_decision`: `nextAction`
    `next_task`, an `experiment` with `candidateId` `incumbent`, `stage` `baseline`, `target`

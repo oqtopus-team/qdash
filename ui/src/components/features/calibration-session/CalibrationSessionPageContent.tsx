@@ -487,6 +487,7 @@ export function CalibrationSessionPageContent({
 
         <CalibrationSearchProgress
           experiments={data.experiments ?? []}
+          trackedParameters={data.tracked_parameters ?? []}
           recommendation={data.recommendation}
           latestRun={data.latest_requested_run}
           executionHref={(executionId) => executionLink(data.chip_id, executionId)}

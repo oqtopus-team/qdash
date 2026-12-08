@@ -84,6 +84,13 @@ def resolve_qid(task_qid: str, qid_role: str) -> str:
     return task_qid
 
 
+def _provenance_error(value: Any) -> float:
+    """A parameter version's error; a missing uncertainty is stored as 0.0 there."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value)
+
+
 @runtime_checkable
 class ParameterVersionRepoProtocol(Protocol):
     """Protocol for parameter version repository."""
@@ -494,7 +501,7 @@ class ProvenanceRecorder:
                     task_name=task.name,
                     chip_id=chip_id,
                     unit=unit,
-                    error=error,
+                    error=_provenance_error(error),
                     value_type=value_type,
                 )
                 entity_id = entity.entity_id
@@ -605,7 +612,7 @@ class ProvenanceRecorder:
                     task_name=task.name,
                     chip_id=chip_id,
                     unit=unit,
-                    error=error,
+                    error=_provenance_error(error),
                     value_type="float",
                 )
 

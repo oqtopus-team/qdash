@@ -107,7 +107,12 @@ class CalibrationSessionClient:
         return _response.data
 
     def create_calibration_session(
-        self, *, chip_id: str, objective: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        chip_id: str,
+        objective: str,
+        tracked_parameters: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> CalibrationSessionResponse:
         """
         Record one calibration objective on a chip.
@@ -122,6 +127,9 @@ class CalibrationSessionClient:
 
         objective : str
             What the calibration is for, in a person's words; shown with every run
+
+        tracked_parameters : typing.Optional[typing.Sequence[str]]
+            Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -146,7 +154,7 @@ class CalibrationSessionClient:
         )
         """
         _response = self._raw_client.create_calibration_session(
-            chip_id=chip_id, objective=objective, request_options=request_options
+            chip_id=chip_id, objective=objective, tracked_parameters=tracked_parameters, request_options=request_options
         )
         return _response.data
 
@@ -644,7 +652,12 @@ class AsyncCalibrationSessionClient:
         return _response.data
 
     async def create_calibration_session(
-        self, *, chip_id: str, objective: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        chip_id: str,
+        objective: str,
+        tracked_parameters: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> CalibrationSessionResponse:
         """
         Record one calibration objective on a chip.
@@ -659,6 +672,9 @@ class AsyncCalibrationSessionClient:
 
         objective : str
             What the calibration is for, in a person's words; shown with every run
+
+        tracked_parameters : typing.Optional[typing.Sequence[str]]
+            Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -691,7 +707,7 @@ class AsyncCalibrationSessionClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.create_calibration_session(
-            chip_id=chip_id, objective=objective, request_options=request_options
+            chip_id=chip_id, objective=objective, tracked_parameters=tracked_parameters, request_options=request_options
         )
         return _response.data
 
