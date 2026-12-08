@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -152,7 +153,8 @@ async def execute_pipeline(
             calibration_run=identity,
         )
         # Only what the caller reported, stored as reported; it never decides anything here.
-        record_pipeline_launch(
+        await asyncio.to_thread(
+            record_pipeline_launch,
             project_id=ctx.project_id,
             chip_id=request.chip_id,
             username=ctx.user.username,
@@ -317,7 +319,8 @@ async def execute_plan(
                 "review": plan.review,
             },
         )
-        record_pipeline_launch(
+        await asyncio.to_thread(
+            record_pipeline_launch,
             project_id=ctx.project_id,
             chip_id=request.chip_id,
             username=ctx.user.username,

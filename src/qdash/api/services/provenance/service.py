@@ -15,7 +15,6 @@ from qdash.api.schemas.provenance import (
     ExecutionIdResponse,
     ImpactResponse,
     LineageResponse,
-    ParameterChangeResponse,
     ParameterHistoryResponse,
     ProvenanceStatsResponse,
     RecalibrationRecommendationResponse,
@@ -254,31 +253,26 @@ class ProvenanceService:
         ``within_hours`` is accepted for API compatibility.
         """
         try:
-            recent_docs = self.parameter_version_repo.get_recent(
-                project_id, limit=trends.recent_change_fetch_limit(limit, parameter_names)
+            recent_docs = self.parameter_version_repo.get_recent_changes(
+                project_id, limit=limit, parameter_names=parameter_names
             )
-            changes: list[ParameterChangeResponse] = []
-            for doc in recent_docs:
-                if len(changes) >= limit:
-                    break
-                if trends.is_recent_change_candidate(doc, parameter_names):
-                    changes.append(self._build_recent_change(project_id, doc))
+            previous_docs = self.parameter_version_repo.get_versions_many(
+                project_id,
+                keys=[(doc.parameter_name, doc.qid, doc.version - 1) for doc in recent_docs],
+            )
+            previous_by_key = {
+                (prev.parameter_name, prev.qid, prev.version): prev for prev in previous_docs
+            }
+            changes = [
+                trends.build_recent_change(
+                    doc, previous_by_key.get((doc.parameter_name, doc.qid, doc.version - 1))
+                )
+                for doc in recent_docs
+            ]
             return RecentChangesResponse(changes=changes, total_count=len(changes))
         except Exception as e:
             logger.warning("Failed to get recent changes: %s", e)
             return RecentChangesResponse(changes=[], total_count=0)
-
-    def _build_recent_change(
-        self, project_id: str, doc: ParameterVersionDocument
-    ) -> ParameterChangeResponse:
-        """A recent change of a version after the first, against the version before it."""
-        previous = self.parameter_version_repo.get_version(
-            project_id=project_id,
-            parameter_name=doc.parameter_name,
-            qid=doc.qid,
-            version=doc.version - 1,
-        )
-        return trends.build_recent_change(doc, previous)
 
     def get_degradation_trends(
         self,

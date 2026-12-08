@@ -1,6 +1,7 @@
 """Tests for FlowScheduleService per-schedule cron resolution and mutation (#795)."""
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
@@ -356,10 +357,12 @@ async def test_list_all_schedules_returns_cron_schedules(monkeypatch: pytest.Mon
     schedule_id = uuid.uuid4()
     flow = _flow(deployment_id=str(deployment_id))
     deployment = SimpleNamespace(
-        schedules=[_fake_schedule(schedule_id), _non_cron_schedule()], created=None
+        id=deployment_id,
+        schedules=[_fake_schedule(schedule_id), _non_cron_schedule()],
+        created=None,
     )
     client = SimpleNamespace(
-        read_deployment=AsyncMock(return_value=deployment),
+        read_deployments=AsyncMock(return_value=[deployment]),
         read_flow_runs=AsyncMock(return_value=[]),
     )
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
@@ -408,24 +411,29 @@ async def test_list_all_schedules_returns_upcoming_runs_with_target_chip(
     now = datetime.now(UTC)
     later_run = SimpleNamespace(
         id=uuid.uuid4(),
+        deployment_id=deployment_id,
         next_scheduled_start_time=now + timedelta(hours=2),
         created=now,
         parameters={},
     )
     sooner_run = SimpleNamespace(
         id=uuid.uuid4(),
+        deployment_id=deployment_id,
         next_scheduled_start_time=now + timedelta(hours=1),
         created=now,
         parameters={"chip_id": "chip-override"},
     )
     past_run = SimpleNamespace(
         id=uuid.uuid4(),
+        deployment_id=deployment_id,
         next_scheduled_start_time=now - timedelta(minutes=5),
         created=now,
         parameters={},
     )
     client = SimpleNamespace(
-        read_deployment=AsyncMock(return_value=SimpleNamespace(schedules=[], created=None)),
+        read_deployments=AsyncMock(
+            return_value=[SimpleNamespace(id=deployment_id, schedules=[], created=None)]
+        ),
         read_flow_runs=AsyncMock(return_value=[later_run, past_run, sooner_run]),
     )
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
@@ -448,12 +456,14 @@ async def test_upcoming_runs_are_filtered_before_prefect_limit(
 ) -> None:
     """Overdue scheduled runs must not consume the upcoming query's limit."""
     now = datetime.now(UTC)
+    deployment_id = uuid.uuid4()
     flow = SimpleNamespace(
-        name="myflow", deployment_id=str(uuid.uuid4()), project_id="proj-1", chip_id=None
+        name="myflow", deployment_id=str(deployment_id), project_id="proj-1", chip_id=None
     )
     runs = [
         SimpleNamespace(
             id=uuid.uuid4(),
+            deployment_id=deployment_id,
             next_scheduled_start_time=now + timedelta(minutes=minute),
             created=now,
             parameters={},
@@ -472,10 +482,14 @@ async def test_upcoming_runs_are_filtered_before_prefect_limit(
         cutoff = query.next_scheduled_start_time.after_
         assert now <= cutoff <= datetime.now(UTC)
         matching = [run for run in runs if run.next_scheduled_start_time >= cutoff]
-        return matching[: kwargs["limit"]]
+        offset = kwargs.get("offset", 0)
+        return matching[offset : offset + kwargs["limit"]]
 
     client = SimpleNamespace(
         read_deployment=AsyncMock(return_value=SimpleNamespace(schedules=[])),
+        read_deployments=AsyncMock(
+            return_value=[SimpleNamespace(id=deployment_id, schedules=[], created=None)]
+        ),
         read_flow_runs=AsyncMock(side_effect=read_runs),
     )
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
@@ -485,6 +499,135 @@ async def test_upcoming_runs_are_filtered_before_prefect_limit(
     else:
         response = await service.list_flow_schedules("myflow", "user", "proj-1")
     assert [entry.schedule_id for entry in response.schedules] == [str(runs[-1].id)]
+
+
+@pytest.mark.asyncio
+async def test_list_all_schedules_reads_every_flow_in_one_request_each(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deployments and upcoming runs of all flows are read with one filtered call each."""
+    now = datetime.now(UTC)
+    first_id, second_id = uuid.uuid4(), uuid.uuid4()
+    first_schedule, second_schedule = uuid.uuid4(), uuid.uuid4()
+    flows: list[object] = [
+        _flow("first", str(first_id)),
+        _flow("no-deployment", None),
+        _flow("bad-deployment", "not-a-uuid"),
+        _flow("second", str(second_id)),
+    ]
+    deployments = [
+        SimpleNamespace(id=second_id, schedules=[_fake_schedule(second_schedule)], created=None),
+        SimpleNamespace(id=first_id, schedules=[_fake_schedule(first_schedule)], created=None),
+    ]
+    run = SimpleNamespace(
+        id=uuid.uuid4(),
+        deployment_id=second_id,
+        next_scheduled_start_time=now + timedelta(hours=1),
+        created=now,
+        parameters={},
+    )
+    client = SimpleNamespace(
+        read_deployment=AsyncMock(),
+        read_deployments=AsyncMock(return_value=deployments),
+        read_flow_runs=AsyncMock(return_value=[run]),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+    monkeypatch.setattr(flow_schedule_service, "DeploymentFilter", SimpleNamespace)
+    monkeypatch.setattr(flow_schedule_service, "DeploymentFilterId", SimpleNamespace)
+
+    response = await _service(flows).list_all_schedules("user", "proj-1")
+
+    client.read_deployment.assert_not_awaited()
+    client.read_deployments.assert_awaited_once()
+    client.read_flow_runs.assert_awaited_once()
+    for call in (client.read_deployments, client.read_flow_runs):
+        assert call.await_args is not None
+        deployment_filter = call.await_args.kwargs["deployment_filter"]
+        assert deployment_filter.id.any_ == [first_id, second_id]
+    assert [(s.flow_name, s.schedule_type) for s in response.schedules] == [
+        ("second", "one-time"),
+        ("first", "cron"),
+        ("second", "cron"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_list_all_schedules_pages_upcoming_runs_up_to_the_requested_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Runs are paged by Prefect's request limit until ``offset + limit`` are read."""
+    now = datetime.now(UTC)
+    deployment_id = uuid.uuid4()
+    runs = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            deployment_id=deployment_id,
+            next_scheduled_start_time=now + timedelta(minutes=minute + 1),
+            created=now,
+            parameters={},
+        )
+        for minute in range(260)
+    ]
+    pages: list[tuple[int, int]] = []
+
+    async def read_runs(**kwargs: object) -> list[SimpleNamespace]:
+        offset, limit = cast("int", kwargs["offset"]), cast("int", kwargs["limit"])
+        pages.append((offset, limit))
+        return runs[offset : offset + limit]
+
+    client = SimpleNamespace(
+        read_deployments=AsyncMock(
+            return_value=[SimpleNamespace(id=deployment_id, schedules=[], created=None)]
+        ),
+        read_flow_runs=AsyncMock(side_effect=read_runs),
+    )
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    response = await _service([_flow(deployment_id=str(deployment_id))]).list_all_schedules(
+        "user", "proj-1", limit=100, offset=150
+    )
+
+    assert pages == [(0, 200), (200, 50)]
+    assert [s.schedule_id for s in response.schedules] == [str(r.id) for r in runs[150:250]]
+
+
+@pytest.mark.asyncio
+async def test_list_all_schedules_without_deployments_skips_prefect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_client() -> None:
+        raise AssertionError("Prefect must not be called")
+
+    monkeypatch.setattr(flow_schedule_service, "get_client", no_client)
+
+    response = await _service([_flow(deployment_id=None)]).list_all_schedules("user", "proj-1")
+
+    assert response.schedules == []
+
+
+@pytest.mark.asyncio
+async def test_flow_lookups_run_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Synchronous repository reads are handed to a worker thread."""
+    offloaded: list[Callable[..., object]] = []
+    real_to_thread = flow_schedule_service.asyncio.to_thread
+
+    async def recording_to_thread(
+        func: Callable[..., object], /, *args: object, **kwargs: object
+    ) -> object:
+        offloaded.append(func)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(flow_schedule_service.asyncio, "to_thread", recording_to_thread)
+    client = SimpleNamespace(read_deployment_schedules=AsyncMock(return_value=[]))
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+    repo = _FakeFlowRepo([_flow(deployment_id=str(uuid.uuid4()))])
+    service = FlowScheduleService(flow_repository=cast("MongoFlowRepository", repo))
+
+    await service.list_all_schedules("user", "proj-1")
+    with pytest.raises(NotFoundError):
+        await service.list_flow_schedules("missing", "user", "proj-1")
+
+    assert offloaded == [repo.list_by_project, repo.find_by_project_and_name]
 
 
 # --- _schedule_cron ---

@@ -154,6 +154,21 @@ class ParameterVersionDocument(Document):
                     ("valid_from", DESCENDING),
                 ]
             ),
+            # Query: Recent changes across a project
+            IndexModel(
+                [
+                    ("project_id", ASCENDING),
+                    ("valid_from", DESCENDING),
+                ]
+            ),
+            # Query: Current versions across a project, newest first
+            IndexModel(
+                [
+                    ("project_id", ASCENDING),
+                    ("valid_until", ASCENDING),
+                    ("valid_from", DESCENDING),
+                ]
+            ),
             # Unique constraint: Prevent duplicate versions (for concurrency safety)
             IndexModel(
                 [

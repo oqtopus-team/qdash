@@ -309,6 +309,32 @@ def test_latest_fh_and_harmonic_metrics_keep_their_own_measurement_and_uncertain
     assert (ej2["value"], ej2["task_id"], ej2["stddev"]) == (-0.15, "task-1", 0.0)
 
 
+@pytest.mark.parametrize("names", [[], None])
+def test_metric_aggregations_match_legacy_rows_without_output_parameter_names(
+    init_db, names: list[str] | None
+) -> None:
+    """Rows whose name list is empty or missing still report the outputs they store."""
+    overrides: dict[str, Any] = {
+        "_seq": 1,
+        "start_at": datetime(2026, 1, 1, tzinfo=UTC),
+        "output_parameters": {"t1": {"value": 42.0, "error": 0.5}},
+        "output_parameter_names": names,
+    }
+    _insert_task_result_row(**overrides)
+    if names is None:
+        TaskResultHistoryDocument.get_collection().update_many(
+            {}, {"$unset": {"output_parameter_names": ""}}
+        )
+    repo = MongoTaskResultHistoryRepository()
+    scope: dict[str, Any] = {"chip_id": "chip-1", "project_id": "proj-1", "entity_type": "qubit"}
+
+    latest = repo.aggregate_latest_metrics(metric_keys={"t1"}, **scope)
+    best = repo.aggregate_best_metrics(metric_modes={"t1": "maximize"}, **scope)
+
+    assert latest["t1"]["0"]["value"] == 42.0
+    assert best["t1"]["0"]["value"] == 42.0
+
+
 def _seed_mixed_unit_anharmonicity() -> None:
     """Seed qid 0 with anharmonicity stored in GHz, MHz, and kHz across three runs."""
     for seq, (value, error, unit) in enumerate(

@@ -1,6 +1,5 @@
 """MongoDB repository for provenance relations, lineage, impact, and diffs."""
 
-from collections import deque
 from typing import Any, Literal
 
 from qdash.dbmodel.provenance import (
@@ -16,6 +15,8 @@ from qdash.repository.provenance_types import (
     LineageNode,
     ParameterDiff,
 )
+
+NodeType = Literal["entity", "activity"]
 
 
 class MongoProvenanceRelationRepository:
@@ -219,7 +220,7 @@ class MongoProvenanceRelationRepository:
         self,
         project_id: str,
         origin_id: str,
-        origin_type: Literal["entity", "activity"],
+        origin_type: NodeType,
         max_depth: int,
     ) -> LineageGraph:
         """Backward PROV traversal from an entity or activity origin.
@@ -229,61 +230,7 @@ class MongoProvenanceRelationRepository:
         within ``max_depth`` are not cut off. Only edges between included nodes are returned,
         each once.
         """
-        nodes: dict[str, LineageNode] = {}
-        depths: dict[str, int] = {origin_id: 0}
-        found_edges: dict[tuple[str, str, str], LineageEdge] = {}
-        queue: deque[tuple[str, Literal["entity", "activity"]]] = deque([(origin_id, origin_type)])
-
-        while queue:
-            node_id, node_type = queue.popleft()
-            nodes[node_id] = self._create_node(project_id, node_id, node_type)
-            depth = depths[node_id]
-            if depth >= max_depth:
-                continue
-            for rel in self._backward_relations(project_id, node_id, node_type):
-                key = (node_id, rel.target_id, rel.relation_type.value)
-                found_edges.setdefault(
-                    key,
-                    LineageEdge(
-                        source=node_id,
-                        target=rel.target_id,
-                        relation_type=rel.relation_type.value,
-                    ),
-                )
-                if rel.target_id not in depths:
-                    depths[rel.target_id] = depth + 1
-                    queue.append((rel.target_id, rel.target_type))
-
-        edges = [
-            edge
-            for edge in found_edges.values()
-            if edge["source"] in nodes and edge["target"] in nodes
-        ]
-        return LineageGraph(nodes=list(nodes.values()), edges=edges)
-
-    def _backward_relations(
-        self,
-        project_id: str,
-        node_id: str,
-        node_type: Literal["entity", "activity"],
-    ) -> list[ProvenanceRelationDocument]:
-        """Relations toward a node's ancestors: generatedBy and derivedFrom, or used."""
-        if node_type == "entity":
-            return self.get_relations_from(
-                project_id=project_id,
-                source_type="entity",
-                source_id=node_id,
-                relation_types=[
-                    ProvenanceRelationType.GENERATED_BY,
-                    ProvenanceRelationType.DERIVED_FROM,
-                ],
-            )
-        return self.get_relations_from(
-            project_id=project_id,
-            source_type="activity",
-            source_id=node_id,
-            relation_types=[ProvenanceRelationType.USED],
-        )
+        return self._traverse(project_id, origin_id, origin_type, max_depth, direction="backward")
 
     def get_impact(
         self,
@@ -293,8 +240,9 @@ class MongoProvenanceRelationRepository:
     ) -> LineageGraph:
         """Get the impact (descendants) of an entity.
 
-        Traverses wasDerivedFrom relations forward to find all entities
-        that were derived from this entity.
+        Follows wasDerivedFrom and used forward from each entity, and wasGeneratedBy forward
+        from each activity, breadth-first up to ``max_depth``. Only edges between included
+        nodes are returned, each once.
 
         Parameters
         ----------
@@ -311,134 +259,177 @@ class MongoProvenanceRelationRepository:
             Graph of nodes and edges
 
         """
-        nodes: dict[str, LineageNode] = {}
-        edges: list[LineageEdge] = []
-        visited: set[str] = set()
+        return self._traverse(project_id, entity_id, "entity", max_depth, direction="forward")
 
-        def traverse(node_id: str, node_type: Literal["entity", "activity"], depth: int) -> None:
-            if depth > max_depth or node_id in visited:
-                return
-            visited.add(node_id)
-
-            if node_id not in nodes:
-                nodes[node_id] = self._create_node(project_id, node_id, node_type)
-
-            # Get forward relations (reverse of lineage)
-            if node_type == "entity":
-                # Find entities that were derived from this entity
-                relations = self.get_relations_to(
-                    project_id=project_id,
-                    target_type="entity",
-                    target_id=node_id,
-                    relation_types=[ProvenanceRelationType.DERIVED_FROM],
-                )
-                for rel in relations:
-                    edges.append(
-                        LineageEdge(
-                            source=rel.source_id,
-                            target=node_id,
-                            relation_type=rel.relation_type.value,
-                        )
-                    )
-                    traverse(rel.source_id, rel.source_type, depth + 1)
-
-                # Find activities that used this entity
-                relations = self.get_relations_to(
-                    project_id=project_id,
-                    target_type="entity",
-                    target_id=node_id,
-                    relation_types=[ProvenanceRelationType.USED],
-                )
-                for rel in relations:
-                    edges.append(
-                        LineageEdge(
-                            source=rel.source_id,
-                            target=node_id,
-                            relation_type=rel.relation_type.value,
-                        )
-                    )
-                    traverse(rel.source_id, rel.source_type, depth + 1)
-
-            else:  # activity
-                # Find entities generated by this activity
-                relations = self.get_relations_to(
-                    project_id=project_id,
-                    target_type="activity",
-                    target_id=node_id,
-                    relation_types=[ProvenanceRelationType.GENERATED_BY],
-                )
-                for rel in relations:
-                    edges.append(
-                        LineageEdge(
-                            source=rel.source_id,
-                            target=node_id,
-                            relation_type=rel.relation_type.value,
-                        )
-                    )
-                    traverse(rel.source_id, rel.source_type, depth + 1)
-
-        traverse(entity_id, "entity", 0)
-        return LineageGraph(nodes=list(nodes.values()), edges=edges)
-
-    def _create_node(
+    def _traverse(
         self,
         project_id: str,
-        node_id: str,
-        node_type: Literal["entity", "activity"],
-    ) -> LineageNode:
-        """Create a node for the lineage graph.
+        origin_id: str,
+        origin_type: NodeType,
+        max_depth: int,
+        *,
+        direction: Literal["backward", "forward"],
+    ) -> LineageGraph:
+        """Level-by-level traversal with one relation query per level and batched hydration.
 
-        Parameters
-        ----------
-        project_id : str
-            Project identifier
-        node_id : str
-            Node identifier
-        node_type : Literal["entity", "activity"]
-            Type of node
-
-        Returns
-        -------
-        LineageNode
-            Node data
-
+        Each level's frontier is expanded with a single ``$in`` relation query, and every
+        reached node is hydrated at the end with one query per node type, so the number of
+        queries grows with the depth of the graph rather than with its size.
         """
+        node_types: dict[str, NodeType] = {origin_id: origin_type}
+        found_edges: dict[tuple[str, str, str], LineageEdge] = {}
+        frontier: list[str] = [origin_id]
+
+        for _depth in range(max_depth):
+            if not frontier:
+                break
+            relations = self._level_relations(project_id, frontier, node_types, direction)
+            by_node: dict[str, list[ProvenanceRelationDocument]] = {}
+            for rel in relations:
+                node_id = rel.source_id if direction == "backward" else rel.target_id
+                by_node.setdefault(node_id, []).append(rel)
+
+            next_frontier: list[str] = []
+            for node_id in frontier:
+                for rel in by_node.get(node_id, []):
+                    key = (rel.source_id, rel.target_id, rel.relation_type.value)
+                    found_edges.setdefault(
+                        key,
+                        LineageEdge(
+                            source=rel.source_id,
+                            target=rel.target_id,
+                            relation_type=rel.relation_type.value,
+                        ),
+                    )
+                    if direction == "backward":
+                        neighbor_id, neighbor_type = rel.target_id, rel.target_type
+                    else:
+                        neighbor_id, neighbor_type = rel.source_id, rel.source_type
+                    if neighbor_id not in node_types:
+                        node_types[neighbor_id] = neighbor_type
+                        next_frontier.append(neighbor_id)
+            frontier = next_frontier
+
+        nodes = self._hydrate_nodes(project_id, node_types)
+        edges = [
+            edge
+            for edge in found_edges.values()
+            if edge["source"] in node_types and edge["target"] in node_types
+        ]
+        return LineageGraph(nodes=nodes, edges=edges)
+
+    @staticmethod
+    def _level_relations(
+        project_id: str,
+        frontier: list[str],
+        node_types: dict[str, NodeType],
+        direction: Literal["backward", "forward"],
+    ) -> list[ProvenanceRelationDocument]:
+        """The relations that lead one step away from every node of a frontier.
+
+        Backward: generatedBy and derivedFrom from entities, used from activities.
+        Forward: derivedFrom and used into entities, generatedBy into activities.
+        """
+        entities = [node_id for node_id in frontier if node_types[node_id] == "entity"]
+        activities = [node_id for node_id in frontier if node_types[node_id] == "activity"]
+        if direction == "backward":
+            side = "source"
+            entity_relations = [
+                ProvenanceRelationType.GENERATED_BY,
+                ProvenanceRelationType.DERIVED_FROM,
+            ]
+            activity_relations = [ProvenanceRelationType.USED]
+        else:
+            side = "target"
+            entity_relations = [
+                ProvenanceRelationType.DERIVED_FROM,
+                ProvenanceRelationType.USED,
+            ]
+            activity_relations = [ProvenanceRelationType.GENERATED_BY]
+
+        branches: list[dict[str, Any]] = []
+        for node_type, ids, relation_types in (
+            ("entity", entities, entity_relations),
+            ("activity", activities, activity_relations),
+        ):
+            if ids:
+                branches.append(
+                    {
+                        f"{side}_type": node_type,
+                        f"{side}_id": {"$in": ids},
+                        "relation_type": {"$in": [rt.value for rt in relation_types]},
+                    }
+                )
+        if not branches:
+            return []
+        query: dict[str, Any] = {"project_id": project_id}
+        if len(branches) == 1:
+            query.update(branches[0])
+        else:
+            query["$or"] = branches
+        return list(ProvenanceRelationDocument.find(query).run())
+
+    def _hydrate_nodes(
+        self,
+        project_id: str,
+        node_types: dict[str, NodeType],
+    ) -> list[LineageNode]:
+        """Graph nodes in discovery order, with one lookup per node type."""
+        entity_ids = [node_id for node_id, kind in node_types.items() if kind == "entity"]
+        activity_ids = [node_id for node_id, kind in node_types.items() if kind == "activity"]
+        entities: dict[str, ParameterVersionDocument] = {}
+        if entity_ids:
+            for entity in ParameterVersionDocument.find(
+                {"project_id": project_id, "entity_id": {"$in": entity_ids}}
+            ).run():
+                entities.setdefault(entity.entity_id, entity)
+        activities: dict[str, ActivityDocument] = {}
+        if activity_ids:
+            for activity in ActivityDocument.find(
+                {"project_id": project_id, "activity_id": {"$in": activity_ids}}
+            ).run():
+                activities.setdefault(activity.activity_id, activity)
+        return [
+            self._build_node(node_id, kind, entities.get(node_id), activities.get(node_id))
+            for node_id, kind in node_types.items()
+        ]
+
+    @staticmethod
+    def _build_node(
+        node_id: str,
+        node_type: NodeType,
+        entity: ParameterVersionDocument | None,
+        activity: ActivityDocument | None,
+    ) -> LineageNode:
+        """A lineage graph node, with metadata when its document was found."""
         metadata: dict[str, Any] = {}
         name = node_id
 
-        if node_type == "entity":
-            entity = ParameterVersionDocument.find_one(
-                {"project_id": project_id, "entity_id": node_id}
-            ).run()
-            if entity:
-                name = f"{entity.parameter_name} ({entity.qid})"
-                metadata = {
-                    "parameter_name": entity.parameter_name,
-                    "qid": entity.qid,
-                    "value": entity.value,
-                    "unit": entity.unit,
-                    "error": entity.error,
-                    "value_type": entity.value_type,
-                    "version": entity.version,
-                    "task_name": entity.task_name,
-                    "task_id": entity.task_id,
-                    "execution_id": entity.execution_id,
-                    "chip_id": entity.chip_id,
-                }
-        else:  # activity
-            activity = ActivityDocument.find_one(
-                {"project_id": project_id, "activity_id": node_id}
-            ).run()
-            if activity:
-                name = f"{activity.task_name} ({activity.qid})"
-                metadata = {
-                    "task_name": activity.task_name,
-                    "task_id": activity.task_id,
-                    "qid": activity.qid,
-                    "status": activity.status,
-                    "execution_id": activity.execution_id,
-                    "chip_id": activity.chip_id,
-                }
+        if node_type == "entity" and entity is not None:
+            name = f"{entity.parameter_name} ({entity.qid})"
+            metadata = {
+                "parameter_name": entity.parameter_name,
+                "qid": entity.qid,
+                "value": entity.value,
+                "unit": entity.unit,
+                "error": entity.error,
+                "value_type": entity.value_type,
+                "version": entity.version,
+                "task_name": entity.task_name,
+                "task_id": entity.task_id,
+                "execution_id": entity.execution_id,
+                "chip_id": entity.chip_id,
+            }
+        elif node_type == "activity" and activity is not None:
+            name = f"{activity.task_name} ({activity.qid})"
+            metadata = {
+                "task_name": activity.task_name,
+                "task_id": activity.task_id,
+                "qid": activity.qid,
+                "status": activity.status,
+                "execution_id": activity.execution_id,
+                "chip_id": activity.chip_id,
+            }
 
         return LineageNode(
             id=node_id,
