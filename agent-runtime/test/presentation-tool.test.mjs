@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Type } from "typebox";
+import { parse } from "yaml";
 
 import { buildSystemPrompt } from "../src/context/prompt.ts";
 import {
@@ -141,8 +142,15 @@ test("the repository offers present_results with its System One classifier once 
 
 test("compose hardcodes no classifier endpoint: its URL and token come from .env only", () => {
   const compose = readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8");
-  const service = compose.slice(compose.indexOf("\n  agent-runtime:\n"), compose.indexOf("\n  agent-exec:\n"));
-  assert.match(service, /\n    env_file:\n      - \.env\n/);
+  // Resolve `<<: *qdash-service` the way Compose does, so the inherited env_file counts.
+  const services = parse(compose, { merge: true }).services;
+  assert.ok(services["agent-runtime"].env_file.includes(".env"));
+  for (const [name, service] of Object.entries(services)) {
+    const environment = Array.isArray(service.environment)
+      ? service.environment.map((entry) => String(entry).split("=", 1)[0])
+      : Object.keys(service.environment ?? {});
+    assert.deepEqual(environment.filter((key) => /^CLASSIFIER_|^SYSTEM_ONE_/.test(key)), [], name);
+  }
   assert.doesNotMatch(compose, /CLASSIFIER_BASE_URL[A-Z_]*=|CLASSIFIER_API_KEY[A-Z_]*=/);
   assert.doesNotMatch(compose, /SYSTEM_ONE_/);
   // The repository's classifier reads its URL from the environment, never a literal endpoint.
