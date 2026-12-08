@@ -9,7 +9,9 @@ import { useGetChip } from "@/client/chip/chip";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { ExecutionTaskDetailModal } from "@/components/features/execution/ExecutionTaskDetailModal";
 import {
-  filterTaskGroupsByName,
+  type TopologyMode,
+  buildTaskOccurrences,
+  filterTaskGroupsByOccurrence,
   groupTasksByEntity,
   resolveInitialTaskIndex,
 } from "@/components/features/execution/executionTopologyTasks";
@@ -41,8 +43,9 @@ interface ExecutionTopologyViewProps {
   /** The execution's status; a task result is diagnosed only once the execution ended. */
   executionStatus?: string | null;
   tasks: Task[];
-  topologyMode: "1q" | "2q";
-  filterTaskName: string;
+  topologyMode: TopologyMode;
+  /** Key of the workflow task occurrence to draw, from `buildTaskOccurrences`. */
+  occurrenceKey: string;
   isFullscreen?: boolean;
   onToggleFullscreen: () => void;
 }
@@ -294,7 +297,7 @@ export function ExecutionTopologyView({
   executionStatus,
   tasks,
   topologyMode,
-  filterTaskName,
+  occurrenceKey,
   isFullscreen,
   onToggleFullscreen,
 }: ExecutionTopologyViewProps) {
@@ -358,15 +361,25 @@ export function ExecutionTopologyView({
   );
 
   const allTasksByEntity = useMemo(() => groupTasksByEntity(tasks), [tasks]);
+  const { keyByTask } = useMemo(
+    () => buildTaskOccurrences(tasks, topologyMode),
+    [tasks, topologyMode],
+  );
 
   const oneQTasksByQid = useMemo(
-    () => filterTaskGroupsByName(allTasksByEntity.oneQubit, filterTaskName),
-    [allTasksByEntity, filterTaskName],
+    () =>
+      topologyMode === "1q"
+        ? filterTaskGroupsByOccurrence(allTasksByEntity.oneQubit, keyByTask, occurrenceKey)
+        : {},
+    [allTasksByEntity, keyByTask, occurrenceKey, topologyMode],
   );
 
   const couplingTasksByQid = useMemo(
-    () => filterTaskGroupsByName(allTasksByEntity.coupling, filterTaskName),
-    [allTasksByEntity, filterTaskName],
+    () =>
+      topologyMode === "2q"
+        ? filterTaskGroupsByOccurrence(allTasksByEntity.coupling, keyByTask, occurrenceKey)
+        : {},
+    [allTasksByEntity, keyByTask, occurrenceKey, topologyMode],
   );
 
   // Build grid positions for all qids
@@ -433,8 +446,8 @@ export function ExecutionTopologyView({
   }, [allTasksByEntity, selectedEntityId, topologyMode]);
 
   const initialTaskIndex = useMemo(
-    () => (selectedTasks ? resolveInitialTaskIndex(selectedTasks, filterTaskName) : 0),
-    [selectedTasks, filterTaskName],
+    () => (selectedTasks ? resolveInitialTaskIndex(selectedTasks, keyByTask, occurrenceKey) : 0),
+    [selectedTasks, keyByTask, occurrenceKey],
   );
 
   const visibleTaskGroups = topologyMode === "2q" ? couplingTasksByQid : oneQTasksByQid;
@@ -470,7 +483,7 @@ export function ExecutionTopologyView({
         }
 
         const qidTasks = topologyMode === "1q" ? oneQTasksByQid[qid] || [] : [];
-        // Pick the representative task (first one) for figure display
+        // The selected occurrence's run supplies the figure
         const repTask = qidTasks[0];
         const figurePath = repTask
           ? Array.isArray(repTask.figure_path)
@@ -629,7 +642,7 @@ export function ExecutionTopologyView({
 
       {selectedEntityId && selectedTasks && (
         <ExecutionTaskDetailModal
-          key={selectedEntityId}
+          key={`${selectedEntityId}:${occurrenceKey}`}
           isOpen={!!selectedEntityId}
           tasks={selectedTasks}
           initialTaskIndex={initialTaskIndex}

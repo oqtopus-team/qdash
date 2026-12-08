@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Calendar, ChevronRight, Clock, Download, StopCircle, UserRound } from "lucide-react";
 import { useQueryStates } from "nuqs";
@@ -40,7 +40,11 @@ import {
   isAgentDispatched,
   recordedUserLabel,
 } from "@/components/features/execution/ExecutionAttribution";
-import { distinctCallId } from "@/components/features/execution/executionTopologyTasks";
+import {
+  type TopologyMode,
+  buildTaskOccurrences,
+  distinctCallId,
+} from "@/components/features/execution/executionTopologyTasks";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
@@ -51,13 +55,6 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 import { Combobox } from "@/components/ui/Combobox";
 import { saveBlob } from "@/lib/utils/download";
-
-type FilterOption = {
-  value: string;
-  label: string;
-};
-
-type TopologyMode = "1q" | "2q";
 
 interface ExecutionDetailClientProps {
   chipId: string;
@@ -90,7 +87,8 @@ function calculateDetailedDuration(
 
 export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailClientProps) {
   const [topologyMode, setTopologyMode] = useState<TopologyMode>("1q");
-  const [filterTaskName, setFilterTaskName] = useState<string>("");
+  // The occurrence picked in the filter; empty or stale picks fall back to the first one.
+  const [pickedOccurrenceKey, setPickedOccurrenceKey] = useState<string>("");
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   // Folded by default; the comparison is fetched only once the user opens it.
   const [parameterChangesOpen, setParameterChangesOpen] = useState(false);
@@ -151,43 +149,28 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     );
   };
 
-  const uniqueTaskNames = useMemo(() => {
-    if (!execution?.task) return [];
-    const names = new Set<string>();
-    execution.task.forEach((task) => {
-      const isCouplingTask = task.qid?.includes("-") ?? false;
-      const matchesTopologyMode =
-        topologyMode === "2q" ? isCouplingTask : task.qid ? !isCouplingTask : false;
-      if (task.name && matchesTopologyMode) {
-        names.add(task.name);
-      }
-    });
-    return Array.from(names);
-  }, [execution?.task, topologyMode]);
-
-  const taskFilterOptions: FilterOption[] = useMemo(
-    () => uniqueTaskNames.map((name) => ({ value: name, label: name })),
-    [uniqueTaskNames],
+  const taskOccurrences = useMemo(
+    () => buildTaskOccurrences(execution?.task ?? [], topologyMode),
+    [execution?.task, topologyMode],
   );
 
-  useEffect(() => {
-    const firstTaskName = uniqueTaskNames[0] ?? "";
-    if (!filterTaskName || !uniqueTaskNames.includes(filterTaskName)) {
-      setFilterTaskName(firstTaskName);
-    }
-  }, [filterTaskName, uniqueTaskNames]);
+  const taskFilterOptions = useMemo(
+    () => taskOccurrences.options.map(({ key, label }) => ({ value: key, label })),
+    [taskOccurrences],
+  );
 
-  // Filter tasks based on selected filters
+  const activeOccurrenceKey = taskOccurrences.options.some(
+    (option) => option.key === pickedOccurrenceKey,
+  )
+    ? pickedOccurrenceKey
+    : (taskOccurrences.options[0]?.key ?? "");
+
   const filteredTasks = useMemo(() => {
-    if (!execution?.task) return [];
-    return execution.task.filter((task) => {
-      const isCouplingTask = task.qid?.includes("-") ?? false;
-      const matchesTopologyMode =
-        topologyMode === "2q" ? isCouplingTask : task.qid ? !isCouplingTask : false;
-      const matchesTaskName = !!filterTaskName && task.name === filterTaskName;
-      return matchesTopologyMode && matchesTaskName;
-    });
-  }, [execution?.task, filterTaskName, topologyMode]);
+    if (!execution?.task || !activeOccurrenceKey) return [];
+    return execution.task.filter(
+      (task) => taskOccurrences.keyByTask.get(task) === activeOccurrenceKey,
+    );
+  }, [execution?.task, taskOccurrences, activeOccurrenceKey]);
 
   // Filter out tasks without task_id and ensure all required fields are present
   const validTasks = useMemo(() => {
@@ -454,7 +437,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
                 value={topologyMode}
                 onValueChange={(mode) => {
                   setTopologyMode(mode);
-                  setFilterTaskName("");
+                  setPickedOccurrenceKey("");
                 }}
                 items={[
                   { value: "1q", label: "Qubit" },
@@ -474,8 +457,8 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
                 <Combobox
                   id="execution-task-filter"
                   options={taskFilterOptions}
-                  value={filterTaskName || null}
-                  onValueChange={(taskName) => setFilterTaskName(taskName ?? "")}
+                  value={activeOccurrenceKey || null}
+                  onValueChange={(occurrenceKey) => setPickedOccurrenceKey(occurrenceKey ?? "")}
                   placeholder="Select task"
                 />
               </div>
@@ -488,7 +471,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
               executionStatus={execution.status}
               tasks={execution.task || []}
               topologyMode={topologyMode}
-              filterTaskName={filterTaskName}
+              occurrenceKey={activeOccurrenceKey}
               isFullscreen={isFullscreen}
               onToggleFullscreen={toggleFullscreen}
             />
