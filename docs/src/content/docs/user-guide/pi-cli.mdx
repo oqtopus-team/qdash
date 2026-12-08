@@ -1,0 +1,147 @@
+---
+title: "Pi CLI"
+description: "How to install pi-qdash, connect it to QDash, and run queries and approved operations from the terminal."
+---
+
+Use `pi-qdash` in the standalone `pi` CLI to work with QDash from a terminal. It provides the
+same tools, skills, and approval rules as the web [Agent](/user-guide/ai-chat/).
+
+## Prerequisites
+
+- Node.js 22.19.0 or later, which the `pi` CLI requires.
+- A QDash account and an API token from **Settings → API Token**. A Viewer can read data;
+  writes need the Editor or Owner role in the project.
+- A model provider configured in `pi`, either through the provider's API key or in
+  `~/.pi/agent/models.json`.
+
+## Install pi and pi-qdash
+
+<Steps>
+
+1. Install the `pi` CLI:
+
+   ```bash
+   npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+   ```
+
+2. Install the extension:
+
+   ```bash
+   pi install npm:@oqtopus-team/pi-qdash
+   ```
+
+   Append `@beta` to the package name for a prerelease. Load only one copy of `pi-qdash`;
+   script access fails closed when it cannot verify which copy provides a tool.
+
+3. Optional: install `pi install npm:@oqtopus-team/pi-qcaleval` to evaluate calibration
+   figures, then configure an image-capable model as described in
+   [pi-qcaleval configuration](/reference/pi-qcaleval/#configuration).
+
+</Steps>
+
+## Connect to a QDash Deployment
+
+<Tabs>
+<TabItem label="Profile file">
+
+`pi-qdash` reads the `config.toml` shared with the Python and TypeScript SDKs, at
+`$XDG_CONFIG_HOME/qdash/config.toml` (default `~/.config/qdash/config.toml`). Reuse an existing
+file, create one with `qdash config init` as described in the
+[TypeScript SDK](/reference/clients/typescript/#connect-to-a-deployment) or
+[Python SDK](/reference/clients/python/#connect-to-a-deployment) setup, or write it yourself:
+
+```toml title="config.toml"
+default_profile = "local"
+
+[local]
+base_url = "https://qdash.example.com/api"
+api_token_env = "QDASH_LOCAL_TOKEN"
+project_id = "your-project-id"
+```
+
+Set the variable named by `api_token_env` before you start `pi`. To store the token in the
+file instead, replace `api_token_env` with `api_token = "..."` and run
+`chmod 600 ~/.config/qdash/config.toml`.
+
+Standalone `pi` requires TLS verification and does not support a profile-level `proxy`; use a
+separate profile if your SDK needs custom transport settings. Set `QDASH_WEB_URL` when the web
+UI URL is not the API base URL without `/api`. While `config.toml` exists, `pi-qdash` does not
+fall back to a legacy `config.ini`.
+
+</TabItem>
+<TabItem label="Environment variables">
+
+When no profile or `configPath` is selected and `QDASH_BASE_URL` is set, `pi-qdash` connects
+with these variables:
+
+```bash
+export QDASH_BASE_URL="https://qdash.example.com/api"
+export QDASH_API_TOKEN="your-api-token"
+export QDASH_PROJECT_ID="your-project-id"
+```
+
+For a deployment behind Cloudflare Access, also set `QDASH_CF_ACCESS_CLIENT_ID` and
+`QDASH_CF_ACCESS_CLIENT_SECRET`.
+
+</TabItem>
+</Tabs>
+
+## Start a Session
+
+Start `pi` in a terminal where the profile file or the `QDASH_*` variables are available, and
+ask a question in natural language. At startup, `pi-qdash` restores the context saved by an
+earlier session. When no profile is saved, it connects with the `QDASH_*` variables if
+`QDASH_BASE_URL` is set, and otherwise with the `config.toml` `default_profile` (or the profile
+named `default`). When no chip is saved, it selects that connection's default chip. The
+**QDash** status line in the footer shows the active profile, chip, target, and agent session.
+
+Tools use the active profile and chip when a request omits them. When a request names a
+different profile, chip, qubit, or coupling, that selection becomes the active context. The
+context persists across sessions in `~/.pi/agent/qdash-context.json`, which moves with
+`PI_CODING_AGENT_DIR`.
+
+### Switch Context or Check Connection
+
+The optional `/qdash` command changes or inspects the context without calling the model:
+
+- `/qdash` shows the current context.
+- `/qdash use <profile> [chip_id]` selects a profile and a chip, or the profile's default chip.
+- `/qdash chip [chip_id]` switches the chip on the active connection, including a `QDASH_*`
+  connection.
+- `/qdash config [profile]` shows non-secret configuration and the active connection source.
+- `/qdash clear` clears the saved context, so the next request uses the `default_profile` or
+  the `QDASH_*` variables again.
+
+See [Commands](/reference/pi-qdash/#commands) for details.
+
+## Ask Questions, Use Skills, and Review Writes
+
+Ask in natural language, such as “Which qubits on this chip failed CheckT1 today?” or “Show
+the QDash dashboard.” To follow a
+calibration procedure, start the message with a skill such as `/skill:qdash-one-qubit-calibration`
+and add the targets and goal. [Skills](/reference/pi-qdash/#skills) lists the available skills.
+
+Every reviewed write, such as starting a pipeline or saving a flow, opens a full-height review
+over the terminal. It shows the exact arguments, plus the stored plan for `qdash_run_pipeline`
+or the grant summary for `qdash_create_agent_session`.
+
+<Steps>
+
+1. Scroll to the last line with `↑`/`↓` or `j`/`k`, `PgUp`/`PgDn` or `b`/`Space`, and
+   `Home`/`End` or `g`/`G`. Approval is refused until the end has been on screen.
+2. Press `y` to approve, or `n` or `Esc` to decline.
+
+</Steps>
+
+If the terminal is too small to show the review, enlarge it or decline. Changed arguments or a
+cancelled turn invalidate the approval.
+
+<Aside type="caution">
+A headless session without a UI refuses reviewed writes. In an approved `auto`
+agent session, measurements and commits within the session's grant run without a per-call
+review; see [Agent Calibration](/user-guide/agent-calibration/).
+</Aside>
+
+The [pi-qdash reference](/reference/pi-qdash/) lists every tool, command, and Code Mode
+rule. To run the extension from a monorepo checkout with `task pi-local` or
+`pi -e ./packages/pi-qdash`, see [Pi Extension Design](/developer-guide/agent/extensions/).

@@ -116,7 +116,7 @@ export async function buildCalibrationComparison(params: { profile?: string; con
   const chipId = await defaultChipId(client, params.chipId);
   const qid = params.qid ?? (params.couplingId ? undefined : qdashContext().qid);
   const couplingId = params.couplingId ?? (params.qid ? undefined : qdashContext().couplingId);
-  if (!qid && !couplingId) throw new Error("qid or couplingId is required (or select one with /qdash-use-target)");
+  if (!qid && !couplingId) throw new Error("qid or couplingId is required");
   const kind = qid ? "qubit" : "coupling";
   const id = (qid ?? couplingId) as string;
   const limit = Math.max(2, Math.min(TASK_RESULTS_PAGE_LIMIT, Math.trunc(params.limit ?? 20)));
@@ -236,7 +236,7 @@ export async function buildTargetOperationsReport(params: { profile?: string; co
   const chipId = await defaultChipId(client, params.chipId);
   const qid = params.qid ?? (params.couplingId ? undefined : qdashContext().qid);
   const couplingId = params.couplingId ?? (params.qid ? undefined : qdashContext().couplingId);
-  if (!qid && !couplingId) throw new Error("qid or couplingId is required (or select one with /qdash-use-target)");
+  if (!qid && !couplingId) throw new Error("qid or couplingId is required");
   const kind = qid ? "qubit" : "coupling";
   const id = qid ?? couplingId as string;
   const label = kind === "qubit" ? `q${id}` : `c${id}`;

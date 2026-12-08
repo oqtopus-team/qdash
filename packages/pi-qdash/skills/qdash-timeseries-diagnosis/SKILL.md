@@ -30,9 +30,9 @@ When a compared QDash series comes from a task-specific output, call `qdash_get_
 
 ### 1. Fix the investigation scope
 
-Record the reusable scope with `/qdash-investigation-setup` when multiple
-comparison passes are expected. The JSON context accepts arbitrary QDash
-series, CSV mappings, window/timezone, and transform defaults. Record:
+Fix the scope before the first `qdash_compare_timeseries` call and reuse the
+same series, CSV mappings, window, timezone, and transform arguments across
+comparison passes. Record:
 
 - QDash profile and chip
 - cooldown IDs and start/end boundaries from `qdash_list_cooldowns`

@@ -17,17 +17,19 @@ npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 pi install npm:@oqtopus-team/pi-qdash
 ```
 
-Requires Node.js 20 or later. Append `@beta` to the extension package for a prerelease.
+Requires Node.js 22.19.0 or later. Append `@beta` to the extension package for a prerelease.
 
 ## Quick Start
 
 Reuse your Python or TypeScript SDK’s `config.toml`, or [create a profile with the SDK](https://oqtopus-team.github.io/qdash/reference/clients/typescript#connect-to-a-deployment).
-In pi, select your profile and chip:
+You can also set the `QDASH_*` environment variables instead.
+Start `pi` and ask in natural language, for example `Show the latest failed tasks on my chip`.
+At startup pi-qdash restores the saved context. Without a saved profile it uses the `QDASH_*`
+variables when `QDASH_BASE_URL` is set, otherwise the `config.toml` `default_profile` (or `default`).
+When no chip is saved, it selects that connection's default chip.
 
-```text
-/qdash-setup <profile> <chip_id>
-/qdash-dashboard
-```
+To switch profile or chip without asking the model, run `/qdash use <profile> [chip_id]`.
+See the [Pi CLI guide](https://oqtopus-team.github.io/qdash/user-guide/pi-cli/) for setup and examples.
 
 Writes require approval. An approved `auto` session permits only the operations in its grant.
 Read-only tools can inspect results, figures, history, and Forum discussions.
