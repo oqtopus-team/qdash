@@ -316,6 +316,7 @@ const nimbusConfig = defineNimbusConfig({
                   },
                   { label: "Agent Loop Validation", link: "/developer-guide/agent/agent-validation/" },
                   { label: "Calibration Evaluation", link: "/developer-guide/agent/evaluation/" },
+                  { label: "Triage", link: "/developer-guide/agent/triage/" },
                 ],
               },
               {

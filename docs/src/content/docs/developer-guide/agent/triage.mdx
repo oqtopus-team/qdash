@@ -1,0 +1,119 @@
+---
+title: "Triage"
+description: "How QDash turns flagged calibration results into structured triage reports, keeps agents on one vocabulary, and evolves the contract safely."
+---
+
+Post-run triage (`RunTriageService`) reviews a calibration run's flagged task results once the
+run ends, and execution diagnosis (`ExecutionTriageService`) does the same for one execution on
+request. In both, the Agent submits its findings through a tool with no side effect, so a
+read-only turn can still report, and QDash keeps only the report that arrived on the turn it
+started, binding each report to its owning attempt.
+
+## Responsibilities
+
+| Part | Responsibility |
+| --- | --- |
+| `src/qdash/datamodel/triage_report.py` | Vocabularies, bounds, write and read models, `validate_triage_report` |
+| pi-qdash | `qdash_submit_triage_report`: redact credentials, validate, return the report |
+| Agent Runtime | Forward the accepted report on the call's `tool_end` event |
+| `ToolTrace`, `triage_structured_report.py` | Fold the turn's events and accept the report again |
+| `RunTriageService`, `ExecutionTriageService` | Run the turn, persist the summary and report |
+
+## How a report travels
+
+```mermaid
+flowchart LR
+  agent["Agent investigates<br/>flagged results"] --> tool["qdash_submit_triage_report<br/>redact, validate"]
+  tool --> runtime["agent-runtime<br/>tool_end: triage_report"]
+  runtime --> trace["ToolTrace<br/>accepted_triage_report<br/>last valid wins"]
+  trace --> store["RunTriageState.report<br/>ExecutionTriageDocument.report"]
+```
+
+The tool calls no QDash API; it hands the checked report back in its result details. The runtime
+copies it onto the `tool_end` SSE event as `triage_report`, dropping it above the byte limit.
+`ToolTrace` passes each one through `accepted_triage_report`, which redacts again and applies
+the same write rules. A later accepted report replaces an earlier one; a refused one leaves the
+earlier report in place. The owning service then accepts the report once more, whatever runner
+produced it, and stores it with the summary.
+
+When the Agent writes a prose answer, the summary comes from it, not the report: from its
+report heading on when it has one, clipped at 8,000 characters for a run triage
+(`triage_summary`) and 16,000 for a diagnosis (`execution_triage_summary`, which also sanitizes
+link destinations). When the answer is blank and a report was accepted, `findings_markdown`
+renders the `## Triage Summary` table and `## Detailed Findings` sections instead.
+
+A diagnosis records the task results it cites (`evidence_tasks`): first those its findings cite
+(`finding_task_ids`: each finding's primary task, its other evidence, and its
+`proposed_action.task_id`), then those the summary cites, then the flagged ones. Only task
+results of the diagnosed execution are kept, each once, at most 12.
+
+`_ToolEndData` in `src/qdash/agent/contracts/presentation.py` forbids unknown fields
+(`extra="forbid"`). An API that does not know a field the runtime sends rejects the event, so
+deploy the API before the runtime whenever `tool_end` gains a field.
+
+## The vocabulary and invariants
+
+Each finding classifies one `subject` (a `qubit` or a `coupling`) on two closed axes: `cause`
+explains why the target was flagged, and `status` says what happened or comes next. A follow-up
+QDash can execute is a `proposed_action` of kind `run_task` or `reanalyze_result`; one only a
+person can do is `needs_human` with guidance in `next_step`. The definitions live next to the
+enums in `triage_report.py`.
+
+The vocabularies are small, task-agnostic, and append-only, like HTTP status codes. A
+task-specific symptom such as telegraph noise goes in `summary`, `evidence`, and the task
+knowledge, not into a new enum value: every new value is a code that every reader and every
+stored report must understand forever. An issued code is never renamed or redefined; to retire
+one, remove it from the write models while readers keep accepting it.
+
+The TypeScript tool and `validate_triage_report` enforce the same rules:
+
+- `status` is `action_proposed` exactly when `proposed_action` is present.
+- Each `(subject.kind, subject.id)` has at most one finding.
+- A read-only turn refuses `resolved_by_retry`, since it ran no retry.
+- Credentials are redacted before any length or size bound is checked, so both sides measure
+  the text that is forwarded.
+- Integers in `proposed_action.parameters` stay within `±(2^53 - 1)`, the range that survives
+  JSON in both languages and MongoDB unchanged.
+- The whole report is at most 200,000 bytes as compact UTF-8 JSON.
+
+## Changing the contract safely
+
+Writes are strict and reads are tolerant. A submission is validated against
+`TriageReportInput`, whose codes are enums and whose text is bounded. What is stored and read
+back uses `TriageReport`, whose codes are plain strings without bounds. A record holding a code
+this version does not know, older or newer, still loads in a `RunDocument`, and saving the
+document does not drop it.
+
+List endpoints leave the report out to stay small: runs listed on a calibration session use
+`RunTriageListItem`, and the project's diagnosis list (`listExecutionTriages`) uses
+`ExecutionTriageListItemModel`. One run, the diagnoses of one execution
+(`getExecutionTriage`), and a diagnosis bundle (`getExecutionDiagnosisBundle`) return it whole.
+
+The vocabularies, definitions, and bounds have one source. `task generate-triage-report-contract`
+(also run by `task generate`) writes them through `scripts/generate_triage_report_contract.py`
+to `packages/pi-qdash/extensions/tools/triage-report-contract.json`, which the tool and the
+runtime import. `tests/qdash/datamodel/test_triage_vocabulary_parity.py` fails when the
+checked-in file is stale.
+
+To change a rule, edit `triage_report.py`, regenerate the contract, and add a case to the shared
+fixtures in `packages/pi-qdash/tests/fixtures/`: `triage-report-cases.json` for acceptance and
+`credential-redaction-cases.json` for redaction. Both the pi-qdash tests and the Python tests
+run every case, so the two sides cannot drift. Run `task ci-pi-packages`,
+`task ci-agent-runtime`, and the triage tests under `tests/qdash/api/services/`.
+
+## Implementation Files
+
+| File | Responsibility |
+| --- | --- |
+| `src/qdash/datamodel/triage_report.py` | Vocabularies, bounds, models, validation |
+| `src/qdash/datamodel/run_triage.py` | `RunTriageState` and its list projection |
+| `src/qdash/datamodel/execution_triage.py` | Diagnosis models and their list projection |
+| `src/qdash/api/services/triage_structured_report.py` | Acceptance and Markdown rendering |
+| `src/qdash/api/services/triage_tool_trace.py` | `ToolTrace` and credential redaction |
+| `src/qdash/api/services/run_triage_service.py` | Post-run triage lifecycle |
+| `src/qdash/api/services/execution_triage_service.py` | Execution diagnosis lifecycle |
+| `src/qdash/agent/contracts/presentation.py` | `_ToolEndData` event contract |
+| `packages/pi-qdash/extensions/tools/submit-triage-report.ts` | The submit tool |
+| `packages/pi-qdash/extensions/lib/query/credential-redaction.ts` | Credential redaction in pi-qdash |
+| `agent-runtime/src/presentation/events.ts` | Report extraction and size bound |
+| `scripts/generate_triage_report_contract.py` | Contract generation |
