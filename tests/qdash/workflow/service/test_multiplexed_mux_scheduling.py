@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+import pytest
+
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.call_runner import run_target_calls
+from qdash.workflow.service._internal.call_runner import (
+    run_batch_calls,
+    run_multiplexed_mux_calls,
+    run_target_calls,
+)
 from qdash.workflow.service._internal.scheduling_tasks import (
     _execute_mux_qubits_with_session,
     _mux_skip,
@@ -261,3 +267,85 @@ def test_best_effort_step_keeps_failed_qubits_in_later_batches() -> None:
 
     assert session.events == [("batch", CHEVRON, ["0", "1"]), ("batch", CHEVRON, ["0", "1"])]
     assert _statuses(result["1"]) == [("first", "failed"), ("second", "failed")]
+
+
+class CancelledRun(Exception):
+    """Named like Prefect's exception; ``is_cancellation`` matches by class name."""
+
+
+class CancelledError(Exception):
+    pass
+
+
+class TerminationSignal(Exception):
+    """Named like Prefect's signal; ``is_external_termination`` matches by class name."""
+
+
+class ExternalSignal(Exception):
+    pass
+
+
+RUN_ENDING_ERRORS = [CancelledRun, CancelledError, TerminationSignal, ExternalSignal]
+
+
+def _raise_from_batch(session: FakeSession, error: Exception) -> None:
+    def execute_task_batch(task_name: str, qids: list[str], **_kwargs: Any) -> Any:
+        session.events.append(("batch", task_name, list(qids)))
+        raise error
+
+    session.execute_task_batch = execute_task_batch
+
+
+@pytest.mark.parametrize("error_type", RUN_ENDING_ERRORS)
+def test_multiplexed_batch_cancellation_stops_a_best_effort_step(
+    error_type: type[Exception],
+) -> None:
+    session = FakeSession()
+    _raise_from_batch(session, error_type("run ended"))
+
+    with pytest.raises(error_type):
+        _run(
+            session,
+            _plan(_chevron(call_id="first"), TaskCall(name="CheckRabi"), continue_on_failure=True),
+            ["0", "1"],
+        )
+
+    assert session.events == [("batch", CHEVRON, ["0", "1"])]
+
+
+@pytest.mark.parametrize("error_type", RUN_ENDING_ERRORS)
+def test_batch_cancellation_stops_a_best_effort_step(error_type: type[Exception]) -> None:
+    session = FakeSession()
+    _raise_from_batch(session, error_type("run ended"))
+
+    with pytest.raises(error_type):
+        run_batch_calls(
+            cast("ExecutionRuntime", session),
+            ["0", "1"],
+            _plan(TaskCall(name="CheckRabi"), TaskCall(name="CheckT1"), continue_on_failure=True),
+            FakeLogger(),
+        )
+
+    assert session.events == [("batch", "CheckRabi", ["0", "1"])]
+
+
+@pytest.mark.parametrize("error_type", RUN_ENDING_ERRORS)
+def test_skip_check_cancellation_stops_the_multiplexed_group(
+    error_type: type[Exception],
+) -> None:
+    session = FakeSession()
+
+    def skip_call(_call: TaskCall, _qid: str) -> bool:
+        raise error_type("run ended")
+
+    with pytest.raises(error_type):
+        run_multiplexed_mux_calls(
+            cast("ExecutionRuntime", session),
+            ["0", "1"],
+            _plan(_chevron(), continue_on_failure=True),
+            FakeLogger(),
+            skip_call=skip_call,
+            representative_of=lambda _qid, _results: None,
+        )
+
+    assert session.events == []

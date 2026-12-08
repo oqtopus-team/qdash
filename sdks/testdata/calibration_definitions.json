@@ -8,7 +8,7 @@
   "task_call_fields": ["name", "call_id", "run", "input", "update_calibration_parameters", "on_failure"],
   "step_fields": {
     "ConfigureAll": ["step_id", "mux_ids", "call"],
-    "BringUp": ["step_id", "tasks", "execution_mode"],
+    "BringUp": ["step_id", "tasks", "execution_mode", "continue_on_failure"],
     "OneQubit": ["step_id", "tasks", "execution_mode", "rounds", "continue_on_failure"],
     "FilterByStatus": ["step", "call_id"],
     "FilterByMetric": ["step", "call_id", "metric", "threshold"],
@@ -178,6 +178,13 @@
       "type": "BringUp",
       "fields": { "execution_mode": "parallel_by_mux", "tasks": null },
       "expected": { "type": "BringUp", "execution_mode": "parallel_by_mux", "tasks": null }
+    },
+    {
+      "name": "BringUp that continues after a failed call",
+      "kind": "step",
+      "type": "BringUp",
+      "fields": { "continue_on_failure": true, "tasks": [{ "$task": { "name": "CheckResonatorSpectroscopy", "on_failure": "stop" } }, { "$task": { "name": "CheckQubitSpectroscopy" } }] },
+      "expected": { "type": "BringUp", "continue_on_failure": true, "tasks": [{ "name": "CheckResonatorSpectroscopy", "on_failure": "stop" }, { "name": "CheckQubitSpectroscopy" }] }
     },
     {
       "name": "an empty FilterByStatus step",

@@ -374,7 +374,12 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       },
     },
     BringUp: {
-      rules: { step_id: stepId, tasks: optionalCalls, execution_mode: { check: oneOf(ONE_QUBIT_MODES) } },
+      rules: {
+        step_id: stepId,
+        tasks: optionalCalls,
+        execution_mode: { check: oneOf(ONE_QUBIT_MODES) },
+        continue_on_failure: flag,
+      },
     },
     OneQubit: {
       rules: {

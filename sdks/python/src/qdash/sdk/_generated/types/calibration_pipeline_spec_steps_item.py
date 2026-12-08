@@ -18,6 +18,7 @@ class CalibrationPipelineSpecStepsItem_BringUp(UniversalBaseModel):
     step_id: typing.Optional[str] = None
     tasks: typing.Optional[typing.List[TaskCall]] = None
     execution_mode: typing.Optional[BringUpStepExecutionMode] = None
+    continue_on_failure: typing.Optional[bool] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 

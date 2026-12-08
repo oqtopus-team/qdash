@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from qdash.datamodel.task_call import StepCalls, normalize_calls
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.qubex import CheckChevron
 from qdash.workflow.service.steps import OneQubit
@@ -47,9 +48,20 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
     assert isinstance(step, OneQubit)
     assert step.name == "coherence_check"
     assert step.execution_mode == "parallel_by_round"
-    # The default per-target fail-fast policy applies to every call.
-    assert step.continue_on_failure is False
-    assert all(call.on_failure is None for call in step.tasks)
+    # Measurements continue after a failure; the setup and Rabi prerequisites stop
+    # the target's later calls.
+    assert step.continue_on_failure is True
+    assert [(call.resolved_call_id, call.on_failure) for call in step.tasks] == [
+        ("configure_initial", "stop"),
+        ("CheckChevron", None),
+        ("rabi_initial", "stop"),
+        ("CheckT1", None),
+        ("CheckT2Echo", None),
+        ("ramsey_short", None),
+        ("configure_long_ramsey", "stop"),
+        ("rabi_long_ramsey", "stop"),
+        ("ramsey_long", None),
+    ]
     assert names(step.tasks) == [
         "Configure",
         "CheckChevron",
@@ -62,6 +74,33 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
         "CheckRabi",
         "CheckRamsey",
     ]
+
+
+def test_coherence_check_failure_policy_per_target() -> None:
+    result = coherence_check_module.coherence_check(
+        username="alice",
+        chip_id="64Q",
+        qids=["0"],
+    )
+
+    (step,) = result["steps"]
+    plan = StepCalls(
+        step_id=step.name,
+        calls=normalize_calls(step.tasks),
+        continue_on_failure=step.continue_on_failure,
+    )
+    stops = {call.resolved_call_id: plan.stops_after_failure(call) for call in plan.calls}
+    assert stops == {
+        "configure_initial": True,
+        "CheckChevron": False,
+        "rabi_initial": True,
+        "CheckT1": False,
+        "CheckT2Echo": False,
+        "ramsey_short": False,
+        "configure_long_ramsey": True,
+        "rabi_long_ramsey": True,
+        "ramsey_long": False,
+    }
 
 
 def test_coherence_check_gives_every_repeated_task_an_explicit_call_id() -> None:
