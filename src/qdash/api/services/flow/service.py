@@ -11,7 +11,7 @@ from qdash.api.schemas.execution import (
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
 )
-from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+from qdash.api.services.flow.deployment_client import PrefectDeploymentClient
 from qdash.api.services.flow.dispatch import (
     PreparedFlowRun,
     calibration_note_of,
@@ -74,7 +74,7 @@ class FlowService:
         *,
         coordinator: ExecutionCoordinator | None = None,
         source_store: FlowSourceStore | None = None,
-        deployment_client: DeploymentServiceClient | None = None,
+        deployment_client: PrefectDeploymentClient | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
         reconcile_locks: Callable[[str], None] | None = None,
@@ -87,7 +87,7 @@ class FlowService:
             reconcile_locks=reconcile_locks,
         )
         self._sources = source_store or FlowSourceStore()
-        self._deployment = deployment_client or DeploymentServiceClient()
+        self._deployment = deployment_client or PrefectDeploymentClient()
         self._templates = templates or TemplateCatalog()
         self._library = FlowLibrary(
             flow_repository, self._sources, self._deployment, self._coordinator

@@ -95,7 +95,7 @@ def resolve_user_flows_dir() -> Path:
 
 
 def to_container_user_flow_path(file_path: Path, *, runtime_user_flows_dir: Path) -> Path:
-    """Map a runtime-local user flow path to the deployment service container path."""
+    """Map a runtime-local user flow path to the workflow worker container path."""
     try:
         return USER_FLOWS_DIR / file_path.relative_to(runtime_user_flows_dir)
     except ValueError:

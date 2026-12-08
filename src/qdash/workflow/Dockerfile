@@ -72,9 +72,8 @@ COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
 COPY config /app/config
 RUN mkdir -p /app/logs
 
-# The deployment service and the worker both start from the workflow directory.
+# The worker starts from the workflow directory.
 WORKDIR /app/qdash/workflow
 ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel
 
-# The worker; the deployment service sets its own command.
 CMD ["python", "start_worker.py"]

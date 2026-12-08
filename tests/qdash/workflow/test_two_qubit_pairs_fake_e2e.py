@@ -11,7 +11,7 @@ What is stubbed:
 
 - Prefect: the suite replaces it, so the API's dispatch is recorded instead of creating a flow
   run, ``prefect.context`` exposes the recorded run context, and flow functions run in-process.
-- Deployment registration: no Prefect deployment service runs; the stub returns an ID.
+- Deployment registration: nothing is registered with Prefect; the stub returns an ID.
 - Per-pair task execution: the fake backend has no two-qubit tasks, so the per-pair runner that
   would start a worker process records each pair instead of running CheckCrossResonance.
 """
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.deployment_client import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"
@@ -96,7 +96,7 @@ def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
         flow_repository=get_flow_repository(),
         coordinator=cast("ExecutionCoordinator", recorder),
         source_store=FlowSourceStore(tmp_path / "user_flows"),
-        deployment_client=cast("DeploymentServiceClient", _RecordingDeployment()),
+        deployment_client=cast("PrefectDeploymentClient", _RecordingDeployment()),
         chip_repository=get_chip_repository(),
         templates=TemplateCatalog(TEMPLATES_DIR),
     )

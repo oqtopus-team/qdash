@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import os
 import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -14,6 +12,7 @@ import httpx
 from croniter import croniter
 from prefect.client.orchestration import get_client
 from prefect.client.schemas import StateType
+from prefect.client.schemas.actions import DeploymentUpdate
 from prefect.client.schemas.filters import (
     DeploymentFilter,
     DeploymentFilterId,
@@ -22,7 +21,9 @@ from prefect.client.schemas.filters import (
     FlowRunFilterState,
     FlowRunFilterStateType,
 )
+from prefect.client.schemas.schedules import CronSchedule
 from prefect.client.schemas.sorting import FlowRunSort
+from prefect.states import Scheduled
 
 from qdash.api.lib.errors import (
     AppError,
@@ -49,9 +50,6 @@ if TYPE_CHECKING:
     from qdash.repository import MongoFlowRepository
 
 logger = logging.getLogger("uvicorn.app")
-
-DEPLOYMENT_SERVICE_URL = os.getenv("DEPLOYMENT_SERVICE_URL", "http://deployment-service:8001")
-DEFAULT_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=5.0)
 
 
 def _target_chip_id(parameters: dict[str, Any] | None, flow: FlowDocument) -> str | None:
@@ -105,6 +103,26 @@ def _one_time_summaries(
             )
 
 
+def _deployment_uuid(deployment_id: str) -> uuid.UUID:
+    """The flow's deployment ID as a UUID; a stored ID that is not one asks for a re-save."""
+    try:
+        return uuid.UUID(deployment_id)
+    except ValueError as exc:
+        raise ValidationError(
+            f"Invalid deployment ID '{deployment_id}'. Please re-save the flow."
+        ) from exc
+
+
+def _reject_duplicate_cron(schedules: list[Any], name: str, cron: str, timezone: str) -> None:
+    """Refuse with 409 a cron schedule the deployment already has in the same timezone."""
+    for schedule in _iter_cron_schedules(schedules):
+        if schedule.schedule.cron == cron and schedule.schedule.timezone == timezone:
+            raise ConflictError(
+                f"A schedule with cron '{cron}' and timezone '{timezone}'"
+                f" already exists on flow '{name}'"
+            )
+
+
 def _refuse_activating_archived(flow: FlowDocument, *, active: bool) -> None:
     """Refuse to activate a schedule of an archived flow; pausing one is still allowed."""
     if flow.is_archived and active:
@@ -119,7 +137,7 @@ def _flow_archived_for_scheduling(name: str) -> ValidationError:
 
 
 def _upstream_detail(response: httpx.Response, fallback: str) -> str:
-    """Return the ``detail`` string of a deployment service error body, else ``fallback``."""
+    """Return the ``detail`` string of a Prefect API error body, else ``fallback``."""
     try:
         body = response.json()
     except ValueError:
@@ -129,7 +147,7 @@ def _upstream_detail(response: httpx.Response, fallback: str) -> str:
 
 
 def _schedule_creation_error(error: httpx.HTTPStatusError, action: str) -> AppError:
-    """Map a deployment service error response to the matching ``AppError``.
+    """Map a Prefect API error response to the matching ``AppError``.
 
     A 4xx answer carries a client-facing ``detail`` that is passed on; a 5xx answer's body is
     kept out of the response and only its traceback is logged by the boundary handler.
@@ -428,8 +446,6 @@ class FlowScheduleService:
                 _refuse_activating_archived(flow, active=request.active)
 
                 if request.cron is not None and request.cron != "":
-                    from prefect.client.schemas.schedules import CronSchedule
-
                     self._validate_cron(request.cron)
                     cron_schedule = CronSchedule(cron=request.cron, timezone=request.timezone)
                     await client.update_deployment_schedule(
@@ -643,42 +659,50 @@ class FlowScheduleService:
         deployment_id: str,
         parameters: dict[str, Any],
     ) -> ScheduleFlowResponse:
-        """Handle cron schedule creation."""
+        """Add a cron schedule to the flow's deployment and store the run parameters on it."""
         self._validate_cron(request.cron)
+        cron = request.cron or ""
+        deployment_uuid = _deployment_uuid(deployment_id)
 
         try:
-            data = await self._http_post_with_retry(
-                f"{DEPLOYMENT_SERVICE_URL}/set-schedule",
-                {
-                    "deployment_id": deployment_id,
-                    "cron": request.cron,
-                    "timezone": request.timezone,
-                    "active": request.active,
-                    "parameters": parameters,
-                },
-            )
-            logger.info("Set cron schedule for flow '%s': %s", name, request.cron)
-
-            next_run: datetime | None = None
-            try:
-                current_time = datetime.now(UTC)
-                cron_iter = croniter(request.cron or "", current_time)
-                next_run = cron_iter.get_next(datetime)
-            except Exception as e:
-                logger.warning("Failed to calculate next run time: %s", e)
-
-            return ScheduleFlowResponse(
-                schedule_id=data.get("schedule_id") or deployment_id,
-                flow_name=name,
-                schedule_type="cron",
-                cron=request.cron,
-                next_run=next_run,
-                active=request.active,
-                message=f"Cron schedule set successfully for flow '{name}'",
-            )
-
+            async with get_client() as client:
+                existing = await client.read_deployment_schedules(deployment_uuid)
+                _reject_duplicate_cron(existing, name, cron, request.timezone)
+                created = await client.create_deployment_schedules(
+                    deployment_uuid,
+                    [(CronSchedule(cron=cron, timezone=request.timezone), request.active)],
+                )
+                if parameters:
+                    await client.update_deployment(
+                        deployment_uuid, DeploymentUpdate(parameters=parameters)
+                    )
+        except AppError:
+            raise
         except httpx.HTTPStatusError as e:
             raise _schedule_creation_error(e, "set cron schedule") from e
+        except Exception as e:
+            raise OperationFailedError(
+                code="schedule_create_failed", message="Failed to set cron schedule"
+            ) from e
+
+        schedule_id = str(created[0].id) if created else deployment_id
+        logger.info("Set cron schedule for flow '%s': %s (%s)", name, cron, schedule_id)
+
+        next_run: datetime | None = None
+        try:
+            next_run = croniter(cron, datetime.now(UTC)).get_next(datetime)
+        except Exception as e:
+            logger.warning("Failed to calculate next run time: %s", e)
+
+        return ScheduleFlowResponse(
+            schedule_id=schedule_id,
+            flow_name=name,
+            schedule_type="cron",
+            cron=request.cron,
+            next_run=next_run,
+            active=request.active,
+            message=f"Cron schedule set successfully for flow '{name}'",
+        )
 
     async def _schedule_one_time(
         self,
@@ -687,36 +711,36 @@ class FlowScheduleService:
         deployment_id: str,
         parameters: dict[str, Any],
     ) -> ScheduleFlowResponse:
-        """Handle one-time schedule creation."""
+        """Create a flow run of the deployment in the Scheduled state for the given time."""
         scheduled_dt = self._parse_scheduled_time(request.scheduled_time)
-
-        # Update request.scheduled_time with timezone-aware ISO format
+        # Report the time back timezone-aware, as it was interpreted.
         request.scheduled_time = scheduled_dt.isoformat()
+        deployment_uuid = _deployment_uuid(deployment_id)
 
         try:
-            data = await self._http_post_with_retry(
-                f"{DEPLOYMENT_SERVICE_URL}/create-scheduled-run",
-                {
-                    "deployment_id": deployment_id,
-                    "scheduled_time": request.scheduled_time,
-                    "parameters": parameters,
-                },
-            )
-            flow_run_id = data["flow_run_id"]
-            logger.info("Created one-time schedule for flow '%s': %s", name, request.scheduled_time)
-
-            return ScheduleFlowResponse(
-                schedule_id=flow_run_id,
-                flow_name=name,
-                schedule_type="one-time",
-                cron=None,
-                next_run=scheduled_dt,
-                active=True,
-                message=f"One-time schedule created successfully for flow '{name}'",
-            )
-
+            async with get_client() as client:
+                flow_run = await client.create_flow_run_from_deployment(
+                    deployment_id=deployment_uuid,
+                    state=Scheduled(scheduled_time=scheduled_dt),
+                    parameters=parameters,
+                )
         except httpx.HTTPStatusError as e:
             raise _schedule_creation_error(e, "create one-time schedule") from e
+        except Exception as e:
+            raise OperationFailedError(
+                code="schedule_create_failed", message="Failed to create one-time schedule"
+            ) from e
+
+        logger.info("Created one-time schedule for flow '%s': %s", name, request.scheduled_time)
+        return ScheduleFlowResponse(
+            schedule_id=str(flow_run.id),
+            flow_name=name,
+            schedule_type="one-time",
+            cron=None,
+            next_run=scheduled_dt,
+            active=True,
+            message=f"One-time schedule created successfully for flow '{name}'",
+        )
 
     @staticmethod
     def _validate_cron(cron: str | None) -> None:
@@ -760,35 +784,3 @@ class FlowScheduleService:
         except ValueError as e:
             raise ValidationError(f"Invalid scheduled_time format: {e!s}") from e
         return scheduled_dt
-
-    @staticmethod
-    async def _http_post_with_retry(
-        url: str,
-        json_data: dict[str, Any],
-        *,
-        max_retries: int = 3,
-        request_timeout: httpx.Timeout | float = DEFAULT_TIMEOUT,
-    ) -> dict[str, Any]:
-        """Make HTTP POST request with retry logic."""
-        last_error: Exception | None = None
-        async with httpx.AsyncClient(timeout=request_timeout) as client:
-            for attempt in range(max_retries):
-                try:
-                    response = await client.post(url, json=json_data)
-                    response.raise_for_status()
-                except (httpx.TimeoutException, httpx.ConnectError) as e:
-                    last_error = e
-                    if attempt < max_retries - 1:
-                        wait_time = 2**attempt
-                        logger.warning(
-                            "Attempt %s failed, retrying in %ss: %s", attempt + 1, wait_time, e
-                        )
-                        await asyncio.sleep(wait_time)
-                else:
-                    result: dict[str, Any] = response.json()
-                    return result
-
-        raise OperationFailedError(
-            code="deployment_service_request_failed",
-            message=f"Deployment service request failed after {max_retries} attempts",
-        ) from last_error

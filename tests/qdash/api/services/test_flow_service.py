@@ -27,7 +27,7 @@ from qdash.api.services.flow.service import FlowService
 from qdash.api.services.flow.source_store import FlowSourceStore
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.deployment_client import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.repository import MongoFlowRepository
 
@@ -243,7 +243,7 @@ def _service(
         coordinator=cast("ExecutionCoordinator", coordinator or _StubCoordinator()),
         source_store=FlowSourceStore(tmp_path / "user_flows"),
         deployment_client=cast(
-            "DeploymentServiceClient",
+            "PrefectDeploymentClient",
             deployment or _StubDeploymentClient(),
         ),
     )
@@ -271,6 +271,7 @@ async def test_save_flow_writes_the_source_and_registers_the_deployment(
     assert Path(deployment.calls[0]["file_path"]) == Path(
         "/app/qdash/workflow/user_flows/project-1/my_flow.py"
     )
+    assert deployment.calls[0]["source_path"] == file_path
     assert deployment.calls[0]["flow_function_name"] == "my_flow"
     assert deployment.calls[0]["deployment_name"] == "project-1-my_flow"
     assert deployment.calls[0]["old_deployment_id"] is None

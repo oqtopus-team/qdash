@@ -71,7 +71,7 @@ def test_saved_user_flows_share_one_volume(deploy_compose: dict[str, Any]) -> No
             for volume in services[name].get("volumes", [])
             if volume["target"] == USER_FLOWS_DIR
         }
-        for name in ("api", "deployment-service", "user-flow-worker")
+        for name in ("api", "user-flow-worker")
     }
     (shared,) = sources["api"]
     assert shared[0] == "volume", "a named volume keeps saved flows across container recreation"

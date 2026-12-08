@@ -140,32 +140,6 @@ services:
         condition: service_healthy
     networks:
       - custom_net
-  deployment-service:
-    build:
-      context: .
-      dockerfile: ./src/qdash/workflow/Dockerfile
-    restart: always
-    env_file:
-      - .env
-    depends_on:
-      prefect-server:
-        condition: service_started
-      calibration-migration:
-        condition: service_completed_successfully
-    volumes:
-      - ./src/qdash:/app/qdash
-      - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
-      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
-      - ./config:/app/config
-      - deployment-logs:/app/logs
-    command: uvicorn deployment_service:app --host 0.0.0.0 --port 8001 --reload
-    environment:
-      - PREFECT_API_URL=http://prefect-server:4200/api
-      - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
-      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
-    networks:
-      - custom_net
   user-flow-worker:
     build:
       context: .
@@ -175,8 +149,6 @@ services:
       - .env
     depends_on:
       prefect-server:
-        condition: service_started
-      deployment-service:
         condition: service_started
       calibration-migration:
         condition: service_completed_successfully
@@ -194,7 +166,7 @@ services:
       - PREFECT_API_URL=http://prefect-server:4200/api
       - DEFAULT_BACKEND=${DEFAULT_BACKEND:-qubex}
       # Only the worker loads prefect.yaml; it opens /app/logs/prefect.log and sets
-      # logger levels that the deployment service's uvicorn should not inherit.
+      # the Prefect logger levels for flow runs.
       - PREFECT_LOGGING_SETTINGS_PATH=/app/config/app/logging/prefect.yaml
       - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME:-root}
       - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD:-example}
@@ -236,8 +208,6 @@ services:
         condition: service_healthy
       prefect-server:
         condition: service_started
-      deployment-service:
-        condition: service_started
       calibration-migration:
         condition: service_completed_successfully
       agent-runtime-auth:
@@ -245,7 +215,8 @@ services:
       metric-runner:
         condition: service_started
     # The Dockerfile sets the source paths and the runtime credential file; the
-    # deployment service and metric runner socket use the code defaults.
+    # metric runner socket uses the code default. Saved flows are registered with
+    # Prefect directly at PREFECT_API_URL.
     environment:
       - CALIB_DATA_PATH=/app/calib_data
       - PREFECT_API_URL=http://prefect-server:4200/api
@@ -437,7 +408,6 @@ networks:
   custom_net:
     external: false
 volumes:
-  deployment-logs:
   worker-logs:
   api-logs:
   agent-runtime-state:

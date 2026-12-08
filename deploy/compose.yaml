@@ -83,15 +83,15 @@ services:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
       - api-logs:/app/logs
-      # Saved flows: the API writes them, the deployment service and worker run them.
+      # Saved flows: the API writes and registers them, the worker runs them.
       - user-flows:/app/qdash/workflow/user_flows
       # Written by agent-runtime-auth under --profile agent; empty otherwise,
       # and the API calls the runtime only when a user opens the Agent.
       - agent-runtime-auth:/run/agent-runtime-auth:ro
       # Metric scripts run in metric-runner, not in the API.
       - metric-runner-socket:/run/metric-runner:ro
-      # Custom calibration tasks (also mount them in deployment-service and
-      # user-flow-worker); the second mount lets the Agent search them:
+      # Custom calibration tasks (also mount them in user-flow-worker); the
+      # second mount lets the Agent search them:
       # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
       # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
       # QDash config overrides, one file or directory at a time:
@@ -100,8 +100,6 @@ services:
       mongo:
         condition: service_healthy
       prefect-server:
-        condition: service_started
-      deployment-service:
         condition: service_started
       calibration-migration:
         condition: service_completed_successfully
@@ -122,22 +120,6 @@ services:
       mongo:
         condition: service_healthy
 
-  deployment-service:
-    <<: *qdash-service
-    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-workflow:${QDASH_VERSION:-latest}
-    command: ["uvicorn", "deployment_service:app", "--host", "0.0.0.0", "--port", "8001"]
-    environment:
-      <<: *workflow-environment
-    volumes:
-      - deployment-logs:/app/logs
-      - user-flows:/app/qdash/workflow/user_flows
-      # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
-    depends_on:
-      prefect-server:
-        condition: service_started
-      calibration-migration:
-        condition: service_completed_successfully
-
   user-flow-worker:
     # The image's default command starts the Prefect worker that runs calibrations.
     <<: *qdash-service
@@ -155,8 +137,6 @@ services:
       # - ${QUELWARE_CLIENT_PATH:-~/.config/quelware-client}:/root/.config/quelware-client:ro
     depends_on:
       prefect-server:
-        condition: service_started
-      deployment-service:
         condition: service_started
       calibration-migration:
         condition: service_completed_successfully
@@ -330,9 +310,8 @@ networks:
   custom_net:
 
 volumes:
-  # Saved user flows; shared by api, deployment-service and user-flow-worker.
+  # Saved user flows; shared by api and user-flow-worker.
   user-flows:
-  deployment-logs:
   worker-logs:
   api-logs:
   agent-runtime-state:
