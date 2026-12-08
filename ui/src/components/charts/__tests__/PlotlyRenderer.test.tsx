@@ -9,11 +9,12 @@ const plotProps = vi.hoisted(() => ({
   calls: [] as Record<string, unknown>[],
 }));
 
-vi.mock("@/components/charts/Plot", () => ({
-  default: (props: Record<string, unknown>) => {
-    plotProps.calls.push(props);
-    return <div data-testid="plot" />;
-  },
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function PlotStub(props: Record<string, unknown>) {
+      plotProps.calls.push(props);
+      return <div data-testid="plot" />;
+    },
 }));
 
 const figure = {
@@ -113,5 +114,30 @@ describe("PlotlyRenderer", () => {
     expect(props.onClick).toBe(onClick);
     expect(props.data).toHaveLength(2);
     expect((props.data as { x: number[] }[])[1].x).toEqual([5]);
+  });
+
+  it("passes the same figure props across parent re-renders", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const tree = (label: string) => (
+      <QueryClientProvider client={client}>
+        <PlotlyRenderer
+          fullPath="/figure-d.json"
+          className={label}
+          highlightPoint={{ x: 1, y: 2, label: "Manual correction" }}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree("a"));
+    await waitFor(() => expect(plotProps.calls.length).toBeGreaterThan(0));
+    const before = plotProps.calls[plotProps.calls.length - 1];
+
+    rerender(tree("b"));
+    const after = plotProps.calls[plotProps.calls.length - 1];
+    expect(after).not.toBe(before);
+    expect(after.data).toBe(before.data);
+    expect(after.layout).toBe(before.layout);
+    expect(after.config).toBe(before.config);
   });
 });

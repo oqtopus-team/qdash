@@ -41,6 +41,9 @@ const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
+/** Project lists and memberships change rarely; do not refetch them on every mount. */
+const PROJECT_QUERY_STALE_TIME_MS = 5 * 60_000;
+
 /**
  * Query parameters that name a record of one project: a chip, a cooldown, or an execution and
  * its target. An explicit project switch removes them, so the next project's pages start from
@@ -79,7 +82,7 @@ function resetProjectScopedQueries(queryClient: QueryClient) {
 }
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const [urlProjectId, setUrlProjectId] = useState<string | null>(null);
@@ -96,6 +99,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     query: {
       enabled: !!accessToken,
       retry: false,
+      staleTime: PROJECT_QUERY_STALE_TIME_MS,
     },
   });
 
@@ -103,6 +107,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     query: {
       enabled: !!projectId && !!accessToken,
       retry: false,
+      staleTime: PROJECT_QUERY_STALE_TIME_MS,
     },
   });
 
@@ -223,6 +228,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
+    // Until the provider has read the cookie, a missing token does not mean signed out.
+    // Clearing the stored project here would make the first project choice reset every query.
+    if (authLoading) return;
+
     if (!accessToken) {
       setCurrentProject(null);
       setProjectId(null);
@@ -238,7 +247,14 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     setRole(null);
     localStorage.removeItem(PROJECT_STORAGE_KEY);
     clearProjectFromUrl();
-  }, [accessToken, clearProjectFromUrl, isLoading, projects.length, urlProjectInitialized]);
+  }, [
+    accessToken,
+    authLoading,
+    clearProjectFromUrl,
+    isLoading,
+    projects.length,
+    urlProjectInitialized,
+  ]);
 
   const switchProject = useCallback(
     (newProjectId: string) => {
@@ -268,26 +284,38 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   );
   const canEdit = can("write");
 
-  return (
-    <ProjectContext.Provider
-      value={{
-        currentProject,
-        projects,
-        projectId,
-        role,
-        isOwner,
-        isEditor,
-        isViewer,
-        canEdit,
-        can,
-        loading: isLoading,
-        switchProject,
-        refreshProjects,
-      }}
-    >
-      {children}
-    </ProjectContext.Provider>
+  const value = useMemo<ProjectContextType>(
+    () => ({
+      currentProject,
+      projects,
+      projectId,
+      role,
+      isOwner,
+      isEditor,
+      isViewer,
+      canEdit,
+      can,
+      loading: isLoading,
+      switchProject,
+      refreshProjects,
+    }),
+    [
+      currentProject,
+      projects,
+      projectId,
+      role,
+      isOwner,
+      isEditor,
+      isViewer,
+      canEdit,
+      can,
+      isLoading,
+      switchProject,
+      refreshProjects,
+    ],
   );
+
+  return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
 }
 
 export function useProject() {

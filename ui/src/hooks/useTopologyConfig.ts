@@ -61,9 +61,20 @@ interface TopologyDefinition {
 }
 
 /**
+ * The topology a chip is drawn with: its own, or the square MUX lattice of its size. Empty
+ * while the chip is still loading, which keeps `useTopologyConfig` from fetching the default
+ * topology only to replace it once the chip arrives.
+ */
+export function chipTopologyId(chip?: { topology_id?: string | null; size?: number } | null) {
+  if (!chip) return "";
+  return chip.topology_id ?? `square-lattice-mux-${chip.size ?? 64}`;
+}
+
+/**
  * Hook to load topology configuration with explicit positions.
  *
- * @param topologyId - Topology ID to load (e.g., "square-lattice-mux-64")
+ * @param topologyId - Topology ID to load (e.g., "square-lattice-mux-64"); nothing is fetched
+ *   for an empty ID
  * @returns Object containing:
  *   - topology: The complete topology definition
  *   - qubits: Qubit ID to position mapping
@@ -88,6 +99,7 @@ interface TopologyDefinition {
 export function useTopologyConfig(topologyId: string) {
   const { data, isLoading, isError, error } = useGetTopologyById(topologyId, {
     query: {
+      enabled: topologyId !== "",
       staleTime: Infinity,
       gcTime: Infinity,
     },

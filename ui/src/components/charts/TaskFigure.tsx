@@ -144,6 +144,8 @@ function ExpandableImage({
       <img
         src={requestSrc}
         alt={alt}
+        loading="lazy"
+        decoding="async"
         className={fit ? `h-full w-full object-contain ${className}` : className}
         onError={onError}
       />

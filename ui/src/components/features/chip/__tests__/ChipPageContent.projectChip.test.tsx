@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChipPageContent } from "@/components/features/chip/ChipPageContent";
 
-type Chip = { chip_id: string; installed_at?: string; activity_status?: string };
+type Chip = {
+  chip_id: string;
+  installed_at?: string;
+  activity_status?: string;
+};
 
 const mocks = vi.hoisted(() => ({
   /** The project the app works in; requests carry it. */
@@ -80,6 +84,7 @@ vi.mock("@/hooks/useDateNavigation", () => ({
   }),
 }));
 vi.mock("@/hooks/useTopologyConfig", () => ({
+  chipTopologyId: () => "",
   useTopologyConfig: () => ({ hasMux: mocks.hasMux }),
 }));
 
@@ -95,9 +100,15 @@ vi.mock("@/components/ui/TimeRangeSelector", () => ({ TimeRangeSelector: () => n
 vi.mock("@/components/ui/Skeleton/PageSkeletons", () => ({
   ChipPageSkeleton: () => <p data-testid="page-chip">loading</p>,
 }));
-vi.mock("@/components/features/chip/QubitGrid", () => ({ QubitGrid: () => null }));
-vi.mock("@/components/features/chip/CouplingGrid", () => ({ CouplingGrid: () => null }));
-vi.mock("@/components/features/chip/ChipManageModal", () => ({ ChipManageModal: () => null }));
+vi.mock("@/components/features/chip/QubitGrid", () => ({
+  QubitGrid: () => <p data-testid="qubit-grid" />,
+}));
+vi.mock("@/components/features/chip/CouplingGrid", () => ({
+  CouplingGrid: () => null,
+}));
+vi.mock("@/components/features/chip/ChipManageModal", () => ({
+  ChipManageModal: () => null,
+}));
 vi.mock("@/components/features/chip/modals/CreateChipModal", () => ({
   CreateChipModal: () => null,
 }));
@@ -294,5 +305,38 @@ describe("ChipPageContent task of the 1q view", () => {
     renderPage("project=project-2&chip=newest&view=mux&task=CheckT1");
     await flush();
     expect(urlUpdates.some((event) => event.searchParams.get("task") !== "CheckT1")).toBe(false);
+  });
+});
+
+describe("ChipPageContent MUX summary", () => {
+  beforeEach(() => {
+    mocks.projectId = "project-2";
+    mocks.search = "project=project-2";
+    mocks.chips = PROJECT_2_CHIPS;
+    mocks.chipsFetching = false;
+    mocks.leavingForGuide = false;
+    mocks.chipRequests = [];
+    mocks.muxRequests = [];
+    mocks.tasks = undefined;
+    mocks.hasMux = true;
+    urlUpdates = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("does not fetch MUXes for the qubit view and shows the grid without them", async () => {
+    renderPage("project=project-2&chip=newest&view=1q");
+    await flush();
+    expect(requestedChips(mocks.muxRequests)).toEqual([]);
+    expect(screen.getByTestId("qubit-grid")).toBeTruthy();
+  });
+
+  it("fetches MUXes only for the MUX view", async () => {
+    renderPage("project=project-2&chip=newest&view=mux");
+    await flush();
+    expect(requestedChips(mocks.muxRequests)).toEqual(expect.arrayContaining(["newest"]));
+    expect(screen.queryByTestId("qubit-grid")).toBeNull();
   });
 });
