@@ -133,6 +133,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const present = (value: string | undefined): boolean => value !== undefined && value.trim() !== "";
 
+/** Characters as QDash counts them (Python's `len`): Unicode code points, not UTF-16 units. */
+export function codePointLength(value: string): number {
+  return Array.from(value).length;
+}
+
+// Only safe integers (±(2**53 - 1)) are written and read back exactly: past them a double has
+// gaps, and JSON.stringify may write a decimal QDash parses as another integer (-(2**63) becomes
+// -9223372036854776000). An integral value is judged by its value, as QDash judges an int or an
+// integral float.
+
+/**
+ * Why a number in `proposed_action.parameters` cannot be kept, or undefined when it can:
+ * non-finite numbers and integral values outside the safe integers, at any depth.
+ */
+export function unstorableNumber(value: unknown): string | undefined {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return `${value} is not a finite number`;
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) return `${value} is an integer outside the safe integers ±(2**53 - 1)`;
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const reason = unstorableNumber(item);
+      if (reason !== undefined) return reason;
+    }
+    return undefined;
+  }
+  if (isRecord(value)) return unstorableNumber(Object.values(value));
+  return undefined;
+}
+
 /** The report as compact JSON, in UTF-8 bytes: the size every bound of a report counts. */
 export function triageReportBytes(report: unknown): number {
   return Buffer.byteLength(JSON.stringify(report), "utf8");
@@ -172,7 +203,8 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
       problems.push(`${where} must be a string.`);
       return undefined;
     }
-    if (value.length > max) problems.push(`${where} has ${value.length} characters; at most ${max} are accepted.`);
+    const length = codePointLength(value);
+    if (length > max) problems.push(`${where} has ${length} characters; at most ${max} are accepted.`);
     return value;
   };
   const member = (where: string, value: unknown, entries: readonly VocabularyEntry[]): string => {
@@ -189,7 +221,7 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
     if (value.length > maxItems) problems.push(`${where} holds ${value.length} entries; at most ${maxItems} are accepted.`);
     return value.map((item, index) => {
       const checked = text(`${where}[${index}]`, item, maxChars, true) ?? "";
-      if (checked.length < minChars) problems.push(`${where}[${index}] must not be empty.`);
+      if (codePointLength(checked) < minChars) problems.push(`${where}[${index}] must not be empty.`);
       return checked;
     });
   };
@@ -250,8 +282,13 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
         const taskId = text(`${where}.proposed_action.task_id`, rawAction.task_id, L.maxTaskIdChars, false);
         if (taskId !== undefined) action.task_id = taskId;
         if (rawAction.parameters !== undefined && rawAction.parameters !== null) {
-          if (isRecord(rawAction.parameters)) action.parameters = rawAction.parameters;
-          else problems.push(`${where}.proposed_action.parameters must be an object.`);
+          if (isRecord(rawAction.parameters)) {
+            action.parameters = rawAction.parameters;
+            const reason = unstorableNumber(rawAction.parameters);
+            if (reason !== undefined) problems.push(`${where}.proposed_action.parameters cannot be stored: ${reason}.`);
+          } else {
+            problems.push(`${where}.proposed_action.parameters must be an object.`);
+          }
         }
         if (action.kind === "run_task" && !present(taskName)) problems.push(`${where}.proposed_action run_task requires a task_name.`);
         if (action.kind === "reanalyze_result" && !present(taskId) && !present(primary)) {

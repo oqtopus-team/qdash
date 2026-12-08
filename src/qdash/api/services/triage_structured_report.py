@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.services.triage_tool_trace import sanitize
 from qdash.datamodel.triage_report import (
+    TriageActionKind,
     TriageReport,
     TriageReportRejectedError,
     validate_triage_report,
@@ -31,12 +32,13 @@ from qdash.datamodel.triage_report import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from qdash.datamodel.triage_report import TriageFinding
+    from qdash.datamodel.triage_report import TriageFinding, TriageProposedAction
 
 logger = logging.getLogger("uvicorn.app")
 
 # A task ID linked in the rendered summary; anything else is shown as code, never as a link.
-_LINKABLE_TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$")
+# \Z, not $: a $ would also match before a trailing newline, linking "cr-46\n".
+_LINKABLE_TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 # Longest refusal reason logged; a validation error can list many fields.
 _REASON_CHARS = 500
 
@@ -97,6 +99,23 @@ def _subject_heading(finding: TriageFinding) -> str:
     return f"{kind[:1].upper()}{kind[1:]} {finding.subject.id}"
 
 
+def _blank(value: str | None) -> bool:
+    return value is None or value.strip() == ""
+
+
+def _action_target(finding: TriageFinding, action: TriageProposedAction) -> str | None:
+    """What a proposed action acts on: the task result it reanalyzes, or the task it runs."""
+    if action.kind == TriageActionKind.REANALYZE_RESULT:
+        task_id = action.task_id if not _blank(action.task_id) else finding.primary_task_id
+        return None if task_id is None or _blank(task_id) else _task_link(task_id)
+    if not _blank(action.task_name):
+        return f"`{action.task_name}`"
+    # A kind this version does not know: name whatever it carries.
+    if action.kind != TriageActionKind.RUN_TASK and action.task_id is not None:
+        return None if _blank(action.task_id) else _task_link(action.task_id)
+    return None
+
+
 def findings_markdown(report: TriageReport) -> str:
     """The report as a ``## Triage Summary`` table followed by ``## Detailed Findings``.
 
@@ -132,8 +151,8 @@ def findings_markdown(report: TriageReport) -> str:
             lines.append(f"- **Evidence gaps**: {'; '.join(finding.evidence_gaps)}")
         action = finding.proposed_action
         if action is not None:
-            target = action.task_name if action.task_name is not None else action.task_id
-            on = f" `{target}`" if target is not None and target != "" else ""
+            target = _action_target(finding, action)
+            on = f" {target}" if target is not None else ""
             lines.append(f"- **Proposed action**: `{action.kind}`{on}: {action.rationale}")
             if action.parameters:
                 parameters = json.dumps(action.parameters, ensure_ascii=False, sort_keys=True)

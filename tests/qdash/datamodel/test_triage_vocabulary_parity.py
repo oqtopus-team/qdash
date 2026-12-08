@@ -8,6 +8,7 @@ imports. A stale or hand-edited file fails here.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from qdash.datamodel.triage_report import (
@@ -23,6 +24,10 @@ from qdash.datamodel.triage_report import (
     TriageSubjectKind,
     triage_report_contract_payload,
 )
+
+# One lowercase word, or lowercase words joined by single underscores: run_task, not Run_Task,
+# run__task, run_task_, or run-task.
+_LOWER_SNAKE_CASE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = (
@@ -57,5 +62,20 @@ def test_wire_values_are_lower_snake_case() -> None:
         TriageActionKind,
     ):
         for member in enum:
-            assert member.value == member.value.lower(), member
-            assert " " not in member.value and "-" not in member.value, member
+            assert _LOWER_SNAKE_CASE.match(member.value), member
+
+
+def test_the_lower_snake_case_rule_rejects_near_misses() -> None:
+    for good in ("run_task", "qubit", "false_alarm", "t1_fit"):
+        assert _LOWER_SNAKE_CASE.match(good), good
+    for bad in (
+        "Run_Task",
+        "run-task",
+        "run__task",
+        "run_task_",
+        "_run",
+        "1st",
+        "run task",
+        "run\n",
+    ):
+        assert not _LOWER_SNAKE_CASE.match(bad), bad

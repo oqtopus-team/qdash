@@ -15,6 +15,8 @@ for post-analysis whatever runner produced it.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import time
@@ -51,41 +53,79 @@ MAX_SHORT_TEXT_CHARS = 200
 # The field of a tool_end's evaluation that names its record in the trace (see ToolTrace.record).
 RECORD_KEY_FIELD = "trace_record"
 REDACTED = "[redacted]"
+# The integers MongoDB stores: signed 64-bit.
+MIN_STORED_INT = -(2**63)
+MAX_STORED_INT = 2**63 - 1
 
 _SECRET_KEY = re.compile(
     r"token|password|passwd|secret|authorization|api[_-]?key|credential|cookie", re.IGNORECASE
 )
-# Credentials written inside a string: headers, bearer tokens, and key=value pairs. Group 1 is
-# the kept prefix (the name and its separator); the value after it is replaced whole. A quoted
-# value is matched to its closing quote, so spaces and semicolons inside it are redacted too.
-_QUOTED = r"""(?:"[^"\r\n]*"?|'[^'\r\n]*'?)"""
+# Credentials written inside a string: headers, bearer tokens, key=value pairs, and URL userinfo.
+# Group 1 is the kept prefix (the name and its separator); the value after it is replaced whole.
+# A quoted value is matched to its closing quote, past escaped quotes, so spaces, semicolons,
+# and \" inside it are redacted too.
+_QUOTED = r"""(?:"(?:[^"\\\r\n]|\\.)*"?|'(?:[^'\\\r\n]|\\.)*'?)"""
 _BARE = r"""[^\s"',;&]+"""
 _SEPARATOR = r"""["']?\s*[:=]\s*"""
-_SECRET_PATTERNS = (
+
+
+def _keep_prefix(match: re.Match[str]) -> str:
+    return f"{match.group(1)}{REDACTED}"
+
+
+def _is_basic_credential(token: str) -> bool:
+    """Strict base64 decoding to UTF-8 text with a ``:`` (user:password); prose never does."""
+    if len(token) % 4 != 0:
+        return False
+    try:
+        return ":" in base64.b64decode(token, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+
+
+def _basic(match: re.Match[str]) -> str:
+    return f"{match.group(1)}{REDACTED}" if _is_basic_credential(match.group(2)) else match.group(0)
+
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], str]], ...] = (
+    # A URL's userinfo password: scheme://user:password@host keeps the user and the host.
+    (
+        re.compile(r"\b([a-z][a-z0-9+.-]*://[^\s/?#@:]+:)[^\s/?#@]+(?=@)", re.IGNORECASE),
+        _keep_prefix,
+    ),
     # A cookie header holds every cookie up to its closing quote or the end of the line.
-    re.compile(
-        rf"""(\b(?:set-)?cookie{_SEPARATOR})(?:{_QUOTED}|[^\r\n"']+)""",
-        re.IGNORECASE,
+    (
+        re.compile(rf"""(\b(?:set-)?cookie{_SEPARATOR})(?:{_QUOTED}|[^\r\n"']+)""", re.IGNORECASE),
+        _keep_prefix,
     ),
-    re.compile(
-        rf"""(\b(?:proxy-)?authorization{_SEPARATOR})"""
-        rf"""(?:{_QUOTED}|(?:(?:bearer|basic|token|digest)\s+)?{_BARE})""",
-        re.IGNORECASE,
+    # A Digest header's parameters (username="u", response="...") run to the end of the line.
+    (
+        re.compile(
+            rf"""(\b(?:proxy-)?authorization{_SEPARATOR})"""
+            rf"""(?:{_QUOTED}|digest\s+[^\r\n]*|(?:(?:bearer|basic|token)\s+)?{_BARE})""",
+            re.IGNORECASE,
+        ),
+        _keep_prefix,
     ),
-    re.compile(r"\b(bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
-    # A Basic credential outside a header: base64 with a digit or symbol, so prose such as
-    # "basic spectroscopy" is left alone.
-    re.compile(r"\b(basic\s+)(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{16,}={0,2}", re.IGNORECASE),
-    re.compile(
-        r"""(\b(?:x-api-key|x-qdash-token|cf-access-client-secret|cf-access-client-id)"""
-        rf"""{_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
-        re.IGNORECASE,
+    (re.compile(r"\b(bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE), _keep_prefix),
+    # A Basic credential outside a header, kept unless it decodes to user:password.
+    (re.compile(r"\b(basic\s+)([A-Za-z0-9+/]+={0,2})(?![A-Za-z0-9+/=])", re.IGNORECASE), _basic),
+    (
+        re.compile(
+            r"""(\b(?:x-api-key|x-qdash-token|cf-access-client-secret|cf-access-client-id)"""
+            rf"""{_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+            re.IGNORECASE,
+        ),
+        _keep_prefix,
     ),
-    re.compile(
-        # A compound or camelCase name counts too: authToken, clientSecret, userPassword.
-        r"""(\b[A-Za-z0-9_]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|"""
-        rf"""private[_-]?key|credential){_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
-        re.IGNORECASE,
+    (
+        re.compile(
+            # A compound or camelCase name counts too: authToken, clientSecret, userPassword.
+            r"""(\b[A-Za-z0-9_]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|"""
+            rf"""private[_-]?key|credential){_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+            re.IGNORECASE,
+        ),
+        _keep_prefix,
     ),
 )
 # Provider API keys that carry no name before them, such as sk-... or sk-proj-....
@@ -103,8 +143,8 @@ def _json_bytes(value: Any) -> int:
 def _redact_text(text: str, secrets: tuple[str, ...]) -> str:
     for secret in secrets:
         text = text.replace(secret, REDACTED)
-    for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda match: f"{match.group(1)}{REDACTED}", text)
+    for pattern, replace in _SECRET_PATTERNS:
+        text = pattern.sub(replace, text)
     return _BARE_KEY.sub(REDACTED, text)
 
 
@@ -138,6 +178,25 @@ def _cut(value: Any) -> Any:
     return value
 
 
+def _storable(value: Any) -> Any:
+    """``value`` with every integer MongoDB cannot store (outside signed 64-bit) as a string.
+
+    A tool's arguments or context may hold any JSON number; storing one past signed 64-bit
+    would fail the whole diagnosis, so it is kept as its decimal text instead.
+    """
+    if isinstance(value, dict):
+        return {key: _storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_storable(item) for item in value]
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and not (MIN_STORED_INT <= value <= MAX_STORED_INT)
+    ):
+        return str(value)
+    return value
+
+
 def _head_bytes(text: str, limit: int) -> str:
     return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
 
@@ -146,11 +205,12 @@ def bounded_args(args: Any, secrets: Iterable[str] = ()) -> dict[str, JsonValue]
     """A call's arguments as kept in the trace: sanitized first, then cut, and JSON only.
 
     Arguments that are not an object are kept under ``value``; ones still over
-    ``MAX_ARGS_BYTES`` once cut keep a serialized preview instead.
+    ``MAX_ARGS_BYTES`` once cut keep a serialized preview instead. An integer MongoDB cannot
+    store is kept as its decimal text.
     """
     if args is None:
         return None
-    safe = _cut(sanitize(args if isinstance(args, dict) else {"value": args}, secrets))
+    safe = _cut(_storable(sanitize(args if isinstance(args, dict) else {"value": args}, secrets)))
     try:
         text = json.dumps(safe, ensure_ascii=False, default=str)
         parsed = _JSON_OBJECT.validate_python(json.loads(text))
@@ -162,11 +222,14 @@ def bounded_args(args: Any, secrets: Iterable[str] = ()) -> dict[str, JsonValue]
 
 
 def bounded_triage_context(value: Any, secrets: Iterable[str] = ()) -> dict[str, Any] | None:
-    """The triage context as kept: sanitized, as a JSON object of at most 200 KB in UTF-8."""
+    """The triage context as kept: sanitized, as a JSON object of at most 200 KB in UTF-8.
+
+    An integer MongoDB cannot store is kept as its decimal text.
+    """
     if not isinstance(value, dict):
         return None
     try:
-        text = json.dumps(sanitize(value, secrets), ensure_ascii=False)
+        text = json.dumps(_storable(sanitize(value, secrets)), ensure_ascii=False)
     except (TypeError, ValueError):
         return None
     if len(text.encode("utf-8")) > MAX_TRIAGE_CONTEXT_BYTES:

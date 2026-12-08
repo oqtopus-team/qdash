@@ -557,3 +557,22 @@ _SHARED_CASES = (
 )
 def test_credentials_in_text_are_redacted_as_pi_qdash_redacts_them(text, expected):
     assert sanitize({"evidence": text}) == {"evidence": expected}
+
+
+def test_integers_mongodb_cannot_store_are_kept_as_text_in_args_and_context():
+    big = 10**20
+    args = bounded_args({"n": big, "ok": 5, "flag": True, "l": [-(2**63) - 1, -(2**63)]})
+    context = bounded_triage_context({"qubits": [{"value": 2**64, "edge": 2**63 - 1}]})
+
+    assert args == {
+        "n": "100000000000000000000",
+        "ok": 5,
+        "flag": True,
+        "l": ["-9223372036854775809", -(2**63)],
+    }
+    assert context == {"qubits": [{"value": "18446744073709551616", "edge": 2**63 - 1}]}
+    trace = ToolTrace(_Clock())
+    _start(trace, "qdash_query", "1", args={"limit": big})
+    assert trace.steps[0].args == {"limit": "100000000000000000000"}
+    [kept] = bounded_tool_trace(trace.steps)
+    assert kept.args == {"limit": "100000000000000000000"}

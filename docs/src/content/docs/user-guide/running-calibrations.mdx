@@ -75,8 +75,10 @@ The **status** says what happened or comes next: `no_action_needed`, `resolved_b
 Each finding also has a confidence and, when the Agent lacked task knowledge, figures, or
 provenance, the missing evidence. QDash stores this report with the triage or diagnosis next to
 its written summary; when the Agent submitted a report but wrote no summary, QDash writes the
-summary table from it. A diagnosis or run read on its own returns the report; lists of
-diagnoses and the runs listed on a calibration session leave it out.
+summary table from it. One diagnosis, its bundle, the diagnoses of one execution
+(`GET /executions/{execution_id}/triage`), and one run return the report. Only the project-wide
+paginated list of diagnoses (`GET /evaluations/executions`) and the runs listed on a calibration
+session leave it out.
 The run's calibration session page shows the triage status and summary; **Open triage chat**
 shows the conversation to the user who started it. To triage a completed or failed run again,
 or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this

@@ -4,11 +4,13 @@ import test from "node:test";
 
 import {
   checkTriageReport,
+  codePointLength,
   registerSubmitTriageReportTool,
   SUBMIT_TRIAGE_REPORT_TOOL,
   TRIAGE_REPORT_CONTRACT,
   TRIAGE_REPORT_LIMITS,
   triageReportBytes,
+  unstorableNumber,
 } from "../.test-dist/tools/submit-triage-report.js";
 import { redactCredentialText, redactCredentials } from "../.test-dist/lib/query/credential-redaction.js";
 import { applyToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
@@ -63,8 +65,13 @@ const contractValues = (entries) => entries.map((entry) => entry.value);
 for (const scenario of fixture("triage-report-cases.json").cases) {
   test(`shared case ${scenario.name}: ${scenario.expect}`, () => {
     const submit = () => checkTriageReport({ ...caseReport(scenario), mode: scenario.mode });
-    if (scenario.expect === "accept") submit();
-    else assert.throws(submit, new RegExp(`${SUBMIT_TRIAGE_REPORT_TOOL} refused the report`));
+    if (scenario.expect === "accept") {
+      const { report } = submit();
+      // The exact text forwarded, which QDash's side of the same case accepts as written.
+      if (scenario.serialized !== undefined) assert.equal(JSON.stringify(report), scenario.serialized);
+    } else {
+      assert.throws(submit, new RegExp(`${SUBMIT_TRIAGE_REPORT_TOOL} refused the report`));
+    }
   });
 }
 
@@ -224,4 +231,29 @@ test("text is redacted exactly as QDash's API redacts it", () => {
     list: ["token=[redacted]"],
     nested: { clientSecret: "[redacted]", n: 1 },
   });
+});
+
+test("non-finite numbers and integers past the safe integers are refused in proposed_action.parameters, at any depth", () => {
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e20, 2 ** 63, -(2 ** 63), 2 ** 53, -(2 ** 53), 1e300]) {
+    assert.notEqual(unstorableNumber({ nested: [{ bad }] }), undefined, String(bad));
+    assert.throws(
+      () =>
+        checkTriageReport({
+          findings: [finding("46", { cause: "parameter", status: "action_proposed", proposed_action: { kind: "run_task", task_name: "CheckRabi", parameters: { sweep: [1, { bad }] }, rationale: "r" } })],
+        }),
+      /proposed_action\.parameters cannot be stored/,
+      String(bad),
+    );
+  }
+  for (const ok of [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 7.1e9, 0.5, -3]) assert.equal(unstorableNumber({ ok }), undefined, String(ok));
+  // Why the bound is the safe integers: past them the decimal written is another integer.
+  assert.equal(JSON.stringify(-(2 ** 63)), "-9223372036854776000");
+});
+
+test("lengths count Unicode code points, as QDash does, not UTF-16 units", () => {
+  assert.equal(codePointLength("𝔸".repeat(400)), 400);
+  assert.equal("𝔸".repeat(400).length, 800);
+  const summary = "𝔸".repeat(TRIAGE_REPORT_LIMITS.maxSummaryChars);
+  checkTriageReport({ findings: [finding("46", { summary })] });
+  assert.throws(() => checkTriageReport({ findings: [finding("46", { summary: `${summary}𝔸` })] }), /summary has 401 characters; at most 400/);
 });

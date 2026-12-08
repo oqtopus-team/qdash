@@ -1,5 +1,5 @@
 {
-  "description": "Submissions and whether the triage report contract accepts them, run by pi-qdash's submit tool (tests/submit-triage-report-tool.test.mjs) and QDash's acceptance (tests/qdash/api/services/test_triage_structured_report.py) alike. A case with `generate` builds its report: `findings` findings, subject qubit <index>, cause inconclusive, status needs_human, confidence low, summary and next_step `fill` x maxSummaryChars and maxNextStepChars, evidence `fill` x `evidence_chars` (default maxEvidenceChars). With `total_bytes`, overall_summary is \"x\" repeated so the report is exactly that many bytes as compact JSON in UTF-8.",
+  "description": "Submissions and whether the triage report contract accepts them, run by pi-qdash's submit tool (tests/submit-triage-report-tool.test.mjs) and QDash's acceptance (tests/qdash/api/services/test_triage_structured_report.py) alike. A case with `generate` builds its report: `findings` findings, subject qubit <index>, cause inconclusive, status needs_human, confidence low, summary and next_step `fill` x maxSummaryChars and maxNextStepChars, evidence `fill` x `evidence_chars` (default maxEvidenceChars). With `total_bytes`, overall_summary is \"x\" repeated so the report is exactly that many bytes as compact JSON in UTF-8. A case with `serialized` also gives the exact compact JSON the submit tool forwards for it, which QDash must accept as written.",
   "cases": [
     {
       "name": "unprepared_coupling_needs_human",
@@ -468,6 +468,209 @@
             "status": "no_action_needed",
             "confidence": "high",
             "summary": "token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a token=a ",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next."
+          }
+        ]
+      }
+    },
+    {
+      "name": "parameter_integer_beyond_int64",
+      "mode": "triage_only",
+      "expect": "reject",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "parameter",
+            "status": "action_proposed",
+            "confidence": "medium",
+            "summary": "One-sentence cause.",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next.",
+            "proposed_action": {
+              "kind": "run_task",
+              "task_name": "CheckRabi",
+              "parameters": {
+                "bad": 100000000000000000000
+              },
+              "rationale": "Retry."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "nested_parameter_integer_beyond_int64",
+      "mode": "triage_only",
+      "expect": "reject",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "parameter",
+            "status": "action_proposed",
+            "confidence": "medium",
+            "summary": "One-sentence cause.",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next.",
+            "proposed_action": {
+              "kind": "run_task",
+              "task_name": "CheckRabi",
+              "parameters": {
+                "sweep": [
+                  1,
+                  {
+                    "bad": 100000000000000000000
+                  }
+                ]
+              },
+              "rationale": "Retry."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "parameter_integers_at_the_safe_bounds",
+      "mode": "triage_only",
+      "expect": "accept",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "parameter",
+            "status": "action_proposed",
+            "confidence": "medium",
+            "summary": "One-sentence cause.",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next.",
+            "proposed_action": {
+              "kind": "run_task",
+              "task_name": "CheckRabi",
+              "parameters": {
+                "max": 9007199254740991,
+                "min": -9007199254740991,
+                "frequency_hz": 7100000000.0,
+                "shots": 1024
+              },
+              "rationale": "Retry."
+            }
+          }
+        ]
+      },
+      "serialized": "{\"schema_version\":1,\"findings\":[{\"subject\":{\"kind\":\"qubit\",\"id\":\"46\"},\"cause\":\"parameter\",\"status\":\"action_proposed\",\"confidence\":\"medium\",\"summary\":\"One-sentence cause.\",\"evidence\":\"Facts from the figures and outputs.\",\"next_step\":\"What a person does next.\",\"proposed_action\":{\"kind\":\"run_task\",\"rationale\":\"Retry.\",\"task_name\":\"CheckRabi\",\"parameters\":{\"max\":9007199254740991,\"min\":-9007199254740991,\"frequency_hz\":7100000000,\"shots\":1024}}}]}"
+    },
+    {
+      "name": "parameter_integer_past_the_safe_maximum",
+      "mode": "triage_only",
+      "expect": "reject",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "parameter",
+            "status": "action_proposed",
+            "confidence": "medium",
+            "summary": "One-sentence cause.",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next.",
+            "proposed_action": {
+              "kind": "run_task",
+              "task_name": "CheckRabi",
+              "parameters": {
+                "bad": 9007199254740992
+              },
+              "rationale": "Retry."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "parameter_integer_at_int64_minimum",
+      "mode": "triage_only",
+      "expect": "reject",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "parameter",
+            "status": "action_proposed",
+            "confidence": "medium",
+            "summary": "One-sentence cause.",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next.",
+            "proposed_action": {
+              "kind": "run_task",
+              "task_name": "CheckRabi",
+              "parameters": {
+                "bad": -9223372036854775808
+              },
+              "rationale": "Retry."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "astral_summary_at_its_bound",
+      "mode": "triage_only",
+      "expect": "accept",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "device",
+            "status": "no_action_needed",
+            "confidence": "medium",
+            "summary": "𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸",
+            "evidence": "Facts from the figures and outputs.",
+            "next_step": "What a person does next."
+          }
+        ]
+      }
+    },
+    {
+      "name": "astral_summary_over_its_bound",
+      "mode": "triage_only",
+      "expect": "reject",
+      "report": {
+        "schema_version": 1,
+        "findings": [
+          {
+            "subject": {
+              "kind": "qubit",
+              "id": "46"
+            },
+            "cause": "device",
+            "status": "no_action_needed",
+            "confidence": "medium",
+            "summary": "𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸𝔸",
             "evidence": "Facts from the figures and outputs.",
             "next_step": "What a person does next."
           }

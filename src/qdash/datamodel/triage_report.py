@@ -28,10 +28,18 @@ bounds; ``packages/pi-qdash/extensions/tools/triage-report-contract.json`` is ge
 from __future__ import annotations
 
 import json
+import math
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, JsonValue, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    JsonValue,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 TRIAGE_REPORT_SCHEMA_VERSION = 1
 
@@ -176,6 +184,42 @@ _TaskId = Annotated[str, Field(min_length=1, max_length=MAX_TRIAGE_TASK_ID_CHARS
 _EvidenceGap = Annotated[str, Field(max_length=MAX_TRIAGE_EVIDENCE_GAP_CHARS)]
 
 
+# The integers a submission carries exactly: JavaScript's safe integers, which survive
+# JSON.stringify, json.loads, and a MongoDB int64 unchanged. Past them a double has gaps, and the
+# decimal the tool writes may parse here as a different integer. An integral value is judged by
+# its value, float or int alike, as the submit tool judges it.
+MIN_TRIAGE_PARAMETER_INT = -(2**53 - 1)
+MAX_TRIAGE_PARAMETER_INT = 2**53 - 1
+
+
+def unstorable_number(value: Any) -> str | None:
+    """Why a number in ``proposed_action.parameters`` cannot be kept, or None when it can.
+
+    Non-finite numbers and integral values outside JavaScript's safe integers
+    (``±(2**53 - 1)``) are refused, at any depth.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return f"{value} is not a finite number"
+        if value.is_integer() and not (
+            MIN_TRIAGE_PARAMETER_INT <= value <= MAX_TRIAGE_PARAMETER_INT
+        ):
+            return f"{value:g} is an integer outside the safe integers ±(2**53 - 1)"
+        return None
+    if isinstance(value, int) and not (
+        MIN_TRIAGE_PARAMETER_INT <= value <= MAX_TRIAGE_PARAMETER_INT
+    ):
+        return f"{value} is an integer outside the safe integers ±(2**53 - 1)"
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    for item in items:
+        reason = unstorable_number(item)
+        if reason is not None:
+            return reason
+    return None
+
+
 def _present(value: str | None) -> bool:
     return value is not None and value.strip() != ""
 
@@ -198,6 +242,15 @@ class TriageProposedActionInput(BaseModel):
     task_id: str | None = Field(default=None, max_length=MAX_TRIAGE_TASK_ID_CHARS)
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
     rationale: str = Field(max_length=MAX_TRIAGE_ACTION_RATIONALE_CHARS)
+
+    @field_validator("parameters")
+    @classmethod
+    def _storable_numbers(cls, value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        reason = unstorable_number(value)
+        if reason is not None:
+            msg = f"parameters cannot be stored: {reason}"
+            raise ValueError(msg)
+        return value
 
 
 class TriageFindingInput(BaseModel):
@@ -414,5 +467,6 @@ __all__ = [
     "submitted_triage_report",
     "triage_report_bytes",
     "triage_report_contract_payload",
+    "unstorable_number",
     "validate_triage_report",
 ]

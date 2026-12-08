@@ -97,8 +97,9 @@ value is never renamed, removed, or given another meaning. The tool redacts cred
 into the report, such as an `Authorization` header in a finding's evidence, and puts the report
 in its result details as `triage_report`. The agent runtime redacts it again and forwards it on
 the call's `tool_end` when it is at most 200,000 bytes of compact JSON. QDash checks it with the
-same rules and keeps the last report it accepts, refusing `resolved_by_retry` from a turn that
-ran no retry.
+same rules and keeps the last report it accepts. It refuses `resolved_by_retry` from a read-only
+turn, one without an open recovery session; it does not check that a retry ran or recovered the
+target.
 
 `qdash_build_execution_triage_context` reads provenance only for the execution's chip, and drops
 any version of another chip that a server without the `chip_id` filter returns. Its provenance

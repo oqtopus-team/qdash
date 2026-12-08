@@ -218,6 +218,13 @@ class TestSharedCases:
         if case["expect"] == "accept":
             validate_triage_report(redacted, read_only=read_only)
             assert accepted_triage_report(report, read_only=read_only, label="x") is not None
+            serialized = case.get("serialized")
+            if serialized is not None:
+                # The exact text the submit tool forwards for this case.
+                forwarded = json.loads(serialized)
+                kept = accepted_triage_report(forwarded, read_only=read_only, label="x")
+                assert kept is not None
+                assert submitted_triage_report(kept) == forwarded
         else:
             with pytest.raises(TriageReportRejectedError):
                 validate_triage_report(redacted, read_only=read_only)
@@ -663,3 +670,90 @@ async def test_a_report_at_the_byte_bound_survives_the_trace_the_turn_and_the_di
     # The answer was blank, so the summary is rendered from the report.
     assert doc.summary is not None
     assert doc.summary.startswith("## Triage Summary")
+
+
+class TestStorableParameters:
+    @pytest.mark.parametrize(
+        "parameters",
+        [
+            {"bad": float("nan")},
+            {"bad": float("inf")},
+            {"sweep": [1.0, float("-inf")]},
+            {"bad": 2**53},
+            {"bad": -(2**53)},
+            {"bad": 2**63 - 1},
+            {"bad": -(2**63)},
+            {"bad": 1e20},
+            {"bad": 2.0**53},
+            {"nested": {"deeper": [{"bad": 10**30}]}},
+        ],
+    )
+    def test_a_number_the_tool_cannot_carry_exactly_is_refused(self, parameters):
+        report = _report(
+            _finding(
+                "46",
+                status="action_proposed",
+                proposed_action={
+                    "kind": "run_task",
+                    "task_name": "CheckRabi",
+                    "parameters": parameters,
+                    "rationale": "r",
+                },
+            )
+        )
+
+        with pytest.raises(TriageReportRejectedError, match="parameters cannot be stored"):
+            validate_triage_report(report, read_only=True)
+
+    def test_the_safe_integer_bounds_and_ordinary_numbers_are_kept(self):
+        parameters = {"min": -(2**53 - 1), "max": 2**53 - 1, "f": 7.1e9, "ok": True, "x": None}
+        report = _report(
+            _finding(
+                "46",
+                status="action_proposed",
+                proposed_action={
+                    "kind": "run_task",
+                    "task_name": "CheckRabi",
+                    "parameters": parameters,
+                    "rationale": "r",
+                },
+            )
+        )
+
+        submitted = validate_triage_report(report, read_only=True)
+
+        assert submitted.findings[0].proposed_action is not None
+        assert submitted.findings[0].proposed_action.parameters == parameters
+
+
+class TestProposedActionTarget:
+    def _rendered(self, **action: Any) -> str:
+        finding = _finding(
+            "46",
+            status="action_proposed",
+            primary_task_id="spec-46",
+            proposed_action={"rationale": "r", **action},
+        )
+        return findings_markdown(TriageReport.model_validate(_report(finding)))
+
+    def test_a_reanalysis_names_its_task_result_else_the_findings_primary(self):
+        own = self._rendered(kind="reanalyze_result", task_id="spec-46b", task_name="Ignored")
+        fallback = self._rendered(kind="reanalyze_result", task_id="  ", task_name="Ignored")
+
+        assert "`reanalyze_result` [spec-46b](/task-results/spec-46b): r" in own
+        assert "`reanalyze_result` [spec-46](/task-results/spec-46): r" in fallback
+        assert "Ignored" not in own + fallback
+
+    def test_a_run_names_its_task(self):
+        rendered = self._rendered(kind="run_task", task_name="CheckRabi", task_id="spec-46b")
+
+        assert "- **Proposed action**: `run_task` `CheckRabi`: r" in rendered
+
+
+def test_a_task_id_with_a_trailing_newline_is_never_linked():
+    report = TriageReport.model_validate(_report(_finding("12", primary_task_id="cr-46\n")))
+
+    markdown = findings_markdown(report)
+
+    assert "](/task-results/cr-46" not in markdown
+    assert "`cr-46`" in markdown
