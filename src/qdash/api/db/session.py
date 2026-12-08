@@ -13,6 +13,7 @@ from pymongo.database import Database
 from qdash.api.lib.auth_cache import clear_auth_caches
 from qdash.api.middleware.timing import RequestDbTimingListener
 from qdash.dbmodel.document_models import document_models
+from qdash.dbmodel.initialize import _prepare_flow_indexes
 from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
@@ -41,6 +42,16 @@ def get_mongo_client() -> MongoClient[Any]:
             username=os.getenv("MONGO_INITDB_ROOT_USERNAME"),
             password=os.getenv("MONGO_INITDB_ROOT_PASSWORD"),
             event_listeners=[RequestDbTimingListener()],
+            # Sync routes run their queries on AnyIO's 40 worker threads and the background
+            # sweepers add a few more callers; the pool covers them all with headroom.
+            maxPoolSize=100,
+            maxIdleTimeMS=300_000,
+            # Fail a request when MongoDB is unreachable or stalls instead of hanging it on
+            # the driver's 30 s selection default and unbounded socket reads.
+            serverSelectionTimeoutMS=10_000,
+            connectTimeoutMS=10_000,
+            socketTimeoutMS=120_000,
+            waitQueueTimeoutMS=30_000,
         )
     return _client
 
@@ -85,6 +96,7 @@ def init_db(database: Database[Any] | None = None) -> None:
         return
     db = database or get_database()
     _database = db
+    _prepare_flow_indexes(db)
     init_odm(database=db, document_models=document_models())
 
 

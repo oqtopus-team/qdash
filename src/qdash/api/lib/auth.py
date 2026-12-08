@@ -7,13 +7,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from qdash.api.lib.auth_cache import cached_user
 from qdash.api.schemas.auth import User, UserInDB
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.initialize import initialize
 from qdash.dbmodel.user import UserDocument
 
 logger = logging.getLogger(__name__)
-
-# Initialize at module level
-initialize()
 
 BCRYPT_ROUNDS = 10
 BCRYPT_MAX_PASSWORD_BYTES = 72
