@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExecutionDAG } from "@/components/features/execution/ExecutionDAG";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   capturedProps: null as Record<string, unknown> | null,
@@ -131,7 +132,7 @@ afterEach(() => {
 
 describe("ExecutionDAG lock control", () => {
   it("starts unlocked with pan/zoom enabled and node dragging disabled", () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     expect(screen.getByRole("button", { name: "Lock view" })).toBeTruthy();
     expect(mocks.capturedProps).toMatchObject({
@@ -155,7 +156,7 @@ describe("ExecutionDAG lock control", () => {
   });
 
   it("locks pan/zoom on the first click of the lock control", () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
     mocks.fitView.mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "Lock view" }));
@@ -190,7 +191,7 @@ describe("ExecutionDAG lock control", () => {
   });
 
   it("restores pan/zoom and the Controls buttons on the second click", () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Lock view" }));
     expect(mocks.capturedControlsProps).toMatchObject({ showZoom: false, showFitView: false });
@@ -217,7 +218,7 @@ describe("ExecutionDAG lock control", () => {
 
 describe("ExecutionDAG fullscreen", () => {
   it("toggles the fullscreen overlay and exits on Escape", () => {
-    const { container } = render(<ExecutionDAG tasks={tasks} />);
+    const { container } = renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     const toggle = screen.getByRole("button", { name: "Fullscreen" });
     expect(container.firstChild).not.toHaveClass("fixed");
@@ -239,7 +240,7 @@ describe("ExecutionDAG fullscreen", () => {
   it("fits on mount but keeps the user's viewport when fullscreen toggles unlocked", () => {
     vi.useFakeTimers();
     try {
-      render(<ExecutionDAG tasks={tasks} />);
+      renderWithRouter(<ExecutionDAG tasks={tasks} />);
       act(() => {
         vi.runAllTimers();
       });
@@ -260,7 +261,7 @@ describe("ExecutionDAG fullscreen", () => {
   it("re-fits the locked graph when fullscreen toggles", () => {
     vi.useFakeTimers();
     try {
-      render(<ExecutionDAG tasks={tasks} />);
+      renderWithRouter(<ExecutionDAG tasks={tasks} />);
       fireEvent.click(screen.getByRole("button", { name: "Lock view" }));
       act(() => {
         vi.runAllTimers();
@@ -281,7 +282,7 @@ describe("ExecutionDAG fullscreen", () => {
 
 describe("ExecutionDAG node interaction", () => {
   it("opens the shared task result preview for the clicked node", () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     const preview = screen.getByRole("complementary", { hidden: true });
     expect(preview).toHaveAttribute("aria-hidden", "true");
@@ -304,7 +305,7 @@ describe("ExecutionDAG node interaction", () => {
   it("keeps the user's viewport when the preview opens on the unlocked canvas", () => {
     vi.useFakeTimers();
     try {
-      render(<ExecutionDAG tasks={tasks} />);
+      renderWithRouter(<ExecutionDAG tasks={tasks} />);
       const canvas = screen.getByTestId("execution-flow-canvas");
       act(() => {
         vi.runAllTimers();
@@ -324,7 +325,7 @@ describe("ExecutionDAG node interaction", () => {
   });
 
   it("gives the canvas up to the preview and re-fits the locked graph afterwards", async () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
     fireEvent.click(screen.getByRole("button", { name: "Lock view" }));
     const canvas = screen.getByTestId("execution-flow-canvas");
     expect(canvas).not.toHaveClass("lg:mr-[calc(40vw-2.5rem)]");
@@ -345,7 +346,7 @@ describe("ExecutionDAG node interaction", () => {
   it("cancels the pending preview fit when the canvas is unlocked before it runs", () => {
     vi.useFakeTimers();
     try {
-      render(<ExecutionDAG tasks={tasks} />);
+      renderWithRouter(<ExecutionDAG tasks={tasks} />);
       fireEvent.click(screen.getByRole("button", { name: "Lock view" }));
       act(() => {
         vi.runAllTimers();
@@ -367,7 +368,7 @@ describe("ExecutionDAG node interaction", () => {
   it("fits the final width when the canvas is locked during the preview transition", () => {
     vi.useFakeTimers();
     try {
-      render(<ExecutionDAG tasks={tasks} />);
+      renderWithRouter(<ExecutionDAG tasks={tasks} />);
       act(() => {
         vi.runAllTimers();
       });
@@ -396,7 +397,7 @@ describe("ExecutionDAG node interaction", () => {
   it("does not re-fit when the canvas is locked after the preview transition", () => {
     vi.useFakeTimers();
     try {
-      render(<ExecutionDAG tasks={tasks} />);
+      renderWithRouter(<ExecutionDAG tasks={tasks} />);
       act(() => {
         vi.runAllTimers();
       });
@@ -419,7 +420,7 @@ describe("ExecutionDAG node interaction", () => {
   });
 
   it("lets Escape close the preview before it exits fullscreen", () => {
-    const { container } = render(<ExecutionDAG tasks={tasks} />);
+    const { container } = renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
     fireEvent.click(screen.getByTestId("node-task-1"));
@@ -438,7 +439,7 @@ describe("ExecutionDAG node interaction", () => {
   });
 
   it("marks the selected node and closes the preview on Escape", () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     fireEvent.click(screen.getByTestId("node-task-2"));
 
@@ -464,7 +465,7 @@ describe("ExecutionDAG node interaction", () => {
 
 describe("ExecutionDAG theme", () => {
   it("colors nodes with semantic status classes and draws static theme-colored edges", () => {
-    render(<ExecutionDAG tasks={tasks} />);
+    renderWithRouter(<ExecutionDAG tasks={tasks} />);
 
     const nodeTypes = mocks.capturedProps?.nodeTypes as Record<
       string,

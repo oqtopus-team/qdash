@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ParameterLineagePanel } from "@/components/features/provenance/ParameterLineagePanel";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   history: {} as Record<string, unknown[]>,
@@ -122,7 +123,7 @@ afterEach(() => {
 describe("ParameterLineagePanel", () => {
   it("shows the producer, the direct inputs and the dependents", () => {
     mocks.history["qubit_frequency:1"] = [current, older];
-    render(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
+    renderWithRouter(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
 
     expect(screen.getByText(/Produced by/)).toHaveTextContent("CheckRamsey");
     const inputs = screen.getByRole("region", { name: "Inputs" });
@@ -138,7 +139,7 @@ describe("ParameterLineagePanel", () => {
 
   it("starts on the requested version and lets the user switch versions", () => {
     mocks.history["qubit_frequency:1"] = [current, older];
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" entityId={older.entity_id} />,
     );
 
@@ -154,7 +155,7 @@ describe("ParameterLineagePanel", () => {
   it("follows an input in place and comes back", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.history["readout_frequency:1"] = [input];
-    render(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
+    renderWithRouter(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
 
     fireEvent.click(
       within(screen.getByRole("region", { name: "Inputs" })).getAllByRole("button")[0],
@@ -168,7 +169,7 @@ describe("ParameterLineagePanel", () => {
 
   it("opens the full graph only on demand", async () => {
     mocks.history["qubit_frequency:1"] = [current];
-    render(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
+    renderWithRouter(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" />);
 
     expect(mocks.graphOpened).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Full graph/ }));
@@ -178,7 +179,7 @@ describe("ParameterLineagePanel", () => {
   });
 
   it("explains when nothing was published", () => {
-    render(<ParameterLineagePanel parameterName="t2_echo" qid="7" />);
+    renderWithRouter(<ParameterLineagePanel parameterName="t2_echo" qid="7" />);
 
     expect(screen.getByText(/No published version is recorded/)).toBeTruthy();
   });
@@ -187,7 +188,7 @@ describe("ParameterLineagePanel", () => {
 describe("ParameterLineagePanel opened on a run", () => {
   it("shows the version that run published when only the execution id is known", () => {
     mocks.history["qubit_frequency:1"] = [current, older];
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" executionId="20261101-050" />,
     );
 
@@ -200,7 +201,7 @@ describe("ParameterLineagePanel on a task result", () => {
   it("hides the inputs the result's own table already lists, until another value is followed", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.history["t1:1"] = [dependent];
-    render(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" hideInputs />);
+    renderWithRouter(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" hideInputs />);
 
     expect(screen.queryByRole("region", { name: "Inputs" })).toBeNull();
     expect(screen.getByRole("region", { name: "Depends on this value" })).toBeTruthy();
@@ -215,7 +216,7 @@ describe("ParameterLineagePanel on a task result", () => {
 
   it("shows the inputs again once another version is selected", () => {
     mocks.history["qubit_frequency:1"] = [current, older];
-    render(
+    renderWithRouter(
       <ParameterLineagePanel
         parameterName="qubit_frequency"
         qid="1"
@@ -239,7 +240,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
   it("fetches an older requested entity and shows that version and its lineage", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.entity = { data: older };
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" entityId={older.entity_id} />,
     );
 
@@ -255,7 +256,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
 
   it("does not fetch the entity when the loaded history already holds it", () => {
     mocks.history["qubit_frequency:1"] = [current, older];
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" entityId={older.entity_id} />,
     );
 
@@ -265,7 +266,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
   it("waits for the entity lookup instead of showing the current lineage", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.entity = { isLoading: true };
-    const { container } = render(
+    const { container } = renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" entityId={older.entity_id} />,
     );
 
@@ -277,7 +278,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
   it("reports a failed entity lookup instead of showing the current version", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.entity = { status: 500 };
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" entityId={older.entity_id} />,
     );
 
@@ -291,7 +292,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
   it("uses neutral wording when the entity does not exist", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.entity = { status: 404 };
-    render(
+    renderWithRouter(
       <ParameterLineagePanel
         parameterName="qubit_frequency"
         qid="1"
@@ -307,7 +308,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
   it("ignores a fetched entity that belongs to another parameter", () => {
     mocks.history["qubit_frequency:1"] = [current];
     mocks.entity = { data: { ...input, entity_id: older.entity_id } };
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" entityId={older.entity_id} />,
     );
 
@@ -318,7 +319,7 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
 
   it("uses neutral wording for a run outside the window, without an entity lookup", () => {
     mocks.history["qubit_frequency:1"] = [current];
-    render(
+    renderWithRouter(
       <ParameterLineagePanel parameterName="qubit_frequency" qid="1" executionId="20250101-001" />,
     );
 

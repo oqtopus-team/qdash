@@ -7,7 +7,6 @@ import { vi } from "vitest";
  * so both files assert against the same spies.
  */
 
-export const push = vi.fn();
 export const switchProject = vi.fn();
 export const setTheme = vi.fn();
 export const success = vi.fn();
@@ -21,7 +20,6 @@ export const forumRequests = vi.fn();
 export const sessionRequests = vi.fn();
 export const chipRequests = vi.fn();
 export const executionRequests = vi.fn();
-export const mockPathname = vi.fn(() => "/inbox");
 export const mockCanEdit = vi.fn(() => false);
 
 const DEFAULT_PROJECTS = [
@@ -65,7 +63,6 @@ export const mockForumPosts = vi.fn((_query: string | undefined) => [READOUT_DRI
 /** Restores every double to its default; call from `afterEach`. */
 export function resetCommandPaletteDoubles(): void {
   vi.clearAllMocks();
-  mockPathname.mockImplementation(() => "/inbox");
   mockCanEdit.mockImplementation(() => false);
   mockProjects.mockImplementation(() => DEFAULT_PROJECTS);
   mockProjectId.mockImplementation(() => "project-1");
@@ -86,11 +83,6 @@ function queryResult<T>(options: QueryOptions | undefined, data: T) {
 }
 
 export const mockModules = {
-  "next/navigation": {
-    useRouter: () => ({ push }),
-    usePathname: () => mockPathname(),
-    useSearchParams: () => new URLSearchParams(window.location.search),
-  },
   "@/hooks/useMetricsConfig": {
     useMetricsConfig: () => ({
       qubitMetrics: [{ key: "t1", title: "T1" }],

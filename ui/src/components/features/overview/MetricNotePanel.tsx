@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { ExternalLink, MessageSquarePlus, Pencil, Save, StickyNote, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -227,19 +227,19 @@ export function MetricNotePanel({
                 Use for separate issues, images, MTG discussion, and resolved follow-up.
               </p>
             </div>
-            <Link
+            <AppLink
               href={forumDraftHref(chipId, targetId, cooldownId)}
               className="btn btn-xs btn-outline"
             >
               <MessageSquarePlus data-icon="inline-start" />
               New
-            </Link>
+            </AppLink>
           </div>
           {relatedForumPosts.length > 0 ? (
             <ul className="space-y-1.5 text-xs">
               {relatedForumPosts.slice(0, 4).map((post) => (
                 <li key={post.id}>
-                  <Link
+                  <AppLink
                     href={`/forum/${post.id}`}
                     className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-base-200"
                   >
@@ -263,7 +263,7 @@ export function MetricNotePanel({
                       {post.reply_count ?? 0}
                       <ExternalLink className="h-3 w-3" />
                     </span>
-                  </Link>
+                  </AppLink>
                 </li>
               ))}
             </ul>

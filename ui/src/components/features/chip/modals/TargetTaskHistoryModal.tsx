@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useCallback } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { ChevronRight, History, FileText, GitBranch } from "lucide-react";
 
 import type { TaskHistoryResponse, TaskResult as Task } from "@/schemas";
@@ -356,12 +356,12 @@ export function TargetTaskHistoryModal({
             <div className="flex items-center gap-2">
               <span className="font-medium">Task ID:</span>
               {config.clientSideTaskLink ? (
-                <Link
+                <AppLink
                   href={`/task-results/${selectedTask.task_id}`}
                   className="font-mono truncate link link-primary"
                 >
                   {selectedTask.task_id}
-                </Link>
+                </AppLink>
               ) : (
                 <a
                   href={`/task-results/${selectedTask.task_id}`}

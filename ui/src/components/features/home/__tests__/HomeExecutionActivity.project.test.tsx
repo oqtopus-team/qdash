@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HomeExecutionActivity } from "@/components/features/home/HomeExecutionActivity";
+import { renderWithRouter } from "@/test/router";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 
 // The generated hook, the request interceptor, and a real QueryClient decide what is shown;
@@ -72,7 +73,7 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const view = render(<HomeExecutionActivity />, { wrapper });
+  const view = renderWithRouter(<HomeExecutionActivity />, { url: "/home", wrapper });
   return { client, rerender: () => view.rerender(<HomeExecutionActivity />) };
 }
 

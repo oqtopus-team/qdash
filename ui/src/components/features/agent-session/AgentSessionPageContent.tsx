@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import type { ReactNode } from "react";
 
 import {
@@ -145,12 +145,12 @@ export function AgentSessionPageContent({ sessionId }: { sessionId: string }) {
             {data.calibration_session_id ? (
               <div className="sm:col-span-2 md:col-span-4">
                 <Field label="Calibration session">
-                  <Link
+                  <AppLink
                     href={calibrationSessionHref(data.calibration_session_id, projectId)}
                     className="link link-hover font-mono text-xs"
                   >
                     {data.calibration_session_id}
-                  </Link>
+                  </AppLink>
                   {data.calibration_admission === "pending" ? (
                     <span className="ml-2 badge badge-soft badge-sm badge-warning">
                       Not admitted yet
@@ -171,12 +171,12 @@ export function AgentSessionPageContent({ sessionId }: { sessionId: string }) {
               </div>
             ) : null}
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2 md:col-span-4">
-              <Link
+              <AppLink
                 href={sessionGraphHref(data.chip_id, sessionId, projectId)}
                 className="link link-hover text-sm"
               >
                 View the measurements on the Execution page
-              </Link>
+              </AppLink>
               {projectId && (data.status === "active" || data.status === "waiting_for_human") ? (
                 <StopAgentSessionButton
                   sessionId={sessionId}
@@ -216,10 +216,10 @@ export function AgentSessionPageContent({ sessionId }: { sessionId: string }) {
                       className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
-                        <Link href={interventionHref(item)} className="link link-hover">
+                        <AppLink href={interventionHref(item)} className="link link-hover">
                           {interventionReasonLabel(item.reason)}
                           {item.task_name ? ` · ${item.task_name}` : ""}
-                        </Link>
+                        </AppLink>
                         <p className="truncate text-xs text-base-content/60">{item.question}</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import React, {
   forwardRef,
@@ -317,7 +317,6 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
         <div className="flex flex-wrap gap-2 px-1 pb-2" aria-label="Attached figures">
           {attachments.map((attachment) => (
             <div key={attachment.id} className="relative group/thumb">
-              {/* eslint-disable-next-line @next/next/no-img-element -- data URL preview */}
               <img
                 src={attachment.previewUrl}
                 alt={attachment.name}
@@ -518,14 +517,14 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
           {instructionsActive && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Link
+                <AppLink
                   href="/settings?tab=agent"
                   className="btn btn-ghost btn-sm shrink-0 gap-1 font-normal text-base-content/60"
                   aria-label="Your instructions apply"
                 >
                   <UserCog className="w-3.5 h-3.5 shrink-0" />
                   {!compact && <span className="hidden @lg:inline">Your instructions</span>}
-                </Link>
+                </AppLink>
               </TooltipTrigger>
               <TooltipContent>Your instructions from Settings apply to this chat</TooltipContent>
             </Tooltip>

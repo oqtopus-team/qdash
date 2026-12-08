@@ -1,8 +1,9 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatCalibrationSessions } from "@/components/features/chat/ChatCalibrationSessions";
 import { linkedCalibrationSessions } from "@/lib/agentChat/chatCalibrationSession";
+import { renderWithRouter } from "@/test/router";
 import type { ChatMessage } from "@/types/agentChat";
 
 const state = vi.hoisted(() => ({
@@ -50,7 +51,9 @@ beforeEach(() => {
 
 describe("the calibration sessions shown in a chat", () => {
   it("reads each named session from QDash and links to its page, the latest first", () => {
-    render(<ChatCalibrationSessions calibrationSessionIds={["cs-2", "cs-1", "cs-missing"]} />);
+    renderWithRouter(
+      <ChatCalibrationSessions calibrationSessionIds={["cs-2", "cs-1", "cs-missing"]} />,
+    );
     expect(state.requests.every((request) => request.project === "p1")).toBe(true);
     const rows = screen.getAllByTestId("chat-calibration-session");
     // The ID QDash does not know shows nothing.
@@ -97,7 +100,9 @@ describe("the calibration sessions shown in a chat", () => {
         }),
       },
     ];
-    render(<ChatCalibrationSessions calibrationSessionIds={linkedCalibrationSessions(saved)} />);
+    renderWithRouter(
+      <ChatCalibrationSessions calibrationSessionIds={linkedCalibrationSessions(saved)} />,
+    );
     const [row] = screen.getAllByTestId("chat-calibration-session");
     expect(row.textContent).toContain("Recalibrate qubit 3");
     expect(state.requests.map((request) => request.id)).toEqual(["cs-new"]);
@@ -108,12 +113,12 @@ describe("the calibration sessions shown in a chat", () => {
       ...state.sessions["cs-1"],
       pipeline_run_total: 140,
     };
-    render(<ChatCalibrationSessions calibrationSessionIds={["cs-1"]} />);
+    renderWithRouter(<ChatCalibrationSessions calibrationSessionIds={["cs-1"]} />);
     expect(screen.getByTestId("chat-calibration-session").textContent).toContain("140 runs");
   });
 
   it("shows nothing without a named session", () => {
-    const { container } = render(<ChatCalibrationSessions calibrationSessionIds={[]} />);
+    const { container } = renderWithRouter(<ChatCalibrationSessions calibrationSessionIds={[]} />);
     expect(container.innerHTML).toBe("");
   });
 });

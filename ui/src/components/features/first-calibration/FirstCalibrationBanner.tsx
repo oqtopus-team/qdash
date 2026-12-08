@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useLocation } from "@tanstack/react-router";
 
 import { CircleAlert, CircleCheck, GraduationCap } from "lucide-react";
 
@@ -29,7 +29,7 @@ function hrefPath(href: string): string {
  * every page it passes through. It never opens anything by itself; every move is a link or button.
  */
 export function FirstCalibrationBanner() {
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const journey = useFirstCalibrationJourney();
   const active = journey.state?.status === "active" ? journey.state : null;
   const { progress, setup, configSources } = useFirstCalibrationProgress(active);
@@ -86,25 +86,25 @@ export function FirstCalibrationBanner() {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {showAction && action && (
-            <Link
+            <AppLink
               href={action.href}
               className="btn btn-primary btn-sm"
               data-coachmark="journey-action"
             >
               {action.label}
-            </Link>
+            </AppLink>
           )}
           {progress.issue?.kind === "runFailed" ||
           progress.issue?.kind === "runCancelled" ||
           progress.issue?.kind === "noResults"
             ? active.chipId &&
               active.executionId && (
-                <Link
+                <AppLink
                   href={executionHref(active.chipId, active.executionId)}
                   className="btn btn-ghost btn-sm"
                 >
                   Open the run
-                </Link>
+                </AppLink>
               )
             : null}
           {progress.stage === "done" ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, Clock, ExternalLink } from "lucide-react";
@@ -27,7 +27,7 @@ function ScheduleRow({ schedule }: { schedule: FlowScheduleSummary }) {
   const isCron = schedule.schedule_type === "cron";
 
   return (
-    <Link
+    <AppLink
       href={`/workflow/${schedule.flow_name}`}
       className="group block rounded-lg border border-base-300 bg-base-100 p-3 transition-colors hover:border-primary/50"
     >
@@ -53,7 +53,7 @@ function ScheduleRow({ schedule }: { schedule: FlowScheduleSummary }) {
           <span>Created {formatDateTime(schedule.created_at)}</span>
         </div>
       </div>
-    </Link>
+    </AppLink>
   );
 }
 

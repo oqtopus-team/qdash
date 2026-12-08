@@ -31,20 +31,24 @@ x-isolated-runner: &isolated-runner
   network_mode: none
 services:
   caddy:
-    # The only published port: / UI, /api API, /prefect Prefect (config/caddy/Caddyfile).
-    image: caddy:2.10.2-alpine
+    # The only published port: / UI, /api API, /prefect Prefect. The image holds the built
+    # UI and config/caddy/Caddyfile (ui/Dockerfile).
+    build:
+      context: .
+      dockerfile: ./ui/Dockerfile
+    # Rebuild on every `up` so `git pull && up -d` never serves a stale UI (cached when unchanged).
+    pull_policy: build
     restart: always
     environment:
       QDASH_API_UPSTREAM: api:${API_PORT:-5715}
-      QDASH_UI_UPSTREAM: ui:${UI_PORT:-5714}
       # Its scheme and host tell Caddy which browser requests use HTTPS.
       CLIENT_URL: ${CLIENT_URL:-}
+      # Written to /runtime-config.js at start, so a change needs only `docker compose up -d caddy`.
+      ENV: ${ENV:-dev-fake}
+      DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
     ports:
       - "${UI_PORT:-5714}:80"
-    volumes:
-      - ./config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
-      - ui
       - api
       - prefect-server
     networks:
@@ -245,23 +249,6 @@ services:
           pids: ${METRIC_RUNNER_PIDS_LIMIT:-256}
           memory: ${METRIC_RUNNER_MEMORY_LIMIT:-3g}
           cpus: ${METRIC_RUNNER_CPU_LIMIT:-2}
-  ui:
-    <<: *qdash-service
-    build:
-      context: .
-      dockerfile: ./ui/Dockerfile
-      args:
-        # The browser reaches the API through Caddy on the same origin.
-        NEXT_PUBLIC_API_URL: /api
-    # Rebuild on every `up` so `git pull && up -d` never serves a stale UI (cached when unchanged).
-    pull_policy: build
-    # Read per request, so changing them needs only `docker compose up -d ui`.
-    environment:
-      PORT: ${UI_PORT:-5714}
-      ENV: ${ENV:-dev-fake}
-      DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
-    depends_on:
-      - api
   tunnel:
     image: cloudflare/cloudflared:2026.10.3
     restart: unless-stopped

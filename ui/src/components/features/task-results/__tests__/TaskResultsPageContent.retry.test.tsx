@@ -1,21 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { renderWithRouter } from "@/test/router";
 
 import { TaskResultsPageContent } from "../TaskResultsPageContent";
 
 // The task result list comes from the generated hook over a faked network, with a real
 // QueryClient, so loading, error and refetch states follow TanStack Query.
-const nav = vi.hoisted(() => ({ params: new URLSearchParams() }));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => "/task-results",
-  useSearchParams: () => nav.params,
-}));
 vi.mock("@/client/task-file/task-file", () => ({
   useGetTaskFileSettings: () => ({ data: undefined }),
   useListTaskInfo: () => ({ data: { data: { tasks: [] } } }),
@@ -79,13 +73,13 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const tree = () => (
+  const { setUrl } = renderWithRouter(
     <QueryClientProvider client={client}>
       <TaskResultsPageContent />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { url: "/task-results" },
   );
-  const view = render(tree());
-  return { client, rerender: () => view.rerender(tree()) };
+  return { client, setUrl };
 }
 
 /** A reply held until the test releases it. */
@@ -97,7 +91,6 @@ function held<T>() {
 
 beforeEach(() => {
   AXIOS_INSTANCE.defaults.adapter = fakeAdapter;
-  nav.params = new URLSearchParams();
   listReply = () => page("CheckRabi");
   listRequests.length = 0;
 });
@@ -145,7 +138,7 @@ describe("TaskResultsPageContent failures", () => {
   });
 
   it("does not show results of the previous filters after the filters change", async () => {
-    const { client, rerender } = setup();
+    const { client, setUrl } = setup();
     expect(await screen.findByText("CheckRabi")).toBeInTheDocument();
     listReply = () => "error";
     await act(async () => {
@@ -154,8 +147,7 @@ describe("TaskResultsPageContent failures", () => {
     expect(await screen.findByText(/Could not refresh task results/)).toBeInTheDocument();
 
     // A new filter is its own query: its first-load error shows, not the old rows or warning.
-    nav.params = new URLSearchParams("status=completed");
-    rerender();
+    await setUrl("/task-results?status=completed");
     expect(await screen.findByText("Could not load task results")).toBeInTheDocument();
     expect(screen.queryByText("CheckRabi")).not.toBeInTheDocument();
     expect(screen.queryByText(/Could not refresh task results/)).not.toBeInTheDocument();

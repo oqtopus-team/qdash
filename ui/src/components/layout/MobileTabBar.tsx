@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { Ellipsis } from "lucide-react";
@@ -51,7 +51,7 @@ function TabFace({ icon, label, active }: { icon: ReactNode; label: string; acti
  * it reads as current while that sheet is open or one of its routes is showing.
  */
 export function MobileTabBar() {
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { canEdit } = useProject();
   const { user } = useAuth();
   const { isMobileOpen, toggleMobileSidebar } = useSidebar();
@@ -73,7 +73,7 @@ export function MobileTabBar() {
           // The route keeps `aria-current`; only the highlight moves to an open More.
           const active = current && !isMobileOpen;
           return (
-            <Link
+            <AppLink
               key={tab.item.href}
               href={tab.item.href}
               aria-current={current ? "page" : undefined}
@@ -84,7 +84,7 @@ export function MobileTabBar() {
                 label={tab.item.label}
                 active={active}
               />
-            </Link>
+            </AppLink>
           );
         })}
         <button

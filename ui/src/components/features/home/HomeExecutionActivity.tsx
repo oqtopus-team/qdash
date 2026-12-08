@@ -1,7 +1,7 @@
 "use client";
 
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { History } from "lucide-react";
 
 import {
@@ -163,7 +163,7 @@ export function HomeExecutionActivity() {
           return (
             <Tooltip key={column.date}>
               <TooltipTrigger asChild>
-                <Link
+                <AppLink
                   ref={(node) => {
                     dayRefs.current[index] = node;
                   }}
@@ -182,7 +182,7 @@ export function HomeExecutionActivity() {
                     blockStyle={blockStyle}
                     className="max-w-3"
                   />
-                </Link>
+                </AppLink>
               </TooltipTrigger>
               <TooltipContent side="top">
                 <p className="font-medium">

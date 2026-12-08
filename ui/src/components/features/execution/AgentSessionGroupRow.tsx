@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { Bot, ChevronRight, ExternalLink } from "lucide-react";
 
@@ -127,7 +127,7 @@ export function AgentSessionGroupRow({
         </button>
         <div className="flex shrink-0 flex-wrap gap-1">
           {summary.calibration_session && !hideCalibrationLink ? (
-            <Link
+            <AppLink
               href={calibrationSessionDetailHref(
                 summary.calibration_session.calibration_session_id,
                 projectId,
@@ -138,15 +138,15 @@ export function AgentSessionGroupRow({
               aria-label={`Calibration session: ${summary.calibration_session.objective}`}
             >
               <span className="truncate">{summary.calibration_session.objective}</span>
-            </Link>
+            </AppLink>
           ) : null}
-          <Link
+          <AppLink
             href={sessionGraphHref(summary.chip_id, summary.session_id, projectId)}
             className="btn btn-ghost btn-sm"
           >
             <ExternalLink data-icon="inline-start" aria-hidden="true" />
             Open session graph
-          </Link>
+          </AppLink>
         </div>
       </div>
       {isExpanded && (

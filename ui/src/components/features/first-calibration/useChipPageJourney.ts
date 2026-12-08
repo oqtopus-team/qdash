@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { JOURNEY_CREATE_CHIP_QUERY_VALUE } from "@/lib/firstCalibrationJourney";
@@ -42,7 +43,7 @@ interface ChipPageJourneyOptions {
  *   where the guide asks them to confirm the chip's configuration before the editor.
  */
 export function useChipPageJourney({ selectedChip, openCreateChip }: ChipPageJourneyOptions) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const searchParams = useSearchParams();
   const { state, enabled, record, capture } = useFirstCalibrationJourney();
   const active = state?.status === "active" ? state : null;
@@ -56,9 +57,13 @@ export function useChipPageJourney({ selectedChip, openCreateChip }: ChipPageJou
       const params = new URLSearchParams(searchParams.toString());
       update(params);
       const query = params.toString();
-      router.replace(query ? `/chip?${query}` : "/chip", { scroll: false });
+      void navigate({
+        href: query ? `/chip?${query}` : "/chip",
+        replace: true,
+        resetScroll: false,
+      });
     },
-    [router, searchParams],
+    [navigate, searchParams],
   );
 
   useEffect(() => {
@@ -136,10 +141,10 @@ export function useChipPageJourney({ selectedChip, openCreateChip }: ChipPageJou
       window.history.replaceState(null, "", `/chip?${params.toString()}`);
       leaving.current = true;
       setLeavingForGuide(true);
-      router.push(href);
+      void navigate({ href });
       return "navigate";
     },
-    [router, setup],
+    [navigate, setup],
   );
 
   const onCreateChipClosed = useCallback(() => {

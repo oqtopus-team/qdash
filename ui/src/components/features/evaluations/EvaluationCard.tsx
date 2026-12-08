@@ -12,7 +12,7 @@ import {
   ThumbsUp,
   XCircle,
 } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useState } from "react";
 
 import {
@@ -312,14 +312,14 @@ export function EvaluationCard({
             {item.planner && <span className="badge badge-sm badge-outline">via Agent</span>}
             <span className="ml-auto flex items-center gap-1">
               {showRunLink && (
-                <Link href={`/evaluations/${item.run_id}`} className="btn btn-ghost btn-xs">
+                <AppLink href={`/evaluations/${item.run_id}`} className="btn btn-ghost btn-xs">
                   Run
-                </Link>
+                </AppLink>
               )}
-              <Link href={`/task-results/${item.task_id}`} className="btn btn-ghost btn-xs">
+              <AppLink href={`/task-results/${item.task_id}`} className="btn btn-ghost btn-xs">
                 <ExternalLink data-icon="inline-start" />
                 Result
-              </Link>
+              </AppLink>
             </span>
           </div>
 

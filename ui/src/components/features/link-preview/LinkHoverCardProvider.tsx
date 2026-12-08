@@ -81,7 +81,7 @@ function describeAnchor(anchor: Element): LinkDescription | null {
 }
 
 /**
- * Shows a compact hover card for the explicit links in `scope`: `<a href>` and Next.js
+ * Shows a compact hover card for the explicit links in `scope`: `<a href>` and router
  * `<Link>` alike, including links inside dialogs, menus and other portals. Links are found
  * by delegation on the document, so pages need no wrappers and clicks are left alone.
  *

@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/components/charts/Plot", () => ({ default: () => null }));
 
 vi.mock("@/client/chip/chip", () => {
   const useMutation = () => ({

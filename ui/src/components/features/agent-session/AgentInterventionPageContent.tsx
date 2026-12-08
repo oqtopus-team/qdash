@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Play, RotateCcw, Square } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -76,9 +76,9 @@ function AttemptLinks({ attempt }: { attempt: AgentInterventionAttempt }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1">
       {links.map((link) => (
-        <Link key={link.href} href={link.href} className="link link-hover">
+        <AppLink key={link.href} href={link.href} className="link link-hover">
           {link.label}
-        </Link>
+        </AppLink>
       ))}
     </div>
   );
@@ -462,13 +462,13 @@ export function AgentInterventionPageContent({
     void queryClient.invalidateQueries({ queryKey: getGetAgentSessionQueryKey(sessionId) });
   };
   const back = (
-    <Link
+    <AppLink
       href={`/agent-sessions/${encodeURIComponent(sessionId)}`}
       className="btn btn-square btn-ghost btn-sm shrink-0"
       aria-label="Back to the agent session"
     >
       <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-    </Link>
+    </AppLink>
   );
 
   if (linked.status === "unavailable" || linked.status === "no_project") {

@@ -10,8 +10,8 @@ import {
   ThumbsUp,
   XCircle,
 } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
 import { parseAsString, useQueryState } from "nuqs";
 import { Fragment, useMemo, useState } from "react";
 
@@ -75,12 +75,12 @@ function RunHeadline({ side, run }: { side: Side; run: EvaluationRunSummary }) {
     <div className="min-w-0 rounded-lg border border-base-300 bg-base-100 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="badge badge-primary badge-sm font-medium">{SIDE_LABEL[side]}</span>
-        <Link
+        <AppLink
           href={`/evaluations/${run.run_id}`}
           className="link link-hover truncate font-mono text-xs"
         >
           {run.run_id}
-        </Link>
+        </AppLink>
         {runIsActive(run) && <span className="badge badge-info badge-sm">running</span>}
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-base-content/60">
@@ -399,7 +399,7 @@ function MissingSide({
 
 /** Two evaluation runs side by side: settings, totals, and every entity's two judgements. */
 export function EvaluationComparePageContent() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [runA, setRunA] = useQueryState("a", parseAsString);
   const [runB, setRunB] = useQueryState("b", parseAsString);
   const queryA = useRun(runA);
@@ -435,7 +435,7 @@ export function EvaluationComparePageContent() {
       <div className="flex min-w-0 items-start gap-3">
         <button
           className="btn btn-square btn-ghost btn-sm shrink-0"
-          onClick={() => router.push("/evaluations")}
+          onClick={() => navigate({ href: "/evaluations" })}
           aria-label="Back to evaluation runs"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -469,9 +469,9 @@ export function EvaluationComparePageContent() {
           description="Select two runs on the AI Evaluations page, or open a run and pick another to compare with."
           emoji="robot"
           action={
-            <Link href="/evaluations" className="btn btn-primary btn-sm">
+            <AppLink href="/evaluations" className="btn btn-primary btn-sm">
               AI Evaluations
-            </Link>
+            </AppLink>
           }
         />
       </PageContainer>

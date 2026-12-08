@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { TaskResultThreads, newThreadHref } from "../TaskResultThreads";
 
@@ -53,7 +55,7 @@ describe("TaskResultThreads", () => {
       },
       isLoading: false,
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <TaskResultThreads taskId="t1" taskName="CheckRabi" chipId="64Qv3" qid="4-6" />
       </QueryClientProvider>,
@@ -73,7 +75,7 @@ describe("TaskResultThreads", () => {
 
   it("explains when nothing is linked yet", () => {
     listForumPosts.mockReturnValue({ data: { data: { posts: [] } }, isLoading: false });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <TaskResultThreads taskId="t1" taskName="CheckRabi" chipId={null} qid="0" />
       </QueryClientProvider>,

@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render as rtlRender, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { withNuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ExecutionPageContent } from "@/components/features/execution/ExecutionPageContent";
+import { renderWithRouter } from "@/test/router";
 
 let loadingNextPage = false;
 const DEFAULT_DETAIL = { note: { flow_run_id: "flow-123" }, task: [] };
@@ -158,7 +159,8 @@ vi.mock("@/hooks/useDateNavigation", () => ({
 // The page keeps its chip, day, grouping and page in the URL; tests start on chip-1.
 const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
 function render(ui: React.ReactElement, searchParams = "chip=chip-1") {
-  return rtlRender(ui, {
+  return renderWithRouter(ui, {
+    url: `/execution?${searchParams}`,
     wrapper: withNuqsTestingAdapter({ searchParams, onUrlUpdate, hasMemory: true }),
   });
 }
@@ -172,18 +174,6 @@ vi.mock("@/components/ui/Toast", () => ({
     info: vi.fn(),
     warning: vi.fn(),
   }),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...rest
-  }: { children: React.ReactNode; href: string } & Record<string, unknown>) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
 }));
 
 vi.mock("@/components/features/execution/ExecutionActivityChart", () => ({

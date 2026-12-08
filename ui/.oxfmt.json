@@ -1,11 +1,11 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "ignorePatterns": [
-    ".next/**",
+    "dist/**",
     "**/*.md",
-    "src/app/layout.tsx",
     "src/client/**",
-    "src/schemas/**"
+    "src/schemas/**",
+    "src/routeTree.gen.ts"
   ],
   "printWidth": 100
 }

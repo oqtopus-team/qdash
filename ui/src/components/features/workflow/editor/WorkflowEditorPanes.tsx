@@ -1,6 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 import { AlertTriangle, ChevronRight, Columns2, FolderOpen } from "lucide-react";
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
@@ -14,7 +14,7 @@ import { PANE_LABEL, type Pane } from "@/components/features/workflow/useWorkflo
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 // Monaco Editor is only available on client side
-const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
+const Editor = lazyComponent(() => import("@monaco-editor/react"));
 
 export type WorkflowEditorMonaco = ReturnType<typeof useWorkflowEditorMonaco>;
 

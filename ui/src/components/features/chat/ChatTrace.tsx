@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { useEffect, useId, useState } from "react";
 import { twMerge } from "tailwind-merge";
@@ -67,9 +67,9 @@ function EvaluationPanel({ evaluation }: { evaluation: ToolEvaluation }) {
         {evaluation.runId && (
           <>
             {" · "}
-            <Link href={`/evaluations/${evaluation.runId}`} className="link link-hover">
+            <AppLink href={`/evaluations/${evaluation.runId}`} className="link link-hover">
               recorded as an evaluation
-            </Link>
+            </AppLink>
           </>
         )}
       </div>

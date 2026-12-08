@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type FieldErrors, useForm } from "react-hook-form";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -456,12 +456,12 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
           <div className="alert alert-info text-sm">
             <div>
               Using the current task definition with matching values from a previous result.
-              <Link
+              <AppLink
                 className="link ml-2"
                 href={`/task-results/${encodeURIComponent(sourceTask.task_id)}`}
               >
                 View source result
-              </Link>
+              </AppLink>
             </div>
           </div>
         )}
@@ -835,20 +835,20 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
                       <RotateCcw data-icon="inline-start" />
                       Adjust and run again
                     </button>
-                    <Link
+                    <AppLink
                       className="btn btn-sm btn-outline"
                       href={`/execution/${encodeURIComponent(submittedChipId)}/${encodeURIComponent(executionId)}`}
                     >
                       <ExternalLink data-icon="inline-start" />
                       Full execution
-                    </Link>
+                    </AppLink>
                     {resultTask?.task_id && (
-                      <Link
+                      <AppLink
                         className="btn btn-sm btn-primary"
                         href={`/task-results/${resultTask.task_id}`}
                       >
                         Task result
-                      </Link>
+                      </AppLink>
                     )}
                   </div>
                 </div>

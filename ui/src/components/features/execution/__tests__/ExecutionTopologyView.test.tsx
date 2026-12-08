@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Task } from "@/schemas";
 
 import { ExecutionTopologyView } from "@/components/features/execution/ExecutionTopologyView";
 import { buildTaskOccurrences } from "@/components/features/execution/executionTopologyTasks";
+import { renderWithRouter } from "@/test/router";
 
 function createQueryClient() {
   return new QueryClient({
@@ -24,7 +25,7 @@ function occurrenceKey(tasks: Task[], mode: "1q" | "2q", label: string): string 
 
 function renderTopologyView(props: React.ComponentProps<typeof ExecutionTopologyView>) {
   const queryClient = createQueryClient();
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={queryClient}>
       <ExecutionTopologyView {...props} />
     </QueryClientProvider>,
@@ -70,7 +71,6 @@ vi.mock("@/contexts/ProjectContext", () => ({
   }),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/features/execution/DiagnoseTaskWithAi", () => ({
   DiagnoseTaskWithAi: () => null,
 }));

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { ChevronRight, ExternalLink } from "lucide-react";
 
@@ -266,7 +266,7 @@ export function CalibrationSessionGroupRow({
           </span>
         </button>
         <div className="flex shrink-0 flex-wrap gap-1">
-          <Link
+          <AppLink
             href={calibrationSessionDetailHref(
               summary.calibration_session_id,
               projectId,
@@ -276,7 +276,7 @@ export function CalibrationSessionGroupRow({
           >
             <ExternalLink data-icon="inline-start" aria-hidden="true" />
             Open calibration session
-          </Link>
+          </AppLink>
         </div>
       </div>
       {isExpanded && (

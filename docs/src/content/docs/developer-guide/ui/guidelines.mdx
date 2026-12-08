@@ -17,7 +17,7 @@ logic into hooks and sections into subcomponents under the feature's folder in
 ## Name and Export Modules
 
 Use PascalCase for components and contexts, `useCamelCase` for hooks, and camelCase for utilities.
-Ordinary modules use named exports; `page.tsx` and `layout.tsx` use default exports.
+Modules use named exports; a route file under `ui/src/routes/` exports only its `Route`.
 Use established aliases: `@/contexts`, `@/hooks/url-state`, `@/lib/utils`, `@/client`, and `@/schemas`.
 
 ## Keep Boundaries Explicit
@@ -44,7 +44,7 @@ changes.
 | Stat numeral | `stat-value` |
 
 Use sentence case, regular or medium weight, and no arbitrary or responsive text sizes.
-Geist fonts come from `ui/src/app/layout.tsx`; libraries needing explicit fonts use
+Geist fonts come from the Fontsource imports in `ui/src/styles/globals.css`; libraries needing explicit fonts use
 `ui/src/lib/fonts.ts`. Editors, error pages, sign-in heroes, and scalable topology cells have
 special sizing needs.
 

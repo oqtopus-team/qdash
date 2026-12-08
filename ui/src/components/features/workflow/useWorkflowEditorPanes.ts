@@ -1,4 +1,4 @@
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { type FlowDocument, useFlowDocument } from "@/components/features/workflow/useFlowDocument";
@@ -33,7 +33,7 @@ export function useWorkflowEditorPanes({
   confirmDiscard,
   onSplitOpened,
 }: UseWorkflowEditorPanesOptions) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [isSplitView, setIsSplitView] = useState(Boolean(initialSplit));
   const [splitName, setSplitName] = useState<string | null>(
     initialSplit && initialSplit !== routeName ? initialSplit : null,
@@ -58,7 +58,7 @@ export function useWorkflowEditorPanes({
   }, [hasUnsavedChanges]);
 
   /** Navigate away from the editor, first confirming either pane's draft. */
-  const leaveTo = (href: string) => confirmDiscard([primary, secondary], () => router.push(href));
+  const leaveTo = (href: string) => confirmDiscard([primary, secondary], () => navigate({ href }));
 
   // Open a workflow from the Explorer in the active pane.
   const openFlow = (flowName: string) => {
@@ -78,7 +78,7 @@ export function useWorkflowEditorPanes({
     // workflow open; the page reloads both, so either pane's draft is confirmed first.
     confirmDiscard(isSplitView ? [primary, secondary] : [primary], () => {
       const split = isSplitView && splitName ? `?split=${encodeURIComponent(splitName)}` : "";
-      router.push(`/workflow/${encodeURIComponent(flowName)}${split}`);
+      void navigate({ href: `/workflow/${encodeURIComponent(flowName)}${split}` });
     });
   };
 

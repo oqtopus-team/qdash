@@ -284,19 +284,19 @@ tasks:
         '
 
   dev-ui-local:
-    desc: Start the Next.js dev server behind the development Caddy
+    desc: Start the Vite dev server behind the development Caddy
     dir: ui
     dotenv: [../.env]
     silent: true
     cmds:
-      # Browsers use Caddy on UI_PORT; Next.js listens on UI_DEV_PORT. The bind
+      # Browsers use Caddy on UI_PORT; Vite listens on UI_DEV_PORT. The bind
       # follows dev-api-local.
       - |
         /bin/sh -c '
         mkdir -p ../.tmp
         echo "$$" > ../.tmp/dev-ui-local.pid
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ] || [ "$(uname -s)" != Darwin ]; then bind="${QDASH_DEV_BIND:-0.0.0.0}"; else bind="${QDASH_DEV_BIND:-127.0.0.1}"; fi
-        PORT="${UI_DEV_PORT:-5713}" exec bun run dev --hostname "$bind"
+        exec bun run dev --host "$bind" --port "${UI_DEV_PORT:-5713}"
         '
 
   dev-local:
@@ -776,9 +776,9 @@ tasks:
     internal: true
     dir: ui
     cmds:
-      # next typegen writes .next/types for the typecheck; Vitest reads neither .next/ nor its
-      # output.
-      - bunx next typegen
+      # routes:generate writes src/routeTree.gen.ts, which the typecheck reads; Vitest does
+      # not import it.
+      - bun run routes:generate
       # tsgo, the native TypeScript compiler preview, checks the same project several times
       # faster than tsc.
       - bun run typecheck
@@ -873,7 +873,7 @@ tasks:
   dev-ui:
     cmds:
       - task: dev-ui-local
-    desc: Start the Next.js dev server behind the development Caddy (alias of dev-ui-local)
+    desc: Start the Vite dev server behind the development Caddy (alias of dev-ui-local)
 
   deploy:
     dotenv: [.env]

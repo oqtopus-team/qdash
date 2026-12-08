@@ -1,20 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FileWorkspace } from "@/lib/fileWorkspace";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import { FilesPageContent } from "../FilesPageContent";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams("path=settings.yaml"),
-}));
-
 // The Monaco editor, as a textarea showing the loaded source.
-vi.mock("next/dynamic", () => ({
-  default: () => (props: { value?: string }) => (
+vi.mock("@monaco-editor/react", () => ({
+  default: (props: { value?: string }) => (
     <textarea aria-label="Editor" readOnly value={props.value ?? ""} />
   ),
 }));
@@ -62,10 +58,11 @@ function renderPage(getContent: FileWorkspace["getContent"]) {
     getContent,
   } as unknown as FileWorkspace;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  renderWithRouter(
     <QueryClientProvider client={client}>
       <FilesPageContent workspace={workspace} />
     </QueryClientProvider>,
+    { url: "/config?path=settings.yaml" },
   );
 }
 

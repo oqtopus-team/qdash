@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { ForumPostContent } from "../ForumPostContent";
 
@@ -31,7 +33,7 @@ describe("ForumPostContent", () => {
       isLoading: false,
       isError: false,
     });
-    render(
+    renderWithRouter(
       <ForumPostContent
         content="See /task-results/t1 and /task-results/t2"
         contentBlocks={[]}

@@ -1,8 +1,7 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -124,7 +123,7 @@ type ExternalNavItem = {
  */
 function SidebarLogo({ onClick }: { onClick: () => void }) {
   return (
-    <Link
+    <AppLink
       href="/"
       className="mx-1 flex min-w-max flex-1 items-center gap-2.5 rounded-lg px-3 py-1"
       aria-label="QDash home"
@@ -134,19 +133,18 @@ function SidebarLogo({ onClick }: { onClick: () => void }) {
         data-testid="sidebar-logo-tile"
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-base-content/10 bg-white shadow-xs"
       >
-        <Image
+        <img
           src="/oqtopus_logo.svg"
           alt=""
           width={30}
           height={30}
           className="h-[30px] w-[30px] object-contain"
-          priority
         />
       </span>
       <span className="truncate text-lg font-semibold leading-none tracking-tight text-base-content">
         QDash
       </span>
-    </Link>
+    </AppLink>
   );
 }
 
@@ -340,7 +338,7 @@ function SidebarNavItem({
   return (
     <li>
       <RailTooltip label={item.title ?? item.label} control={tooltip}>
-        <Link
+        <AppLink
           href={item.href}
           className={`${isMobileOpen ? linkClass(active) : desktopLinkClass(active)}${item.badge ? " gap-0" : ""}`}
           aria-current={active ? "page" : undefined}
@@ -351,7 +349,7 @@ function SidebarNavItem({
           {item.badge && showLabel && (
             <span className="badge badge-xs ml-1 shrink-0 px-1">{item.badge}</span>
           )}
-        </Link>
+        </AppLink>
       </RailTooltip>
     </li>
   );
@@ -406,8 +404,8 @@ function SidebarExternalNavItem({
  * lists the destinations the tabs do not show and closes on navigation.
  */
 export function Sidebar() {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const desktopNavRef = useRef<HTMLElement>(null);
@@ -474,8 +472,8 @@ export function Sidebar() {
     if (isMobileOpen) {
       setMobileSidebarOpen(false);
     }
-    router.push("/settings");
-  }, [isMobileOpen, setMobileSidebarOpen, router]);
+    void navigate({ href: "/settings" });
+  }, [isMobileOpen, setMobileSidebarOpen, navigate]);
 
   const handleModalLogout = useCallback(async () => {
     setLogoutPending(true);

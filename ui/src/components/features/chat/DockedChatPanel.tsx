@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { Maximize2, SquarePen, X } from "lucide-react";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
@@ -15,7 +15,7 @@ import {
 export function DockedChatPanel({ onClose }: { onClose: () => void }) {
   const { activeSession, createNewSession } = useAgentChatSessionContext();
   const dock = useOptionalChatDock();
-  const router = useRouter();
+  const navigate = useNavigate();
 
   const startNewChat = () => {
     dock?.endInvestigation(activeSession?.id);
@@ -24,7 +24,7 @@ export function DockedChatPanel({ onClose }: { onClose: () => void }) {
 
   const openFullPage = () => {
     onClose();
-    router.push("/chat");
+    void navigate({ href: "/chat" });
   };
 
   return (

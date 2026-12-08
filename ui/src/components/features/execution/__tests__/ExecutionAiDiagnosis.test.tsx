@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ExecutionTriageResponse, ExecutionTriagesResponse } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import { DiagnoseTaskWithAi } from "../DiagnoseTaskWithAi";
 import { DiagnosisBody, ExecutionAiDiagnosisPanel } from "../ExecutionAiDiagnosis";
@@ -50,23 +51,6 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-    ...rest
-  }: {
-    children: ReactNode;
-    href: string;
-    className?: string;
-    "aria-label"?: string;
-  }) => (
-    <a href={href} className={className} aria-label={rest["aria-label"]}>
-      {children}
-    </a>
-  ),
-}));
 vi.mock("@/components/charts/TaskFigure", () => ({
   TaskFigure: ({ path, qid }: { path: string[]; qid: string }) => (
     <span role="img" aria-label={`Figure of ${qid}`} data-src={path[0]} data-count={path.length} />
@@ -101,7 +85,7 @@ function triage(override: Partial<ExecutionTriageResponse> = {}): ExecutionTriag
 
 function wrap(ui: ReactNode) {
   const client = new QueryClient();
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return renderWithRouter(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
 beforeEach(() => {

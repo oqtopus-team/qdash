@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { isAxiosError } from "axios";
 import { ArrowLeft, CircleSlash, Info, Square, Trash2, XCircle } from "lucide-react";
 
@@ -118,10 +118,10 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="h-full overflow-y-auto bg-base-100">
       <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-10">
-        <Link href="/chat" className="btn btn-ghost btn-sm mb-3">
+        <AppLink href="/chat" className="btn btn-ghost btn-sm mb-3">
           <ArrowLeft data-icon="inline-start" aria-hidden="true" />
           Agent
-        </Link>
+        </AppLink>
         {children}
       </div>
     </div>
@@ -183,9 +183,9 @@ export function SharedChatPageContent({ shareId }: { shareId: string }) {
           title="Sharing stopped"
           description="Project members can no longer open this snapshot. The original chat is unchanged."
           action={
-            <Link href="/chat" className="btn btn-sm">
+            <AppLink href="/chat" className="btn btn-sm">
               Back to Agent
-            </Link>
+            </AppLink>
           }
         />
       </Frame>

@@ -1,6 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { useMemo, useState } from "react";
 
 import type { GitStatusEntry } from "@pierre/trees";
@@ -13,16 +13,11 @@ import {
   workspaceQueryKeys,
 } from "@/lib/fileWorkspace";
 
-const PierreDiffViewer = dynamic(
-  () => import("@/components/ui/PierreDiffViewer").then((module) => module.PierreDiffViewer),
-  {
-    loading: () => (
-      <div className="flex min-h-24 items-center justify-center">
-        <span className="loading loading-spinner loading-md" />
-      </div>
-    ),
-    ssr: false,
-  },
+const PierreDiffViewer = lazyComponent(
+  async () => ({ default: (await import("@/components/ui/PierreDiffViewer")).PierreDiffViewer }),
+  <div className="flex min-h-24 items-center justify-center">
+    <span className="loading loading-spinner loading-md" />
+  </div>,
 );
 
 export type DiffLayout = "unified" | "split";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -126,7 +126,7 @@ function useScrollToHash(ready: boolean) {
 }
 
 export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { data: markdown, isLoading: markdownLoading, error } = useTaskKnowledgeMarkdown(taskName);
   const { data: detail, isLoading: detailLoading } = useTaskKnowledgeDetail(taskName);
   useScrollToHash(Boolean(markdown) && !markdownLoading && !detailLoading);
@@ -142,7 +142,10 @@ export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
   if (error || !markdown) {
     return (
       <div className="p-6">
-        <button onClick={() => router.push("/knowledge")} className="btn btn-ghost btn-sm mb-4">
+        <button
+          onClick={() => navigate({ href: "/knowledge" })}
+          className="btn btn-ghost btn-sm mb-4"
+        >
           <ArrowLeft data-icon="inline-start" />
           Back
         </button>
@@ -157,7 +160,7 @@ export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
     <div>
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <button
-          onClick={() => router.push("/knowledge")}
+          onClick={() => navigate({ href: "/knowledge" })}
           className="btn btn-ghost btn-sm btn-square"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -232,7 +235,6 @@ export function TaskKnowledgeDetailPage({ taskName }: { taskName: string }) {
                         className="rounded-lg border border-base-300 bg-base-200/40 p-3"
                       >
                         {figure.base64_data ? (
-                          /* eslint-disable-next-line @next/next/no-img-element -- knowledge figures are API-provided base64 assets */
                           <img
                             src={`data:${figure.mime_type || "image/png"};base64,${figure.base64_data}`}
                             alt={figure.alt}

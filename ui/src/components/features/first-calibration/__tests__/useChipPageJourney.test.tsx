@@ -1,8 +1,11 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { RouterContextProvider } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChipPageJourney } from "@/components/features/first-calibration/useChipPageJourney";
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";
+import { createTestRouter } from "@/test/router";
 
 const FAKE_SETUP = {
   kind: "fake",
@@ -21,16 +24,9 @@ const HARDWARE_SETUP = { kind: "hardware", configAvailable: true };
 
 const mocks = vi.hoisted(() => ({
   search: "",
-  replace: vi.fn(),
-  push: vi.fn(),
   canEdit: true,
   projectId: "project-1",
   setup: null as unknown,
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -44,6 +40,27 @@ vi.mock("@/contexts/ProjectContext", () => ({
 vi.mock("@/components/features/first-calibration/useFirstCalibrationProgress", () => ({
   useFirstCalibrationProgress: () => ({ setup: mocks.setup }),
 }));
+
+function createChipPageRouter() {
+  const router = createTestRouter(mocks.search ? `/chip?${mocks.search}` : "/chip");
+  const navigate = vi.spyOn(router, "navigate").mockResolvedValue(undefined);
+  return { router, navigate };
+}
+
+/** The navigate spy of the router from the latest `routerWrapper()`. */
+let navigate: ReturnType<typeof createChipPageRouter>["navigate"];
+
+/** A router at the Chip page with the query in `mocks.search`; navigation is recorded. */
+function routerWrapper() {
+  const chipPage = createChipPageRouter();
+  navigate = chipPage.navigate;
+  return ({ children }: { children: ReactNode }) => (
+    <RouterContextProvider router={chipPage.router}>{children}</RouterContextProvider>
+  );
+}
+
+/** What a replace of the Chip page's query passes, keeping the scroll position. */
+const replaceWith = (href: string) => ({ href, replace: true, resetScroll: false });
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
@@ -90,30 +107,34 @@ describe("useChipPageJourney", () => {
 
   it("turns the retired setup tour link into the journey's chip step", () => {
     mocks.search = "tutorial=create-chip&chip=old";
-    renderHook(() => useChipPageJourney({ selectedChip: "old", openCreateChip: vi.fn() }));
+    renderHook(() => useChipPageJourney({ selectedChip: "old", openCreateChip: vi.fn() }), {
+      wrapper: routerWrapper(),
+    });
 
     expect(stored()).toMatchObject({ status: "active", chipId: null });
-    expect(mocks.replace).toHaveBeenLastCalledWith("/chip?chip=old&journey=create-chip", {
-      scroll: false,
-    });
+    expect(navigate).toHaveBeenLastCalledWith(replaceWith("/chip?chip=old&journey=create-chip"));
   });
 
   it("resumes a paused journey from the old link without asking for a new chip", () => {
     storeJourney({ status: "paused", chipId: "chip-a" });
     mocks.search = "tutorial=create-chip";
-    renderHook(() => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }));
+    renderHook(() => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }), {
+      wrapper: routerWrapper(),
+    });
 
     expect(stored()).toMatchObject({ status: "active", chipId: "chip-a" });
-    expect(mocks.replace).toHaveBeenLastCalledWith("/chip", { scroll: false });
+    expect(navigate).toHaveBeenLastCalledWith(replaceWith("/chip"));
   });
 
   it("only strips the old link for a viewer", () => {
     mocks.canEdit = false;
     mocks.search = "tutorial=create-chip";
-    renderHook(() => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }));
+    renderHook(() => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }), {
+      wrapper: routerWrapper(),
+    });
 
     expect(stored()).toBeNull();
-    expect(mocks.replace).toHaveBeenCalledWith("/chip", { scroll: false });
+    expect(navigate).toHaveBeenCalledWith(replaceWith("/chip"));
   });
 
   it("opens the Create Chip dialog once and adopts the created chip", () => {
@@ -121,8 +142,9 @@ describe("useChipPageJourney", () => {
     mocks.search = "journey=create-chip";
     mocks.setup = HARDWARE_SETUP;
     const openCreateChip = vi.fn();
-    const { result, rerender } = renderHook(() =>
-      useChipPageJourney({ selectedChip: null, openCreateChip }),
+    const { result, rerender } = renderHook(
+      () => useChipPageJourney({ selectedChip: null, openCreateChip }),
+      { wrapper: routerWrapper() },
     );
     rerender();
     expect(openCreateChip).toHaveBeenCalledTimes(1);
@@ -136,17 +158,18 @@ describe("useChipPageJourney", () => {
     expect(stored().chipId).toBe("chip-new");
     // Hardware: the readiness check comes before the editor, so the user stays here.
     expect(outcome).toBe("stay");
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
 
     act(() => result.current.onCreateChipClosed());
-    expect(mocks.replace).toHaveBeenLastCalledWith("/chip", { scroll: false });
+    expect(navigate).toHaveBeenLastCalledWith(replaceWith("/chip"));
   });
 
   it("opens the fake template for the created chip once, keeping the chip page behind it", () => {
     storeJourney();
     mocks.search = "journey=create-chip";
-    const { result, rerender } = renderHook(() =>
-      useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }),
+    const { result, rerender } = renderHook(
+      () => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }),
+      { wrapper: routerWrapper() },
     );
     rerender();
     const submission = result.current.captureCreateSubmission();
@@ -160,29 +183,30 @@ describe("useChipPageJourney", () => {
     // The page stops writing its URL state, which would cancel the push below.
     expect(result.current.leavingForGuide).toBe(true);
     expect(stored()).toMatchObject({ status: "active", chipId: "fake-1" });
-    expect(mocks.push).toHaveBeenCalledTimes(1);
-    expect(mocks.push).toHaveBeenCalledWith(
-      "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-1&journey=first-calibration",
-    );
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith({
+      href: "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-1&journey=first-calibration",
+    });
     // Back returns to the Chip page on the new chip, not to the reopened dialog.
     expect(window.location.pathname + window.location.search).toBe("/chip?chip=fake-1");
 
     // The dialog closes after the answer; that close must not replace the editor route.
     act(() => result.current.onCreateChipClosed());
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
 
     // A repeated answer for the same chip does not navigate again.
     act(() => {
       result.current.onChipCreated("fake-1", submission);
     });
-    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("neither records nor navigates when the guide was paused while the chip was created", () => {
     storeJourney();
     mocks.search = "journey=create-chip";
-    const { result } = renderHook(() =>
-      useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }),
+    const { result } = renderHook(
+      () => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }),
+      { wrapper: routerWrapper() },
     );
     const submission = result.current.captureCreateSubmission();
     act(() => {
@@ -196,14 +220,15 @@ describe("useChipPageJourney", () => {
     });
     expect(outcome).toBe("stay");
     expect(stored()).toMatchObject({ status: "paused", chipId: null });
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("neither records nor navigates when the user switched project while the chip was created", () => {
     storeJourney();
     mocks.search = "journey=create-chip";
-    const { result, rerender } = renderHook(() =>
-      useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }),
+    const { result, rerender } = renderHook(
+      () => useChipPageJourney({ selectedChip: null, openCreateChip: vi.fn() }),
+      { wrapper: routerWrapper() },
     );
     const submission = result.current.captureCreateSubmission();
     window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-2");
@@ -216,13 +241,14 @@ describe("useChipPageJourney", () => {
     });
     expect(outcome).toBe("stay");
     expect(stored().chipId).toBeNull();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("leaves the journey's chip alone when a routine chip is created", () => {
     storeJourney({ chipId: "chip-a" });
-    const { result } = renderHook(() =>
-      useChipPageJourney({ selectedChip: "chip-a", openCreateChip: vi.fn() }),
+    const { result } = renderHook(
+      () => useChipPageJourney({ selectedChip: "chip-a", openCreateChip: vi.fn() }),
+      { wrapper: routerWrapper() },
     );
 
     expect(result.current.adoptsCreatedChip).toBe(false);
@@ -233,7 +259,7 @@ describe("useChipPageJourney", () => {
     });
     expect(outcome).toBe("stay");
     expect(stored().chipId).toBe("chip-a");
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("finishes on the overview of the journey's chip only after a result was inspected", () => {
@@ -244,7 +270,7 @@ describe("useChipPageJourney", () => {
     });
     const { rerender } = renderHook(
       ({ chip }) => useChipPageJourney({ selectedChip: chip, openCreateChip: vi.fn() }),
-      { initialProps: { chip: "chip-a" } },
+      { initialProps: { chip: "chip-a" }, wrapper: routerWrapper() },
     );
     expect(stored().chipOverviewSeen).toBe(false);
 

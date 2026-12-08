@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import type { MetricScriptSummary } from "@/schemas";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
@@ -50,12 +50,12 @@ export function SharingBlockedDialog({
                       </span>
                     </span>
                     {script.can_edit ? (
-                      <Link
+                      <AppLink
                         href={`/dashboards/scripts/${script.script_id}#metric-script-settings`}
                         className="btn btn-sm"
                       >
                         Open script settings
-                      </Link>
+                      </AppLink>
                     ) : (
                       <span className="text-xs text-base-content/60">
                         Ask {script.owner_username} to share it

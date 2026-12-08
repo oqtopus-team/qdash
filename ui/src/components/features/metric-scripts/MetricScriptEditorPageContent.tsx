@@ -1,9 +1,9 @@
 "use client";
 
 import type { OnMount } from "@monaco-editor/react";
-import dynamic from "next/dynamic";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -60,7 +60,7 @@ import { useChipTopologyId, useDefaultChipId } from "./useChipTopology";
 import { useMetricScriptDocument } from "./useMetricScriptDocument";
 
 // Monaco Editor is only available on the client side.
-const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
+const Editor = lazyComponent(() => import("@monaco-editor/react"));
 
 const EDITOR_OPTIONS = {
   minimap: { enabled: false },
@@ -154,7 +154,7 @@ function Section({
 /** Python editor for one metric script with settings, validation, preview and diagnostics. */
 export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }) {
   const id = useId();
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { canEdit } = useProject();
@@ -483,7 +483,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
         onSuccess: (response) => {
           void queryClient.invalidateQueries({ queryKey: getListMetricScriptsQueryKey() });
           toast.success(`Copied as "${response.data.name}"`);
-          router.push(`/dashboards/scripts/${response.data.script_id}`);
+          void navigate({ href: `/dashboards/scripts/${response.data.script_id}` });
         },
         onError: (error) => toast.error(getApiErrorMessage(error, "Failed to copy the script")),
       },
@@ -511,10 +511,10 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
           }
         />
         <div className="mt-4 flex justify-center">
-          <Link href="/dashboards?tab=scripts" className="btn btn-sm">
+          <AppLink href="/dashboards?tab=scripts" className="btn btn-sm">
             <ArrowLeft data-icon="inline-start" aria-hidden="true" />
             All scripts
-          </Link>
+          </AppLink>
         </div>
       </PageContainer>
     );
@@ -659,13 +659,13 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
     <div className="flex h-full min-h-0 flex-col bg-base-100">
       <header className="flex flex-col gap-3 border-b border-base-300 bg-base-100 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-2">
-          <Link
+          <AppLink
             href="/dashboards?tab=scripts"
             className="btn btn-ghost btn-sm btn-square shrink-0"
             aria-label="All scripts"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          </AppLink>
           <div className="min-w-0">
             <h1 className="truncate text-xl font-medium">{settings.name || script.name}</h1>
             <div

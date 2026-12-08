@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import {
   ArrowLeft,
@@ -151,13 +151,13 @@ export function DashboardHeader({
     <div className="@container mb-4">
       <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-start @2xl:justify-between @2xl:gap-4">
         <div className="flex min-w-0 items-start gap-2">
-          <Link
+          <AppLink
             href="/dashboards"
             className="btn btn-ghost btn-sm btn-square shrink-0"
             aria-label="All dashboards"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          </AppLink>
           {dashboard ? (
             <div className="min-w-0">
               <h1 className="truncate text-xl font-medium">{dashboard.name}</h1>

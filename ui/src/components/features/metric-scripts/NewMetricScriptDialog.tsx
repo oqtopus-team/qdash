@@ -2,7 +2,7 @@
 
 import { type FormEvent, useId, useState } from "react";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -33,7 +33,7 @@ interface NewScriptFormProps {
 
 function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
   const id = useId();
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { data: templatesResponse, isLoading: templatesLoading } = useListMetricScriptTemplates({
@@ -68,7 +68,7 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
           void queryClient.invalidateQueries({ queryKey: getListMetricScriptsQueryKey() });
           toast.success("Script created");
           onCreated();
-          router.push(`/dashboards/scripts/${response.data.script_id}`);
+          void navigate({ href: `/dashboards/scripts/${response.data.script_id}` });
         },
         onError: (mutationError) =>
           setError(getApiErrorMessage(mutationError, "Failed to create the script")),

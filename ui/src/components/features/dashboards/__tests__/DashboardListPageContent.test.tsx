@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardResponse, MetricScriptSummary } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import { DashboardListPageContent } from "../DashboardListPageContent";
 
@@ -15,17 +16,12 @@ const mocks = vi.hoisted(() => ({
   createScript: vi.fn(),
   copyScript: vi.fn(),
   deleteScript: vi.fn(),
-  push: vi.fn(),
   withDock: false,
   openGeneralChat: vi.fn(),
 }));
 
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => (mocks.withDock ? { openGeneralChat: mocks.openGeneralChat } : null),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
 }));
 
 vi.mock("nuqs", async () => {
@@ -163,10 +159,11 @@ function script(overrides: Partial<MetricScriptSummary>): MetricScriptSummary {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={client}>
       <DashboardListPageContent />
     </QueryClientProvider>,
+    { url: "/dashboards" },
   );
 }
 
@@ -295,7 +292,7 @@ describe("DashboardListPageContent", () => {
 
   it("leads with Create with Agent, which opens a draft and the Agent panel without creating", () => {
     mocks.withDock = true;
-    renderPage();
+    const { navigate } = renderPage();
 
     const withAi = screen.getByRole("button", { name: "Create with Agent" });
     const manual = screen.getByRole("button", { name: "New dashboard" });
@@ -304,7 +301,7 @@ describe("DashboardListPageContent", () => {
 
     fireEvent.click(withAi);
 
-    expect(mocks.push).toHaveBeenCalledWith("/dashboards/new");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/dashboards/new" }));
     expect(mocks.openGeneralChat).toHaveBeenCalledTimes(1);
     expect(mocks.create).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

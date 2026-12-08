@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
+import { useLocation } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { driver, type PopoverDOM } from "driver.js";
@@ -402,7 +403,7 @@ function useCoachmarkHighlight(
  * step the records point to. Viewers and users without an active journey get nothing.
  */
 export function FirstCalibrationCoachmarks() {
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const searchParams = useSearchParams();
   const journeyParam = searchParams.get("journey");
   const toast = useToast();

@@ -1,15 +1,16 @@
 ---
 title: "UI Architecture"
-description: "How the Next.js UI divides routes, layouts, providers, data flow, and state."
+description: "How the single-page UI divides routes, layouts, providers, data flow, and state."
 ---
 
-The UI owns routing, interactions, and visualization; the API owns project data and permissions.
+The UI is a Vite single-page app that owns routing, interactions, and visualization; the API owns
+project data and permissions.
 
 ## Responsibility Boundaries
 
 | Location under `ui/src/` | Owns |
 | --- | --- |
-| `app/` | Thin route entries and layouts |
+| `routes/` | Thin TanStack Router file routes; `routeTree.gen.ts` is generated from them |
 | `components/features/` | Feature behavior and `*PageContent` components |
 | `components/ui/` | Shared primitives |
 | `components/charts/` | Charts |
@@ -20,14 +21,17 @@ The UI owns routing, interactions, and visualization; the API owns project data 
 
 ## Route and Layout Model
 
-`app/(public)/` holds login; `app/(auth)/` holds authenticated pages. `proxy.ts` handles page
-redirects, but backend authorization remains authoritative. Caddy sends `/api` directly to
-FastAPI, including chat streams; Next.js must not add API rewrites or route handlers.
+`routes/__root.tsx` renders the providers, the app layout, and the error and not-found pages.
+`routes/_public/` holds login; `routes/_auth/` holds authenticated pages. Their `beforeLoad`
+guards redirect by the presence of the access token, but backend authorization remains
+authoritative. Every page runs in the browser: Caddy serves `index.html` for any page path and
+sends `/api` directly to FastAPI, including chat streams. Deployment settings come from
+`/runtime-config.js` through `ui/src/lib/runtimeConfig.ts`, not from build-time variables.
 
 ## Provider Order
 
-Preserve the dependency order in `ui/src/app/providers.tsx`: query client, URL adapter,
-authentication, Axios, project, theme, tooltip, then link hover cards. Feature code reuses
+Preserve the dependency order in `ui/src/providers.tsx`: runtime configuration, query client,
+URL adapter, authentication, project, theme, tooltip, then link hover cards. Feature code reuses
 these providers instead of adding duplicates.
 
 ## API Data Flow
@@ -61,14 +65,15 @@ When upgrading the generator, update `ui/package.json` and `GLYPH_AVATAR_VERSION
 
 ## Trace an Existing Page
 
-For a first change, open `ui/src/app/(auth)/chip/page.tsx`, then
+For a first change, open `ui/src/routes/_auth/chip/index.tsx`, then
 `ui/src/components/features/chip/ChipPageContent.tsx`. Its project/chip behavior is covered by
 `ui/src/components/features/chip/__tests__/ChipPageContent.projectChip.test.tsx`.
 Change the feature component and its focused test; leave the route as a thin entrypoint.
 
 ## Add a Page
 
-1. Add a thin route and a named feature component.
+1. Add a thin route under `ui/src/routes/_auth/` that reads params with `Route.useParams()` and
+   renders a named feature component, then run `bun run routes:generate` in `ui/`.
 2. Use generated hooks and existing URL-state hooks.
 3. Add sidebar navigation in `ui/src/components/layout/navigation.ts` when needed.
 4. Add focused tests and follow [UI Testing](/developer-guide/ui/testing/).

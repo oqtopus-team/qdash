@@ -3,12 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OverviewMetricModal } from "@/components/features/overview/OverviewMetricModal";
 
-vi.mock("next/link", () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}));
-
 vi.mock("@/components/features/metrics/QubitMetricHistoryModal", () => ({
   QubitMetricHistoryModal: () => <div data-testid="qubit-history" />,
 }));

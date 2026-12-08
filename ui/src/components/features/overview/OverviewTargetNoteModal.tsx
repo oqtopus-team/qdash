@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import {
   ExternalLink,
@@ -221,7 +221,7 @@ export function OverviewTargetNoteModal({
                   Use for separate issues, images, MTG discussion, and resolved follow-up.
                 </p>
               </div>
-              <Link
+              <AppLink
                 href={forumDraftHref(
                   chipId,
                   targetId,
@@ -232,13 +232,13 @@ export function OverviewTargetNoteModal({
               >
                 <MessageSquarePlus data-icon="inline-start" />
                 New
-              </Link>
+              </AppLink>
             </div>
             {relatedForumPosts.length > 0 ? (
               <ul className="divide-y divide-base-300 text-sm">
                 {relatedForumPosts.slice(0, 5).map((post) => (
                   <li key={post.id}>
-                    <Link
+                    <AppLink
                       href={`/forum/${post.id}`}
                       className="flex items-center justify-between gap-3 py-2 hover:text-primary"
                     >
@@ -262,7 +262,7 @@ export function OverviewTargetNoteModal({
                         {post.reply_count ?? 0} replies
                         <ExternalLink className="h-3 w-3" />
                       </span>
-                    </Link>
+                    </AppLink>
                   </li>
                 ))}
               </ul>

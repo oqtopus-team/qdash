@@ -103,13 +103,14 @@ Follow [AI Setup](/user-guide/setup/ai/) for chat, evaluations, classifiers, and
 
 ### Set the Default Color Theme
 
-Set `DEFAULT_THEME` in `.env` to a supported theme, such as `light` or `dark`, then restart the UI:
+Set `DEFAULT_THEME` in `.env` to a supported theme, such as `light` or `dark`, then restart Caddy,
+which serves the UI:
 
 ```bash
-docker compose up -d ui
+docker compose up -d caddy
 ```
 
-The UI reads it when it serves a page, so no rebuild is needed. An existing
+Caddy reads it when it starts, so no rebuild is needed. An existing
 `NEXT_PUBLIC_DEFAULT_THEME` setting still applies when `DEFAULT_THEME` is unset.
 
 A browser's saved theme takes priority; an invalid value falls back to `light`.

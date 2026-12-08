@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type {
   ExecutionAgentSessionLink,
@@ -10,14 +10,7 @@ import type {
 import { AgentSessionGroupRow } from "@/components/features/execution/AgentSessionGroupRow";
 import { ExecutionAgentSessionNotice } from "@/components/features/execution/ExecutionAgentSessionNotice";
 import { ExecutionListCard } from "@/components/features/execution/ExecutionListCard";
-
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
+import { renderWithRouter } from "@/test/router";
 
 const LINKED: ExecutionAgentSessionLink = {
   session_id: "session-1",
@@ -42,7 +35,7 @@ function execution(fields: Partial<ExecutionResponseSummary> = {}): ExecutionRes
 }
 
 function renderCard(row: ExecutionResponseSummary) {
-  render(
+  renderWithRouter(
     <ExecutionListCard
       execution={row}
       isSelected={false}
@@ -105,7 +98,7 @@ describe("execution attribution", () => {
   });
 
   it("names the responsible user apart from the agent in the detail notice", () => {
-    render(
+    renderWithRouter(
       <ExecutionAgentSessionNotice link={{ ...LINKED, model_name: "gpt-x" }} chipId="chip-1" />,
     );
     const note = screen.getByRole("note");
@@ -116,7 +109,7 @@ describe("execution attribution", () => {
   });
 
   it("does not claim delegation for a tag-only legacy execution", () => {
-    render(
+    renderWithRouter(
       <ExecutionAgentSessionNotice
         link={{ session_id: "session-1", linked: false, created_by: "alice" }}
         chipId="chip-1"
@@ -170,7 +163,7 @@ describe("execution attribution", () => {
       children_in_filter: 1,
       children_omitted: 0,
     };
-    render(
+    renderWithRouter(
       <AgentSessionGroupRow
         item={item}
         projectId="project-1"

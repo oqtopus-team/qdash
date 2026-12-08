@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 _GENERATED_DIRS = (
     "ui/src/client/",
     "ui/src/schemas/",
+    "ui/src/routeTree.gen.ts",
     "clients/typescript/src/generated/",
     "sdks/typescript/src/_generated/",
     "sdks/python/src/qdash/sdk/_generated/",
@@ -31,10 +32,6 @@ _LIGHT_ONLY_BG_50 = re.compile(
     r"\bbg-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal"
     r"|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-50\b"
 )
-# global-error.tsx replaces the root layout and renders its own <html> without a DaisyUI
-# theme, so its palette is light-only by design.
-_BG_50_ALLOWED_FILES = frozenset({"ui/src/app/global-error.tsx"})
-
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
 _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/qcal/qcal-hydration-hook.ts": 1,
@@ -104,7 +101,6 @@ def test_no_light_only_tailwind_bg_50_in_ui() -> None:
     violations = [
         f"{_relative(path)}:{line_number}: {match.group(0)}"
         for path in _iter_sources(["ui/src"], frozenset({".ts", ".tsx"}))
-        if _relative(path) not in _BG_50_ALLOWED_FILES
         for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         for match in _LIGHT_ONLY_BG_50.finditer(line)
     ]

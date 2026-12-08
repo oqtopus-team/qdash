@@ -77,11 +77,11 @@ jobs:
         working-directory: ./ui
         run: bun install --frozen-lockfile
 
-      # next typegen writes .next/types for the typecheck.
+      # routes:generate writes src/routeTree.gen.ts, which the typecheck reads.
       - name: Run static checks
         working-directory: ./ui
         run: |
-          bunx next typegen
+          bun run routes:generate
           bun run typecheck
           bun run lint
           bun run fmt:check

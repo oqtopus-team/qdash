@@ -3,13 +3,12 @@
 import { useState } from "react";
 import { ImageIcon } from "lucide-react";
 import { ImagePreviewDialog } from "@/components/ui/ImagePreviewDialog";
+import { API_BASE_URL } from "@/lib/api/baseUrl";
 import type { TraceStep } from "@/types/agentChat";
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
 
 /** URL the API serves a calibration figure from, by its stored path. */
 export function figureUrl(path: string): string {
-  return `${BASE_URL}/executions/figure?path=${encodeURIComponent(path)}`;
+  return `${API_BASE_URL}/executions/figure?path=${encodeURIComponent(path)}`;
 }
 
 /** File name without extension, e.g. "CheckRabi_0" from a figure path. */
@@ -66,7 +65,6 @@ export function FigureStrip({
             title={figureLabel(path)}
             className="shrink-0 overflow-hidden rounded-lg border border-base-300 bg-base-200 transition-colors hover:border-primary/50"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- API-served calibration figure */}
             <img
               src={figureUrl(path)}
               alt={figureLabel(path)}

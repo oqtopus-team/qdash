@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -108,12 +107,11 @@ export function LoginPageContent() {
             <p className="max-w-[16rem] text-lg font-medium leading-snug tracking-tight sm:max-w-sm sm:text-2xl lg:text-3xl lg:leading-tight xl:text-4xl">
               Calibration workflows for superconducting qubit chips
             </p>
-            <Image
+            <img
               src="/oqtopus_logo.svg"
               alt="Oqtopus"
               width={320}
               height={320}
-              preload
               className="h-16 w-16 object-contain sm:h-24 sm:w-24 lg:h-40 lg:w-40 xl:h-52 xl:w-52"
             />
           </div>

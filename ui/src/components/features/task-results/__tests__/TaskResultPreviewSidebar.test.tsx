@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TaskResultPreviewSidebar } from "@/components/features/task-results/TaskResultPreviewSidebar";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   result: null as Record<string, unknown> | null,
@@ -56,7 +57,7 @@ afterEach(() => {
 
 describe("TaskResultPreviewSidebar", () => {
   it("stays closed and empty without a task id", () => {
-    render(<TaskResultPreviewSidebar taskId={null} onClose={() => {}} />);
+    renderWithRouter(<TaskResultPreviewSidebar taskId={null} onClose={() => {}} />);
 
     const preview = screen.getByRole("complementary", { hidden: true });
     expect(preview).toHaveAttribute("aria-hidden", "true");
@@ -66,7 +67,7 @@ describe("TaskResultPreviewSidebar", () => {
 
   it("shows the result's figures, metadata, message and parameters", () => {
     mocks.result = failedResult;
-    render(<TaskResultPreviewSidebar taskId="task-9" onClose={() => {}} />);
+    renderWithRouter(<TaskResultPreviewSidebar taskId="task-9" onClose={() => {}} />);
 
     expect(screen.getByRole("heading", { name: "CheckRabi" })).toBeTruthy();
     expect(screen.getByText("failed")).toBeTruthy();
@@ -88,7 +89,7 @@ describe("TaskResultPreviewSidebar", () => {
   it("hides the execution link on request and closes on Escape", () => {
     mocks.result = failedResult;
     const onClose = vi.fn();
-    render(
+    renderWithRouter(
       <TaskResultPreviewSidebar taskId="task-9" onClose={onClose} showExecutionLink={false} />,
     );
 

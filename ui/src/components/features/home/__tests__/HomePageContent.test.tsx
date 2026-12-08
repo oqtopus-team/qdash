@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HomePageContent } from "@/components/features/home/HomePageContent";
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";
+import { renderWithRouter } from "@/test/router";
 
 const mockExecutionActivity = vi.hoisted(() => vi.fn());
 const mockExecution = vi.hoisted(() => vi.fn());
@@ -11,13 +12,7 @@ const mockTaskResults = vi.hoisted(() => vi.fn());
 const mockSchedules = vi.hoisted(() => vi.fn());
 const mockConfigSources = vi.hoisted(() => vi.fn());
 const mockFlow = vi.hoisted(() => vi.fn());
-const mockPush = vi.hoisted(() => vi.fn());
 const mockProject = vi.hoisted(() => vi.fn());
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, replace: vi.fn() }),
-  usePathname: () => "/home",
-}));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ username: "alice" }),
@@ -34,6 +29,10 @@ vi.mock("@/client/execution/execution", async (importOriginal) => ({
 }));
 
 vi.mock("@/contexts/ThemeContext", () => ({ useIsDarkTheme: () => false }));
+
+function renderPage() {
+  return renderWithRouter(<HomePageContent />, { url: "/home" });
+}
 
 function day(date: string, counts: Partial<Record<string, number>> = {}) {
   const merged = { completed: 0, failed: 0, running: 0, scheduled: 0, cancelled: 0, other: 0 };
@@ -196,7 +195,7 @@ describe("HomePageContent", () => {
   });
 
   it("summarizes active work and items that need attention", () => {
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.getByRole("heading", { name: "Home" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Executions" })).toBeTruthy();
@@ -212,14 +211,14 @@ describe("HomePageContent", () => {
   });
 
   it("keeps quick actions single column until the layout breakpoints", () => {
-    const { container } = render(<HomePageContent />);
+    const { container } = renderPage();
 
     const quickActions = container.querySelector("[aria-labelledby='quick-actions-heading'] > div");
     expect(quickActions?.className).toContain("grid-cols-1");
   });
 
   it("places upcoming runs between executions and needs attention", () => {
-    render(<HomePageContent />);
+    renderPage();
 
     const currentExecution = screen.getByRole("heading", { name: "Executions" });
     const upcomingRuns = screen.getByRole("heading", { name: "Upcoming runs" });
@@ -250,7 +249,7 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(upcomingFlowNames()).toEqual(["flow-a", "flow-b", "flow-c", "flow-d", "flow-e"]);
     const firstRun = screen.getByRole("link", { name: /flow-a/ });
@@ -276,13 +275,13 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(upcomingFlowNames()).toEqual(["active-flow"]);
   });
 
   it("shows a compact empty state when nothing is scheduled", () => {
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.getByText("No upcoming scheduled runs.")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Upcoming runs" })).toBeNull();
@@ -295,7 +294,7 @@ describe("HomePageContent", () => {
       error: new Error("Network Error"),
     });
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.getByText("Failed to load scheduled runs.")).toBeTruthy();
     expect(screen.getByText("CheckRabi")).toBeTruthy();
@@ -309,7 +308,7 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(upcomingFlowNames()).toEqual(["flow-a"]);
     expect(screen.queryByRole("link", { name: /flow-a/ })).toBeNull();
@@ -327,7 +326,7 @@ describe("HomePageContent", () => {
       isLoading: false,
       error: null,
     });
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.getByText("No executions in the last 30 days")).toBeTruthy();
     expect(screen.getByText("No failed task results")).toBeTruthy();
@@ -340,7 +339,7 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    const { navigate } = renderPage();
 
     expect(screen.getByRole("heading", { name: "First calibration" })).toBeTruthy();
     expect(screen.getByText(/16-qubit virtual device/)).toBeTruthy();
@@ -350,7 +349,9 @@ describe("HomePageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create a chip" }));
 
     expect(storedJourney()).toMatchObject({ status: "active", chipId: null });
-    expect(mockPush).toHaveBeenCalledWith("/chip?journey=create-chip");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/chip?journey=create-chip" }),
+    );
   });
 
   it("starts with an existing chip of the virtual device instead of creating a duplicate", () => {
@@ -367,7 +368,7 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    const { navigate } = renderPage();
     fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
     const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
@@ -377,8 +378,10 @@ describe("HomePageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     expect(storedJourney()).toMatchObject({ status: "active", chipId: "fake16" });
-    expect(mockPush).toHaveBeenCalledWith(
-      "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake16&journey=first-calibration",
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        href: "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake16&journey=first-calibration",
+      }),
     );
   });
 
@@ -393,7 +396,7 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    const { navigate } = renderPage();
     fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
     const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "" } });
@@ -401,7 +404,9 @@ describe("HomePageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     expect(storedJourney()).toMatchObject({ status: "active", chipId: null });
-    expect(mockPush).toHaveBeenCalledWith("/chip?journey=create-chip");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/chip?journey=create-chip" }),
+    );
   });
 
   it("resumes a paused journey at the stage the server confirms", () => {
@@ -413,7 +418,7 @@ describe("HomePageContent", () => {
       error: null,
     });
 
-    render(<HomePageContent />);
+    const { navigate } = renderPage();
 
     expect(screen.getByText("Paused")).toBeTruthy();
     expect(screen.getByText("Review and run").closest("li")).toHaveAttribute(
@@ -423,13 +428,15 @@ describe("HomePageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume: Open the flow to run it" }));
 
     expect(storedJourney()).toMatchObject({ status: "active", flowName: "first_calibration" });
-    expect(mockPush).toHaveBeenCalledWith("/workflow/first_calibration");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/workflow/first_calibration" }),
+    );
   });
 
   it("offers recovery when the journey's chip was deleted", () => {
     storeJourney({ chipId: "deleted-chip" });
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.getByText(/Chip deleted-chip no longer exists/)).toBeTruthy();
     expect(screen.getByText("Prepare a chip").closest("li")).toHaveAttribute(
@@ -444,7 +451,7 @@ describe("HomePageContent", () => {
     storeJourney({ chipId: "chip-1" }, journeyStorageKey("alice", "project-2"));
     storeJourney({ chipId: "chip-1" }, journeyStorageKey("bob", "project-1"));
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.queryByRole("heading", { name: "First calibration" })).toBeNull();
     expect(screen.getByRole("button", { name: "First calibration guide" })).toBeTruthy();
@@ -454,14 +461,14 @@ describe("HomePageContent", () => {
     mockProject.mockReturnValue({ canEdit: false, projectId: "project-1" });
     storeJourney({ chipId: "chip-1" });
 
-    render(<HomePageContent />);
+    renderPage();
 
     expect(screen.queryByRole("heading", { name: "First calibration" })).toBeNull();
     expect(screen.queryByRole("button", { name: "First calibration guide" })).toBeNull();
   });
 
   it("replaces the current execution card with project-wide activity", () => {
-    render(<HomePageContent />);
+    renderPage();
 
     expect(mockExecutionActivity).toHaveBeenCalled();
     const [params] = mockExecutionActivity.mock.calls[0];
@@ -483,13 +490,13 @@ describe("HomePageContent", () => {
       mockChips.mockReturnValue(noChips);
       mockConfigSources.mockReturnValue({ data: undefined, isError: false });
 
-      render(<HomePageContent />);
+      const { navigate } = renderPage();
 
       const card = screen.getByRole("heading", { name: "First calibration" }).closest("section");
       expect(card).toHaveAttribute("aria-busy", "true");
       expect(screen.getByRole("status").textContent).toContain("Checking this deployment");
       expect(screen.queryByRole("button", { name: "Create a chip" })).toBeNull();
-      expect(mockPush).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it("explains a failed check and retries it", () => {
@@ -498,7 +505,7 @@ describe("HomePageContent", () => {
       mockChips.mockReturnValue({ ...noChips, refetch: refetchChips });
       mockConfigSources.mockReturnValue({ data: undefined, isError: true, refetch: refetchConfig });
 
-      render(<HomePageContent />);
+      renderPage();
 
       expect(screen.getByRole("alert").textContent).toContain(
         "could not check how this deployment runs calibrations",
@@ -517,7 +524,7 @@ describe("HomePageContent", () => {
         isError: false,
       });
 
-      render(<HomePageContent />);
+      renderPage();
       fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
       expect(screen.getByRole("alert").textContent).toContain("does not offer its virtual device");
@@ -536,7 +543,7 @@ describe("HomePageContent", () => {
         error: null,
       });
 
-      render(<HomePageContent />);
+      renderPage();
       fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
       const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
@@ -556,13 +563,13 @@ describe("HomePageContent", () => {
         isError: false,
       });
 
-      render(<HomePageContent />);
+      const { navigate } = renderPage();
       fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
       fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
       // The chip is chosen, but nothing opens until the user confirms the hardware.
       expect(storedJourney()).toMatchObject({ status: "active", chipId: "chip-1" });
-      expect(mockPush).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
       const readiness = screen.getByRole("group", { name: "Hardware readiness of chip-1" });
       expect(document.activeElement).toBe(readiness);
       expect(screen.getByText(/before you prepare the calibration/)).toBeTruthy();
@@ -572,8 +579,8 @@ describe("HomePageContent", () => {
       fireEvent.click(screen.getByRole("button", { name: "Review the calibration" }));
 
       expect(storedJourney().hardwareConfirmedChipId).toBe("chip-1");
-      expect(mockPush).toHaveBeenCalledWith(
-        "/workflow/new?chip_id=chip-1&journey=first-calibration",
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ href: "/workflow/new?chip_id=chip-1&journey=first-calibration" }),
       );
     });
   });

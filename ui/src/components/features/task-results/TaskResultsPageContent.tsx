@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
@@ -150,14 +151,14 @@ function TaskResultRow({
         </div>
       </td>
       <td className="min-w-40 max-w-64">
-        <Link
+        <AppLink
           href={`/task-results/${item.task_id}`}
           className="inline-flex max-w-full items-center gap-1 font-medium text-primary hover:underline"
           onClick={(event) => event.stopPropagation()}
         >
           <span className="truncate">{item.task_name || "Unnamed"}</span>
           <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-        </Link>
+        </AppLink>
         <div className="mt-0.5 font-mono text-xs text-base-content/60">
           {compactId(item.task_id)}
         </div>
@@ -171,13 +172,13 @@ function TaskResultRow({
         <div className="mt-0.5 font-mono text-xs text-base-content/60">{item.chip_id || "-"}</div>
       </td>
       <td className="whitespace-nowrap">
-        <Link
+        <AppLink
           href={`/execution/${encodeURIComponent(item.chip_id)}/${encodeURIComponent(item.execution_id)}`}
           className="font-mono text-xs text-primary hover:underline"
           onClick={(event) => event.stopPropagation()}
         >
           {compactId(item.execution_id)}
-        </Link>
+        </AppLink>
         <div className="mt-0.5 text-xs text-base-content/60">{item.username || "-"}</div>
       </td>
       <td className="whitespace-nowrap">
@@ -318,8 +319,8 @@ function filtersEqual(a: FilterState, b: FilterState): boolean {
  * Task results page listing outcomes across executions with filters and a preview sidebar
  */
 export function TaskResultsPageContent() {
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const searchParams = useSearchParams();
   const { data: taskFileSettings } = useGetTaskFileSettings();
   const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
@@ -374,7 +375,7 @@ export function TaskResultsPageContent() {
 
   const navigateWithFilters = (nextFilters: FilterState, nextSkip = 0) => {
     const next = updateParamsFromFilters(searchParams, nextFilters, nextSkip);
-    router.push(`${pathname}${next.toString() ? `?${next.toString()}` : ""}`);
+    void navigate({ href: `${pathname}${next.toString() ? `?${next.toString()}` : ""}` });
     setDraftFilters(nextFilters);
   };
 

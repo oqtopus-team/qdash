@@ -1,14 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
+import { renderWithRouter } from "@/test/router";
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/chip",
-}));
 
 const authState = vi.hoisted(() => ({
   accessToken: "token" as string | null,
@@ -90,7 +87,7 @@ function renderProvider() {
       </ProjectProvider>
     </QueryClientProvider>
   );
-  const { rerender } = render(tree());
+  const { rerender } = renderWithRouter(tree(), { url: "/chip" });
   return { client, rerender: () => rerender(tree()) };
 }
 

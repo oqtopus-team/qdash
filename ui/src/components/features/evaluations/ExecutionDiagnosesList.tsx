@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useEffect } from "react";
 
 import { useListExecutionTriages } from "@/client/evaluation/evaluation";
@@ -49,12 +49,12 @@ function DiagnosisCard({
           <DiagnosisChatLink triage={triage} />
         </span>
       </div>
-      <Link
+      <AppLink
         href={executionDetailHref(triage.chip_id, triage.execution_id, projectId)}
         className="link link-hover mt-2 block truncate text-sm font-medium"
       >
         {triage.execution_name || triage.execution_id}
-      </Link>
+      </AppLink>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-base-content/60">
         <span>{triage.chip_id}</span>
         <span className="font-mono">{triage.execution_id}</span>

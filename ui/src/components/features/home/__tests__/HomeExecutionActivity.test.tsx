@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HomeExecutionActivity } from "@/components/features/home/HomeExecutionActivity";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   activity: null as Record<string, unknown> | null,
@@ -71,7 +72,7 @@ function blocksOf(date: string) {
 describe("HomeExecutionActivity", () => {
   it("requests the last 30 days for the whole project, not one chip", () => {
     mocks.activity = month();
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     expect(mocks.lastParams).toMatchObject({ days: 30 });
     expect(mocks.lastParams).not.toHaveProperty("chip_id");
@@ -82,7 +83,7 @@ describe("HomeExecutionActivity", () => {
       "2026-11-01": { failed: 1, completed: 2 },
       "2026-11-02": { running: 1 },
     });
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     expect(screen.getByTestId("home-activity-total")).toHaveTextContent("4executions · 1 failed");
     const legend = within(screen.getByRole("list", { name: "Executions by status" }));
@@ -103,7 +104,7 @@ describe("HomeExecutionActivity", () => {
       "2026-11-02": { completed: 20, failed: 3 },
       "2026-11-01": { failed: 1 },
     });
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     // 23 executions fit 12 blocks at a scale of 2: 10 completed and 2 failed, one of them partial.
     const blocks = blocksOf("2026-11-02");
@@ -123,7 +124,7 @@ describe("HomeExecutionActivity", () => {
 
   it("links every day to the Execution page and names its exact counts", () => {
     mocks.activity = month({ "2026-11-01": { completed: 2, failed: 1 } });
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     expect(dayLinks().every((link) => link.getAttribute("href") === "/execution")).toBe(true);
     expect(dayLink("2026-11-01")).toHaveAccessibleName(
@@ -133,7 +134,7 @@ describe("HomeExecutionActivity", () => {
 
   it("keeps the day grid to one tab stop and moves between days with arrow keys", () => {
     mocks.activity = month({ "2026-11-02": { completed: 1 } });
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     const links = dayLinks();
     expect(links.filter((link) => link.tabIndex === 0)).toEqual([links[29]]);
@@ -152,7 +153,7 @@ describe("HomeExecutionActivity", () => {
 
   it("shows a calm empty state when the project ran nothing this month", () => {
     mocks.activity = month();
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     expect(screen.getByText("No executions in the last 30 days")).toBeInTheDocument();
     expect(screen.queryByRole("group")).toBeNull();
@@ -160,7 +161,7 @@ describe("HomeExecutionActivity", () => {
 
   it("reports a failed load instead of an empty month", () => {
     mocks.state = { isLoading: false, isError: true };
-    render(<HomeExecutionActivity />);
+    renderWithRouter(<HomeExecutionActivity />);
 
     expect(screen.getByRole("alert")).toHaveTextContent("Failed to load execution activity.");
     expect(screen.queryByText("No executions in the last 30 days")).toBeNull();
@@ -168,7 +169,7 @@ describe("HomeExecutionActivity", () => {
 
   it("shows a placeholder while loading", () => {
     mocks.state = { isLoading: true, isError: false };
-    const { container } = render(<HomeExecutionActivity />);
+    const { container } = renderWithRouter(<HomeExecutionActivity />);
 
     expect(container.querySelector(".skeleton")).not.toBeNull();
     expect(screen.queryByRole("group")).toBeNull();

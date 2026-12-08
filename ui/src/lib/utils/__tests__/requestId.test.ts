@@ -5,8 +5,12 @@ import { createRequestId } from "../requestId";
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const realCrypto = globalThis.crypto;
 
+type FillRandom = (array: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>;
+
 /** A crypto object as a plain-HTTP page sees it: no randomUUID. */
-function insecureContextCrypto(getRandomValues = realCrypto.getRandomValues.bind(realCrypto)) {
+function insecureContextCrypto(
+  getRandomValues: FillRandom = (array) => realCrypto.getRandomValues(array),
+) {
   return { getRandomValues } as unknown as Crypto;
 }
 
@@ -25,10 +29,7 @@ describe("createRequestId", () => {
   });
 
   it("builds a UUID v4 from getRandomValues when randomUUID is unavailable", () => {
-    const getRandomValues = vi.fn(<T extends ArrayBufferView | null>(array: T): T => {
-      (array as unknown as Uint8Array).fill(0xff);
-      return array;
-    });
+    const getRandomValues = vi.fn<FillRandom>((array) => array.fill(0xff));
     vi.stubGlobal("crypto", insecureContextCrypto(getRandomValues));
     const mathRandom = vi.spyOn(Math, "random");
 
@@ -41,8 +42,8 @@ describe("createRequestId", () => {
   it("keeps the random bytes in order and sets the version and variant bits", () => {
     vi.stubGlobal(
       "crypto",
-      insecureContextCrypto(<T extends ArrayBufferView | null>(array: T): T => {
-        (array as unknown as Uint8Array).set([
+      insecureContextCrypto((array) => {
+        array.set([
           0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x06, 0x77, 0x08, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
           0xff,
         ]);

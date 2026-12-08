@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -64,10 +64,10 @@ function SectionHeading({ id, title, description, href, linkLabel }: SectionHead
       </div>
       {/* Offset the ghost padding when stacked so the label lines up with the heading. */}
       {href && linkLabel && (
-        <Link href={href} className="btn btn-ghost btn-sm -ml-3 shrink-0 sm:ml-0">
+        <AppLink href={href} className="btn btn-ghost btn-sm -ml-3 shrink-0 sm:ml-0">
           {linkLabel}
           <ArrowRight data-icon="inline-end" />
-        </Link>
+        </AppLink>
       )}
     </div>
   );
@@ -112,7 +112,7 @@ function QuickActions({ canEdit }: QuickActionsProps) {
       </h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {actions.map(({ href, label, description, icon: Icon }) => (
-          <Link
+          <AppLink
             key={href}
             href={href}
             className="card card-interactive border border-base-300 bg-base-100 shadow-sm"
@@ -126,7 +126,7 @@ function QuickActions({ canEdit }: QuickActionsProps) {
                 <span className="block text-xs text-base-content/55">{description}</span>
               </span>
             </div>
-          </Link>
+          </AppLink>
         ))}
       </div>
     </section>
@@ -159,12 +159,12 @@ function UpcomingRunRow({ run, canEdit }: { run: FlowScheduleSummary; canEdit: b
   return (
     <li className="py-3 first:pt-0 last:pb-0">
       {canEdit ? (
-        <Link
+        <AppLink
           href={`/workflow/${encodeURIComponent(run.flow_name)}`}
           className="flex items-center gap-3 hover:text-primary"
         >
           {content}
-        </Link>
+        </AppLink>
       ) : (
         <div className="flex items-center gap-3">{content}</div>
       )}
@@ -316,7 +316,7 @@ export function HomePageContent() {
             ) : (
               <div className="divide-y divide-base-300">
                 {failedResults.map((result) => (
-                  <Link
+                  <AppLink
                     key={result.task_id}
                     href={`/task-results/${encodeURIComponent(result.task_id)}`}
                     className="flex items-center gap-3 py-3 first:pt-0 last:pb-0 hover:text-error"
@@ -334,7 +334,7 @@ export function HomePageContent() {
                         {formatRelativeTime(result.start_at)}
                       </span>
                     )}
-                  </Link>
+                  </AppLink>
                 ))}
               </div>
             )}

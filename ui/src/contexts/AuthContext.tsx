@@ -1,8 +1,7 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import Axios from "axios";
+import { useRouter } from "@tanstack/react-router";
 
 import type { User } from "@/schemas";
 
@@ -35,6 +34,7 @@ function isRequestCancellation(error: unknown): boolean {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -92,9 +92,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isAuthenticationError(userError)) {
         removeAuth();
         setUser(null);
+        // The saved token is stale: sign in again instead of staying on a page that cannot load.
+        if (router.state.location.pathname !== "/login") {
+          void router.navigate({ to: "/login", replace: true });
+        }
       }
     }
-  }, [userError, removeAuth]);
+  }, [userError, removeAuth, router]);
 
   // Avatar specs are cached per session; a new token must not see the previous session's.
   useEffect(() => {
@@ -145,9 +149,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await Promise.all([resetLogin(), resetLogout()]);
       // Clear state
       setUser(null);
-      // Remove auth info (middleware will handle redirect automatically)
       removeAuth();
-      // Explicitly navigate to login page
+      // A full page load to the login page drops everything the session cached in memory.
       window.location.href = "/login";
     } catch (error) {
       console.error("Logout failed:", error);

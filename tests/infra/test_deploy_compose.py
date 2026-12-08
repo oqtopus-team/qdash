@@ -78,6 +78,21 @@ def test_only_caddy_publishes_host_ports(deploy_compose: dict[str, Any]) -> None
     assert publishing == {"caddy"}
 
 
+def test_caddy_serves_the_ui_from_the_ui_image(deploy_compose: dict[str, Any]) -> None:
+    """One image is the UI and the proxy; it writes ENV and the theme for the UI at start."""
+    services = deploy_compose["services"]
+    assert "ui" not in services
+    caddy = services["caddy"]
+    assert caddy["image"] == "ghcr.io/oqtopus-team/qdash-ui:latest"
+    assert caddy["environment"] == {
+        "QDASH_API_UPSTREAM": "api:5715",
+        "CLIENT_URL": "http://localhost:5714",
+        "ENV": "qdash",
+        "DEFAULT_THEME": "light",
+    }
+    assert set(caddy["depends_on"]) == {"api", "prefect-server"}
+
+
 def test_saved_user_flows_share_one_volume(deploy_compose: dict[str, Any]) -> None:
     services = deploy_compose["services"]
     sources = {

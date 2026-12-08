@@ -1,12 +1,11 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- the cards must cover plain anchors as well as Next.js links. */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import Link from "next/link";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import Providers from "@/app/providers";
 import { ChatLinkPreviewProvider } from "@/components/features/chat/ChatLinkPreview";
 import { ChatMarkdown } from "@/components/features/chat/ChatMarkdown";
+import { AppLink } from "@/components/ui/AppLink";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";
 import {
   DropdownMenu,
@@ -14,6 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
+import { Providers } from "@/providers";
+import { renderWithRouter } from "@/test/router";
 import {
   CARD_CLOSE_DELAY_MS,
   CARD_OPEN_DELAY_MS,
@@ -33,15 +34,14 @@ vi.mock("@/client/forum/forum", () => ({
   useGetForumPost: (...args: unknown[]) => useGetForumPost(...args),
 }));
 
-// The root providers that need a session, a router or a project are passed through, so the
-// test renders the real provider tree around the link hover cards.
+// The root providers that need a session or a project are passed through, so the test renders
+// the real provider tree, inside a test router, around the link hover cards. App links (the
+// router's `Link`) and plain anchors must both get cards.
 const { passThrough } = vi.hoisted(() => ({
   passThrough: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/contexts/AuthContext", () => ({ AuthProvider: passThrough }));
-vi.mock("@/contexts/AxiosContext", () => ({ AxiosProvider: passThrough }));
 vi.mock("@/contexts/ProjectContext", () => ({ ProjectProvider: passThrough }));
-vi.mock("nuqs/adapters/next/app", () => ({ NuqsAdapter: passThrough }));
 
 const TASK_RESULT = {
   task_id: "t1",
@@ -103,14 +103,14 @@ function hoverOpen(element: Element) {
 
 describe("link hover cards", () => {
   it("are kept off page navigation links by the root providers", () => {
-    render(
-      <Providers runtimeConfig={{ env: "", defaultTheme: "light" }}>
+    renderWithRouter(
+      <Providers queryClient={new QueryClient()}>
         <nav aria-label="Primary navigation">
-          <Link href="/">Home</Link>
+          <AppLink href="/">Home</AppLink>
         </nav>
-        <Link href="/chip/64Qv3?tab=qubits">Chip 64Qv3</Link>
-        <Link href="/workflow/my-flow">my-flow</Link>
-        <Link href="/task-results/t1">Latest Rabi</Link>
+        <AppLink href="/chip/64Qv3?tab=qubits">Chip 64Qv3</AppLink>
+        <AppLink href="/workflow/my-flow">my-flow</AppLink>
+        <AppLink href="/task-results/t1">Latest Rabi</AppLink>
       </Providers>,
     );
 
@@ -125,12 +125,12 @@ describe("link hover cards", () => {
   });
 
   it("describe a page link and load its record when every link is in scope", () => {
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <nav>
-          <Link href="/chip/64Qv3?tab=qubits">Chip 64Qv3</Link>
+          <AppLink href="/chip/64Qv3?tab=qubits">Chip 64Qv3</AppLink>
         </nav>
-        <Link href="/task-results/t1">Latest Rabi</Link>
+        <AppLink href="/task-results/t1">Latest Rabi</AppLink>
       </LinkHoverCardProvider>,
     );
     expect(useGetTaskResult).not.toHaveBeenCalled();
@@ -157,7 +157,7 @@ describe("link hover cards", () => {
 
   it("leaves link clicks to the browser and closes the card", () => {
     const onClick = vi.fn((event: React.MouseEvent) => event.defaultPrevented);
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <a href="/overview" onClick={onClick}>
           Overview
@@ -172,7 +172,7 @@ describe("link hover cards", () => {
   });
 
   it("does not load a record for a record-shaped path on another host", () => {
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <a href="https://elsewhere.example/task-results/t1">Elsewhere</a>
         <a href="//elsewhere.example/forum/p1">Protocol-relative</a>
@@ -193,7 +193,7 @@ describe("link hover cards", () => {
   });
 
   it("labels fragments, downloads, email and phone links without fetching or navigating", () => {
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <h2 id="calibration-notes">Calibration notes</h2>
         <a href="#calibration-notes">Jump to notes</a>
@@ -231,7 +231,7 @@ describe("link hover cards", () => {
   });
 
   it("does not invent cards for placeholders, script links or button-only navigation", () => {
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <a href="#">Placeholder</a>
         <a href="javascript:void(0)">Script</a>
@@ -267,7 +267,7 @@ describe("link hover cards", () => {
         </Dialog>
       );
     }
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <DialogWithLink />
       </LinkHoverCardProvider>,
@@ -293,7 +293,7 @@ describe("link hover cards", () => {
   });
 
   it("reaches links in a dropdown menu by keyboard and by pointer", () => {
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <DropdownMenu defaultOpen>
           <DropdownMenuTrigger>Shortcuts</DropdownMenuTrigger>
@@ -302,7 +302,7 @@ describe("link hover cards", () => {
               <a href="/settings">Settings</a>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href="/forum">Forum</Link>
+              <AppLink href="/forum">Forum</AppLink>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -325,7 +325,7 @@ describe("link hover cards", () => {
   });
 
   it("does not open on focus that a pointer press or hover caused", () => {
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <a href="/overview">Overview</a>
         <a href="/metrics">Metrics</a>
@@ -366,7 +366,7 @@ describe("link hover cards", () => {
         </>
       );
     }
-    render(
+    renderWithRouter(
       <LinkHoverCardProvider>
         <Removable />
       </LinkHoverCardProvider>,
@@ -383,7 +383,7 @@ describe("link hover cards", () => {
   });
 
   it("drops a pending open when the link is detached or the provider unmounts", () => {
-    const { unmount } = render(<LinkHoverCardProvider>{null}</LinkHoverCardProvider>);
+    const { unmount } = renderWithRouter(<LinkHoverCardProvider>{null}</LinkHoverCardProvider>);
     // A link rendered outside React, as Markdown renderers and diagrams do.
     const anchor = document.createElement("a");
     anchor.href = "/metrics";
@@ -403,8 +403,8 @@ describe("link hover cards", () => {
   });
 
   it("shows one card for chat links under the root provider, with the chat's click preview", () => {
-    render(
-      <Providers runtimeConfig={{ env: "", defaultTheme: "light" }}>
+    renderWithRouter(
+      <Providers queryClient={new QueryClient()}>
         <ChatLinkPreviewProvider>
           <ChatMarkdown>
             {"See [the Rabi result](http://localhost:28005/task-results/t1) and [docs](/chip)."}

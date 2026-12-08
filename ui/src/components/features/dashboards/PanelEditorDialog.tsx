@@ -2,7 +2,7 @@
 
 import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { useGetMetricScript, useListMetricScripts } from "@/client/metric-script/metric-script";
 import type {
@@ -562,9 +562,9 @@ function PanelEditorForm({ panel, dashboardShared, onCancel, onSave }: PanelEdit
                       can only show shared scripts; this panel cannot be saved until the script is
                       shared.{" "}
                       {summary?.can_edit && scriptHref ? (
-                        <Link href={`${scriptHref}#metric-script-settings`} className="link">
+                        <AppLink href={`${scriptHref}#metric-script-settings`} className="link">
                           Open the script&apos;s settings
-                        </Link>
+                        </AppLink>
                       ) : (
                         <>
                           Ask {summary?.owner_username ?? "its owner"} to share it, or choose
@@ -612,9 +612,9 @@ function PanelEditorForm({ panel, dashboardShared, onCancel, onSave }: PanelEdit
                       <dt className="text-base-content/60">Script</dt>
                       <dd className="min-w-0">
                         {scriptHref ? (
-                          <Link href={scriptHref} className="link link-hover">
+                          <AppLink href={scriptHref} className="link link-hover">
                             {scriptName ?? scriptId}
-                          </Link>
+                          </AppLink>
                         ) : (
                           (scriptName ?? scriptId)
                         )}
@@ -632,9 +632,9 @@ function PanelEditorForm({ panel, dashboardShared, onCancel, onSave }: PanelEdit
                       Panels keep the revision they were saved with, so edits to the script never
                       change a saved dashboard unnoticed. Edit the Python source or write a custom
                       calculation under{" "}
-                      <Link href="/dashboards?tab=scripts" className="link link-hover">
+                      <AppLink href="/dashboards?tab=scripts" className="link link-hover">
                         Scripts
-                      </Link>
+                      </AppLink>
                       .
                     </p>
                   </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useState, type ReactNode } from "react";
 
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -105,9 +105,9 @@ function NodeLinks({
   return (
     <span className="flex flex-wrap gap-x-3">
       {links.map((link) => (
-        <Link key={link.href} href={link.href} className="link link-hover">
+        <AppLink key={link.href} href={link.href} className="link link-hover">
           {link.label}
-        </Link>
+        </AppLink>
       ))}
     </span>
   );
@@ -321,17 +321,17 @@ function GraphBody({
           <Field label="Rejected proposals">{counts.rejected_proposals}</Field>
           <Field label="Expires">{formatDateTime(session.expires_at)}</Field>
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2 md:col-span-4">
-            <Link href={sessionAuditHref(sessionId, projectId)} className="btn btn-sm">
+            <AppLink href={sessionAuditHref(sessionId, projectId)} className="btn btn-sm">
               <ExternalLink data-icon="inline-start" aria-hidden="true" />
               Policy and audit
-            </Link>
+            </AppLink>
             {session.status === "waiting_for_human" && session.active_intervention_id && (
-              <Link
+              <AppLink
                 href={interventionHref(sessionId, session.active_intervention_id, projectId)}
                 className="btn btn-sm btn-warning"
               >
                 Answer the expert request
-              </Link>
+              </AppLink>
             )}
           </div>
           <p className="text-xs text-base-content/60 sm:col-span-2 md:col-span-4">
@@ -491,10 +491,10 @@ export function AgentSessionGraphPageContent({
   const data = graph.data?.data;
   const backHref = `/execution?chip=${encodeURIComponent(chipId)}`;
   const back = (
-    <Link href={backHref} className="btn btn-ghost btn-sm w-fit">
+    <AppLink href={backHref} className="btn btn-ghost btn-sm w-fit">
       <ArrowLeft data-icon="inline-start" aria-hidden="true" />
       Back to Executions
-    </Link>
+    </AppLink>
   );
 
   if (linked.status === "unavailable" || linked.status === "no_project") {
@@ -542,12 +542,12 @@ export function AgentSessionGraphPageContent({
           <span>
             This agent session ran on chip {data.session.chip_id}, not {chipId}
           </span>
-          <Link
+          <AppLink
             href={sessionGraphHref(data.session.chip_id, sessionId, projectId)}
             className="link"
           >
             Open it on {data.session.chip_id}
-          </Link>
+          </AppLink>
         </div>
       </PageContainer>
     );

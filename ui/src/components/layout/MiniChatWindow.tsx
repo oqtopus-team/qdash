@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { GripHorizontal, Minus, PanelRight, SquarePen, X } from "lucide-react";
-import dynamic from "next/dynamic";
-import { usePathname, useRouter } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import { CHAT_PAGE_PATH, sessionToFollow } from "@/lib/followStreamingChat";
@@ -14,16 +14,11 @@ import {
 } from "@/components/features/chat/ChatSurfaceControls";
 
 // The thread (markdown, charts, the composer) loads the first time the window opens.
-const ChatThread = dynamic(
-  () => import("@/components/features/chat/ChatThread").then((m) => m.ChatThread),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex flex-1 items-center justify-center">
-        <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
-      </div>
-    ),
-  },
+const ChatThread = lazyComponent(
+  async () => ({ default: (await import("@/components/features/chat/ChatThread")).ChatThread }),
+  <div className="flex flex-1 items-center justify-center">
+    <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
+  </div>,
 );
 
 // ---------------------------------------------------------------------------
@@ -117,8 +112,8 @@ export function MiniChatWindow() {
   const { miniChat, closeMiniChat, openSidebar, openMiniChatForSession, endInvestigation } =
     useChatDock();
   const { createNewSession, activeSession, activeSessionId, runs } = useAgentChatSessionContext();
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const [minimized, setMinimized] = useState(false);
 
   // Leaving /chat mid-answer: follow the streaming chat in this window.
@@ -213,7 +208,7 @@ export function MiniChatWindow() {
 
   const openFullPage = () => {
     closeMiniChat();
-    router.push("/chat");
+    void navigate({ href: "/chat" });
   };
 
   return (

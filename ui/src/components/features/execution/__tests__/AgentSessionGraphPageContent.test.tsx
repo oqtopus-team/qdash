@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentSessionGraphPageContent } from "@/components/features/execution/AgentSessionGraphPageContent";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   flowProps: null as Record<string, unknown> | null,
@@ -45,12 +46,6 @@ vi.mock("@xyflow/react", () => {
     MarkerType: { ArrowClosed: "arrowclosed" },
   };
 });
-
-vi.mock("next/link", () => ({
-  default: ({ children, href }: { children: ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}));
 
 vi.mock("@/components/features/task-results/TaskResultPreviewSidebar", () => ({
   TaskResultPreviewSidebar: ({ taskId }: { taskId: string | null }) =>
@@ -225,7 +220,7 @@ describe("AgentSessionGraphPageContent", () => {
   });
 
   it("pins the request to the linked project and shows the session's own status", () => {
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     const [sessionId, options] = mocks.graphCall as [
       string,
       { query: { queryKey: unknown[] }; request: { headers: Record<string, string> } },
@@ -265,7 +260,7 @@ describe("AgentSessionGraphPageContent", () => {
           : node,
       ),
     });
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     const header = screen.getByRole("heading", { level: 1 }).parentElement as HTMLElement;
     expect(within(header).getByText("Agent")).toBeTruthy();
     expect(within(header).getByText("@alice")).toBeTruthy();
@@ -280,7 +275,7 @@ describe("AgentSessionGraphPageContent", () => {
   });
 
   it("draws dispatch order apart from recorded links", () => {
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     const edges = (mocks.flowProps?.edges ?? []) as {
       id: string;
       label?: string;
@@ -299,14 +294,14 @@ describe("AgentSessionGraphPageContent", () => {
   });
 
   it("opens a measurement in the task result preview", () => {
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     fireEvent.click(screen.getByTestId("node-action:a2"));
     expect(screen.getByTestId("task-preview").textContent).toBe("preview task-a2");
     expect(screen.queryByTestId("graph-selected")).toBeNull();
   });
 
   it("shows a decision's rationale, next action, evidence, and audit link", () => {
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     fireEvent.click(screen.getByTestId("node-decision:d1"));
     const detail = screen.getByTestId("graph-selected");
     expect(within(detail).getByText("Both Rabi fits disagree by 20 percent.")).toBeTruthy();
@@ -327,7 +322,7 @@ describe("AgentSessionGraphPageContent", () => {
   });
 
   it("shows an expert request with its intervention link, and a rejected proposal", () => {
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     fireEvent.click(screen.getByTestId("node-intervention:int-1"));
     let detail = screen.getByTestId("graph-selected");
     expect(within(detail).getByText("Widen the sweep?")).toBeTruthy();
@@ -346,7 +341,7 @@ describe("AgentSessionGraphPageContent", () => {
   });
 
   it("lists every step in time order with links to the real records", () => {
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(5);
     const first = within(rows[0]);
@@ -372,7 +367,7 @@ describe("AgentSessionGraphPageContent", () => {
       missing: ["execution_link_claimed"],
     };
     graphResult = ok({ ...GRAPH, nodes: [...GRAPH.nodes, conflicted], total_nodes: 6 });
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     fireEvent.click(screen.getByTestId("node-action:a9"));
     const detail = screen.getByTestId("graph-selected");
     expect(
@@ -384,7 +379,7 @@ describe("AgentSessionGraphPageContent", () => {
 
   it("says when the graph is truncated", () => {
     graphResult = ok({ ...GRAPH, complete: false, total_nodes: 1500, omitted_nodes: 1495 });
-    render(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
+    renderWithRouter(<AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />);
     expect(screen.getByText(/Showing the latest 5 of 1500 steps/)).toBeTruthy();
   });
 
@@ -395,7 +390,7 @@ describe("AgentSessionGraphPageContent", () => {
       isError: true,
       error: { response: { data: { detail: "Agent session 'session-1' not found" } } },
     };
-    const { rerender } = render(
+    const { rerender } = renderWithRouter(
       <AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />,
     );
     expect(screen.getByRole("alert").textContent).toContain("not found");
@@ -414,7 +409,7 @@ describe("AgentSessionGraphPageContent", () => {
   });
 
   it("starts with nothing selected after a project switch", () => {
-    const { rerender } = render(
+    const { rerender } = renderWithRouter(
       <AgentSessionGraphPageContent chipId="chip-1" sessionId="session-1" />,
     );
     fireEvent.click(screen.getByTestId("node-decision:d1"));

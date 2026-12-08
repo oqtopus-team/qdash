@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { Play } from "lucide-react";
 import {
   getGetAgentInterventionQueryKey,
@@ -158,12 +158,12 @@ export function ChatAgentSessionStatus({
         <span role="status" className="truncate font-medium text-base-content/80">
           {status.label}
         </span>
-        <Link
+        <AppLink
           href={`/agent-sessions/${encodeURIComponent(agentSessionId)}`}
           className="link link-hover ml-auto shrink-0 text-base-content/60"
         >
           Session
-        </Link>
+        </AppLink>
       </div>
       {measurement && (
         <p className="mt-1 truncate text-base-content/60">

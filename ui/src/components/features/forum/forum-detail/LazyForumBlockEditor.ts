@@ -1,7 +1,6 @@
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 /** Client-only block editor shared by the thread body, reply edits, and the reply composer. */
-export const ForumBlockEditor = dynamic(
-  () => import("../ForumBlockEditor").then((m) => ({ default: m.ForumBlockEditor })),
-  { ssr: false },
-);
+export const ForumBlockEditor = lazyComponent(async () => ({
+  default: (await import("../ForumBlockEditor")).ForumBlockEditor,
+}));

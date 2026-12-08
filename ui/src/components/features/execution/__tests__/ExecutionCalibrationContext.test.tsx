@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type {
   ExecutionAgentSessionLink,
@@ -12,14 +12,7 @@ import type {
 import { AgentSessionGroupRow } from "@/components/features/execution/AgentSessionGroupRow";
 import { ExecutionCalibrationNotice } from "@/components/features/execution/ExecutionCalibrationContext";
 import { ExecutionListCard } from "@/components/features/execution/ExecutionListCard";
-
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
+import { renderWithRouter as render } from "@/test/router";
 
 const PIPELINE_MEMBER: ExecutionCalibrationSessionLink = {
   calibration_session_id: "cs-1",

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { Bot } from "lucide-react";
 
@@ -54,9 +54,9 @@ export function ExecutionAgentSessionNotice({
           their own users in the session audit.
         </span>
       </div>
-      <Link href={sessionGraphHref(chipId, link.session_id)} className="link link-hover">
+      <AppLink href={sessionGraphHref(chipId, link.session_id)} className="link link-hover">
         Open session graph
-      </Link>
+      </AppLink>
     </div>
   );
 }

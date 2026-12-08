@@ -1,24 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OverviewTargetNoteModal } from "@/components/features/overview/OverviewTargetNoteModal";
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-  }: {
-    children: React.ReactNode;
-    href: string;
-    className?: string;
-  }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
-  ),
-}));
+import { renderWithRouter } from "@/test/router";
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projectId: "project-1" }),
@@ -83,7 +68,7 @@ function renderModal(props?: Partial<React.ComponentProps<typeof OverviewTargetN
   const queryClient = createQueryClient();
   const onClose = props?.onClose ?? vi.fn();
 
-  render(
+  renderWithRouter(
     <QueryClientProvider client={queryClient}>
       <OverviewTargetNoteModal
         chipId="chip-1"
@@ -151,7 +136,7 @@ describe("OverviewTargetNoteModal", () => {
       },
       onClose,
     };
-    const { rerender } = render(
+    const { rerender } = renderWithRouter(
       <QueryClientProvider client={queryClient}>
         <OverviewTargetNoteModal {...initialProps} />
       </QueryClientProvider>,

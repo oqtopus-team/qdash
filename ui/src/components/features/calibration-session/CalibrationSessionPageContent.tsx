@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Info } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useQueryStates } from "nuqs";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
@@ -139,12 +139,12 @@ function ExecutionLinks({
     <ul className="flex flex-col gap-1">
       {executions.map((execution) => (
         <li key={execution.execution_id} className="flex items-center justify-between gap-2">
-          <Link
+          <AppLink
             href={executionLink(chipId, execution.execution_id)}
             className="link link-hover truncate font-mono text-xs"
           >
             {execution.execution_id}
-          </Link>
+          </AppLink>
           <StatusBadge status={execution.status} />
         </li>
       ))}
@@ -225,12 +225,12 @@ function PipelineRunItem({
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 {step.execution_id ? (
-                  <Link
+                  <AppLink
                     href={executionLink(run.chip_id, step.execution_id)}
                     className="link link-hover font-mono"
                   >
                     {step.execution_id}
-                  </Link>
+                  </AppLink>
                 ) : null}
                 <StatusBadge status={step.status} />
               </span>
@@ -274,12 +274,12 @@ function AgentSessionItem({
   return (
     <li className="flex flex-col gap-2 py-3" data-testid="calibration-agent-session">
       <div className="flex flex-wrap items-center gap-2">
-        <Link
+        <AppLink
           href={sessionAuditHref(agent.session_id, projectId)}
           className="link link-hover text-sm font-medium"
         >
           Agent session
-        </Link>
+        </AppLink>
         <span className={`badge badge-soft badge-sm ${sessionStatusBadgeClass(agent.status)}`}>
           {sessionStatusLabel(agent.status)}
         </span>

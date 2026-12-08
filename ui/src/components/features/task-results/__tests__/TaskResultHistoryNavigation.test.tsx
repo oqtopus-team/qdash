@@ -1,16 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskResultHistoryNavigation } from "@/components/features/task-results/TaskResultHistoryNavigation";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
   qubitHistory: vi.fn(),
   couplingHistory: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
 }));
 
 vi.mock("@/client/task-result/task-result", () => ({
@@ -35,7 +31,6 @@ describe("TaskResultHistoryNavigation", () => {
   afterEach(cleanup);
 
   beforeEach(() => {
-    mocks.push.mockReset();
     mocks.qubitHistory.mockReset().mockReturnValue({ data: undefined, isLoading: false });
     mocks.couplingHistory.mockReset().mockReturnValue({ data: undefined, isLoading: false });
   });
@@ -43,7 +38,7 @@ describe("TaskResultHistoryNavigation", () => {
   it("navigates to the adjacent results for the same qubit task", () => {
     mocks.qubitHistory.mockReturnValue(historyResponse);
 
-    render(
+    const { navigate } = renderWithRouter(
       <TaskResultHistoryNavigation
         taskId="task-current"
         taskName="CheckRabi"
@@ -53,10 +48,14 @@ describe("TaskResultHistoryNavigation", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Previous result" }));
-    expect(mocks.push).toHaveBeenLastCalledWith("/task-results/task-older");
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ href: "/task-results/task-older" }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Next result" }));
-    expect(mocks.push).toHaveBeenLastCalledWith("/task-results/task-newer");
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ href: "/task-results/task-newer" }),
+    );
     expect(mocks.qubitHistory.mock.calls[0]?.[2].query.enabled).toBe(true);
     expect(mocks.couplingHistory.mock.calls[0]?.[2].query.enabled).toBe(false);
   });
@@ -64,7 +63,7 @@ describe("TaskResultHistoryNavigation", () => {
   it("uses coupling history for a coupling qid", () => {
     mocks.couplingHistory.mockReturnValue(historyResponse);
 
-    render(
+    const { navigate } = renderWithRouter(
       <TaskResultHistoryNavigation
         taskId="task-current"
         taskName="CheckCrossResonance"
@@ -74,7 +73,9 @@ describe("TaskResultHistoryNavigation", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Previous result" }));
-    expect(mocks.push).toHaveBeenCalledWith("/task-results/task-older");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/task-results/task-older" }),
+    );
     expect(mocks.qubitHistory.mock.calls[0]?.[2].query.enabled).toBe(false);
     expect(mocks.couplingHistory.mock.calls[0]?.[2].query.enabled).toBe(true);
   });
@@ -92,7 +93,7 @@ describe("TaskResultHistoryNavigation", () => {
       isLoading: false,
     });
 
-    render(
+    renderWithRouter(
       <TaskResultHistoryNavigation
         taskId="task-current"
         taskName="CheckRabi"

@@ -8,16 +8,15 @@ import {
   type MarkdownComponents,
 } from "@tanstack/markdown/react";
 import { useQuery } from "@tanstack/react-query";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { ImageIcon, BarChart3, Code2 } from "lucide-react";
 import { CodeBlock } from "@/components/features/chat/CodeBlock";
 import { renderMermaid } from "@/lib/chatMermaid";
 import { createHeadingSlugger, markdownOptions } from "@/lib/markdown";
 
-const ChatPlotlyChart = dynamic(
-  () => import("@/components/features/chat/ChatPlotlyChart").then((m) => m.ChatPlotlyChart),
-  { ssr: false },
-);
+const ChatPlotlyChart = lazyComponent(async () => ({
+  default: (await import("@/components/features/chat/ChatPlotlyChart")).ChatPlotlyChart,
+}));
 
 /**
  * Renders a mermaid diagram from a code string on the client. Rendering goes
@@ -127,7 +126,6 @@ function PreviewBadge({
 function MarkdownImage({ src, alt, ...props }: React.ComponentPropsWithoutRef<"img">) {
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- markdown can include arbitrary remote/data URLs */}
       <img
         src={src}
         alt={alt ?? ""}
@@ -287,7 +285,6 @@ function LoadedImage({
   }
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- blob URL of an authenticated workspace image */}
       <img
         src={url}
         alt={alt ?? ""}

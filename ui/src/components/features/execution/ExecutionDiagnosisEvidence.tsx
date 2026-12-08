@@ -1,7 +1,7 @@
 "use client";
 
 import { BookOpen, ImageIcon } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { statusBadgeClass } from "@/components/features/task-results/TaskResultPreviewSidebar";
@@ -43,7 +43,7 @@ function EvidenceCard({
         <span className={`badge badge-soft badge-xs ${statusBadgeClass(task.status)}`}>
           {task.status}
         </span>
-        <Link
+        <AppLink
           href={knowledgeHref(task.task_name)}
           className="link link-hover ml-auto inline-flex shrink-0 items-center gap-1 text-base-content/60"
           aria-label={`task.md of ${task.task_name}`}
@@ -51,7 +51,7 @@ function EvidenceCard({
         >
           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
           task.md
-        </Link>
+        </AppLink>
       </div>
       {onSelectTask ? (
         <button
@@ -63,13 +63,13 @@ function EvidenceCard({
           {task.task_id}
         </button>
       ) : (
-        <Link
+        <AppLink
           href={taskResultHref(task.task_id)}
           className="link link-hover self-start truncate font-mono text-xs text-base-content/70"
           title={`Open task result ${task.task_id}`}
         >
           {task.task_id}
-        </Link>
+        </AppLink>
       )}
       {figures.length > 0 ? (
         <div className={`${FIGURE_BOX[size]} overflow-hidden rounded bg-base-200`}>

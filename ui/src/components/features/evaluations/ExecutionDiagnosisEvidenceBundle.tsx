@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, Download } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useState } from "react";
 
 import {
@@ -126,9 +126,9 @@ function LineageInputRow({ input, chipId }: { input: InputLineageInput; chipId?:
       </span>
       <span className="text-base-content/60">from</span>
       {input.taskId ? (
-        <Link href={taskResultHref(input.taskId)} className={linkClass}>
+        <AppLink href={taskResultHref(input.taskId)} className={linkClass}>
           {producer} ({input.taskId})
-        </Link>
+        </AppLink>
       ) : (
         <span>{producer}</span>
       )}
@@ -141,9 +141,9 @@ function LineageInputRow({ input, chipId }: { input: InputLineageInput; chipId?:
         <span className="text-base-content/60">
           earlier execution{" "}
           {chipId ? (
-            <Link href={executionDetailHref(chipId, input.executionId)} className={linkClass}>
+            <AppLink href={executionDetailHref(chipId, input.executionId)} className={linkClass}>
               {input.executionId}
-            </Link>
+            </AppLink>
           ) : (
             <span className="font-mono">{input.executionId}</span>
           )}
@@ -168,9 +168,9 @@ function InputLineage({
           <p className="text-base-content/70">
             Inputs of{" "}
             {entry.taskId ? (
-              <Link href={taskResultHref(entry.taskId)} className={linkClass}>
+              <AppLink href={taskResultHref(entry.taskId)} className={linkClass}>
                 {entry.taskName} ({entry.taskId})
-              </Link>
+              </AppLink>
             ) : (
               entry.taskName
             )}

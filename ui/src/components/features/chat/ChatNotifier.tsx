@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname } from "next/navigation";
+import { useLocation } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { useChatDock } from "@/contexts/ChatDockContext";
@@ -51,7 +51,7 @@ export function ChatNotifier({
   const { subscribeChatEvents, activeSessionId, switchSession, hasSession } =
     useAgentChatSessionContext();
   const { isOpen, miniChat, openSidebar } = useChatDock();
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   // Read by the listener, which is subscribed once.
   const latest = useRef({

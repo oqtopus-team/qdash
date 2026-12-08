@@ -1,15 +1,8 @@
-import {
-  act,
-  cleanup,
-  createEvent,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, screen, within } from "@testing-library/react";
 import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatComposer } from "../ChatComposer";
+import { renderWithRouter } from "@/test/router";
 
 afterEach(cleanup);
 
@@ -28,7 +21,7 @@ const props = () => ({
 describe("ChatComposer attachments", () => {
   it.each([false, true])("cancels file navigation, including while streaming=%s", (isStreaming) => {
     const handlers = props();
-    render(<ChatComposer {...handlers} isStreaming={isStreaming} />);
+    renderWithRouter(<ChatComposer {...handlers} isStreaming={isStreaming} />);
     const form = screen.getByRole("textbox").closest("form")!;
     const file = new File(["gif"], "a.gif", { type: "image/gif" });
     for (const name of ["dragOver", "drop"] as const) {
@@ -42,7 +35,7 @@ describe("ChatComposer attachments", () => {
 
   it("disables button and Enter submission during image preparation", () => {
     const handlers = props();
-    render(<ChatComposer {...handlers} isStaging />);
+    renderWithRouter(<ChatComposer {...handlers} isStaging />);
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
     expect(handlers.onSubmit).not.toHaveBeenCalled();
@@ -53,7 +46,7 @@ describe("ChatComposer attachments", () => {
 describe("ChatComposer thinking menu", () => {
   it("shows what Auto resolves to and reports the chosen level", async () => {
     const onThinkingChange = vi.fn();
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         thinkingChoice="auto"
@@ -71,7 +64,7 @@ describe("ChatComposer thinking menu", () => {
 
   it("shows Low for remembered Off on Opus and never offers disabling thinking", async () => {
     const model = { provider: "anthropic", name: "claude-opus-5-5" };
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         modelOptions={[{ key: "opus", label: "Opus", model }]}
@@ -88,7 +81,7 @@ describe("ChatComposer thinking menu", () => {
   });
 
   it("is absent where the surface does not offer it", () => {
-    render(<ChatComposer {...props()} />);
+    renderWithRouter(<ChatComposer {...props()} />);
     expect(screen.queryByRole("button", { name: "Thinking level" })).toBeNull();
   });
 });
@@ -107,7 +100,7 @@ describe("ChatComposer model control", () => {
 
   it("names the model the default resolves to and switches between configured models", async () => {
     const onModelChange = vi.fn();
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         modelOptions={[defaultOption, kimiOption]}
@@ -124,7 +117,9 @@ describe("ChatComposer model control", () => {
   });
 
   it("shows a single configured model and why it cannot be switched", () => {
-    render(<ChatComposer {...props()} modelOptions={[defaultOption]} selectedModelKey="default" />);
+    renderWithRouter(
+      <ChatComposer {...props()} modelOptions={[defaultOption]} selectedModelKey="default" />,
+    );
     const model = screen.getByRole("button", {
       name: "Chat model: qwen. Only one chat model is configured",
     });
@@ -134,7 +129,7 @@ describe("ChatComposer model control", () => {
   });
 
   it("waits for the model list before offering a switch", () => {
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         modelOptions={[{ ...defaultOption, label: "Configured default", resolvedModel: null }]}
@@ -150,7 +145,7 @@ describe("ChatComposer model control", () => {
 
   it("says no model can answer when none has its API key set", () => {
     const none = { ...defaultOption, label: "No chat model available", resolvedModel: null };
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         disabled
@@ -168,7 +163,7 @@ describe("ChatComposer model control", () => {
   });
 
   it("cannot be switched while an answer streams", () => {
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         isStreaming
@@ -191,7 +186,7 @@ describe("thinkingLabel", () => {
 
 describe("ChatComposer instructions indicator", () => {
   it("links to the user's instructions only when they apply", () => {
-    const { rerender } = render(<ChatComposer {...props()} />);
+    const { rerender } = renderWithRouter(<ChatComposer {...props()} />);
     expect(screen.queryByRole("link", { name: "Your instructions apply" })).toBeNull();
     rerender(<ChatComposer {...props()} instructionsActive />);
     expect(screen.getByRole("link", { name: "Your instructions apply" }).getAttribute("href")).toBe(
@@ -213,7 +208,7 @@ describe("ChatComposer narrow layout", () => {
   const other = { key: "other", label: "other", model: null };
 
   it("keeps the selectors in a shrinkable group apart from the send button", () => {
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         modelOptions={[option, other]}
@@ -240,7 +235,7 @@ describe("ChatComposer narrow layout", () => {
   });
 
   it("shows the short thinking label until the composer is wide enough for the full one", () => {
-    render(
+    renderWithRouter(
       <ChatComposer
         {...props()}
         thinkingChoice="auto"
@@ -257,7 +252,7 @@ describe("ChatComposer narrow layout", () => {
   });
 
   it("uses a 16px input on phones so focusing it does not zoom the page", () => {
-    render(<ChatComposer {...props()} />);
+    renderWithRouter(<ChatComposer {...props()} />);
     expect(screen.getByRole("textbox")).toHaveClass("text-base", "sm:text-sm");
   });
 });
@@ -306,7 +301,7 @@ describe("ChatComposer height", () => {
   it("drops to one line once a sidebar opening from zero width settles", () => {
     width = 0;
     fakeLayout();
-    render(<ChatComposer {...props()} value="" />);
+    renderWithRouter(<ChatComposer {...props()} value="" />);
     const textarea = screen.getByRole("textbox");
     // Mounted mid-animation: the placeholder wraps per character up to the cap.
     expect(textarea.style.height).toBe("240px");
@@ -318,7 +313,7 @@ describe("ChatComposer height", () => {
   it("grows with multiline input up to the cap and shrinks back when cleared", () => {
     width = 360;
     fakeLayout();
-    const { rerender } = render(<ChatComposer {...props()} value="" />);
+    const { rerender } = renderWithRouter(<ChatComposer {...props()} value="" />);
     const textarea = screen.getByRole("textbox");
     expect(textarea.style.height).toBe(`${LINE}px`);
 
@@ -335,7 +330,7 @@ describe("ChatComposer height", () => {
   it("re-wraps the current text when the sidebar is narrowed", () => {
     width = 100;
     fakeLayout();
-    render(<ChatComposer {...props()} value={"word ".repeat(30)} />);
+    renderWithRouter(<ChatComposer {...props()} value={"word ".repeat(30)} />);
     const textarea = screen.getByRole("textbox");
     expect(textarea.style.height).toBe(`${2 * LINE}px`);
 
@@ -361,7 +356,7 @@ describe("ChatComposer skill menu", () => {
 
   const setup = (overrides: Partial<ComponentProps<typeof ChatComposer>> = {}) => {
     const onSubmit = vi.fn();
-    render(<Controlled onSubmit={onSubmit} {...overrides} />);
+    renderWithRouter(<Controlled onSubmit={onSubmit} {...overrides} />);
     const box = screen.getByRole("combobox", { name: "Message" });
     act(() => box.focus());
     return { box, onSubmit };
@@ -473,12 +468,12 @@ describe("ChatComposer skill menu", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
     cleanup();
 
-    render(<Controlled disabled />);
+    renderWithRouter(<Controlled disabled />);
     expect(screen.getByRole("combobox")).toBeDisabled();
   });
 
   it("is a plain text field when no skills are loaded", () => {
-    render(<Controlled skills={[]} />);
+    renderWithRouter(<Controlled skills={[]} />);
     const box = screen.getByRole("textbox", { name: "Message" });
     act(() => box.focus());
     type(box, "/");

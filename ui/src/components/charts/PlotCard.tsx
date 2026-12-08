@@ -1,17 +1,15 @@
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import type { CSSProperties, ReactNode } from "react";
 import { useMemo, useState, useEffect } from "react";
 
 import type { PlotData, Layout, Config, Font } from "plotly.js";
 
-const Plot = dynamic(() => import("@/components/charts/Plot"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center h-full">
-      <div className="loading loading-spinner loading-lg text-primary"></div>
-    </div>
-  ),
-});
+const Plot = lazyComponent(
+  () => import("@/components/charts/Plot"),
+  <div className="flex items-center justify-center h-full">
+    <div className="loading loading-spinner loading-lg text-primary"></div>
+  </div>,
+);
 
 interface PlotCardProps {
   title: string;

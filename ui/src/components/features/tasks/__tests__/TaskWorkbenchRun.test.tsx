@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TaskInfo, TaskResultResponse } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import { TaskWorkbench } from "../TaskWorkbench";
 
@@ -66,7 +67,7 @@ function renderWorkbench(
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  return renderWithRouter(
     <NuqsTestingAdapter searchParams={searchParams} hasMemory>
       <QueryClientProvider client={queryClient}>
         <TaskWorkbench
@@ -76,6 +77,7 @@ function renderWorkbench(
         />
       </QueryClientProvider>
     </NuqsTestingAdapter>,
+    { url: `/tasks${searchParams}` },
   );
 }
 

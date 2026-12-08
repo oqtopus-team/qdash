@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { Activity, ArrowUpRight, Clock } from "lucide-react";
 
 import { useGetTaskResult } from "@/client/task/task";
@@ -36,7 +36,7 @@ function TaskResultLinkPreview({ taskId }: { taskId: string }) {
   const jsonFigurePath = taskResult.json_figure_path[0];
 
   return (
-    <Link
+    <AppLink
       href={`/task-results/${encodeURIComponent(taskId)}`}
       className="group grid overflow-hidden rounded-lg border border-base-300 bg-base-100 transition-colors hover:border-primary/50 sm:grid-cols-[minmax(0,1fr)_12rem]"
     >
@@ -75,7 +75,7 @@ function TaskResultLinkPreview({ taskId }: { taskId: string }) {
           />
         </div>
       )}
-    </Link>
+    </AppLink>
   );
 }
 

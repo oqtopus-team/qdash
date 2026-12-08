@@ -227,7 +227,6 @@ function KnownFigureSlot({
         {pending ? (
           <span className="loading loading-spinner loading-sm" />
         ) : figure ? (
-          /* eslint-disable-next-line @next/next/no-img-element -- figure bytes loaded for the record */
           <img src={figure.src} alt={slotCaption(slot)} className="h-full w-full object-contain" />
         ) : (
           <span className="flex flex-col items-center gap-1 text-xs text-base-content/50">

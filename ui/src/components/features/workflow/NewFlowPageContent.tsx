@@ -1,8 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 
@@ -44,7 +44,7 @@ import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 // Monaco Editor is only available on client side
-const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
+const Editor = lazyComponent(() => import("@monaco-editor/react"));
 
 /** A save as submitted, with the user and project it was submitted in. */
 interface SaveSubmission {
@@ -82,6 +82,7 @@ type TemplateOption = {
  */
 export function NewFlowPageContent() {
   const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const {
     control,
@@ -315,7 +316,7 @@ export function NewFlowPageContent() {
           chipId: request.chip_id,
         });
       }
-      router.push(`/workflow/${encodeURIComponent(response.data.name)}`);
+      void navigate({ href: `/workflow/${encodeURIComponent(response.data.name)}` });
     },
     onError: (error: unknown, { request, context }: SaveSubmission) => {
       if (!context.isCurrent()) return;
@@ -395,7 +396,7 @@ export function NewFlowPageContent() {
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
               type="button"
-              onClick={() => router.back()}
+              onClick={() => router.history.back()}
               className="btn btn-sm btn-ghost"
               disabled={saveMutation.isPending}
               aria-label="Back"

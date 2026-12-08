@@ -1,13 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { Maximize2, X } from "lucide-react";
 import { Component, type ReactNode, useCallback, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 
-const Plot = dynamic(() => import("@/components/charts/Plot"), { ssr: false });
+const Plot = lazyComponent(() => import("@/components/charts/Plot"));
 
 interface ChatPlotlyChartProps {
   data: Record<string, unknown>[];

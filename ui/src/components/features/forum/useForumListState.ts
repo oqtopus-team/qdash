@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 
 import type { ListForumPostsParams } from "@/schemas";
 
@@ -30,7 +31,7 @@ function parseForumStatus(value: string | null): StatusFilter {
 
 /** Forum list filters and pagination, mirrored into the `forum_*` URL query parameters. */
 export function useForumListState() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const searchParams = useSearchParams();
   const [category, setCategory] = useState<CategoryFilter>(
     () => (searchParams.get("forum_category") as CategoryFilter | null) ?? "all",
@@ -61,8 +62,8 @@ export function useForumListState() {
       "labels",
     ];
     if (!draftKeys.some((key) => searchParams.has(key))) return;
-    router.replace(`/forum/new?${searchParams.toString()}`);
-  }, [router, searchParams]);
+    void navigate({ href: `/forum/new?${searchParams.toString()}`, replace: true });
+  }, [navigate, searchParams]);
 
   const params: ListForumPostsParams = {
     skip,
@@ -119,7 +120,11 @@ export function useForumListState() {
     const listQuery = buildListQuery(nextState);
     new URLSearchParams(listQuery).forEach((value, key) => next.set(key, value));
     const query = next.toString();
-    router.replace(query ? `/forum?${query}` : "/forum", { scroll: false });
+    void navigate({
+      href: query ? `/forum?${query}` : "/forum",
+      replace: true,
+      resetScroll: false,
+    });
   };
 
   const listReturnQuery = buildListQuery();

@@ -1,17 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import {
   buildEvaluationRunRequest,
   EvaluationRequestModal,
   evaluationTargets,
 } from "../EvaluationRequestModal";
-
-const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
@@ -133,7 +131,7 @@ describe("EvaluationRequestModal", () => {
       },
     });
     const onClose = vi.fn();
-    render(
+    const { navigate } = renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -178,11 +176,11 @@ describe("EvaluationRequestModal", () => {
     );
     const options = toast.success.mock.calls[0][1] as { action: { onClick: () => void } };
     options.action.onClick();
-    expect(push).toHaveBeenCalledWith("/evaluations/evr_9");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/evaluations/evr_9" }));
   });
 
   it("offers the chat as a third way to ask only when the surface can open one", () => {
-    const { unmount } = render(
+    const { unmount } = renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -200,7 +198,7 @@ describe("EvaluationRequestModal", () => {
 
     const onChat = vi.fn();
     const onClose = vi.fn();
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -228,7 +226,7 @@ describe("EvaluationRequestModal", () => {
   });
 
   it("selects a prompt option by clicking anywhere on its card, keeping one native radio group", () => {
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -254,7 +252,7 @@ describe("EvaluationRequestModal", () => {
     mutateAsync.mockResolvedValue({
       data: { run: { run_id: "evr_10" }, task_ids: ["t1"], skipped: {} },
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -296,7 +294,7 @@ describe("EvaluationRequestModal", () => {
     mutateAsync.mockRejectedValue({
       response: { data: { detail: "no evaluable result of CheckRabi on 64Qv3 (0: no figure)" } },
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -336,7 +334,7 @@ describe("EvaluationRequestModal", () => {
     mutateAsync.mockResolvedValue({
       data: { run: { run_id: "evr_d" }, task_ids: ["t1"], skipped: {} },
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -383,7 +381,7 @@ describe("EvaluationRequestModal", () => {
         figure_count: 0,
       },
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -407,7 +405,7 @@ describe("EvaluationRequestModal", () => {
         data: { detail: "CheckRabi/run.py: only .jpeg, .jpg, .md, .png, .webp files are allowed" },
       },
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -429,7 +427,7 @@ describe("EvaluationRequestModal", () => {
       data: { run: { run_id: "evr_m" }, task_ids: ["t1"], skipped: {} },
     });
     const onClose = vi.fn();
-    const { rerender } = render(
+    const { rerender } = renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -493,7 +491,7 @@ describe("EvaluationRequestModal", () => {
         />
       </QueryClientProvider>
     );
-    const { rerender } = render(modal);
+    const { rerender } = renderWithRouter(modal);
     fireEvent.change(screen.getByLabelText("Evaluation model"), {
       target: { value: "model:openai-compatible-chat:qwen" },
     });
@@ -518,7 +516,7 @@ describe("EvaluationRequestModal", () => {
     mutateAsync.mockResolvedValue({
       data: { run: { run_id: "evr_q" }, task_ids: ["t1"], skipped: {} },
     });
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen
@@ -539,7 +537,7 @@ describe("EvaluationRequestModal", () => {
   it("refuses to evaluate when no evaluation model has its API key set", async () => {
     agentConfig.evaluationModels = [];
     const onChat = vi.fn();
-    render(
+    renderWithRouter(
       <QueryClientProvider client={new QueryClient()}>
         <EvaluationRequestModal
           isOpen

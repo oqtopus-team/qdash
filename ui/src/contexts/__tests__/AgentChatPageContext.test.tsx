@@ -4,8 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AgentChatSessionProvider, useAgentChatSessionContext } from "../AgentChatSessionContext";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/dashboards/scripts/ms_1" }));
-
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {

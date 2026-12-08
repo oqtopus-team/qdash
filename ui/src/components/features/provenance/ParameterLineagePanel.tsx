@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { isAxiosError } from "axios";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { ArrowLeft, ExternalLink, GitBranch } from "lucide-react";
 
 import {
@@ -389,22 +389,22 @@ export function ParameterLineagePanel({
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {version.task_id && version.task_id !== currentTaskId && (
-            <Link
+            <AppLink
               href={`/task-results/${encodeURIComponent(version.task_id)}`}
               className="btn btn-ghost btn-xs"
             >
               <ExternalLink data-icon="inline-start" />
               Task result
-            </Link>
+            </AppLink>
           )}
           {version.chip_id && version.execution_id && (
-            <Link
+            <AppLink
               href={`/execution/${encodeURIComponent(version.chip_id)}/${encodeURIComponent(version.execution_id)}`}
               className="btn btn-ghost btn-xs"
             >
               <ExternalLink data-icon="inline-start" />
               Execution
-            </Link>
+            </AppLink>
           )}
           <button type="button" className="btn btn-ghost btn-xs" onClick={() => setGraphOpen(true)}>
             <GitBranch data-icon="inline-start" />

@@ -1,9 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CouplingTaskHistoryModal } from "@/components/features/chip/modals/CouplingTaskHistoryModal";
 import { TaskHistoryModal } from "@/components/features/chip/modals/TaskHistoryModal";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   historyTask: {
@@ -16,21 +17,6 @@ const mocks = vi.hoisted(() => ({
   executionTasks: [] as Record<string, unknown>[],
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    className,
-    children,
-  }: {
-    href: string;
-    className?: string;
-    children: ReactNode;
-  }) => (
-    <a href={href} className={className} data-next-link="true">
-      {children}
-    </a>
-  ),
-}));
 vi.mock("@/client/task-result/task-result", () => {
   const history = () => ({
     data: { data: { data: { [String(mocks.historyTask.task_id)]: mocks.historyTask } } },
@@ -75,7 +61,7 @@ const TARGETS = [
     kind: "qubit",
     targetId: "3",
     renderModal: () =>
-      render(
+      renderWithRouter(
         <TaskHistoryModal chipId="64Q" qid="3" taskName="CheckRabi" isOpen onClose={vi.fn()} />,
       ),
   },
@@ -83,7 +69,7 @@ const TARGETS = [
     kind: "coupling",
     targetId: "0-1",
     renderModal: () =>
-      render(
+      renderWithRouter(
         <CouplingTaskHistoryModal
           chipId="64Q"
           couplingId="0-1"
@@ -107,18 +93,23 @@ afterEach(() => {
 describe("task history modals", () => {
   it("opens the qubit task result with client-side routing", () => {
     mocks.executionTasks = [{ ...mocks.historyTask, qid: "3" }];
-    TARGETS[0].renderModal();
+    const { navigate } = TARGETS[0].renderModal();
+    const link = screen.getByRole("link", { name: "task-1" });
 
-    expect(screen.getByRole("link", { name: "task-1" }).dataset.nextLink).toBe("true");
+    expect(link.getAttribute("href")).toBe("/task-results/task-1");
+    // The router takes the click instead of letting the browser load the page.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/task-results/task-1" }));
   });
 
   it("opens the coupling task result with a full page load", () => {
     mocks.executionTasks = [{ ...mocks.historyTask, qid: "0-1" }];
-    TARGETS[1].renderModal();
+    const { navigate } = TARGETS[1].renderModal();
     const link = screen.getByRole("link", { name: "task-1" });
 
     expect(link.getAttribute("href")).toBe("/task-results/task-1");
-    expect(link.dataset.nextLink).toBeUndefined();
+    expect(fireEvent.click(link)).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it.each(TARGETS)(

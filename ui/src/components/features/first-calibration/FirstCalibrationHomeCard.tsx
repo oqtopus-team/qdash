@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { CircleAlert, CircleCheck } from "lucide-react";
@@ -260,17 +260,17 @@ function CompletedJourney({
       />
       <div className="flex flex-wrap gap-2">
         {progress.recommendedResult && (
-          <Link
+          <AppLink
             href={`/task-results/${encodeURIComponent(progress.recommendedResult.taskId)}`}
             className="btn btn-sm"
           >
             Open {progress.recommendedResult.name} result
-          </Link>
+          </AppLink>
         )}
         {state.chipId && (
-          <Link href={chipOverviewHref(state.chipId)} className="btn btn-sm">
+          <AppLink href={chipOverviewHref(state.chipId)} className="btn btn-sm">
             Chip overview
-          </Link>
+          </AppLink>
         )}
       </div>
     </JourneyCard>
@@ -290,7 +290,7 @@ export function FirstCalibrationHomeCard({
   startRequested,
   onStartDismissed,
 }: FirstCalibrationHomeCardProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const journey = useFirstCalibrationJourney();
   const { state } = journey;
   // The start form needs the deployment kind too, to offer only chips a first run can use.
@@ -335,7 +335,7 @@ export function FirstCalibrationHomeCard({
     if (!destination) return;
     journey.record({ type: "start", chipId });
     onStartDismissed();
-    if (destination.href) router.push(destination.href);
+    if (destination.href) navigate({ href: destination.href });
     else setFocusReadiness(true);
   };
 
@@ -343,7 +343,7 @@ export function FirstCalibrationHomeCard({
     if (!canCreateChip) return;
     journey.record({ type: "start", chipId: null });
     onStartDismissed();
-    router.push(CREATE_CHIP_HREF);
+    void navigate({ href: CREATE_CHIP_HREF });
   };
 
   if (!state) {
@@ -407,7 +407,7 @@ export function FirstCalibrationHomeCard({
 
   const go = (href: string) => {
     if (paused) journey.record({ type: "resume" });
-    router.push(href);
+    void navigate({ href });
   };
 
   const continueWithChip = (chipId: string) => {

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" role="img" aria-label="UI request paths: generated hooks call customInstance, which adds the bearer token and project header and sends /api requests through Caddy to FastAPI, or directly when NEXT_PUBLIC_API_URL is set. Caddy sends page requests to Next.js, where proxy.ts guards them, streams the Agent SSE response chunk by chunk, and orval generates the hooks from the OpenAPI document.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" role="img" aria-label="UI request paths: generated hooks call customInstance, which adds the bearer token and project header and sends /api requests through Caddy to FastAPI, or directly when the runtime apiUrl names another origin. Caddy answers page requests with the built UI, whose router guards them, streams the Agent SSE response chunk by chunk, and orval generates the hooks from the OpenAPI document.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
@@ -56,8 +56,8 @@
 
     <!-- Caddy routes -->
     <rect x="455" y="80" width="230" height="56" rx="8" class="qd-ui"/>
-    <text x="570" y="104" class="qd-title">/ → Next.js proxy.ts</text>
-    <text x="570" y="122" class="qd-sub">no access_token → /login</text>
+    <text x="570" y="104" class="qd-title">/ → built UI files</text>
+    <text x="570" y="122" class="qd-sub">pages → index.html</text>
 
     <rect x="455" y="280" width="230" height="56" rx="8" class="qd-ui"/>
     <text x="570" y="304" class="qd-title">/api/* → FastAPI</text>
@@ -91,7 +91,7 @@
     <line x1="260" y1="222" x2="217" y2="222" class="qd-edge" marker-end="url(#qd-uiflow-arrow)"/>
     <text x="238" y="258" class="qd-label" text-anchor="middle">invalidateQueries()</text>
 
-    <!-- Edges: to Next.js server -->
+    <!-- Edges: to the built UI -->
     <line x1="400" y1="108" x2="453" y2="108" class="qd-edge" marker-end="url(#qd-uiflow-arrow)"/>
 
     <line x1="215" y1="308" x2="453" y2="308" class="qd-edge" marker-end="url(#qd-uiflow-arrow)"/>
@@ -107,7 +107,7 @@
     <text x="737" y="400" class="qd-label" text-anchor="middle">SSE chunks</text>
 
     <polyline points="135,336 135,478 830,478 830,438" class="qd-edge qd-dash" marker-end="url(#qd-uiflow-arrow)"/>
-    <text x="480" y="471" class="qd-label" text-anchor="middle">direct when NEXT_PUBLIC_API_URL is set</text>
+    <text x="480" y="471" class="qd-label" text-anchor="middle">direct when apiUrl names another origin</text>
 
     <!-- Edges: build time -->
     <line x1="920" y1="436" x2="920" y2="539" class="qd-edge" marker-end="url(#qd-uiflow-arrow)"/>

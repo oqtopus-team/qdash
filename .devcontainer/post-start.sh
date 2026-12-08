@@ -11,7 +11,6 @@ sudo mkdir -p \
   "${HOME}/.cache/coverage" \
   /commandhistory \
   /workspace/qdash/.venv \
-  /workspace/qdash/ui/.next \
   /workspace/qdash/ui/node_modules
 sudo chown -R "$(id -u):$(id -g)" \
   "${HOME}/.codex" \
@@ -19,7 +18,6 @@ sudo chown -R "$(id -u):$(id -g)" \
   "${HOME}/.cache" \
   /commandhistory \
   /workspace/qdash/.venv \
-  /workspace/qdash/ui/.next \
   /workspace/qdash/ui/node_modules
 
 # The Docker daemon resolves compose bind mounts on the host, so `docker compose`

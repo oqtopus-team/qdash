@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import { ExecutionDetailClient } from "../ExecutionClient";
 
@@ -22,11 +23,6 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 }));
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
-}));
-vi.mock("next/link", () => ({
-  default: ({ children, href }: { children: ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
 }));
 vi.mock("../ExecutionDAG", () => ({ ExecutionDAG: () => null }));
 vi.mock("../ExecutionAiDiagnosis", () => ({
@@ -51,7 +47,7 @@ afterEach(() => {
 
 /** Renders the page as opened with `searchParams`, the Executions view it links back to. */
 function render(ui: ReactElement, searchParams = "") {
-  return rtlRender(ui, { wrapper: withNuqsTestingAdapter({ searchParams }) });
+  return renderWithRouter(ui, { wrapper: withNuqsTestingAdapter({ searchParams }) });
 }
 
 describe("ExecutionDetailClient failure investigation", () => {

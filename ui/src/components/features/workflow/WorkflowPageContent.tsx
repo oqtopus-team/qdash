@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -206,10 +206,10 @@ export function WorkflowPageContent() {
         title="Workflow"
         description="Flow definitions shared by this project"
         actions={
-          <Link href="/workflow/new" className="btn btn-primary">
+          <AppLink href="/workflow/new" className="btn btn-primary">
             <Plus data-icon="inline-start" />
             New Flow
-          </Link>
+          </AppLink>
         }
       />
 
@@ -272,10 +272,10 @@ export function WorkflowPageContent() {
               emoji="rocket"
               size="lg"
               action={
-                <Link href="/workflow/new" className="btn btn-primary">
+                <AppLink href="/workflow/new" className="btn btn-primary">
                   <Plus data-icon="inline-start" />
                   Create Flow
-                </Link>
+                </AppLink>
               }
             />
           </div>

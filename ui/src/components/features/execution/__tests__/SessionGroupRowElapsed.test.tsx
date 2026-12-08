@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -11,14 +11,7 @@ import type {
 import { AgentSessionGroupRow } from "@/components/features/execution/AgentSessionGroupRow";
 import { CalibrationSessionGroupRow } from "@/components/features/execution/CalibrationSessionGroupRow";
 import { pickActiveExecution } from "@/components/features/execution/useLiveElapsedTime";
-
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
+import { renderWithRouter } from "@/test/router";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -88,7 +81,7 @@ function renderAgentRow(executions: ExecutionResponseSummary[]) {
     children_in_filter: executions.length,
     children_omitted: 0,
   };
-  return render(
+  return renderWithRouter(
     <AgentSessionGroupRow
       item={item}
       projectId="lab-a"
@@ -159,7 +152,7 @@ function renderCalibrationRow({
       },
     ],
   };
-  return render(
+  return renderWithRouter(
     <CalibrationSessionGroupRow
       item={item}
       projectId="lab-a"

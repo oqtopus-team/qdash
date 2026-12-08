@@ -4,9 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import dynamic from "next/dynamic";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -44,10 +45,9 @@ import { ForumLabelPicker } from "./ForumLabelSelector";
 import type { ForumBlockSnapshotGetter, ForumMentionCandidate } from "./ForumBlockEditor";
 import { formatCooldownPeriod, normalizeTargetType } from "./forumTargets";
 
-const ForumBlockEditor = dynamic(
-  () => import("./ForumBlockEditor").then((m) => ({ default: m.ForumBlockEditor })),
-  { ssr: false },
-);
+const ForumBlockEditor = lazyComponent(async () => ({
+  default: (await import("./ForumBlockEditor")).ForumBlockEditor,
+}));
 
 /** Splits comma-separated label params into a deduplicated list of trimmed keys. */
 export function parseLabels(values: string[]): string[] {
@@ -96,7 +96,7 @@ export type NewThreadFormValues = z.infer<typeof newThreadSchema>;
 
 /** Page for composing a new forum thread. */
 export function ForumNewPage() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -257,7 +257,7 @@ export function ForumNewPage() {
       const detailHref = fromQuery
         ? `/forum/${response.data.id}?from=${encodeURIComponent(fromQuery)}`
         : `/forum/${response.data.id}`;
-      router.push(detailHref);
+      void navigate({ href: detailHref });
     } catch (err) {
       setServerError(getApiErrorMessage(err, "Failed to create thread"));
     }
@@ -308,7 +308,7 @@ export function ForumNewPage() {
         <button
           type="button"
           className="btn btn-square btn-ghost btn-sm shrink-0"
-          onClick={() => router.push(forumReturnHref)}
+          onClick={() => navigate({ href: forumReturnHref })}
           aria-label="Back to Forum"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -335,14 +335,14 @@ export function ForumNewPage() {
             <span>Opened by {user?.username ?? "you"}</span>
             <span>New forum thread</span>
             {linkedTaskId && (
-              <Link
+              <AppLink
                 href={`/task-results/${encodeURIComponent(linkedTaskId)}`}
                 className="badge badge-outline gap-1"
                 title={linkedTaskId}
               >
                 <ClipboardList className="h-3 w-3" />
                 about task result {linkedTaskId.slice(0, 8)}
-              </Link>
+              </AppLink>
             )}
           </div>
         </div>

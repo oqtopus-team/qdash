@@ -13,7 +13,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import {
   executionDetailPollInterval,
@@ -693,7 +693,7 @@ export function ExecutionPageContent() {
                 />
               )}
               <div className="mt-3 sm:mt-4 flex flex-wrap gap-2">
-                <Link
+                <AppLink
                   href={executionDetailHref(
                     selectedChip || "",
                     selectedExecutionId,
@@ -704,7 +704,7 @@ export function ExecutionPageContent() {
                 >
                   <ExternalLink data-icon="inline-start" />
                   View Details
-                </Link>
+                </AppLink>
                 {(() => {
                   const selectedExec = cardData.find(
                     (exec) => getExecutionKey(exec) === selectedExecutionId,
@@ -788,7 +788,7 @@ export function ExecutionPageContent() {
                       <div className="flex items-start justify-between gap-2">
                         <h4 className="text-sm font-medium text-left truncate flex-1">
                           {detailTask.task_id ? (
-                            <Link
+                            <AppLink
                               href={`/task-results/${detailTask.task_id}`}
                               className="hover:text-primary inline-flex items-center gap-1"
                               onClick={(e) => e.stopPropagation()}
@@ -797,7 +797,7 @@ export function ExecutionPageContent() {
                                 ? `${detailTask.qid}-${detailTask.name}`
                                 : detailTask.name}
                               <ArrowUpRight className="w-3 h-3 sm:w-4 sm:h-4 flex-shrink-0 opacity-50" />
-                            </Link>
+                            </AppLink>
                           ) : detailTask.qid ? (
                             `${detailTask.qid}-${detailTask.name}`
                           ) : (

@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 
 import { keepPreviousData } from "@tanstack/react-query";
@@ -59,7 +60,7 @@ function dateKeyToRange(dateKey: string): { start: string; end: string } {
  * Chip experiments page showing qubit/coupling grids and task history for a selected chip
  */
 export function ChipPageContent() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { canEdit, projectId } = useProject();
   const searchParams = useSearchParams();
   // URL state management
@@ -753,7 +754,9 @@ export function ChipPageContent() {
                                       <button
                                         onClick={(event) => {
                                           event.stopPropagation();
-                                          router.push(`/chip/${selectedChip}/qubit/${qid}`);
+                                          void navigate({
+                                            href: `/chip/${selectedChip}/qubit/${qid}`,
+                                          });
                                         }}
                                         className="absolute top-2 right-2 btn btn-xs btn-primary opacity-0 group-hover:opacity-100 transition-opacity duration-200"
                                         title="Detailed Analysis"

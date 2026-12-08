@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useProject } from "@/contexts/ProjectContext";
@@ -21,8 +21,8 @@ const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
  * navigation. They stay inactive while the user types or while another dialog is open.
  */
 export function GlobalKeyboardShortcuts() {
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { canEdit } = useProject();
   const { toggleSidebar } = useSidebar();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -78,7 +78,7 @@ export function GlobalKeyboardShortcuts() {
         const destination = navigationShortcuts.find((shortcut) => shortcut.key === event.key);
         if (destination) {
           event.preventDefault();
-          router.push(destination.href);
+          void navigate({ href: destination.href });
         }
         return;
       }
@@ -106,7 +106,7 @@ export function GlobalKeyboardShortcuts() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cancelChord, helpOpen, navigationShortcuts, openHelp, router, startChord, toggleSidebar]);
+  }, [cancelChord, helpOpen, navigationShortcuts, openHelp, navigate, startChord, toggleSidebar]);
 
   return (
     <>

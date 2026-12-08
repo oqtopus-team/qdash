@@ -191,7 +191,6 @@ function FigureCard({ path }: { path: string }) {
   return (
     <CardFrame kind="Figure" title={label}>
       <div className="overflow-hidden rounded-[var(--radius-field)] border border-base-300 bg-base-200">
-        {/* eslint-disable-next-line @next/next/no-img-element -- API-served calibration figure */}
         <img
           src={figureUrl(path)}
           alt={label}

@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ExecutionTriageResponse, ListExecutionTriagesResponse } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import { ExecutionDiagnosesList } from "../ExecutionDiagnosesList";
 
@@ -30,21 +30,6 @@ vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ projectId: "l
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ username: "owner" }) }));
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => ({ openMiniChatForSession: mocks.openMiniChatForSession }),
-}));
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-  }: {
-    children: ReactNode;
-    href: string;
-    className?: string;
-  }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
-  ),
 }));
 
 function triage(override: Partial<ExecutionTriageResponse> = {}): ExecutionTriageResponse {
@@ -73,7 +58,7 @@ const setPage = vi.fn();
 const onClearChip = vi.fn();
 
 function renderList(chipId = "", page = 1) {
-  return render(
+  return renderWithRouter(
     <ExecutionDiagnosesList
       chipId={chipId}
       page={page}

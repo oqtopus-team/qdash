@@ -1,11 +1,8 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { renderWithRouter } from "@/test/router";
 import { MiniChatWindow } from "../MiniChatWindow";
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/overview",
-  useRouter: () => ({ push: vi.fn() }),
-}));
 vi.mock("@/contexts/ChatDockContext", () => ({
   useChatDock: () => ({ miniChat: { isOpen: true } }),
 }));
@@ -41,7 +38,7 @@ it("keeps chat above the measured safe-area dock and refits after viewport resiz
   document.body.append(dock);
   const rect = vi.spyOn(dock, "getBoundingClientRect");
   rect.mockReturnValue({ top: 746, height: 98 } as DOMRect);
-  render(<MiniChatWindow />);
+  renderWithRouter(<MiniChatWindow />, { url: "/overview" });
   const chat = screen.getByRole("dialog", { name: "Agent" });
   expect(parseFloat(chat.style.top) + parseFloat(chat.style.height)).toBe(730);
   vi.stubGlobal("innerWidth", 320);
@@ -68,7 +65,7 @@ it("preserves minimization on resize and fits within an offset visual viewport",
     offsetLeft: 20,
   });
   vi.stubGlobal("visualViewport", viewport);
-  render(<MiniChatWindow />);
+  renderWithRouter(<MiniChatWindow />, { url: "/overview" });
   const chat = screen.getByRole("dialog", { name: "Agent" });
   expect(parseFloat(chat.style.top)).toBe(316);
   expect(parseFloat(chat.style.height)).toBe(268);

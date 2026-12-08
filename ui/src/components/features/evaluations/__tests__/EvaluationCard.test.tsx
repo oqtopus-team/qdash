@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { EvaluationItem } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import { EvaluationCard } from "../EvaluationCard";
 
@@ -68,7 +69,7 @@ const item: EvaluationItem = {
 /** Renders a card for a completed evaluation with overrides. */
 function renderCard(override: Partial<EvaluationItem> = {}) {
   const client = new QueryClient();
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={client}>
       <EvaluationCard item={{ ...item, ...override }} showFigure={false} />
     </QueryClientProvider>,

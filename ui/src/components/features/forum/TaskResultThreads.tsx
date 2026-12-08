@@ -1,7 +1,7 @@
 "use client";
 
 import { MessageSquare, MessagesSquare, Plus } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { useListForumPosts } from "@/client/forum/forum";
 import { useGetTaskResult } from "@/client/task/task";
@@ -73,13 +73,13 @@ export function TaskResultThreads({
           )}
         </div>
         {canEdit && taskName && qid && (
-          <Link
+          <AppLink
             href={newThreadHref({ taskId, taskName, chipId, qid })}
             className="btn btn-sm btn-outline"
           >
             <Plus data-icon="inline-start" />
             New thread
-          </Link>
+          </AppLink>
         )}
       </div>
       {isLoading ? (
@@ -98,7 +98,7 @@ export function TaskResultThreads({
             const StatusIcon = status.icon;
             return (
               <li key={post.id}>
-                <Link
+                <AppLink
                   href={`/forum/${post.id}`}
                   className="flex items-center gap-3 px-3 py-2 hover:bg-base-200/60"
                 >
@@ -119,7 +119,7 @@ export function TaskResultThreads({
                   <span className="shrink-0 text-xs text-base-content/50">
                     {formatRelativeTime(post.updated_at)}
                   </span>
-                </Link>
+                </AppLink>
               </li>
             );
           })}

@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, FileText, MessageSquare } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { Fragment, useState } from "react";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
@@ -154,10 +154,10 @@ function FlaggedQubits({ triage }: { triage: ExecutionTriageResponse }) {
 /** The link to a diagnosis's own report page. */
 export function DiagnosisReportLink({ triage }: { triage: ExecutionTriageResponse }) {
   return (
-    <Link href={executionDiagnosisHref(triage.evaluation_id)} className="btn btn-ghost btn-xs">
+    <AppLink href={executionDiagnosisHref(triage.evaluation_id)} className="btn btn-ghost btn-xs">
       <FileText data-icon="inline-start" aria-hidden="true" />
       Open report
-    </Link>
+    </AppLink>
   );
 }
 
@@ -208,13 +208,13 @@ function DiagnosisHistory({ evaluations }: { evaluations: ExecutionTriageRespons
             <span className="badge badge-outline badge-sm">{executionTriageScopeLabel(item)}</span>
             <DiagnosisModelMeta triage={item} />
             <span className="text-base-content/60">{formatDateTime(item.requested_at)}</span>
-            <Link
+            <AppLink
               href={executionDiagnosisHref(item.evaluation_id)}
               className="link link-hover ml-auto"
               aria-label={`Open report ${item.evaluation_id}`}
             >
               Open report
-            </Link>
+            </AppLink>
           </li>
         ))}
       </ul>

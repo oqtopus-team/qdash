@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageContextSummary } from "@/contexts/ChatDockContext";
 import type { InvestigationTarget, TaskChatContext } from "@/types/agentChat";
+import { renderWithRouter } from "@/test/router";
 import { ChatThread } from "../ChatThread";
 
 const { chat, dock } = vi.hoisted(() => ({
@@ -75,19 +76,19 @@ const contextList = () => screen.queryByRole("list", { name: "Agent context" });
 describe("ChatThread context near the composer", () => {
   it("shows nothing for a general chat on the chat page", () => {
     chat.session = { id: "s1", context: null };
-    render(<ChatThread variant="page" />);
+    renderWithRouter(<ChatThread variant="page" />);
     expect(contextList()).toBeNull();
   });
 
   it("shows nothing where the chat renders without a dock", () => {
     dock.present = false;
-    render(<ChatThread variant="compact" />);
+    renderWithRouter(<ChatThread variant="compact" />);
     expect(contextList()).toBeNull();
   });
 
   it("shows the page a general chat sends from the sidebar, without inventing a target", () => {
     dock.page = { path: "/execution", title: "QDash", withEditorCode: false };
-    render(<ChatThread variant="panel" />);
+    renderWithRouter(<ChatThread variant="panel" />);
     const items = within(contextList()!).getAllByRole("listitem");
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent("Page/execution");
@@ -101,7 +102,7 @@ describe("ChatThread context near the composer", () => {
       title: "Workflow editor: my_flow",
       withEditorCode: true,
     };
-    render(<ChatThread variant="panel" />);
+    renderWithRouter(<ChatThread variant="panel" />);
     expect(within(contextList()!).getByRole("listitem")).toHaveTextContent(
       "/workflow/my_flow · with editor code",
     );
@@ -114,7 +115,7 @@ describe("ChatThread context near the composer", () => {
       withEditorCode: true,
       editorKind: "dashboard",
     };
-    render(<ChatThread variant="panel" />);
+    renderWithRouter(<ChatThread variant="panel" />);
     expect(within(contextList()!).getByRole("listitem")).toHaveTextContent(
       "/dashboards/new · with dashboard draft",
     );
@@ -130,7 +131,7 @@ describe("ChatThread context near the composer", () => {
       editorKind: "dashboard",
       suggestions: ["Build a frequency collision map from the starter template"],
     };
-    render(<ChatThread variant="panel" />);
+    renderWithRouter(<ChatThread variant="panel" />);
     const pick = screen.getByRole("button", {
       name: "Build a frequency collision map from the starter template",
     });
@@ -145,7 +146,7 @@ describe("ChatThread context near the composer", () => {
   it("separates the saved result from the current page and links the execution", () => {
     chat.session = { id: "s1", context: taskContext };
     dock.page = { path: "/chip", title: "QDash", withEditorCode: false };
-    render(<ChatThread variant="compact" />);
+    renderWithRouter(<ChatThread variant="compact" />);
     const [result, page] = within(contextList()!).getAllByRole("listitem");
     expect(result).toHaveTextContent("ResultCheckT1 · Q05 · 64Qv3");
     expect(result).toHaveAttribute("title", expect.stringContaining("Saved with this chat"));
@@ -167,7 +168,7 @@ describe("ChatThread context near the composer", () => {
         qid: null,
       },
     };
-    render(<ChatThread variant="page" />);
+    renderWithRouter(<ChatThread variant="page" />);
     const item = within(contextList()!).getByRole("listitem");
     expect(item).toHaveTextContent("InvestigatingExecution exec-9");
     expect(item).not.toHaveTextContent("chip");
@@ -181,7 +182,7 @@ describe("ChatThread context near the composer", () => {
   it("follows the session and the page as they change", () => {
     chat.session = { id: "s1", context: taskContext };
     dock.page = { path: "/chip", title: "QDash", withEditorCode: false };
-    const { rerender } = render(<ChatThread variant="panel" />);
+    const { rerender } = renderWithRouter(<ChatThread variant="panel" />);
     expect(contextList()).toHaveTextContent("CheckT1");
 
     chat.session = {

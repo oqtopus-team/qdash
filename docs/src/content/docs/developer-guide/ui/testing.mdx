@@ -15,9 +15,9 @@ task ci-ui
 task ci-ui-build
 ```
 
-`ci-ui` includes tests, Next.js type generation, TypeScript, lint, formatting, unused-code checks,
+`ci-ui` includes tests, route tree generation, TypeScript, lint, formatting, unused-code checks,
 and dependency audit. The production build is separate. Run it for route, provider, import,
-server/client boundary, or build configuration changes.
+or build configuration changes.
 
 For a focused test, run from `ui/`:
 
@@ -100,7 +100,7 @@ await expectNoA11yViolations(document, { disableRules: ["rule-id"] });
 From `ui/`:
 
 ```bash
-bunx next typegen
+bun run routes:generate
 bun run typecheck
 bun run lint
 bun run fmt:check

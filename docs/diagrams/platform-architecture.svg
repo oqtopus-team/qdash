@@ -27,7 +27,7 @@
     <!-- Row 2: UI -->
     <rect x="435" y="100" width="170" height="56" rx="8" class="qd-ui"/>
     <text x="520" y="124" class="qd-title">UI</text>
-    <text x="520" y="142" class="qd-sub">Next.js · React</text>
+    <text x="520" y="142" class="qd-sub">Vite · React</text>
 
     <!-- Row 3: API, agent runtime -->
     <rect x="435" y="210" width="170" height="56" rx="8" class="qd-api"/>

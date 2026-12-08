@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 
 import { Activity, ExternalLink } from "lucide-react";
 
@@ -16,7 +16,7 @@ interface ExecutionStatusSnapshot {
 }
 
 export function GlobalExecutionIndicator() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const previousStatus = useRef<ExecutionStatusSnapshot | null>(null);
   const initialized = useRef(false);
@@ -55,7 +55,7 @@ export function GlobalExecutionIndicator() {
         ? {
             action: {
               label: "View",
-              onClick: () => router.push(executionHref),
+              onClick: () => navigate({ href: executionHref }),
             },
           }
         : undefined;
@@ -64,7 +64,7 @@ export function GlobalExecutionIndicator() {
       else toast.info(`${message} was cancelled`, options);
     }
     previousStatus.current = current;
-  }, [executionHref, executionId, lockStatus?.name, router, status, toast]);
+  }, [executionHref, executionId, lockStatus?.name, navigate, status, toast]);
 
   if (!lockStatus?.lock) return null;
 
@@ -92,7 +92,7 @@ export function GlobalExecutionIndicator() {
     <button
       type="button"
       className="badge badge-info h-8 gap-2 px-3 transition-opacity hover:opacity-80"
-      onClick={() => router.push(executionHref)}
+      onClick={() => navigate({ href: executionHref })}
       // Named for screen readers, since the run label is hidden on narrow screens; no
       // native title, so hovering the indicator shows no destination popup.
       aria-label={`Open ${label} execution (${statusLabel})`}
