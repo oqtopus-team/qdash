@@ -1,9 +1,12 @@
 "use client";
 
+import { useMemo } from "react";
+import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
-import type { Layout, PlotMouseEvent } from "plotly.js";
+import type { Data, Layout, PlotMouseEvent } from "plotly.js";
 
-import Plot from "@/components/charts/Plot";
+// Plotly is large; load it only in the browser when a figure is actually shown.
+const Plot = dynamic(() => import("@/components/charts/Plot"), { ssr: false });
 
 /**
  * How a figure is sized.
@@ -66,37 +69,45 @@ export function PlotlyRenderer({
     },
   });
 
-  if (error) return <div className="text-error">Failed to load plot</div>;
-  if (!figure) return <div>Loading...</div>;
+  const highlightX = highlightPoint?.x;
+  const highlightY = highlightPoint?.y;
+  const highlightLabel = highlightPoint?.label;
+  // Stable props, so a parent re-render does not make Plotly redraw an unchanged figure.
+  const sized = useMemo(
+    () => (figure ? plotlySizingProps(figure.layout, sizing) : null),
+    [figure, sizing],
+  );
+  const data = useMemo<Data[]>(() => {
+    if (!figure) return [];
+    if (highlightX === undefined || highlightY === undefined) return figure.data;
+    return [
+      ...figure.data,
+      {
+        x: [highlightX],
+        y: [highlightY],
+        type: "scatter" as const,
+        mode: "markers+text" as const,
+        name: highlightLabel ?? "Manual correction",
+        text: [highlightLabel ?? "Selected"],
+        textposition: "top center" as const,
+        marker: {
+          color: "var(--color-error)",
+          size: 12,
+          symbol: "x",
+          line: { width: 2 },
+        },
+        hovertemplate: "x=%{x}<br>y=%{y}<extra>Manual correction</extra>",
+      },
+    ];
+  }, [figure, highlightX, highlightY, highlightLabel]);
 
-  const sized = plotlySizingProps(figure.layout, sizing);
+  if (error) return <div className="text-error">Failed to load plot</div>;
+  if (!figure || !sized) return <div>Loading...</div>;
 
   return (
     <div className={className}>
       <Plot
-        data={[
-          ...figure.data,
-          ...(highlightPoint
-            ? [
-                {
-                  x: [highlightPoint.x],
-                  y: [highlightPoint.y],
-                  type: "scatter" as const,
-                  mode: "markers+text" as const,
-                  name: highlightPoint.label ?? "Manual correction",
-                  text: [highlightPoint.label ?? "Selected"],
-                  textposition: "top center" as const,
-                  marker: {
-                    color: "var(--color-error)",
-                    size: 12,
-                    symbol: "x",
-                    line: { width: 2 },
-                  },
-                  hovertemplate: "x=%{x}<br>y=%{y}<extra>Manual correction</extra>",
-                },
-              ]
-            : []),
-        ]}
+        data={data}
         layout={sized.layout}
         config={sized.config}
         useResizeHandler={sized.useResizeHandler}

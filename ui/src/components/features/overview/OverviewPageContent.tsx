@@ -30,6 +30,7 @@ import {
 } from "@/lib/metricColorRanges";
 import type { ColorRange } from "@/lib/utils/color-scale";
 import { dateToDateTimeLocal } from "@/lib/utils/datetime";
+import { chipTopologyId } from "@/hooks/useTopologyConfig";
 
 import { OverviewSummaryTable } from "./OverviewSummaryTable";
 import { OverviewTargetNoteModal } from "./OverviewTargetNoteModal";
@@ -67,7 +68,7 @@ export function OverviewPageContent() {
   } = useMetricsConfig();
 
   const { data: chipsData, isLoading: isChipsLoading } = useListChips();
-  const { data: chipData } = useGetChip(selectedChip);
+  const { data: chipData } = useGetChip(selectedChip, { query: { enabled: !!selectedChip } });
   const { data: cooldownsData } = useListCooldowns(
     { chip_id: selectedChip || undefined },
     { query: { enabled: !!selectedChip, staleTime: 30_000 } },
@@ -76,10 +77,8 @@ export function OverviewPageContent() {
     query: { enabled: !!projectId },
   });
 
-  const topologyId = useMemo(
-    () => chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`,
-    [chipData?.data?.topology_id, chipData?.data?.size],
-  );
+  // Empty until the chip is known, so the default topology is not fetched first.
+  const topologyId = chipTopologyId(chipData?.data);
   const currentCooldownId = chipData?.data?.current_cooldown_id ?? null;
   const cooldowns = cooldownsData?.data?.cooldowns ?? [];
   const activeCooldown =

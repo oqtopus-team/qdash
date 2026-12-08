@@ -19,6 +19,13 @@ describe("TaskFigure sizing", () => {
     expect(img.parentElement?.className).toContain("inline-flex");
   });
 
+  it("defers loading and decoding of off-screen figures", () => {
+    render(<TaskFigure path="/fig/a.png" qid="5" hideExpandButton />);
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("decoding")).toBe("async");
+  });
+
   it("scales down to fit its box in both directions when fit is set", () => {
     render(<TaskFigure path="/fig/a.png" qid="5" fit hideExpandButton />);
     const img = screen.getByRole("img");

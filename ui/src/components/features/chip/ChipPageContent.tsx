@@ -38,7 +38,7 @@ import { QuantumLoader } from "@/components/ui/QuantumLoader";
 import { ChipPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useProject } from "@/contexts/ProjectContext";
 import { useDateNavigation } from "@/hooks/useDateNavigation";
-import { useTopologyConfig } from "@/hooks/useTopologyConfig";
+import { chipTopologyId, useTopologyConfig } from "@/hooks/useTopologyConfig";
 import { useChipUrlState } from "@/hooks/url-state";
 
 interface SelectedTaskInfo {
@@ -103,13 +103,13 @@ export function ChipPageContent() {
     searchParams.get("project") === projectId;
 
   // Use lightweight endpoints (~0.3KB vs ~300KB with embedded data)
-  const { data: chipData } = useGetChip(selectedChip, {
+  const { data: chipData, isLoading: isChipLoading } = useGetChip(selectedChip, {
     query: { enabled: !!selectedChip },
   });
 
-  // Get topology config to check if MUX is enabled
-  const topologyId =
-    chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`;
+  // Get topology config to check if MUX is enabled. Empty until the chip is known, so the
+  // fallback topology is not fetched only to be replaced by the chip's own.
+  const topologyId = chipTopologyId(chipData?.data);
   const { hasMux = true } = useTopologyConfig(topologyId) ?? {};
 
   const chipSize = chipData?.data?.size;
@@ -271,7 +271,8 @@ export function ChipPageContent() {
     isError: isMuxError,
   } = useListChipMuxes(selectedChip, {
     query: {
-      enabled: !!selectedChip,
+      // The MUX summary is large and only the MUX view reads it.
+      enabled: !!selectedChip && activeViewMode === "mux",
       placeholderData: keepPreviousData,
       staleTime: 30000, // 30 seconds
     },
@@ -492,7 +493,7 @@ export function ChipPageContent() {
           {/* Selection Controls */}
           <div
             data-coachmark="chip-overview"
-            data-chip-id={muxData?.data && selectedChip ? selectedChip : undefined}
+            data-chip-id={chipData?.data && selectedChip ? selectedChip : undefined}
           >
             <PageFiltersBar>
               <PageFiltersBar.Group>
@@ -551,7 +552,50 @@ export function ChipPageContent() {
 
         {/* Content Section */}
         <div className="flex-1 min-h-0">
-          {isLoadingMux ? (
+          {!selectedChip ? (
+            <div className="alert alert-info">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                className="stroke-current shrink-0 w-6 h-6"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+              <span>Select a chip to view data</span>
+            </div>
+          ) : isChipLoading ? (
+            <div className="w-full flex justify-center py-12">
+              <QuantumLoader size="lg" />
+            </div>
+          ) : activeViewMode === "1q" ? (
+            <QubitGrid
+              chipId={selectedChip}
+              topologyId={topologyId}
+              selectedTask={selectedTask}
+              selectedDate={selectedDate}
+              startAt={taskResultStartAt}
+              endAt={taskResultEndAt}
+              gridSize={gridSize}
+              onDateChange={setSelectedDate}
+            />
+          ) : activeViewMode === "2q" ? (
+            <CouplingGrid
+              chipId={selectedChip}
+              topologyId={topologyId}
+              selectedTask={selectedTask}
+              selectedDate={selectedDate}
+              startAt={taskResultStartAt}
+              endAt={taskResultEndAt}
+              gridSize={gridSize}
+              onDateChange={setSelectedDate}
+            />
+          ) : isLoadingMux ? (
             <div className="w-full flex justify-center py-12">
               <QuantumLoader size="lg" />
             </div>
@@ -574,47 +618,8 @@ export function ChipPageContent() {
             </div>
           ) : !muxData?.data ? (
             <div className="alert alert-info">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                className="stroke-current shrink-0 w-6 h-6"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span>Select a chip to view data</span>
+              <span>No MUX data for this chip</span>
             </div>
-          ) : activeViewMode === "1q" ? (
-            <QubitGrid
-              chipId={selectedChip}
-              topologyId={
-                chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`
-              }
-              selectedTask={selectedTask}
-              selectedDate={selectedDate}
-              startAt={taskResultStartAt}
-              endAt={taskResultEndAt}
-              gridSize={gridSize}
-              onDateChange={setSelectedDate}
-            />
-          ) : activeViewMode === "2q" ? (
-            <CouplingGrid
-              chipId={selectedChip}
-              topologyId={
-                chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`
-              }
-              selectedTask={selectedTask}
-              selectedDate={selectedDate}
-              startAt={taskResultStartAt}
-              endAt={taskResultEndAt}
-              gridSize={gridSize}
-              onDateChange={setSelectedDate}
-            />
           ) : (
             <div className="space-y-4">
               {Object.entries(muxData.data.muxes).map(([muxId, muxDetail]) => {

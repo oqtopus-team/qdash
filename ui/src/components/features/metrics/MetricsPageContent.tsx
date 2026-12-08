@@ -41,6 +41,7 @@ import { dateToDateTimeLocal } from "@/lib/utils/datetime";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { Combobox } from "@/components/ui/Combobox";
 import type { SelectOptionGroup } from "@/components/ui/selectOptions";
+import { chipTopologyId } from "@/hooks/useTopologyConfig";
 
 type MetricOption = {
   value: string;
@@ -107,12 +108,11 @@ export function MetricsPageContent() {
   const metricsConfig = metricType === "qubit" ? qubitMetrics : couplingMetrics;
 
   const { data: chipsData, isLoading: isChipsLoading } = useListChips();
-  const { data: chipData } = useGetChip(selectedChip);
+  const { data: chipData } = useGetChip(selectedChip, { query: { enabled: !!selectedChip } });
 
   // Get topology ID from chip data
-  const topologyId = useMemo(() => {
-    return chipData?.data?.topology_id ?? `square-lattice-mux-${chipData?.data?.size ?? 64}`;
-  }, [chipData?.data?.topology_id, chipData?.data?.size]);
+  // Empty until the chip is known, so the default topology is not fetched first.
+  const topologyId = chipTopologyId(chipData?.data);
 
   // Set default chip when data loads
   useEffect(() => {
@@ -663,6 +663,17 @@ function CdfWithCoverage({
   metricType,
 }: CdfWithCoverageProps) {
   const stats = useMetricStats(metricData, gridSize, metricType);
+  // A stable array, so the memoized chart redraws only when its group or data changes.
+  const cdfMetricsData = useMemo(
+    () =>
+      currentCdfGroup.metrics.flatMap((metricKey) => {
+        const config = metricsConfig.find((m) => m.key === metricKey);
+        return config
+          ? [{ key: metricKey, title: config.title, data: allMetricsData[metricKey] || null }]
+          : [];
+      }),
+    [currentCdfGroup.metrics, metricsConfig, allMetricsData],
+  );
 
   return (
     <div className="space-y-2">
@@ -673,24 +684,7 @@ function CdfWithCoverage({
 
       {/* CDF Chart */}
       <MetricsCdfChart
-        metricsData={
-          currentCdfGroup.metrics
-            .map((metricKey) => {
-              const config = metricsConfig.find((m) => m.key === metricKey);
-              return config
-                ? {
-                    key: metricKey,
-                    title: config.title,
-                    data: allMetricsData[metricKey] || null,
-                  }
-                : null;
-            })
-            .filter(Boolean) as {
-            key: string;
-            title: string;
-            data: { [key: string]: { value: number | null } } | null;
-          }[]
-        }
+        metricsData={cdfMetricsData}
         groupTitle={currentCdfGroup.title}
         unit={currentCdfGroup.unit}
       />
