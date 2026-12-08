@@ -79,8 +79,8 @@ Report each MUX and qubit as ready, failed at a named task, or not run, with exe
 ## Qubit without a response
 
 When `CheckResonatorQubitMapping` or a qubit spectroscopy finds no response for one qubit while
-its MUX siblings map, separate the causes in this order before calling the qubit `DEAD`. Take
-each piece from `qdash_build_execution_triage_context`.
+its MUX siblings map, separate the causes in this order before giving the qubit the cause
+`device`. Take each piece from `qdash_build_execution_triage_context`.
 
 1. Resonator punch-out: evaluate the upstream `CheckResonatorSpectroscopy` figure of the MUX
    and tell three cases apart.
@@ -102,19 +102,31 @@ each piece from `qdash_build_execution_triage_context`.
 4. Multiplexed or single pair: when the mapping ran with `multiplex_readout`, propose (or, in an
    approved recovery, run) the same qubit with the unclaimed candidate as a single pair. A
    response in the single pair only is a multiplexing effect, not the qubit.
-5. Classify: `RECOVERED` when a retry maps it, `REANALYZED` when offline reanalysis finds the
-   feature, and `CODE_BUG` for an analysis error. `NEEDS_HUMAN` takes precedence over `DEAD`
-   when no resonator is visible for the slot, when the whole MUX has no resonator signal or no
-   punch-out (a missing readout basis or a shared readout failure), when an unclaimed resonator
-   for the slot punches out, or when the evidence points to wiring or conflicts, for example an
-   earlier live response in this chip's history. Otherwise, with a resonator visible for the
-   slot and the MUX siblings punching out, classify `DEAD` when either holds:
-   - its resonator is a clear vertical bare line with no punch-out, and
-     `CheckResonatorQubitMapping` shows no response on that column, unless available
-     chip-scoped history shows an earlier live response. This holds even when that resonator is
-     still in `unclaimed_candidates`, provenance is disabled, or no single-pair check has run.
-   - no resonator punches out for it, no candidate is left, the chip's history shows no earlier
-     response, and the single-pair check shows nothing.
+5. Classify each qubit as one `(cause, status)` pair of `qdash_submit_triage_report`, and use no
+   other labels:
+   - A retry maps it: `parameter` with `resolved_by_retry`, only in an approved recovery that
+     ran the retry. A retry you would run but may not (a read-only triage) is `parameter` with
+     `action_proposed` and a `run_task` proposed action.
+   - Offline reanalysis finds the feature: `analysis` with `resolved_by_reanalysis`; a
+     reanalysis you would run but did not is `analysis` with `action_proposed` and a
+     `reanalyze_result` proposed action.
+   - An analysis error: `software` with `needs_human`.
+   - `hardware` with `needs_human` takes precedence over `device` when no resonator is visible
+     for the slot, when the whole MUX has no resonator signal or no punch-out (a missing readout
+     basis or a shared readout failure), when an unclaimed resonator for the slot punches out, or
+     when the evidence points to wiring. When the single-pair check of step 4 has not run,
+     propose it instead: `hardware` with `action_proposed` and a `run_task` proposed action.
+   - Conflicting evidence, for example an earlier live response in this chip's history:
+     `inconclusive` with `needs_human`.
+   - Otherwise, with a resonator visible for the slot and the MUX siblings punching out, give
+     it `device` with `no_action_needed` (exclude the qubit) when either holds:
+     - its resonator is a clear vertical bare line with no punch-out, and
+       `CheckResonatorQubitMapping` shows no response on that column, unless available
+       chip-scoped history shows an earlier live response. This holds even when that resonator
+       is still in `unclaimed_candidates`, provenance is disabled, or no single-pair check has
+       run.
+     - no resonator punches out for it, no candidate is left, the chip's history shows no
+       earlier response, and the single-pair check shows nothing.
 
 ## Triage, offline reanalysis, and recovery
 
@@ -122,7 +134,8 @@ Triage spectroscopy results from their outputs before spending evaluations or ha
 
 1. Fast path: a qubit whose tasks completed with `f01_quality_level` of 3 or more, an
    `optimal_power` below -10 dB, a `coarse_control_amplitude` below 0.8, and no downstream
-   failure is clean. Move it on without calling `qcal_evaluate`.
+   failure is clean. Move it on without calling `qcal_evaluate`; a clean qubit the gate flagged
+   only for a borderline warning is `false_alarm` with `no_action_needed`.
 2. Inspect the rest: a failed spectroscopy, `f01_quality_level <= 2`, `optimal_power >= -10 dB`,
    `coarse_control_amplitude >= 0.8`, or a failure in `CheckControlAmplitude` or
    `CheckAdaptiveChevron`. Fetch the spectroscopy figure (`qdash_get_task_figures` or
@@ -148,7 +161,9 @@ Triage spectroscopy results from their outputs before spending evaluations or ha
    do not call `qcal_evaluate`, because it would evaluate an older stored figure of the task:
    keep the outputs as unverified candidates and report the rendering failure. Change one or two
    parameters per attempt. Stop after a few attempts and measure again, or request guidance,
-   when no setting marks the feature.
+   when no setting marks the feature. A reanalysis whose evaluated figure marks the feature is
+   `analysis` with `resolved_by_reanalysis`; name the confirming run of step 4 as the finding's
+   next step.
 4. Confirm a verified candidate on hardware with a targeted Stored Plan before relying on it.
    Build a short spec, store it with `qdash_create_pipeline_plan`, and run it with a direct
    `qdash_run_pipeline` call and its `planId`:
@@ -169,6 +184,14 @@ Triage spectroscopy results from their outputs before spending evaluations or ha
    Reanalysis writes nothing; only the confirming run's completed tasks store their outputs.
    Report which values came from reanalysis, which run confirmed them, and which confirmed
    values QDash still does not store.
+
+### Report a triage
+
+A triage ends with one `qdash_submit_triage_report` call holding one finding per flagged qubit,
+then the written report. Classify a flagged task this skill and its task knowledge do not cover
+from what you can observe: its error, outputs, figures, and MUX siblings. Only when that cannot
+separate the causes, report it `inconclusive` (or with `confidence: low`) and `needs_human`, and
+list what is missing in `evidence_gaps`.
 
 ## Running
 

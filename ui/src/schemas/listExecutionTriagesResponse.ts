@@ -5,13 +5,14 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { ExecutionTriageResponse } from './executionTriageResponse';
+import type { ExecutionTriageListItemResponse } from './executionTriageListItemResponse';
 
 /**
  * One page of execution diagnoses of the project, newest first.
  */
 export interface ListExecutionTriagesResponse {
-  evaluations: ExecutionTriageResponse[];
+  /** The diagnoses of this page, without their structured reports; read one diagnosis or its bundle for its report */
+  evaluations: ExecutionTriageListItemResponse[];
   /** Newer diagnoses skipped before this page */
   skip: number;
   /** Most diagnoses this page could hold */

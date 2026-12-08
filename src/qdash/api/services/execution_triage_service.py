@@ -20,7 +20,9 @@ execution or for one qubit or task result. Lifecycle of one ``ExecutionTriageDoc
   diagnosis moves to ``running``, and one read-only Agent turn runs in it: the runtime offers
   it no QDash write tool, so it can never measure. Its report (the Triage Summary and the
   Detailed Findings) is recorded with the task results it cites (``completed``), or the reason
-  it failed (``failed``). Either way the scope is released.
+  it failed (``failed``). Either way the scope is released. The structured report the
+  Agent submitted with ``qdash_submit_triage_report`` is recorded too; when its answer is blank,
+  the summary is rendered from it.
 
 A diagnosis whose process stopped mid-way stays active until ``TRIAGE_STALE_AFTER`` passed;
 the next request or read of the execution then records it ``failed``.
@@ -49,6 +51,7 @@ from qdash.agent.config import (
 from qdash.api.schemas.execution_triage import (
     ChatModelSelection,
     ExecutionDiagnosisBundleResponse,
+    ExecutionTriageListItemResponse,
     ExecutionTriageResponse,
     ExecutionTriagesResponse,
     ListExecutionTriagesResponse,
@@ -78,6 +81,7 @@ from qdash.api.services.run_triage_service import (
     authorized_token,
     spawn,
 )
+from qdash.api.services.triage_structured_report import accepted_triage_report, findings_markdown
 from qdash.api.services.triage_tool_trace import bounded_tool_trace, bounded_triage_context
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
@@ -367,11 +371,24 @@ class ExecutionTriageService:
         duration_ms = clock.elapsed_ms()
         result = triage_chat_result(outcome)
         usage = _turn_usage(doc.evaluation_id, result.usage)
-        summary = execution_triage_summary(result.answer)
-        evidence = await asyncio.to_thread(evidence_tasks, doc, summary)
         # Sanitized and bounded here, whatever runner produced it: the turn's own token and
         # any credential it echoed never reach the stored evidence.
         secrets = (started.access_token,)
+        # A diagnosis is always read-only, so it can never have resolved a qubit by a retry.
+        report = accepted_triage_report(
+            result.triage_report,
+            secrets=secrets,
+            read_only=True,
+            label=f"Diagnosis {doc.evaluation_id}",
+        )
+        findings = report.findings if report is not None else []
+        # Prose the Agent wrote is kept, whatever its headings; only a blank answer is
+        # rendered from the findings.
+        if report is not None and result.answer.strip() == "":
+            summary = execution_triage_summary(findings_markdown(report))
+        else:
+            summary = execution_triage_summary(result.answer)
+        evidence = await asyncio.to_thread(evidence_tasks, doc, summary, findings)
         tool_trace = bounded_tool_trace(result.tool_trace, secrets)
         triage_context = bounded_triage_context(result.triage_context, secrets)
         tool_call_count: int | None = None
@@ -388,6 +405,7 @@ class ExecutionTriageService:
             RunTriageStatus.RUNNING,
             status=RunTriageStatus.COMPLETED,
             summary=summary,
+            report=report.model_dump(mode="json") if report is not None else None,
             evidence_tasks=[task.model_dump() for task in evidence],
             completed_at=now(),
             duration_ms=duration_ms,
@@ -461,7 +479,10 @@ class ExecutionTriageService:
             limit=limit,
         )
         return ListExecutionTriagesResponse(
-            evaluations=[_response(doc) for doc in page.items],
+            evaluations=[
+                ExecutionTriageListItemResponse.model_validate(doc, from_attributes=True)
+                for doc in page.items
+            ],
             skip=skip,
             limit=limit,
             has_more=skip + len(page.items) < page.total,

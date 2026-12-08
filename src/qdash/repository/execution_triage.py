@@ -5,8 +5,10 @@ by inserting it with its scope key in ``active_key``; the unique partial index o
 refuses a second active diagnosis of the same scope. Settling a diagnosis clears the key, so
 the scope can be diagnosed again while the settled record stays as history.
 
-Reads of many diagnoses return :class:`ExecutionTriageModel`, projected without the evidence
-bundle (``triage_context`` and ``tool_trace``), which only ``find`` reads.
+Reads of one execution's diagnoses return :class:`ExecutionTriageModel`, projected without the
+evidence bundle (``triage_context`` and ``tool_trace``), which only ``find`` reads. A page of the
+project's diagnoses returns :class:`ExecutionTriageListItemModel`, without the structured report
+too.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from pymongo.errors import DuplicateKeyError
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution_triage import (
     ACTIVE_EXECUTION_TRIAGE_STATUSES,
+    ExecutionTriageListItemModel,
     ExecutionTriageModel,
 )
 from qdash.datamodel.run_triage import RunTriageStatus
@@ -37,7 +40,7 @@ _ACTIVE = [status.value for status in ACTIVE_EXECUTION_TRIAGE_STATUSES]
 class ExecutionTriagePage:
     """One page of diagnoses, newest first, and how many match in total."""
 
-    items: list[ExecutionTriageModel]
+    items: list[ExecutionTriageListItemModel]
     total: int
 
 
@@ -158,7 +161,7 @@ class MongoExecutionTriageRepository:
             .sort(_NEWEST_FIRST)
             .skip(skip)
             .limit(limit)
-            .project(ExecutionTriageModel)
+            .project(ExecutionTriageListItemModel)
             .run()
         )
         total = ExecutionTriageDocument.find(query).count()

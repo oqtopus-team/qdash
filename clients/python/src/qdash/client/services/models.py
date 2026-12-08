@@ -7001,6 +7001,27 @@ class TriageExecutionRequest(BaseModel):
     """
 
 
+class TriageProposedAction(BaseModel):
+    """
+    A stored follow-up; ``kind`` is any code, known or not.
+    """
+
+    kind: Annotated[str, Field(title="Kind")]
+    task_name: Annotated[str | None, Field(title="Task Name")] = None
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    parameters: Annotated[dict[str, Any] | None, Field(title="Parameters")] = None
+    rationale: Annotated[str, Field(title="Rationale")]
+
+
+class TriageSubject(BaseModel):
+    """
+    The target of a stored finding; ``kind`` is any code, known or not.
+    """
+
+    kind: Annotated[str, Field(title="Kind")]
+    id: Annotated[str, Field(title="Id")]
+
+
 class UITaskFilesSettings(BaseModel):
     """
     Task files editor settings.
@@ -9443,9 +9464,9 @@ class ExecutionResponseSummary(BaseModel):
     """
 
 
-class ExecutionTriageResponse(BaseModel):
+class ExecutionTriageListItemResponse(BaseModel):
     """
-    One read-only Agent diagnosis of an execution.
+    One diagnosis as a list of diagnoses shows it, without its structured report.
     """
 
     evaluation_id: Annotated[str, Field(title="Evaluation Id")]
@@ -9483,7 +9504,7 @@ class ExecutionTriageResponse(BaseModel):
         list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
     ] = None
     """
-    Task results the report cites, then the flagged ones, with their figures
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
     """
     chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
     """
@@ -9554,22 +9575,6 @@ class ExecutionTriageToolStep(BaseModel):
     evaluation: ExecutionTriageEvaluationSummary | None = None
     """
     What a qcal_evaluate call judged
-    """
-
-
-class ExecutionTriagesResponse(BaseModel):
-    """
-    The diagnoses of one execution, newest first.
-    """
-
-    execution_id: Annotated[str, Field(title="Execution Id")]
-    latest: ExecutionTriageResponse | None = None
-    """
-    The newest diagnosis of the whole execution, if any
-    """
-    evaluations: Annotated[list[ExecutionTriageResponse] | None, Field(title="Evaluations")] = None
-    """
-    Recent diagnoses of every scope, newest first
     """
 
 
@@ -9977,7 +9982,10 @@ class ListExecutionTriagesResponse(BaseModel):
     One page of execution diagnoses of the project, newest first.
     """
 
-    evaluations: Annotated[list[ExecutionTriageResponse], Field(title="Evaluations")]
+    evaluations: Annotated[list[ExecutionTriageListItemResponse], Field(title="Evaluations")]
+    """
+    The diagnoses of this page, without their structured reports; read one diagnosis or its bundle for its report
+    """
     skip: Annotated[int, Field(title="Skip")]
     """
     Newer diagnoses skipped before this page
@@ -10697,9 +10705,9 @@ class RunTriageConfig(BaseModel):
     """
 
 
-class RunTriageState(BaseModel):
+class RunTriageListItem(BaseModel):
     """
-    A run's triage: its configuration, where it is, and what it found.
+    A run's triage as lists of runs show it: everything but its structured report.
     """
 
     config: RunTriageConfig
@@ -11066,6 +11074,34 @@ class TaskResultResponse(BaseModel):
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class TriageFinding(BaseModel):
+    """
+    A stored finding; its codes are any strings, so unknown ones still load.
+    """
+
+    subject: TriageSubject
+    cause: Annotated[str, Field(title="Cause")]
+    status: Annotated[str, Field(title="Status")]
+    confidence: Annotated[str, Field(title="Confidence")]
+    primary_task_id: Annotated[str | None, Field(title="Primary Task Id")] = None
+    evidence_task_ids: Annotated[list[str] | None, Field(title="Evidence Task Ids")] = None
+    summary: Annotated[str, Field(title="Summary")]
+    evidence: Annotated[str, Field(title="Evidence")]
+    next_step: Annotated[str, Field(title="Next Step")]
+    evidence_gaps: Annotated[list[str] | None, Field(title="Evidence Gaps")] = None
+    proposed_action: TriageProposedAction | None = None
+
+
+class TriageReport(BaseModel):
+    """
+    The structured report a triage kept: its findings and an optional overall summary.
+    """
+
+    schema_version: Annotated[int, Field(title="Schema Version")] = 1
+    findings: Annotated[list[TriageFinding] | None, Field(title="Findings")] = None
+    overall_summary: Annotated[str | None, Field(title="Overall Summary")] = None
 
 
 class UISettings(BaseModel):
@@ -11621,7 +11657,7 @@ class ExecutionDiagnosisBundleResponse(BaseModel):
         list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
     ] = None
     """
-    Task results the report cites, then the flagged ones, with their figures
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
     """
     chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
     """
@@ -11667,6 +11703,10 @@ class ExecutionDiagnosisBundleResponse(BaseModel):
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
     completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    report: TriageReport | None = None
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report
+    """
     bundle_version: Annotated[Literal[1], Field(title="Bundle Version")] = 1
     """
     Version of this bundle's shape
@@ -11737,6 +11777,114 @@ class ExecutionGroupItem(BaseModel):
     The row's latest admitted agent sessions (at most 20), oldest first
     """
     nested_agent_sessions_omitted: Annotated[int, Field(title="Nested Agent Sessions Omitted")] = 0
+
+
+class ExecutionTriageResponse(BaseModel):
+    """
+    One read-only Agent diagnosis of an execution.
+    """
+
+    evaluation_id: Annotated[str, Field(title="Evaluation Id")]
+    """
+    Diagnosis identifier (etr_<hex>)
+    """
+    project_id: Annotated[str, Field(title="Project Id")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    execution_name: Annotated[str, Field(title="Execution Name")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Only this qubit or coupling, when set
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    Only this task result, when set
+    """
+    mode: RunTriageMode = RunTriageMode.triage_only
+    """
+    Always triage_only: a diagnosis reads and never measures
+    """
+    status: RunTriageStatus = RunTriageStatus.pending
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's report: the Triage Summary table and its Detailed Findings
+    """
+    evidence_tasks: Annotated[
+        list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
+    ] = None
+    """
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session of triggered_by the diagnosis ran in
+    """
+    triggered_by: Annotated[str, Field(title="Triggered By")]
+    """
+    The user the diagnosis runs as
+    """
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    Agent model used for this diagnosis (provider/name); unset when none ran
+    """
+    thinking: Annotated[str | None, Field(title="Thinking")] = None
+    """
+    Thinking level requested for this diagnosis, when one was set
+    """
+    evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+    include_provenance: Annotated[bool | None, Field(title="Include Provenance")] = None
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+    usage: ExecutionTriageUsage | None = None
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
+    """
+    tool_call_count: Annotated[int | None, Field(title="Tool Call Count")] = None
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+    has_evidence_bundle: Annotated[bool, Field(title="Has Evidence Bundle")] = False
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    report: TriageReport | None = None
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report
+    """
+
+
+class ExecutionTriagesResponse(BaseModel):
+    """
+    The diagnoses of one execution, newest first.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    latest: ExecutionTriageResponse | None = None
+    """
+    The newest diagnosis of the whole execution, if any
+    """
+    evaluations: Annotated[list[ExecutionTriageResponse] | None, Field(title="Evaluations")] = None
+    """
+    Recent diagnoses of every scope, newest first
+    """
 
 
 class ImpactResponse(BaseModel):
@@ -11968,6 +12116,48 @@ class ResolvedPipelineStep(BaseModel):
     """
 
 
+class RunTriageState(BaseModel):
+    """
+    A run's triage: its configuration, where it is, and what it found.
+    """
+
+    config: RunTriageConfig
+    status: RunTriageStatus = RunTriageStatus.pending
+    attempt_id: Annotated[str | None, Field(title="Attempt Id")] = None
+    """
+    The claim that runs the triage now, set when it is claimed; every later write of that attempt requires it, so a stale attempt never overwrites a newer one
+    """
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    triggered_by: Annotated[str | None, Field(title="Triggered By")] = None
+    """
+    The user the triage runs as and whose Agent chat holds it
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session the triage ran in
+    """
+    agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
+    """
+    The bounded agent session of an auto_recover triage
+    """
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's final triage summary
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    report: TriageReport | None = None
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict
+    """
+
+
 class TaskHistoryResponse(BaseModel):
     """
     Response model for fetching task history.
@@ -12103,9 +12293,9 @@ class CalibrationPipelineRunResponse(BaseModel):
     """
     Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run
     """
-    triage: RunTriageState | None = None
+    triage: RunTriageListItem | None = None
     """
-    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it
     """
 
 
@@ -12183,7 +12373,7 @@ class CalibrationRunStateResponse(BaseModel):
     """
     triage: RunTriageState | None = None
     """
-    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    The run's post-run Agent triage with its structured report; null for a run without one
     """
     flow_status: RunFlowStatus
     """

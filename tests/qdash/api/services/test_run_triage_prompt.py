@@ -18,6 +18,7 @@ from qdash.api.services.run_triage_prompt import (
 )
 from qdash.datamodel.run import RunAdmission, RunDispatchStatus, RunKind
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageMode, RunTriageState
+from qdash.datamodel.triage_report import TriageActionKind, TriageCause, TriageFindingStatus
 from qdash.dbmodel.run import RunDocument
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, MUX_VALIDATION_TRACE
 
@@ -112,8 +113,10 @@ def test_a_missing_response_defers_to_the_bringup_skill():
     # The skill owns the punch-out physics; the prompt must not restate it.
     for rule in ("punch-out", "punches out", "bare resonator", "single-pair", "unclaimed"):
         assert rule not in steps
-    for classification in ("RECOVERED", "REANALYZED", "CODE_BUG", "NEEDS_HUMAN"):
-        assert f"`{classification}`" in steps
+    no_response = steps[steps.index("4. **A qubit without a response**") :]
+    no_response = no_response[: no_response.index("\n5. ")]
+    for cause in ("device", "hardware", "inconclusive"):
+        assert f"`{cause}`" in no_response
 
 
 def test_a_flag_without_a_recorded_execution_is_listed_without_one():
@@ -145,7 +148,7 @@ def test_an_execution_diagnosis_asks_for_detailed_findings_after_the_summary():
         "What the figures show",
         "MUX siblings",
         "provenance history on this chip",
-        "Why this classification",
+        "Why this cause and status",
         "Next steps",
         "full task ID",
     ):
@@ -407,3 +410,86 @@ def test_an_execution_diagnosis_forbids_spaces_inside_link_parentheses():
 
     assert "`[label](/task-results/<task_id>)`" in links
     assert "never `[label]( /task-results/<task_id>)`" in links
+
+
+def _section(opening: str, heading: str) -> str:
+    start = opening.index(heading)
+    end = opening.find("\n## ", start + len(heading))
+    return opening[start:] if end == -1 else opening[start:end]
+
+
+def test_every_flagged_target_is_classified_on_the_two_closed_axes():
+    for opening in (_opening(_q46_mapping()), _execution_opening(None)):
+        classify = opening[opening.index("7. **Classify**") :]
+        # Every value comes from the enums, so a new one reaches the prompt by itself.
+        for value in (*TriageCause, *TriageFindingStatus, *TriageActionKind):
+            assert f"`{value.value}`" in classify
+        assert "from the evidence you gathered" in classify
+        assert "Never invent another label" in classify
+        assert "`device` needs positive evidence" in classify
+        assert "A code bug is `software` with `needs_human`" in classify
+        # The retired labels are gone.
+        for retired in ("`RECOVERED`", "`REANALYZED`", "`DEAD`", "`DEAD_QUBIT`", "diagnosis`"):
+            assert retired not in opening
+
+
+def test_a_read_only_triage_proposes_retries_instead_of_resolving_by_one():
+    for opening in (_opening(_q46_mapping()), _execution_opening(None)):
+        assert "never use `resolved_by_retry`" in opening
+        assert "`action_proposed` with a `run_task` proposed action" in opening
+        assert 'mode: "triage_only"' in _section(opening, "## Submit structured findings")
+
+
+def test_only_a_triage_with_a_recovery_session_submits_as_auto_recover():
+    gate = evaluate_triage_gate([_q46_mapping()])
+    config = RunTriageConfig(enabled=True, mode=RunTriageMode.AUTO_RECOVER)
+
+    def opening(agent_session_id: str | None) -> str:
+        return build_triage_opening(
+            run=_run(),
+            gate=gate,
+            config=config,
+            agent_session_id=agent_session_id,
+            language_instruction="",
+            task_guidance={},
+        )
+
+    recovering = opening("as-1")
+    assert 'mode: "auto_recover"' in recovering
+    assert "Use `resolved_by_retry` only for a target that a retry of this triage recovered" in (
+        recovering
+    )
+    # auto_recover without a session opened no retry, so it reports as read-only.
+    no_session = opening(None)
+    assert 'mode: "triage_only"' in no_session
+    assert "never use `resolved_by_retry`" in no_session
+
+
+def test_the_agent_submits_structured_findings_before_its_written_report():
+    run_opening = _opening(_q46_mapping())
+    execution_opening = _execution_opening(None)
+    for opening, report_heading in (
+        (run_opening, "## Finish with a Triage Summary"),
+        (execution_opening, "## Finish with a diagnosis report"),
+    ):
+        submit = _section(opening, "## Submit structured findings")
+        assert "`qdash_submit_triage_report`" in submit
+        assert "`expected_subject_ids`" in submit
+        assert '`{"kind": "qubit", "id": "46"}`' in submit
+        assert '`{"kind": "coupling", "id": "0-1"}`' in submit
+        assert "a `proposed_action` exactly when the status is `action_proposed`" in submit
+        assert "call the tool again" in submit
+        assert opening.index("## Submit structured findings") < opening.index(report_heading)
+    assert "`Qubit | Cause | Status | Evidence | Next step`" in run_opening
+    assert "`Qubit | Cause | Status | Evidence | Next step`" in execution_opening
+
+
+def test_a_task_without_guidance_is_classified_from_evidence_before_inconclusive():
+    for opening in (_opening(_q46_mapping()), _execution_opening(None)):
+        unprepared = _section(opening, "## Tasks without guidance")
+        assert "Classify it from what you can observe all the same" in unprepared
+        assert unprepared.index("from what you can observe") < unprepared.index("`inconclusive`")
+        assert "`confidence: low`" in unprepared
+        assert "`needs_human`" in unprepared
+        assert "`evidence_gaps`" in unprepared
+        assert "`reanalyze_result` only for a task with an offline reanalysis tool" in unprepared

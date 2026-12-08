@@ -305,6 +305,10 @@ export class PresentationStream {
     // diagnosis to keep with its report.
     if (isRecord(event.triageContext) && !event.isError) data.triage_context = event.triageContext;
 
+    // The structured findings qdash_submit_triage_report accepted (bounded by events.ts), for a
+    // triage to keep with its report.
+    if (isRecord(event.triageReport) && !event.isError) data.triage_report = event.triageReport;
+
     // What a workspace tool (bash, read, write, edit) answered.
     if (typeof event.output === "string" && event.output) data.output = event.output;
     if (Number.isInteger(event.exitCode)) data.exit_code = event.exitCode;

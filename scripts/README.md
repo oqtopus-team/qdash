@@ -12,7 +12,7 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `code_quality_local.py` | `task code-quality-local`, weekly Code Quality workflow |
 | `dist_manifest.py` | Taskfile build `status:` checks, CI |
 | `pytest_shard.py` | Backend CI test shards |
-| `generate_task_catalog.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |
+| `generate_task_catalog.py`, `generate_triage_report_contract.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |
 | `generate_topology.py` | Topology files ([square lattice topology](../docs/developer-guide/architecture/square-lattice-topology.md)) |
 | `fetch_task_figures.py`, `export_issue_knowledge.py` | Documentation and knowledge exports, run by hand |
 | `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |

@@ -5,7 +5,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from qdash.agent.contracts import ChatThinkingLevel
-from qdash.datamodel.execution_triage import ExecutionTriageModel, ExecutionTriageToolStep
+from qdash.datamodel.execution_triage import (
+    ExecutionTriageListItemModel,
+    ExecutionTriageModel,
+    ExecutionTriageToolStep,
+)
 
 
 class ChatModelSelection(BaseModel):
@@ -61,6 +65,10 @@ class ExecutionTriageResponse(ExecutionTriageModel):
     """One read-only Agent diagnosis of an execution."""
 
 
+class ExecutionTriageListItemResponse(ExecutionTriageListItemModel):
+    """One diagnosis as a list of diagnoses shows it, without its structured report."""
+
+
 class ExecutionDiagnosisBundleResponse(ExecutionTriageModel):
     """One diagnosis with the evidence its Agent turn worked from, for post-analysis.
 
@@ -99,7 +107,13 @@ class ExecutionTriagesResponse(BaseModel):
 class ListExecutionTriagesResponse(BaseModel):
     """One page of execution diagnoses of the project, newest first."""
 
-    evaluations: list[ExecutionTriageResponse]
+    evaluations: list[ExecutionTriageListItemResponse] = Field(
+        ...,
+        description=(
+            "The diagnoses of this page, without their structured reports; read one diagnosis "
+            "or its bundle for its report"
+        ),
+    )
     skip: int = Field(..., description="Newer diagnoses skipped before this page")
     limit: int = Field(..., description="Most diagnoses this page could hold")
     has_more: bool = Field(..., description="Older diagnoses follow this page")

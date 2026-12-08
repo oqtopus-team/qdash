@@ -375,6 +375,49 @@ class TestReadDiagnoses:
         missing = test_client.get("/executions/ex-missing/triage", headers=_headers())
         assert missing.status_code == 404
 
+    def test_lists_leave_the_report_out_and_reads_of_one_execution_carry_it(self, test_client):
+        _execution()
+        _warned()
+        started, _ = _post(test_client)
+        evaluation_id = started.json()["evaluation_id"]
+        report = {
+            "schema_version": 1,
+            "findings": [
+                {
+                    "subject": {"kind": "qubit", "id": "12"},
+                    "cause": "analysis",
+                    "status": "resolved_by_reanalysis",
+                    "confidence": "high",
+                    "primary_task_id": "spec-12",
+                    "evidence_task_ids": [],
+                    "summary": "s",
+                    "evidence": "e",
+                    "next_step": "n",
+                    "evidence_gaps": [],
+                    "proposed_action": None,
+                }
+            ],
+            "overall_summary": "o",
+        }
+        ExecutionTriageDocument.get_collection().update_one(
+            {"evaluation_id": evaluation_id}, {"$set": {"report": report}}
+        )
+
+        one = test_client.get(f"/evaluations/executions/{evaluation_id}", headers=_headers())
+        bundle = test_client.get(
+            f"/evaluations/executions/{evaluation_id}/bundle", headers=_headers()
+        )
+        of_execution = test_client.get("/executions/ex-1/triage", headers=_headers())
+        page = test_client.get("/evaluations/executions", headers=_headers())
+
+        assert one.json()["report"] == report
+        assert bundle.json()["report"] == report
+        assert of_execution.json()["latest"]["report"] == report
+        assert of_execution.json()["evaluations"][0]["report"] == report
+        [listed] = page.json()["evaluations"]
+        assert listed["evaluation_id"] == evaluation_id
+        assert "report" not in listed
+
     def test_an_execution_without_diagnoses_has_no_latest(self, test_client):
         _execution()
 

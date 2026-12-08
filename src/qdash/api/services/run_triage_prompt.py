@@ -2,7 +2,11 @@
 
 Built from the gate's flags and the run's record only, never from a client: the model sees
 which task results QDash flagged, per qubit in the order they ran, the order in which to
-handle them, and what the mode lets it do. It carries identifiers, never credentials.
+handle them, and what the mode lets it do. It classifies each flagged qubit or coupling on
+the two closed axes of ``qdash.datamodel.triage_report`` (``cause`` and ``status``), whose
+values are read from its enums, and submits them with ``qdash_submit_triage_report``;
+bring-up rules stay in the ``qdash-chip-bringup`` skill. It carries identifiers, never
+credentials.
 """
 
 from __future__ import annotations
@@ -14,15 +18,36 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException
 
 from qdash.datamodel.run_triage import RunTriageMode
+from qdash.datamodel.triage_report import (
+    TriageActionKind,
+    TriageCause,
+    TriageConfidence,
+    TriageFindingStatus,
+    TriageSubjectKind,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from enum import StrEnum
 
     from qdash.api.services.run_triage_gate import TriageGateResult
     from qdash.datamodel.run_triage import RunTriageConfig
     from qdash.dbmodel.run import RunDocument
 
 logger = logging.getLogger(__name__)
+
+
+def _code(value: StrEnum) -> str:
+    return f"`{value.value}`"
+
+
+def _codes(enum: type[StrEnum], conjunction: str = "or") -> str:
+    """Every value of ``enum``, as code, joined into prose: `a`, `b`, or `c`; `a` or `b`."""
+    values = [_code(member) for member in enum]
+    if len(values) <= 2:
+        return f" {conjunction} ".join(values)
+    return ", ".join(values[:-1]) + f", {conjunction} {values[-1]}"
+
 
 # Qubits listed in full; the rest are named so the model can look them up.
 MAX_LISTED_QIDS = 24
@@ -68,15 +93,43 @@ Fetch each figure once: to evaluate a figure already in the conversation, pass i
 `qdash_get_task_figures` again.{task_guidance}
 4. **A qubit without a response** (a failed resonator-qubit mapping or spectroscopy while \
 its MUX siblings respond): load the `qdash-chip-bringup` skill with `read_skill` and follow its \
-"Qubit without a response" section, with the relevant task knowledge, before classifying the \
-qubit as `DEAD` or `NEEDS_HUMAN`.
+"Qubit without a response" section, with the relevant task knowledge, before giving the \
+qubit the cause {no_response_causes}.
 5. **Offline reanalysis**: when the figure shows a real feature the fit missed, call \
 `qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the \
 result's task ID (use `frequencyMin`/`frequencyMax` to exclude an edge or a spur). This \
 costs no hardware time.
 6. {retry}
-7. **Classify** every flagged qubit as exactly one of `RECOVERED`, `REANALYZED`, `DEAD`, \
-`CODE_BUG`, or `NEEDS_HUMAN`."""
+7. **Classify** every flagged qubit or coupling {classify}{retry_disposition}"""
+
+_S = TriageFindingStatus
+_C = TriageCause
+
+_CLASSIFY = (
+    "from the evidence you gathered (the error, the outputs, the figures, and the MUX "
+    "siblings), not from the task's name. Its `cause`, what best explains why it was flagged, "
+    f"is exactly one of {_codes(TriageCause)}; its `status`, what happened or comes next, is "
+    f"exactly one of {_codes(TriageFindingStatus)}. `qdash_submit_triage_report` defines each "
+    "value. Never invent another label: name a task-specific symptom in the finding's summary "
+    f"and evidence. {_code(_C.DEVICE)} needs positive evidence that the qubit or coupling "
+    f"itself is at fault; when that cannot be separated from the wiring or readout chain, use "
+    f"{_code(_C.HARDWARE)} or {_code(_C.INCONCLUSIVE)}. A code bug is {_code(_C.SOFTWARE)} "
+    f"with {_code(_S.NEEDS_HUMAN)}. Use {_code(_S.ACTION_PROPOSED)} only with a "
+    f"`proposed_action` the platform can run ({_codes(TriageActionKind)}); a check or fix only "
+    f"a person can do is {_code(_S.NEEDS_HUMAN)} with the guidance in `next_step`."
+)
+
+_NO_RESPONSE_CAUSES = f"{_code(_C.DEVICE)}, {_code(_C.HARDWARE)}, or {_code(_C.INCONCLUSIVE)}"
+
+_RETRY_DISPOSITION_READ_ONLY = (
+    f" This triage runs no retry, so never use {_code(_S.RESOLVED_BY_RETRY)}: a retry you "
+    f"would run is {_code(_S.ACTION_PROPOSED)} with a {_code(TriageActionKind.RUN_TASK)} "
+    "proposed action."
+)
+
+_RETRY_DISPOSITION_AUTO_RECOVER = (
+    f" Use {_code(_S.RESOLVED_BY_RETRY)} only for a target that a retry of this triage recovered."
+)
 
 _TASK_GUIDANCE_POINTER = (
     " For a flagged task listed under **Task-specific evaluation guidance**, follow its guidance."
@@ -98,12 +151,38 @@ _RETRY_NO_SESSION = (
     "was opened. Propose what a person should check instead."
 )
 
+_UNPREPARED = f"""\
+## Tasks without guidance
+
+A flagged task may have no task knowledge, no evaluation guidance, no skill, no saved figure, \
+or no offline reanalysis tool. Classify it from what you can observe all the same: its error, \
+its outputs, its figures, and its MUX siblings. Only when that evidence cannot separate the \
+causes, give it the cause {_code(_C.INCONCLUSIVE)} (or the finding `confidence: \
+{TriageConfidence.LOW.value}`) with the status {_code(_S.NEEDS_HUMAN)}, and list each missing \
+piece in the finding's `evidence_gaps`, for example `No task knowledge for \
+CheckCrossResonance` or `No figure saved`. Propose only what the platform can run: \
+{_code(TriageActionKind.REANALYZE_RESULT)} only for a task with an offline reanalysis tool."""
+
+_SUBMIT = f"""\
+## Submit structured findings
+
+Before your final answer, call `qdash_submit_triage_report` once with `mode: "{{mode}}"`, \
+`expected_subject_ids` set to every flagged qubit or coupling named above, and one finding \
+per flagged target: its `subject` (`{{{{"kind": "{TriageSubjectKind.QUBIT.value}", "id": "46"}}}}` \
+or `{{{{"kind": "{TriageSubjectKind.COUPLING.value}", "id": "0-1"}}}}`), its `cause`, \
+`status`, and `confidence`, the flagged task result as `primary_task_id` and the other task \
+results you relied on as `evidence_task_ids`, a one-sentence `summary`, the `evidence`, the \
+`next_step`, any `evidence_gaps`, and a `proposed_action` exactly when the status is \
+{_code(_S.ACTION_PROPOSED)}. When the tool refuses the report or warns that a flagged target \
+is missing, correct it and call the tool again. Then write the report below; its table states \
+the same cause and status as the findings."""
+
 _SUMMARY = """\
 ## Finish with a Triage Summary
 
 End your answer with a `## Triage Summary` section holding one markdown table with the \
-columns `Qubit | Classification | Evidence | Next step`, one row per flagged qubit, and \
-nothing after the table. Keep each cell to one short sentence; cite task IDs, not figures."""
+columns `Qubit | Cause | Status | Evidence | Next step`, one row per flagged qubit, \
+and nothing after the table. Keep each cell to one short sentence; cite task IDs, not figures."""
 
 
 _PROVENANCE_OFF = """\
@@ -153,7 +232,7 @@ _EXECUTION_REPORT = """\
 End your answer with these two sections, in this order, and nothing after them:
 
 1. `## Triage Summary`: one markdown table with the columns \
-`Qubit | Classification | Evidence | Next step`, one row per flagged qubit. Keep each cell to \
+`Qubit | Cause | Status | Evidence | Next step`, one row per flagged qubit. Keep each cell to \
 one short sentence and cite task IDs.
 2. `## Detailed Findings`: one `### Qubit <qid>` subsection per flagged qubit that explains:
    - **What failed and why**: the flagged task and the key upstream tasks, each cited by its \
@@ -161,7 +240,7 @@ full task ID.
    - **What the figures show**: for example a resonator punch-out or only a vertical bare \
 resonator, mapping scores or crosstalk, and how the qubit compares with its MUX siblings.
    - **History**: the qubit's provenance history on this chip.
-   - **Why this classification**: the evidence that rules out the other classifications.
+   - **Why this cause and status**: the evidence that rules out the other causes.
    - **Next steps**: the concrete checks or retries you propose.
 
 Cite every task result by its full task ID so the report can link it.
@@ -226,7 +305,9 @@ def build_triage_opening(
     guidance = task_guidance_section(gate, task_guidance)
     sections += guidance
 
-    if config.mode == RunTriageMode.AUTO_RECOVER and agent_session_id is not None:
+    # Only a triage with a recovery session can retry; every other one is read-only.
+    recovers = config.mode == RunTriageMode.AUTO_RECOVER and agent_session_id is not None
+    if recovers:
         retry = _RETRY_AUTO_RECOVER.format(
             agent_session=agent_session_id,
             per_qubit=_times(config.max_retries_per_qubit),
@@ -236,10 +317,22 @@ def build_triage_opening(
         retry = _RETRY_NO_SESSION
     else:
         retry = _RETRY_TRIAGE_ONLY
+    submit_mode = RunTriageMode.AUTO_RECOVER if recovers else RunTriageMode.TRIAGE_ONLY
     sections += [
         _PRIORITY.format(
-            retry=retry, evaluation_model="", task_guidance=_guidance_pointer(guidance)
+            retry=retry,
+            evaluation_model="",
+            task_guidance=_guidance_pointer(guidance),
+            no_response_causes=_NO_RESPONSE_CAUSES,
+            classify=_CLASSIFY,
+            retry_disposition=(
+                _RETRY_DISPOSITION_AUTO_RECOVER if recovers else _RETRY_DISPOSITION_READ_ONLY
+            ),
         ),
+        "",
+        _UNPREPARED,
+        "",
+        _SUBMIT.format(mode=submit_mode.value),
         "",
         _SUMMARY,
     ]
@@ -375,9 +468,16 @@ def build_execution_triage_opening(
             retry=_RETRY_TRIAGE_ONLY,
             evaluation_model=_evaluation_model_line(evaluation_model),
             task_guidance=_guidance_pointer(guidance),
+            no_response_causes=_NO_RESPONSE_CAUSES,
+            classify=_CLASSIFY,
+            retry_disposition=_RETRY_DISPOSITION_READ_ONLY,
         ),
         "",
         _SHORTEST_PATH,
+        "",
+        _UNPREPARED,
+        "",
+        _SUBMIT.format(mode=RunTriageMode.TRIAGE_ONLY.value),
         "",
         _EXECUTION_REPORT.format(chip_id=execution.chip_id),
     ]

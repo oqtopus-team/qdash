@@ -13,6 +13,7 @@ import type { ExecutionDiagnosisBundleResponseEvaluationModel } from './executio
 import type { ExecutionDiagnosisBundleResponseIncludeProvenance } from './executionDiagnosisBundleResponseIncludeProvenance';
 import type { ExecutionDiagnosisBundleResponseModel } from './executionDiagnosisBundleResponseModel';
 import type { ExecutionDiagnosisBundleResponseQid } from './executionDiagnosisBundleResponseQid';
+import type { ExecutionDiagnosisBundleResponseReport } from './executionDiagnosisBundleResponseReport';
 import type { ExecutionDiagnosisBundleResponseStartedAt } from './executionDiagnosisBundleResponseStartedAt';
 import type { ExecutionDiagnosisBundleResponseSummary } from './executionDiagnosisBundleResponseSummary';
 import type { ExecutionDiagnosisBundleResponseTaskId } from './executionDiagnosisBundleResponseTaskId';
@@ -52,7 +53,7 @@ export interface ExecutionDiagnosisBundleResponse {
   flagged_task_ids?: string[];
   /** The Agent's report: the Triage Summary table and its Detailed Findings */
   summary?: ExecutionDiagnosisBundleResponseSummary;
-  /** Task results the report cites, then the flagged ones, with their figures */
+  /** Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures */
   evidence_tasks?: ExecutionTriageEvidenceTask[];
   /** The Agent chat session of triggered_by the diagnosis ran in */
   chat_session_id?: ExecutionDiagnosisBundleResponseChatSessionId;
@@ -78,6 +79,8 @@ export interface ExecutionDiagnosisBundleResponse {
   requested_at: string;
   started_at?: ExecutionDiagnosisBundleResponseStartedAt;
   completed_at?: ExecutionDiagnosisBundleResponseCompletedAt;
+  /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report */
+  report?: ExecutionDiagnosisBundleResponseReport;
   /** Version of this bundle's shape */
   bundle_version?: 1;
   /** What qdash_build_execution_triage_context returned to the Agent: the Execution Tree, provenance, cooldown wiring, and figure handles of the flagged qubits. Unset when the tool did not run, failed, or its context exceeded the stored size bound */

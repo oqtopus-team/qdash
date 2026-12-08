@@ -12,7 +12,7 @@ from .execution_response_summary import ExecutionResponseSummary
 from .pipeline_progress import PipelineProgress
 from .reported_launch_origin import ReportedLaunchOrigin
 from .run_flow_end_state import RunFlowEndState
-from .run_triage_state import RunTriageState
+from .run_triage_list_item import RunTriageListItem
 
 
 class CalibrationPipelineRunResponse(UniversalBaseModel):
@@ -97,9 +97,9 @@ class CalibrationPipelineRunResponse(UniversalBaseModel):
     Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run
     """
 
-    triage: typing.Optional[RunTriageState] = pydantic.Field(default=None)
+    triage: typing.Optional[RunTriageListItem] = pydantic.Field(default=None)
     """
-    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

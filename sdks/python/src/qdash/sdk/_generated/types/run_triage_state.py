@@ -7,6 +7,7 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .run_triage_config import RunTriageConfig
 from .run_triage_status import RunTriageStatus
+from .triage_report import TriageReport
 
 
 class RunTriageState(UniversalBaseModel):
@@ -51,5 +52,9 @@ class RunTriageState(UniversalBaseModel):
     error: typing.Optional[str] = None
     started_at: typing.Optional[dt.datetime] = None
     completed_at: typing.Optional[dt.datetime] = None
+    report: typing.Optional[TriageReport] = pydantic.Field(default=None)
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

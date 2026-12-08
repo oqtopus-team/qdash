@@ -1359,6 +1359,70 @@ class TestReport:
         assert tasks[0].task_id == f"t-{MAX_EVIDENCE_TASKS + 2}"
 
 
+# One submitted finding, as qdash_submit_triage_report forwards it.
+SUBMITTED_REPORT = {
+    "schema_version": 1,
+    "findings": [
+        {
+            "subject": {"kind": "qubit", "id": "14"},
+            "cause": "software",
+            "status": "needs_human",
+            "confidence": "high",
+            "primary_task_id": "drag-14",
+            "summary": "CreateDRAGPIPulse raised KeyError: 'fig'.",
+            "evidence": "Traceback in the task result.",
+            "next_step": "Fix the figure key.",
+        }
+    ],
+}
+
+
+class TestSummaryWithFindings:
+    @pytest.mark.asyncio
+    async def test_plain_prose_without_the_summary_heading_is_kept_as_written(self):
+        _execution()
+        _flagged_tasks()
+        prose = (
+            "Qubit 14 fails in CreateDRAGPIPulse with KeyError: 'fig'.\n\n"
+            "Also worth noting: the Q12 spectroscopy peak drifts 3 MHz between runs."
+        )
+        chat = FakeChat(result=TriageChatResult(answer=prose, triage_report=SUBMITTED_REPORT))
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.summary == prose
+        assert doc.report is not None
+        assert [f.subject.id for f in doc.report.findings] == ["14"]
+
+    @pytest.mark.parametrize("blank", ["", "  \n\t "])
+    @pytest.mark.asyncio
+    async def test_a_blank_answer_is_rendered_from_the_findings(self, blank):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat(result=TriageChatResult(answer=blank, triage_report=SUBMITTED_REPORT))
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.summary is not None
+        assert doc.summary.startswith("## Triage Summary")
+        assert "| 14 | software | needs_human | high |" in doc.summary
+        assert "### Qubit 14" in doc.summary
+
+    @pytest.mark.asyncio
+    async def test_a_blank_answer_without_findings_stays_blank(self):
+        _execution()
+        _flagged_tasks()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat(answer="")))
+        await _settle()
+
+        assert _stored(response.evaluation_id).summary == ""
+
+
 class TestGetOne:
     @pytest.mark.asyncio
     async def test_one_diagnosis_is_found_in_its_project_only(self):

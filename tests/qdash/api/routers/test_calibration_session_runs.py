@@ -11,6 +11,7 @@ import pytest
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
+from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState, RunTriageStatus
 from qdash.dbmodel.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.run import RunDocument
 from tests.qdash.api.routers.test_calibration_sessions import (
@@ -249,3 +250,50 @@ class TestLookup:
             403,
         }
         assert flows.calls == [["fr-scoped"]]
+
+
+class TestTriageReport:
+    def test_the_session_lists_a_runs_triage_without_its_report_and_the_run_carries_it(
+        self, test_client, flows
+    ):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-report", "fr-report")
+        flows.states["fr-report"] = "COMPLETED"
+        # Stored with a code this version does not know: reads keep it as it is.
+        report = {
+            "schema_version": 1,
+            "findings": [
+                {
+                    "subject": {"kind": "coupling", "id": "0-1"},
+                    "cause": "future_cause",
+                    "status": "needs_human",
+                    "confidence": "low",
+                    "primary_task_id": None,
+                    "evidence_task_ids": [],
+                    "summary": "s",
+                    "evidence": "e",
+                    "next_step": "n",
+                    "evidence_gaps": ["No figure saved"],
+                    "proposed_action": None,
+                }
+            ],
+            "overall_summary": None,
+        }
+        triage = RunTriageState(
+            config=RunTriageConfig(enabled=True), status=RunTriageStatus.COMPLETED, summary="S"
+        )
+        RunDocument.get_collection().update_one(
+            {"run_id": run.run_id},
+            {"$set": {"triage": {**triage.model_dump(mode="json"), "report": report}}},
+        )
+
+        detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
+        one = _get(test_client, session_id, run.run_id)
+
+        assert detail.status_code == 200, detail.text
+        [listed] = [r for r in detail.json()["pipeline_runs"] if r["run_id"] == run.run_id]
+        assert listed["triage"]["summary"] == "S"
+        assert "report" not in listed["triage"]
+        assert one.status_code == 200, one.text
+        assert one.json()["triage"]["summary"] == "S"
+        assert one.json()["triage"]["report"] == report

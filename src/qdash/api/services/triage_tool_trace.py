@@ -2,7 +2,8 @@
 
 A :class:`ToolTrace` folds the turn's ``tool_start`` and ``tool_end`` events into an ordered
 trace of tool calls, and keeps the context ``qdash_build_execution_triage_context`` returned
-(the runtime forwards it on that call's ``tool_end`` as ``triage_context``). It is also the
+(the runtime forwards it on that call's ``tool_end`` as ``triage_context``) and the last valid
+report ``qdash_submit_triage_report`` accepted (forwarded as ``triage_report``). It is also the
 turn's evaluation recorder: it stores nothing, but reads each ``qcal_evaluate`` record for the
 verdict the trace shows.
 
@@ -30,7 +31,10 @@ from qdash.datamodel.execution_triage import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+    from qdash.datamodel.triage_report import TriageReport
+
 TRIAGE_CONTEXT_TOOL = "qdash_build_execution_triage_context"
+TRIAGE_REPORT_TOOL = "qdash_submit_triage_report"
 # Tool calls kept in one trace; a turn that makes more keeps its first ones and counts the rest.
 MAX_TOOL_STEPS = 200
 # Longest string argument kept; longer ones are cut and marked.
@@ -69,6 +73,9 @@ _SECRET_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(r"\b(bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
+    # A Basic credential outside a header: base64 with a digit or symbol, so prose such as
+    # "basic spectroscopy" is left alone.
+    re.compile(r"\b(basic\s+)(?=[A-Za-z0-9+/]*[0-9+/])[A-Za-z0-9+/]{16,}={0,2}", re.IGNORECASE),
     re.compile(
         r"""(\b(?:x-api-key|x-qdash-token|cf-access-client-secret|cf-access-client-id)"""
         rf"""{_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
@@ -81,6 +88,11 @@ _SECRET_PATTERNS = (
         re.IGNORECASE,
     ),
 )
+# Provider API keys that carry no name before them, such as sk-... or sk-proj-....
+_BARE_KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}")
+# pi-qdash applies the same patterns before a value leaves a tool
+# (packages/pi-qdash/extensions/lib/query/credential-redaction.ts); the shared cases in
+# packages/pi-qdash/tests/fixtures/credential-redaction-cases.json keep them in step.
 _JSON_OBJECT: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
 
 
@@ -93,7 +105,7 @@ def _redact_text(text: str, secrets: tuple[str, ...]) -> str:
         text = text.replace(secret, REDACTED)
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(lambda match: f"{match.group(1)}{REDACTED}", text)
-    return text
+    return _BARE_KEY.sub(REDACTED, text)
 
 
 def sanitize(value: Any, secrets: Iterable[str] = ()) -> Any:
@@ -254,20 +266,32 @@ class _Running:
 
 
 class ToolTrace:
-    """The tool calls of one turn, in the order they started, and its triage context.
+    """The tool calls of one turn, in the order they started, its triage context and report.
+
+    ``triage_report`` is the last report a successful ``qdash_submit_triage_report`` call
+    returned that the triage accepts (``accepted_triage_report``): a later accepted submission
+    replaces an earlier one, a refused one does not. Unless ``allow_retry_resolution`` (a turn
+    that may retry, with a recovery session), a report claiming ``resolved_by_retry`` is
+    refused whatever ``mode`` the Agent passed the tool.
 
     ``secrets`` (the turn's access token) are redacted from every argument kept.
     ``call_count`` counts every call started, also those past ``MAX_TOOL_STEPS``.
     """
 
     def __init__(
-        self, clock: Callable[[], float] = time.monotonic, secrets: Iterable[str] = ()
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        secrets: Iterable[str] = (),
+        *,
+        allow_retry_resolution: bool = False,
     ) -> None:
         self._clock = clock
         self._secrets = tuple(secret for secret in secrets if secret)
+        self._allow_retry_resolution = allow_retry_resolution
         self.steps: list[ExecutionTriageToolStep] = []
         self.call_count = 0
         self.triage_context: dict[str, Any] | None = None
+        self.triage_report: TriageReport | None = None
         self._running: list[_Running] = []
         # Evaluation records by the key ``record`` returned for them. The adapters merge that
         # return value into the evaluation the call's ``tool_end`` shows (as they do a stored
@@ -303,6 +327,7 @@ class ToolTrace:
         self.steps = []
         self.call_count = 0
         self.triage_context = None
+        self.triage_report = None
         self._running = []
 
     def finish(self, answer: str) -> None:
@@ -353,6 +378,8 @@ class ToolTrace:
         record = self._record_for(shown) if isinstance(shown, dict) else None
         if tool == TRIAGE_CONTEXT_TOOL and not data.get("is_error") and self.triage_context is None:
             self.triage_context = bounded_triage_context(data.get("triage_context"), self._secrets)
+        if tool == TRIAGE_REPORT_TOOL and not data.get("is_error"):
+            self._keep_report(data.get("triage_report"))
         running = self._match(data.get("id"), tool)
         if running is None:
             return
@@ -370,6 +397,24 @@ class ToolTrace:
             }
         )
 
+    def _keep_report(self, value: Any) -> None:
+        """Keep a submitted report when the triage would accept it; else keep the earlier one.
+
+        The same rule as the services (``accepted_triage_report``), so a turn that may not
+        retry never trades a valid report for one claiming ``resolved_by_retry``.
+        """
+        # Imported here: the acceptance rule builds on this module's sanitizer.
+        from qdash.api.services.triage_structured_report import accepted_triage_report
+
+        report = accepted_triage_report(
+            value,
+            secrets=self._secrets,
+            read_only=not self._allow_retry_resolution,
+            label="Triage turn",
+        )
+        if report is not None:
+            self.triage_report = report
+
     def _match(self, call_id: Any, tool: Any) -> _Running | None:
         """The open call a ``tool_end`` ends: by its ID when it has one, else by tool name.
 
@@ -385,6 +430,7 @@ __all__ = [
     "MAX_TOOL_TRACE_BYTES",
     "MAX_TRIAGE_CONTEXT_BYTES",
     "TRIAGE_CONTEXT_TOOL",
+    "TRIAGE_REPORT_TOOL",
     "ToolTrace",
     "bounded_args",
     "bounded_tool_trace",

@@ -5,6 +5,11 @@ flow run ends, QDash evaluates a deterministic gate over the run's task results;
 the gate flags opens an Agent chat, so a clean run costs no model call. ``triage_only`` reads,
 evaluates figures, and reanalyzes offline; ``auto_recover`` also gets a bounded agent session
 scoped to the qubits the gate considers recoverable.
+
+A triage's verdict is kept twice: as the Agent's Markdown ``summary`` and, when the Agent
+submitted one with ``qdash_submit_triage_report``, as a structured ``report`` (see
+``qdash.datamodel.triage_report``). Lists of runs carry the triage without its report
+(``RunTriageListItem``); one run's read carries it whole.
 """
 
 from __future__ import annotations
@@ -13,6 +18,8 @@ from datetime import datetime  # noqa: TC003 - Pydantic field type
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
+
+from qdash.datamodel.triage_report import TriageReport  # noqa: TC001 - Pydantic field
 
 
 class RunTriageMode(StrEnum):
@@ -69,8 +76,8 @@ class RunTriageConfig(BaseModel):
     )
 
 
-class RunTriageState(BaseModel):
-    """A run's triage: its configuration, where it is, and what it found."""
+class RunTriageListItem(BaseModel):
+    """A run's triage as lists of runs show it: everything but its structured report."""
 
     config: RunTriageConfig
     status: RunTriageStatus = RunTriageStatus.PENDING
@@ -98,3 +105,16 @@ class RunTriageState(BaseModel):
     error: str | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
+
+
+class RunTriageState(RunTriageListItem):
+    """A run's triage: its configuration, where it is, and what it found."""
+
+    report: TriageReport | None = Field(
+        default=None,
+        description=(
+            "The structured report the Agent submitted with qdash_submit_triage_report: one "
+            "finding per flagged qubit or coupling. Unset when it submitted none; the summary "
+            "then holds the whole verdict"
+        ),
+    )

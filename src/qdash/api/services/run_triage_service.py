@@ -16,6 +16,8 @@ Lifecycle of ``RunDocument.triage``:
   session scoped to those qubits and tasks; ``triage_only`` opens none, so it can never
   measure. A chat session of that user then runs one Agent turn, persisted like any chat, and
   the turn's final summary is recorded (``completed``), or the reason it failed (``failed``).
+  The structured report the Agent submitted with ``qdash_submit_triage_report`` is recorded
+  with it; when its answer is blank, the summary is rendered from it.
 
 The turn runs in a background task of the process that claimed it; the sweep never waits for
 it. A triage whose process stopped mid-way stays ``evaluating_gate`` or ``running`` until
@@ -53,6 +55,7 @@ from qdash.api.services.run_triage_gate import (
     evaluate_triage_gate,
 )
 from qdash.api.services.run_triage_prompt import build_triage_opening, triage_chat_message
+from qdash.api.services.triage_structured_report import accepted_triage_report, findings_markdown
 from qdash.common.utils.datetime import now
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState
 from qdash.datamodel.run_triage import (
@@ -303,6 +306,8 @@ class RunTriageService:
             if agent_session_id is not None:
                 await self._close_agent_session(run, agent_session_id, username)
             return
+        # Without a recovery session the turn needs, and gets, no write tool.
+        read_only = agent_session_id is None
         outcome = await (self._chat_runner or run_triage_chat)(
             TriageChat(
                 username=username,
@@ -312,15 +317,28 @@ class RunTriageService:
                 message=triage_chat_message(run),
                 opening=opening,
                 access_token=access_token,
-                # Without a recovery session the turn needs, and gets, no write tool.
-                read_only=agent_session_id is None,
+                read_only=read_only,
             )
         )
+        result = triage_chat_result(outcome)
+        report = accepted_triage_report(
+            result.triage_report,
+            secrets=(access_token,),
+            read_only=read_only,
+            label=f"Triage of run {run.run_id}",
+        )
+        # Prose the Agent wrote is kept, whatever its headings; only a blank answer is
+        # rendered from the findings.
+        if report is not None and result.answer.strip() == "":
+            summary = triage_summary(findings_markdown(report))
+        else:
+            summary = triage_summary(result.answer)
         await asyncio.to_thread(
             attempt.transition,
             RunTriageStatus.RUNNING,
             status=RunTriageStatus.COMPLETED,
-            summary=triage_summary(triage_chat_result(outcome).answer),
+            summary=summary,
+            report=report.model_dump(mode="json") if report is not None else None,
             completed_at=now(),
         )
 

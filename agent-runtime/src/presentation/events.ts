@@ -7,6 +7,8 @@
 import { CLASSIFY_CHAT_TOOL, CLASSIFY_LIMITS, type ClassificationDetails } from "../tools/classify-tool.ts";
 import { recordFromDetails, type EvaluateResult } from "../context/evaluate.ts";
 import { uiBlockFromDetails, type UiBlockPayload } from "../tools/ui-tool.ts";
+import { redactCredentials } from "@oqtopus-team/pi-qdash/extensions/lib/query/credential-redaction.ts";
+import triageReportContract from "@oqtopus-team/pi-qdash/extensions/tools/triage-report-contract.json" with { type: "json" };
 
 /** The tokens and cost of one chat turn, summed over every model request it made. */
 export interface TurnUsage {
@@ -41,6 +43,11 @@ export type NdjsonEvent =
        * so a diagnosis can keep the evidence it was given; omitted above `MAX_TRIAGE_CONTEXT_BYTES`.
        */
       triageContext?: Record<string, unknown>;
+      /**
+       * The report a successful `qdash_submit_triage_report` call accepted (its result's `details.triage_report`),
+       * so a triage can keep the structured findings; omitted above `MAX_TRIAGE_REPORT_BYTES`.
+       */
+      triageReport?: Record<string, unknown>;
       /** What a workspace tool printed or answered, for the chat to show under the step; bounded. */
       output?: string;
       /** A command's exit status (`bash`). */
@@ -158,6 +165,42 @@ export function triageContextFromDetails(
   }
   if (Buffer.byteLength(serialized, "utf8") > MAX_TRIAGE_CONTEXT_BYTES) return undefined;
   return data as Record<string, unknown>;
+}
+
+/** Tool whose successful result carries a triage's structured report. */
+export const SUBMIT_TRIAGE_REPORT_TOOL = "qdash_submit_triage_report";
+/**
+ * Largest triage report a tool_end line carries, as compact JSON in UTF-8: the bound of the shared contract
+ * (generated from src/qdash/datamodel/triage_report.py), which the tool and QDash enforce too.
+ */
+export const MAX_TRIAGE_REPORT_BYTES: number = triageReportContract.limits.maxReportBytes;
+
+/**
+ * The report a `qdash_submit_triage_report` result accepted, when the call succeeded and its details (written by the
+ * pi-qdash tool) name the tool and carry the report as an object. Credentials under secret-named keys or inside
+ * any text are redacted first, and the redacted report must be at most `MAX_TRIAGE_REPORT_BYTES` as compact JSON.
+ * Anything else yields nothing; QDash validates the report again before keeping it.
+ */
+export function triageReportFromDetails(
+  toolName: string | undefined,
+  details: Record<string, unknown> | undefined,
+  isError: boolean,
+): Record<string, unknown> | undefined {
+  if (isError || toolName !== SUBMIT_TRIAGE_REPORT_TOOL || !details) return undefined;
+  if (details.tool !== SUBMIT_TRIAGE_REPORT_TOOL) return undefined;
+  const report = details.triage_report;
+  if (!report || typeof report !== "object" || Array.isArray(report)) return undefined;
+  // The tool redacts its report already; a trusted replacement of it may not, so the stream
+  // never carries a credential written into a finding.
+  const redacted = redactCredentials(report as Record<string, unknown>);
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(redacted);
+  } catch {
+    return undefined;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > MAX_TRIAGE_REPORT_BYTES) return undefined;
+  return redacted;
 }
 
 /**
@@ -387,6 +430,7 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
     const isError = event.isError === true || durableResult?.isError === true;
     const calibrationSession = createdCalibrationSessionFromDetails(event.toolName, details, isError);
     const triageContext = triageContextFromDetails(event.toolName, details, isError);
+    const triageReport = triageReportFromDetails(event.toolName, details, isError);
     out.push({
       type: "tool_end",
       name: event.toolName ?? "unknown",
@@ -395,6 +439,7 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
       ...(classification ? { classification } : {}),
       ...(calibrationSession ? { calibrationSession } : {}),
       ...(triageContext ? { triageContext } : {}),
+      ...(triageReport ? { triageReport } : {}),
       ...toolOutput(event),
       isError,
       ...(event.toolCallId ? { id: event.toolCallId } : {}),

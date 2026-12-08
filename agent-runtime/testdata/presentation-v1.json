@@ -239,6 +239,31 @@
       ]
     },
     {
+      "name": "triage_report",
+      "description": "A successful triage report submission carries the report it accepted, for a triage to keep.",
+      "runtime_events": [
+        {"type": "tool_start", "name": "qdash_submit_triage_report", "id": "r1"},
+        {"type": "tool_end", "name": "qdash_submit_triage_report", "id": "r1", "isError": false, "triageReport": {"schema_version": 1, "findings": [{"subject": {"kind": "qubit", "id": "46"}, "cause": "device", "status": "no_action_needed", "confidence": "high", "primary_task_id": "map-46", "summary": "Bare resonator with no punch-out.", "evidence": "Vertical bare line; no mapping response.", "next_step": "Exclude qubit 46."}]}},
+        {"type": "done", "text": "Reported.", "entry_id": "4"}
+      ],
+      "presentation": [
+        {"v": 1, "event": "tool_start", "data": {"id": "r1", "tool": "qdash_submit_triage_report", "label": "Submit triage report", "args": null}},
+        {"v": 1, "event": "status", "data": {"step": "tool_call", "tool": "qdash_submit_triage_report", "message": "Submit triage report..."}},
+        {"v": 1, "event": "tool_end", "data": {"id": "r1", "tool": "qdash_submit_triage_report", "label": "Submit triage report", "is_error": false, "triage_report": {"schema_version": 1, "findings": [{"subject": {"kind": "qubit", "id": "46"}, "cause": "device", "status": "no_action_needed", "confidence": "high", "primary_task_id": "map-46", "summary": "Bare resonator with no punch-out.", "evidence": "Vertical bare line; no mapping response.", "next_step": "Exclude qubit 46."}]}}},
+        {"v": 1, "event": "status", "data": {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Submit triage report"]}},
+        {"v": 1, "event": "status", "data": {"step": "complete", "message": "Done"}},
+        {"v": 1, "event": "result", "data": {"blocks": [{"type": "text", "content": "Reported.", "chart": null}], "assessment": null, "entry_id": "4"}, "internal": {"answer": "Reported."}}
+      ],
+      "sse": [
+        ["tool_start", {"id": "r1", "tool": "qdash_submit_triage_report", "label": "Submit triage report", "args": null}],
+        ["status", {"step": "tool_call", "tool": "qdash_submit_triage_report", "message": "Submit triage report..."}],
+        ["tool_end", {"id": "r1", "tool": "qdash_submit_triage_report", "label": "Submit triage report", "is_error": false, "triage_report": {"schema_version": 1, "findings": [{"subject": {"kind": "qubit", "id": "46"}, "cause": "device", "status": "no_action_needed", "confidence": "high", "primary_task_id": "map-46", "summary": "Bare resonator with no punch-out.", "evidence": "Vertical bare line; no mapping response.", "next_step": "Exclude qubit 46."}]}}],
+        ["status", {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Submit triage report"]}],
+        ["status", {"step": "complete", "message": "Done"}],
+        ["result", {"blocks": [{"type": "text", "content": "Reported.", "chart": null}], "assessment": null, "entry_id": "4"}]
+      ]
+    },
+    {
       "name": "noop",
       "description": "A continue found the last answer complete.",
       "runtime_events": [

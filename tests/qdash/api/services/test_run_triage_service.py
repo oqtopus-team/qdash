@@ -12,6 +12,7 @@ from typing_extensions import override
 from qdash.agent.config import AgentConfig
 from qdash.api.services import run_triage_chat, run_triage_service
 from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.run_triage_chat import TriageChatResult
 from qdash.api.services.run_triage_service import (
     TRIAGE_STALE_AFTER,
     RunTriageService,
@@ -65,15 +66,24 @@ class FakePrefect:
 
 
 class FakeChat:
-    def __init__(self, answer: str = ANSWER, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        answer: str = ANSWER,
+        error: Exception | None = None,
+        report: dict[str, Any] | None = None,
+    ) -> None:
         self.answer = answer
         self.error = error
+        # With a report, the runner answers as the runtime does after a submitted report.
+        self.report = report
         self.calls: list[TriageChat] = []
 
-    async def __call__(self, chat: TriageChat) -> str:
+    async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
         self.calls.append(chat)
         if self.error is not None:
             raise self.error
+        if self.report is not None:
+            return TriageChatResult(answer=self.answer, triage_report=self.report)
         return self.answer
 
 
@@ -430,6 +440,58 @@ class TestAutoRecover:
         assert retry_budget(config, 4) == 5
 
 
+SUBMITTED_REPORT = {
+    "schema_version": 1,
+    "findings": [
+        {
+            "subject": {"kind": "qubit", "id": "14"},
+            "cause": "software",
+            "status": "needs_human",
+            "confidence": "high",
+            "primary_task_id": "drag-14",
+            "summary": "CreateDRAGPIPulse raised KeyError: 'fig'.",
+            "evidence": "Traceback in the task result.",
+            "next_step": "Fix the figure key.",
+        }
+    ],
+}
+
+
+class TestSummaryWithFindings:
+    @pytest.mark.asyncio
+    async def test_plain_prose_without_the_summary_heading_is_kept_as_written(self):
+        _session()
+        _run()
+        _execution("cpr-1")
+        _lobster_tasks()
+        prose = "Q14 fails in CreateDRAGPIPulse; Q12's peak also drifts 3 MHz between runs."
+        chat = FakeChat(answer=prose, report=SUBMITTED_REPORT)
+
+        await _sweep(_service(chat, FakePrefect({"fr-1": "COMPLETED"})))
+
+        triage = _triage()
+        assert triage.summary == prose
+        assert triage.report is not None
+        assert [f.subject.id for f in triage.report.findings] == ["14"]
+
+    @pytest.mark.parametrize("blank", ["", "  \n\t "])
+    @pytest.mark.asyncio
+    async def test_a_blank_answer_is_rendered_from_the_findings(self, blank):
+        _session()
+        _run()
+        _execution("cpr-1")
+        _lobster_tasks()
+        chat = FakeChat(answer=blank, report=SUBMITTED_REPORT)
+
+        await _sweep(_service(chat, FakePrefect({"fr-1": "COMPLETED"})))
+
+        triage = _triage()
+        assert triage.summary is not None
+        assert triage.summary.startswith("## Triage Summary")
+        assert "| 14 | software | needs_human | high |" in triage.summary
+        assert "### Qubit 14" in triage.summary
+
+
 class TestAuthorization:
     @pytest.mark.asyncio
     async def test_a_disabled_requester_fails_before_any_chat(self):
@@ -717,7 +779,7 @@ class OvertakingChat(FakeChat):
         self.newer: str | None = None
 
     @override
-    async def __call__(self, chat: TriageChat) -> str:
+    async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
         from qdash.api.services.run_triage_service import _claim_manual, fail_stale_triages
 
         RunDocument.get_collection().update_one(

@@ -28947,13 +28947,13 @@
           "triage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RunTriageState"
+                "$ref": "#/components/schemas/RunTriageListItem"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one"
+            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it"
           }
         },
         "type": "object",
@@ -29221,7 +29221,7 @@
                 "type": "null"
               }
             ],
-            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one"
+            "description": "The run's post-run Agent triage with its structured report; null for a run without one"
           },
           "flow_status": {
             "$ref": "#/components/schemas/RunFlowStatus",
@@ -34868,7 +34868,7 @@
             },
             "type": "array",
             "title": "Evidence Tasks",
-            "description": "Task results the report cites, then the flagged ones, with their figures"
+            "description": "Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures"
           },
           "chat_session_id": {
             "anyOf": [
@@ -35015,6 +35015,17 @@
               }
             ],
             "title": "Completed At"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report"
           },
           "bundle_version": {
             "type": "integer",
@@ -35868,7 +35879,7 @@
         "title": "ExecutionTriageEvidenceTask",
         "description": "One task result of the execution a diagnosis cites or flagged, with its figures."
       },
-      "ExecutionTriageResponse": {
+      "ExecutionTriageListItemResponse": {
         "properties": {
           "evaluation_id": {
             "type": "string",
@@ -35963,7 +35974,7 @@
             },
             "type": "array",
             "title": "Evidence Tasks",
-            "description": "Task results the report cites, then the flagged ones, with their figures"
+            "description": "Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures"
           },
           "chat_session_id": {
             "anyOf": [
@@ -36110,6 +36121,273 @@
               }
             ],
             "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluation_id",
+          "project_id",
+          "execution_id",
+          "chip_id",
+          "triggered_by",
+          "requested_at"
+        ],
+        "title": "ExecutionTriageListItemResponse",
+        "description": "One diagnosis as a list of diagnoses shows it, without its structured report."
+      },
+      "ExecutionTriageResponse": {
+        "properties": {
+          "evaluation_id": {
+            "type": "string",
+            "title": "Evaluation Id",
+            "description": "Diagnosis identifier (etr_<hex>)"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "execution_name": {
+            "type": "string",
+            "title": "Execution Name",
+            "default": ""
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid",
+            "description": "Only this qubit or coupling, when set"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "Only this task result, when set"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RunTriageMode",
+            "description": "Always triage_only: a diagnosis reads and never measures",
+            "default": "triage_only"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunTriageStatus",
+            "default": "pending"
+          },
+          "flagged_count": {
+            "type": "integer",
+            "title": "Flagged Count",
+            "description": "Task results the gate flagged",
+            "default": 0
+          },
+          "flagged_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Qids"
+          },
+          "flagged_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Task Ids"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The Agent's report: the Triage Summary table and its Detailed Findings"
+          },
+          "evidence_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionTriageEvidenceTask"
+            },
+            "type": "array",
+            "title": "Evidence Tasks",
+            "description": "Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures"
+          },
+          "chat_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Session Id",
+            "description": "The Agent chat session of triggered_by the diagnosis ran in"
+          },
+          "triggered_by": {
+            "type": "string",
+            "title": "Triggered By",
+            "description": "The user the diagnosis runs as"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Agent model used for this diagnosis (provider/name); unset when none ran"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking",
+            "description": "Thinking level requested for this diagnosis, when one was set"
+          },
+          "evaluation_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Model",
+            "description": "Evaluation model used for qcal_evaluate calls (provider/name)"
+          },
+          "include_provenance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Provenance",
+            "description": "Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms",
+            "description": "How long the Agent turn ran, in milliseconds"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionTriageUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tokens and cost of the Agent turn, when its provider reported them"
+          },
+          "tool_call_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Call Count",
+            "description": "Tool calls the Agent turn made, when its trace was recorded"
+          },
+          "has_evidence_bundle": {
+            "type": "boolean",
+            "title": "Has Evidence Bundle",
+            "description": "A triage context or tool trace was recorded; read it from the diagnosis bundle",
+            "default": false
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report"
           }
         },
         "type": "object",
@@ -38961,10 +39239,11 @@
         "properties": {
           "evaluations": {
             "items": {
-              "$ref": "#/components/schemas/ExecutionTriageResponse"
+              "$ref": "#/components/schemas/ExecutionTriageListItemResponse"
             },
             "type": "array",
-            "title": "Evaluations"
+            "title": "Evaluations",
+            "description": "The diagnoses of this page, without their structured reports; read one diagnosis or its bundle for its report"
           },
           "skip": {
             "type": "integer",
@@ -45547,6 +45826,138 @@
         "title": "RunTriageConfig",
         "description": "The triage a run was launched with."
       },
+      "RunTriageListItem": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RunTriageConfig"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunTriageStatus",
+            "default": "pending"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id",
+            "description": "The claim that runs the triage now, set when it is claimed; every later write of that attempt requires it, so a stale attempt never overwrites a newer one"
+          },
+          "flagged_count": {
+            "type": "integer",
+            "title": "Flagged Count",
+            "description": "Task results the gate flagged",
+            "default": 0
+          },
+          "flagged_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Qids"
+          },
+          "flagged_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flagged Task Ids"
+          },
+          "triggered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered By",
+            "description": "The user the triage runs as and whose Agent chat holds it"
+          },
+          "chat_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Session Id",
+            "description": "The Agent chat session the triage ran in"
+          },
+          "agent_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Session Id",
+            "description": "The bounded agent session of an auto_recover triage"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The Agent's final triage summary"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config"
+        ],
+        "title": "RunTriageListItem",
+        "description": "A run's triage as lists of runs show it: everything but its structured report."
+      },
       "RunTriageMode": {
         "type": "string",
         "enum": [
@@ -45679,6 +46090,17 @@
               }
             ],
             "title": "Completed At"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict"
           }
         },
         "type": "object",
@@ -49531,6 +49953,181 @@
         "type": "object",
         "title": "TriageExecutionRequest",
         "description": "What part of an execution to diagnose; both unset diagnoses the whole execution."
+      },
+      "TriageFinding": {
+        "properties": {
+          "subject": {
+            "$ref": "#/components/schemas/TriageSubject"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "confidence": {
+            "type": "string",
+            "title": "Confidence"
+          },
+          "primary_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Task Id"
+          },
+          "evidence_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Task Ids"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence"
+          },
+          "next_step": {
+            "type": "string",
+            "title": "Next Step"
+          },
+          "evidence_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Gaps"
+          },
+          "proposed_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageProposedAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "cause",
+          "status",
+          "confidence",
+          "summary",
+          "evidence",
+          "next_step"
+        ],
+        "title": "TriageFinding",
+        "description": "A stored finding; its codes are any strings, so unknown ones still load."
+      },
+      "TriageProposedAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Parameters"
+          },
+          "rationale": {
+            "type": "string",
+            "title": "Rationale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "rationale"
+        ],
+        "title": "TriageProposedAction",
+        "description": "A stored follow-up; ``kind`` is any code, known or not."
+      },
+      "TriageReport": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version",
+            "default": 1
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/TriageFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "overall_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Summary"
+          }
+        },
+        "type": "object",
+        "title": "TriageReport",
+        "description": "The structured report a triage kept: its findings and an optional overall summary."
+      },
+      "TriageSubject": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "TriageSubject",
+        "description": "The target of a stored finding; ``kind`` is any code, known or not."
       },
       "UISettings": {
         "properties": {
