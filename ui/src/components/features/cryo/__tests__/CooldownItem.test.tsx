@@ -1,12 +1,42 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderWithoutClient,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CooldownItem } from "@/components/features/cryo/CooldownItem";
+import type { CooldownResponse } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
 
-const mocks = vi.hoisted(() => ({ updateMutateAsync: vi.fn() }));
+interface WiringSectionProps {
+  wiringInfo: string;
+  wiringBlocks: Record<string, unknown>[];
+  onSaved: (saved: CooldownResponse) => void;
+}
+
+interface DetailQueryState {
+  data?: { data: CooldownResponse };
+  isError: boolean;
+  error?: unknown;
+  refetch: () => Promise<unknown>;
+}
+
+const mocks = vi.hoisted(() => ({
+  updateMutateAsync: vi.fn(),
+  getCooldown: vi.fn(),
+  wiringProps: [] as unknown[],
+}));
 
 vi.mock("@/client/cooldown/cooldown", () => ({
+  getGetCooldownQueryKey: (cooldownId: string) => [`/cooldowns/${cooldownId}`],
+  useGetCooldown: (cooldownId: string, options: unknown) => mocks.getCooldown(cooldownId, options),
   useUpdateCooldown: () => ({
     mutateAsync: mocks.updateMutateAsync,
     isPending: false,
@@ -20,8 +50,42 @@ vi.mock("@/client/cooldown/cooldown", () => ({
 }));
 
 vi.mock("@/components/features/cryo/CooldownWiringSection", () => ({
-  CooldownWiringSection: () => null,
+  CooldownWiringSection: (props: unknown) => {
+    mocks.wiringProps.push(props);
+    return <div data-testid="wiring-section" />;
+  },
 }));
+
+let queryClient = new QueryClient();
+
+function wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+}
+
+/** Renders inside the test's query client, which rerenders keep. */
+function render(ui: ReactElement) {
+  return renderWithoutClient(ui, { wrapper });
+}
+
+function detailState(fields: Partial<DetailQueryState> = {}): DetailQueryState {
+  return { data: undefined, isError: false, refetch: vi.fn(), ...fields };
+}
+
+function lastWiringProps(): WiringSectionProps {
+  return mocks.wiringProps[mocks.wiringProps.length - 1] as WiringSectionProps;
+}
+
+beforeEach(() => {
+  queryClient = new QueryClient();
+  mocks.getCooldown.mockReturnValue(detailState());
+});
+
+afterEach(() => {
+  cleanup();
+  mocks.getCooldown.mockReset();
+  mocks.wiringProps.length = 0;
+  queryClient.clear();
+});
 
 const cooldown = {
   cooldown_id: "CD-001",
@@ -271,5 +335,101 @@ describe("CooldownItem date form", () => {
     expect(alert.textContent).toContain("Cooldown overlaps another cooldown");
     expect(screen.getByLabelText("Started")).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("CooldownItem wiring", () => {
+  const saved: CooldownResponse = {
+    ...cooldown,
+    note: {},
+    wiring_info: "| line | port |",
+    wiring_blocks: [{ type: "paragraph" }],
+  };
+
+  function renderItem(expanded: boolean, onChange = vi.fn()) {
+    render(
+      <CooldownItem
+        cooldown={cooldown}
+        allChips={[]}
+        expanded={expanded}
+        onToggle={vi.fn()}
+        onChange={onChange}
+      />,
+    );
+    return onChange;
+  }
+
+  it("reads the cool-down record only while expanded", () => {
+    renderItem(false);
+
+    expect(mocks.getCooldown).toHaveBeenLastCalledWith("CD-001", {
+      query: { enabled: false },
+    });
+    expect(screen.queryByTestId("wiring-section")).toBeNull();
+  });
+
+  it("shows a loading state until the wiring is read", async () => {
+    renderItem(true);
+
+    expect(mocks.getCooldown).toHaveBeenLastCalledWith("CD-001", {
+      query: { enabled: true },
+    });
+    expect(screen.getByRole("status").textContent).toContain("Loading wiring info");
+    expect(screen.queryByTestId("wiring-section")).toBeNull();
+    await expectNoA11yViolations();
+  });
+
+  it("passes the loaded wiring to the editor", () => {
+    mocks.getCooldown.mockReturnValue(detailState({ data: { data: saved } }));
+    renderItem(true);
+
+    expect(screen.getByTestId("wiring-section")).toBeTruthy();
+    expect(lastWiringProps().wiringInfo).toBe("| line | port |");
+    expect(lastWiringProps().wiringBlocks).toEqual([{ type: "paragraph" }]);
+  });
+
+  it("offers a retry when the wiring cannot be read", async () => {
+    const refetch = vi.fn();
+    mocks.getCooldown.mockReturnValue(
+      detailState({
+        isError: true,
+        error: { response: { data: { detail: "boom" } } },
+        refetch,
+      }),
+    );
+    renderItem(true);
+
+    expect(screen.getByRole("alert").textContent).toContain("boom");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalled();
+    await expectNoA11yViolations();
+  });
+
+  it("stores a saved wiring in the cached record and refreshes the list", () => {
+    const key = ["/cooldowns/CD-001"];
+    queryClient.setQueryData(key, { data: { ...saved, wiring_info: "old" } });
+    mocks.getCooldown.mockReturnValue(
+      detailState({ data: { data: { ...saved, wiring_info: "old" } } }),
+    );
+    const onChange = renderItem(true);
+
+    act(() => lastWiringProps().onSaved(saved));
+
+    expect(queryClient.getQueryData(key)).toEqual({ data: saved });
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it("stores the record a date save returns", async () => {
+    const key = ["/cooldowns/CD-001"];
+    queryClient.setQueryData(key, { data: saved });
+    const ended = { ...saved, ended_at: "2026-02-03T14:59:00Z" };
+    mocks.updateMutateAsync.mockResolvedValue({ data: ended });
+    const onChange = renderItem(true);
+    fireEvent.click(screen.getByTitle("Edit dates"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(queryClient.getQueryData(key)).toEqual({ data: ended });
+    mocks.updateMutateAsync.mockReset();
   });
 });

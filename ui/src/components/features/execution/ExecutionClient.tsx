@@ -13,6 +13,7 @@ import {
   runAnchorId,
 } from "@/lib/executionArea";
 import { executionViewParsers } from "@/hooks/url-state";
+import { executionDetailPollInterval } from "@/lib/executionPolling";
 import { isExecutionCancellable } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -104,10 +105,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     isError: isDetailError,
   } = useGetExecution(executionId, {
     query: {
-      // Refresh every 5 seconds
-      refetchInterval: 5000,
-      // Keep polling even when the window is in the background
-      refetchIntervalInBackground: true,
+      refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
     },
   });
 

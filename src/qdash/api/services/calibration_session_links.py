@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+    from qdash.repository.execution_history import ExecutionListRow
 
 
 @dataclass(frozen=True)
@@ -64,12 +65,12 @@ class ExecutionRelations:
 NO_RELATIONS = ExecutionRelations()
 
 
-def _flow_run_id(execution: ExecutionHistoryDocument) -> str | None:
+def _flow_run_id(execution: ExecutionHistoryDocument | ExecutionListRow) -> str | None:
     value = (execution.note or {}).get("flow_run_id")
     return value if isinstance(value, str) and value else None
 
 
-def _run_id(execution: ExecutionHistoryDocument) -> str | None:
+def _run_id(execution: ExecutionHistoryDocument | ExecutionListRow) -> str | None:
     value = (execution.note or {}).get("calibration_run_id")
     return value if isinstance(value, str) and value else None
 
@@ -132,7 +133,7 @@ def agent_session_parents(
 
 def resolve_execution_relations(
     project_id: str,
-    executions: Iterable[ExecutionHistoryDocument],
+    executions: Iterable[ExecutionHistoryDocument | ExecutionListRow],
     agent_links: Mapping[str, ExecutionAgentSessionLink | None] | None = None,
 ) -> dict[str, ExecutionRelations]:
     """Relations of each execution, keyed by execution ID; one with none is left out.

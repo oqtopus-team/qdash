@@ -55,6 +55,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.repository.execution_history import ExecutionListRow
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -160,7 +161,9 @@ def page_items(
         doc.execution_id: doc
         for doc in ExecutionHistoryDocument.find(
             {"project_id": project_id, "execution_id": {"$in": execution_ids}}
-        ).run()
+        )
+        .project(ExecutionListRow)
+        .run()
     }
     sessions: dict[str, AgentSessionDocument] = {}
     actions: dict[str, list[AgentActionDocument]] = {}

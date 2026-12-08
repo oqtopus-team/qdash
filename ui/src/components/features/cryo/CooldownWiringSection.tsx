@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 
 import { useUpdateCooldown } from "@/client/cooldown/cooldown";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
+import type { CooldownResponse } from "@/schemas";
 
 import { CooldownWiringHistory } from "./CooldownWiringHistory";
 import { SaveStatus, useDebouncedAutosave } from "./SaveStatus";
@@ -21,7 +22,8 @@ interface CooldownWiringSectionProps {
   cooldownId: string;
   wiringInfo: string;
   wiringBlocks: Record<string, unknown>[];
-  onChange: () => void;
+  /** Receives the cool-down as the server saved it. */
+  onSaved: (saved: CooldownResponse) => void;
 }
 
 /** BlockNote color scheme of the active theme. */
@@ -33,7 +35,7 @@ export function CooldownWiringSection({
   cooldownId,
   wiringInfo,
   wiringBlocks,
-  onChange,
+  onSaved,
 }: CooldownWiringSectionProps) {
   const updateCooldown = useUpdateCooldown();
   const colorScheme = useThemeScheme();
@@ -50,11 +52,11 @@ export function CooldownWiringSection({
     initialBaseline: { blocks: wiringBlocks, markdown: wiringInfo },
     isEqual: (a, b) => JSON.stringify(a.blocks) === JSON.stringify(b.blocks),
     save: async (v) => {
-      await updateCooldown.mutateAsync({
+      const response = await updateCooldown.mutateAsync({
         cooldownId,
         data: { wiring_blocks: v.blocks, wiring_info: v.markdown },
       });
-      onChange();
+      onSaved(response.data);
     },
   });
 

@@ -18,8 +18,6 @@ interface Cooldown {
   started_at: string;
   ended_at?: string | null;
   chip_ids: string[];
-  wiring_info?: string;
-  wiring_blocks?: Record<string, unknown>[];
 }
 
 interface Cryo {

@@ -159,7 +159,6 @@ export function TaskResultPreviewSidebar({
           ? 2000
           : false;
       },
-      refetchIntervalInBackground: true,
     },
   });
   const taskResult = response?.data;

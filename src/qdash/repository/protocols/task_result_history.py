@@ -64,6 +64,20 @@ class TaskResultHistoryRepository(Protocol):
         """
         ...
 
+    def find_latest_mux_tasks(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> list[Any]:
+        """The latest result of each (qid, task name) pair, with only the MUX cell fields.
+
+        Selects as ``find_latest_by_chip_and_qids`` does.
+        """
+        ...
+
     def find(
         self,
         query: dict[str, Any],

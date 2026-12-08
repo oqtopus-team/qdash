@@ -3,13 +3,16 @@
 import { forwardRef, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import {
+  getGetCooldownQueryKey,
   useAssignChipToCooldown,
   useDeleteCooldown,
+  useGetCooldown,
   useUnassignChipFromCooldown,
   useUpdateCooldown,
 } from "@/client/cooldown/cooldown";
@@ -17,6 +20,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
+import type { CooldownResponse } from "@/schemas";
 import { formatDate, toIsoSeconds } from "@/lib/utils/datetime";
 
 import { CooldownWiringSection } from "./CooldownWiringSection";
@@ -28,8 +32,6 @@ interface Cooldown {
   started_at: string;
   ended_at?: string | null;
   chip_ids: string[];
-  wiring_info?: string;
-  wiring_blocks?: Record<string, unknown>[];
 }
 
 interface CooldownItemProps {
@@ -86,6 +88,11 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
   const deleteMutation = useDeleteCooldown();
   const assignMutation = useAssignChipToCooldown();
   const unassignMutation = useUnassignChipFromCooldown();
+  const queryClient = useQueryClient();
+  // The list leaves the wiring document out, since it can reach megabytes per cool-down;
+  // the expanded body reads it from the cool-down's own record.
+  const detailQuery = useGetCooldown(cooldown.cooldown_id, { query: { enabled: expanded } });
+  const detail = detailQuery.data?.data;
   const [chipToAdd, setChipToAdd] = useState("");
   const [confirmation, setConfirmation] = useState<"end" | "delete" | null>(null);
   const contentId = useId();
@@ -134,6 +141,15 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
 
   // A server error describes the draft that was sent, so editing either date
   // clears it and starts a new draft generation.
+  /** Records a mutation's saved cool-down in the cached record, then refreshes the list. */
+  const applySaved = (saved: CooldownResponse) => {
+    queryClient.setQueryData(
+      getGetCooldownQueryKey(cooldown.cooldown_id),
+      (current: typeof detailQuery.data) => (current ? { ...current, data: saved } : current),
+    );
+    onChange();
+  };
+
   const handleDateEdit = () => {
     draftGenerationRef.current += 1;
     setDateServerError(null);
@@ -159,54 +175,57 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
   const handleSaveDates = async (values: CooldownDatesFormValues) => {
     const generation = draftGenerationRef.current;
     setDateServerError(null);
+    let saved: CooldownResponse;
     try {
-      await updateMutation.mutateAsync({
+      const response = await updateMutation.mutateAsync({
         cooldownId: cooldown.cooldown_id,
         data: {
           started_at: dateInputToIso(values.startedAt),
           ended_at: values.endedAt ? dateInputToIso(values.endedAt, true) : null,
         },
       });
+      saved = response.data;
     } catch (err) {
       if (generation !== draftGenerationRef.current) return;
       setDateServerError(getApiErrorMessage(err, "Failed to update cool-down dates"));
       return;
     }
     setEditingDates(false);
-    onChange();
+    applySaved(saved);
   };
 
   const handleEnd = async () => {
-    await updateMutation.mutateAsync({
+    const response = await updateMutation.mutateAsync({
       cooldownId: cooldown.cooldown_id,
       data: { ended_at: new Date().toISOString() },
     });
     setConfirmation(null);
-    onChange();
+    applySaved(response.data);
   };
 
   const handleDelete = async () => {
     await deleteMutation.mutateAsync({ cooldownId: cooldown.cooldown_id });
     setConfirmation(null);
+    queryClient.removeQueries({ queryKey: getGetCooldownQueryKey(cooldown.cooldown_id) });
     onChange();
   };
 
   const handleAssign = async () => {
     if (!chipToAdd) return;
-    await assignMutation.mutateAsync({
+    const response = await assignMutation.mutateAsync({
       cooldownId: cooldown.cooldown_id,
       chipId: chipToAdd,
     });
     setChipToAdd("");
-    onChange();
+    applySaved(response.data);
   };
 
   const handleUnassign = async (chipId: string) => {
-    await unassignMutation.mutateAsync({
+    const response = await unassignMutation.mutateAsync({
       cooldownId: cooldown.cooldown_id,
       chipId,
     });
-    onChange();
+    applySaved(response.data);
   };
 
   return (
@@ -419,13 +438,31 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
             </div>
           </div>
 
-          {/* Wiring info (BlockNote) */}
-          <CooldownWiringSection
-            cooldownId={cooldown.cooldown_id}
-            wiringInfo={cooldown.wiring_info ?? ""}
-            wiringBlocks={cooldown.wiring_blocks ?? []}
-            onChange={onChange}
-          />
+          {/* The editor starts from the loaded wiring, so it mounts only once it is read. */}
+          {detail ? (
+            <CooldownWiringSection
+              cooldownId={cooldown.cooldown_id}
+              wiringInfo={detail.wiring_info ?? ""}
+              wiringBlocks={detail.wiring_blocks ?? []}
+              onSaved={applySaved}
+            />
+          ) : detailQuery.isError ? (
+            <div className="alert alert-error alert-soft py-2 text-xs" role="alert">
+              <span>{getApiErrorMessage(detailQuery.error, "Failed to load wiring info")}</span>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                onClick={() => void detailQuery.refetch()}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <div role="status" className="flex items-center gap-2 text-xs text-base-content/60">
+              <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+              Loading wiring info…
+            </div>
+          )}
         </div>
       )}
       <ConfirmDialog

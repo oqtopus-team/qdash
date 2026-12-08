@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from qdash.common.units import Unit
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
+    from qdash.repository.task_result_history import TaskResultListRow
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +128,7 @@ class TaskResultService:
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
         """
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+        from qdash.repository.task_result_history import TaskResultListRow
 
         query: dict[str, Any] = {"project_id": project_id}
         if status is not None and status != "":
@@ -155,12 +157,15 @@ class TaskResultService:
         if message_contains is not None and message_contains != "":
             query["message"] = {"$regex": re.escape(message_contains), "$options": "i"}
 
-        total = TaskResultHistoryDocument.find(query).count()
-        docs = list(
+        # task_id breaks start_at ties so pages never overlap; the sort matches the
+        # (project_id[, chip_id], start_at, task_id) indexes, so MongoDB walks one and stops at
+        # the limit instead of sorting every match in memory.
+        rows = (
             TaskResultHistoryDocument.find(query)
             .sort([("start_at", SortDirection.DESCENDING), ("task_id", SortDirection.ASCENDING)])
             .skip(skip)
             .limit(limit)
+            .project(TaskResultListRow)
             .run()
         )
 
@@ -171,12 +176,19 @@ class TaskResultService:
                 {"$group": {"_id": "$status", "count": {"$sum": 1}}},
             ]
         ).run()
-        status_counts = {
-            str(row.get("_id") or "unknown"): int(row.get("count") or 0) for row in status_docs
-        }
+        status_counts: dict[str, int] = {}
+        # The status counts cover every match of the other filters, so the total is read
+        # from them rather than counted again: all of them, or the stored status filtered on.
+        total = 0
+        for row in status_docs:
+            count = int(row.get("count") or 0)
+            key = str(row.get("_id") or "unknown")
+            status_counts[key] = status_counts.get(key, 0) + count
+            if "status" not in query or row.get("_id") == query["status"]:
+                total += count
 
         return TaskResultListResponse(
-            items=[self._document_to_list_item(doc) for doc in docs],
+            items=[self._row_to_list_item(row) for row in rows],
             total=total,
             skip=skip,
             limit=limit,
@@ -184,24 +196,24 @@ class TaskResultService:
         )
 
     @staticmethod
-    def _document_to_list_item(doc: TaskResultHistoryDocument) -> TaskResultListItem:
+    def _row_to_list_item(row: TaskResultListRow) -> TaskResultListItem:
         return TaskResultListItem(
-            task_id=doc.task_id,
-            task_name=doc.name,
-            qid=doc.qid,
-            chip_id=doc.chip_id,
-            status=doc.status,
-            execution_id=doc.execution_id,
-            user_id=doc.user_id,
-            username=doc.username,
-            message=doc.message,
-            has_stack_trace=bool(doc.stack_trace),
-            source_task_id=doc.source_task_id,
-            invocation=doc.invocation,
-            warnings=list(doc.warnings),
-            start_at=doc.start_at,
-            end_at=doc.end_at,
-            elapsed_time=parse_elapsed_time(doc.elapsed_time),
+            task_id=row.task_id,
+            task_name=row.name,
+            qid=row.qid,
+            chip_id=row.chip_id,
+            status=row.status,
+            execution_id=row.execution_id,
+            user_id=row.user_id,
+            username=row.username,
+            message=row.message or "",
+            has_stack_trace=bool(row.stack_trace),
+            source_task_id=row.source_task_id,
+            invocation=row.invocation,
+            warnings=list(row.warnings or []),
+            start_at=row.start_at,
+            end_at=row.end_at,
+            elapsed_time=parse_elapsed_time(row.elapsed_time),
         )
 
     def get_latest_results(

@@ -201,7 +201,7 @@ class ChipService:
     ) -> dict[str, dict[str, Any]]:
         """Latest task results of the qubits, keyed by qid and task name (first result wins)."""
         task_results: dict[str, dict[str, Any]] = {}
-        for result in self._task_result_repo.find_latest_by_chip_and_qids(
+        for result in self._task_result_repo.find_latest_mux_tasks(
             project_id=project_id,
             chip_id=chip_id,
             qids=qids,

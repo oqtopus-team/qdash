@@ -154,7 +154,6 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
         const status = (query.state.data?.data as ExecutionResponseDetail | undefined)?.status;
         return isExecutionTerminal(status) ? false : 2000;
       },
-      refetchIntervalInBackground: true,
     },
   });
   const isExecutionPendingCreation =

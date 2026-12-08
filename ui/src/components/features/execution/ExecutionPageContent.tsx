@@ -15,6 +15,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import {
+  executionDetailPollInterval,
+  executionListPollInterval,
+  groupedExecutionStatuses,
+} from "@/lib/executionPolling";
 import { isExecutionCancellable } from "@/lib/executionStatus";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import {
@@ -225,10 +230,10 @@ export function ExecutionPageContent() {
   const flatList = useListExecutions(listParams, {
     query: {
       queryKey: [...getListExecutionsQueryKey(listParams), projectId],
-      // Refresh every 5 seconds
-      refetchInterval: 5000,
-      // Keep polling even when the window is in the background
-      refetchIntervalInBackground: true,
+      refetchInterval: (query) =>
+        executionListPollInterval(
+          (query.state.data?.data.executions ?? []).map((execution) => execution.status),
+        ),
       enabled: chipInProject && !groupSessions && projectId !== null,
     },
     request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
@@ -237,8 +242,8 @@ export function ExecutionPageContent() {
   const groupedList = useListExecutionGroups(listParams, {
     query: {
       queryKey: [...getListExecutionGroupsQueryKey(listParams), projectId],
-      refetchInterval: 5000,
-      refetchIntervalInBackground: true,
+      refetchInterval: (query) =>
+        executionListPollInterval(groupedExecutionStatuses(query.state.data?.data.items ?? [])),
       enabled: chipInProject && groupSessions && projectId !== null,
     },
     request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
@@ -270,10 +275,7 @@ export function ExecutionPageContent() {
     isError: isDetailError,
   } = useGetExecution(selectedExecutionId || "", {
     query: {
-      // Refresh every 5 seconds
-      refetchInterval: 5000,
-      // Keep polling even when the window is in the background
-      refetchIntervalInBackground: true,
+      refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
       // Only enable polling when an execution is selected
       enabled: !!selectedExecutionId,
     },

@@ -324,10 +324,20 @@ def compose_environment(service: dict[str, Any]) -> dict[str, str]:
     return dict(item.split("=", 1) if "=" in item else (item, "") for item in environment)
 
 
+def compose_defaults(argument: str) -> str:
+    """Resolve ``${NAME:-default}`` to its default, as Compose does when NAME is unset."""
+    return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", argument)
+
+
+def compose_server_command() -> list[str]:
+    """Return compose.yaml's api server command with unset variables at their defaults."""
+    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
+    return [compose_defaults(a) for a in server_command(compose["services"]["api"]["command"])]
+
+
 def compose_api_command(module: str, port: int) -> list[str]:
     """Return the api service command of compose.yaml for a local app module and port."""
-    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    command = server_command(compose["services"]["api"]["command"])
+    command = compose_server_command()
     assert command[:2] == ["gunicorn", "main:app"], command
     local: list[str] = [sys.executable, "-m", "gunicorn", module]
     arguments = iter(command[2:])
@@ -369,6 +379,24 @@ def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
     assert command[command.index("--bind") + 1] == "127.0.0.1:8123"
     assert "--forwarded-allow-ips=*" in command
     assert not [argument for argument in command if "migration" in argument]
+
+
+def test_compose_api_server_runs_without_reload_at_info_level() -> None:
+    """The deployed API neither watches files nor logs at debug unless configured to."""
+    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
+    raw = server_command(compose["services"]["api"]["command"])
+    command = compose_server_command()
+
+    assert "--reload" not in command
+    assert raw[raw.index("--workers") + 1] == "${API_WORKERS:-4}"
+    assert raw[raw.index("--log-level") + 1] == "${API_LOG_LEVEL:-info}"
+    assert command[command.index("--workers") + 1] == "4"
+    assert command[command.index("--log-level") + 1] == "info"
+
+
+def test_compose_defaults_resolves_unset_variables() -> None:
+    assert compose_defaults(":${API_PORT:-5715}") == ":5715"
+    assert compose_defaults("--forwarded-allow-ips=*") == "--forwarded-allow-ips=*"
 
 
 def test_compose_environment_reads_mappings_and_lists() -> None:

@@ -406,13 +406,20 @@ async function cooldownContext(client: QDashConnection, chipId: string | null, s
         : `No cooldown of chip ${chipId} covers this execution's start; cooldown and wiring context is omitted.`,
     };
   }
+  // The cooldown list leaves the wiring document out; it is read from the cooldown itself.
+  let wiring: WiringPart;
+  try {
+    wiring = wiringContext(await client.getCooldown(cooldown.cooldown_id), qids);
+  } catch (error) {
+    wiring = { status: "failed", error: errorText(error) };
+  }
   return {
     status: "ok",
     cooldown_id: cooldown.cooldown_id,
     cryo_id: cooldown.cryo_id,
     started_at: cooldown.started_at,
     ended_at: cooldown.ended_at,
-    wiring: wiringContext(cooldown, qids),
+    wiring,
   };
 }
 

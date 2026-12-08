@@ -67,7 +67,6 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
           ? 2000
           : false;
       },
-      refetchIntervalInBackground: true,
     },
   });
   const taskResult = taskResultResponse?.data;
