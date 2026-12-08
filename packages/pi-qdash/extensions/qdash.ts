@@ -37,6 +37,7 @@ import { registerMetricScriptTools } from "./tools/metric-scripts.js";
 import { registerQueryTools, registerRawGetTool } from "./tools/query.js";
 import { registerReanalysisTools } from "./tools/reanalysis.js";
 import { registerSourceCodeTools } from "./tools/source-code.js";
+import { registerSubmitTriageReportTool } from "./tools/submit-triage-report.js";
 import { notFound, registerTaskKnowledgeTool } from "./tools/task-knowledge.js";
 import { registerTaskResultEvidenceTool } from "./tools/task-result-evidence.js";
 import { registerTaskResultSummaryTool } from "./tools/task-result-summary.js";
@@ -75,6 +76,7 @@ export default function qdashExtension(host: ExtensionAPI) {
   registerTaskKnowledgeTool(pi, { makeClient });
   registerTaskResultEvidenceTool(pi, { makeClient });
   registerExecutionTriageTool(pi, { makeClient });
+  registerSubmitTriageReportTool(pi);
   registerTaskResultSummaryTool(pi, {
     makeClient,
     contextChipId: (params) => params.profile !== undefined && params.profile !== qdashContext().profile

@@ -10,6 +10,7 @@ from .execution_triage_tool_step import ExecutionTriageToolStep
 from .execution_triage_usage import ExecutionTriageUsage
 from .run_triage_mode import RunTriageMode
 from .run_triage_status import RunTriageStatus
+from .triage_report import TriageReport
 
 
 class ExecutionDiagnosisBundleResponse(UniversalBaseModel):
@@ -60,7 +61,7 @@ class ExecutionDiagnosisBundleResponse(UniversalBaseModel):
 
     evidence_tasks: typing.Optional[typing.List[ExecutionTriageEvidenceTask]] = pydantic.Field(default=None)
     """
-    Task results the report cites, then the flagged ones, with their figures
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
     """
 
     chat_session_id: typing.Optional[str] = pydantic.Field(default=None)
@@ -117,6 +118,11 @@ class ExecutionDiagnosisBundleResponse(UniversalBaseModel):
     requested_at: dt.datetime
     started_at: typing.Optional[dt.datetime] = None
     completed_at: typing.Optional[dt.datetime] = None
+    report: typing.Optional[TriageReport] = pydantic.Field(default=None)
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report
+    """
+
     bundle_version: typing.Optional[int] = pydantic.Field(default=None)
     """
     Version of this bundle's shape

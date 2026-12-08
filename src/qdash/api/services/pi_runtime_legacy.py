@@ -209,6 +209,13 @@ async def translate(
                         if isinstance(event.get("triageContext"), dict)
                         else {}
                     ),
+                    # The structured findings qdash_submit_triage_report accepted, for a
+                    # triage to keep (the runtime bounds its size).
+                    **(
+                        {"triage_report": event["triageReport"]}
+                        if isinstance(event.get("triageReport"), dict)
+                        else {}
+                    ),
                     # What a workspace tool (bash, read, write, edit) answered.
                     **(
                         {"output": event["output"]}

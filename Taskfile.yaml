@@ -27,6 +27,7 @@ tasks:
     dotenv: [.env]
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py
+      - task: generate-triage-report-contract
       - |
         OPENAPI_TMP="$(mktemp)"
         ENV=test uv run python -c 'import json, os; from dotenv import load_dotenv; load_dotenv(".env"); os.environ["ENV"] = "test"; from qdash.api.main import app; print(json.dumps(app.openapi(), ensure_ascii=False, indent=2))' > "$OPENAPI_TMP"
@@ -45,6 +46,11 @@ tasks:
     dir: ui
     cmds:
       - bun run generate:api
+
+  generate-triage-report-contract:
+    desc: Generate pi-qdash's triage report contract from the Python triage report datamodel
+    cmds:
+      - uv run python scripts/generate_triage_report_contract.py
 
   generate-task-catalog:
     desc: Generate task metadata catalog from workflow classes

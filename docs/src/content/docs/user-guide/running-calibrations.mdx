@@ -56,6 +56,29 @@ are not triaged.
 For a qubit without a response, the Agent compares it with the other qubits of its MUX, checks
 for a resonator that no other qubit claimed, and reads that qubit's earlier values on the same
 chip before it reports the qubit as dead.
+The Agent classifies each flagged qubit or coupling on two axes. The **cause** says what best
+explains why it was flagged:
+
+| Cause | Meaning |
+| --- | --- |
+| `false_alarm` | A borderline warning, but the measurement and its fit are valid. |
+| `device` | The qubit or coupling itself, such as an uncoupled qubit; used only with positive evidence. |
+| `hardware` | Wiring, attenuation, a cryostat line, crosstalk, or multiplexing. |
+| `parameter` | Measurement parameters, such as the frequency range or power, that a changed setting can recover. |
+| `analysis` | A real feature in the data that the analysis or fit missed. |
+| `software` | A software exception or an analysis code defect. |
+| `inconclusive` | Evidence that cannot separate the causes, for example without a figure or task knowledge. |
+
+The **status** says what happened or comes next: `no_action_needed`, `resolved_by_reanalysis`,
+`resolved_by_retry` (Auto-Recover only), `action_proposed` (with a follow-up QDash can run:
+`run_task` or `reanalyze_result`), or `needs_human` (a check or fix only a person can do).
+Each finding also has a confidence and, when the Agent lacked task knowledge, figures, or
+provenance, the missing evidence. QDash stores this report with the triage or diagnosis next to
+its written summary; when the Agent submitted a report but wrote no summary, QDash writes the
+summary table from it. One diagnosis, its bundle, the diagnoses of one execution
+(`GET /executions/{execution_id}/triage`), and one run return the report. Only the project-wide
+paginated list of diagnoses (`GET /evaluations/executions`) and the runs listed on a calibration
+session leave it out.
 The run's calibration session page shows the triage status and summary; **Open triage chat**
 shows the conversation to the user who started it. To triage a completed or failed run again,
 or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this
@@ -96,9 +119,9 @@ reports them, so diagnoses with different settings can be compared.
 
 An execution with nothing failed or warned is recorded **Nothing to triage** without a model
 call. Otherwise the Agent writes a report: a **Triage Summary** table
-(`Qubit | Classification | Evidence | Next step`) followed by **Detailed Findings** that explain,
-per flagged qubit, what failed and why, what the figures show, and the proposed next steps. The
-execution page keeps the diagnosis to one compact row: its status, the flagged qubits, the
+(`Qubit | Cause | Status | Evidence | Next step`) followed by **Detailed Findings** that
+explain, per flagged qubit, what failed and why, what the figures show, and the proposed next
+steps. The execution page keeps the diagnosis to one compact row: its status, the flagged qubits, the
 settings it ran with (for example `Provenance: Off · 1m 12s · 18.4k tokens`; hold the pointer
 over the token count for the breakdown: total input with its uncached, cache-read, and
 cache-write parts, then output, total, and cost), and an error line when it

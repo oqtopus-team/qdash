@@ -167,6 +167,9 @@ class _ToolEndData(_StrictModel):
     calibration_session: _CalibrationSession | None = None
     # What qdash_build_execution_triage_context returned; the runtime bounds its size.
     triage_context: dict[str, JsonValue] | None = None
+    # What qdash_submit_triage_report accepted; the runtime bounds its size and QDash validates
+    # it again before keeping it.
+    triage_report: dict[str, JsonValue] | None = None
     output: StrictStr | None = Field(default=None, min_length=1)
     exit_code: StrictInt | None = None
 

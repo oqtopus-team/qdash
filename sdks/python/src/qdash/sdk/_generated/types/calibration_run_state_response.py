@@ -103,7 +103,7 @@ class CalibrationRunStateResponse(UniversalBaseModel):
 
     triage: typing.Optional[RunTriageState] = pydantic.Field(default=None)
     """
-    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    The run's post-run Agent triage with its structured report; null for a run without one
     """
 
     flow_status: RunFlowStatus = pydantic.Field()

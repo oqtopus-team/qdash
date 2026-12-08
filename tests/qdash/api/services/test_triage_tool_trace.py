@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
+from pathlib import Path
 from typing import Any
+
+import pytest
 
 from qdash.api.services.runtime_presentation import evaluation_for_chat
 from qdash.api.services.triage_tool_trace import (
@@ -14,6 +18,7 @@ from qdash.api.services.triage_tool_trace import (
     MAX_TRIAGE_CONTEXT_BYTES,
     REDACTED,
     TRIAGE_CONTEXT_TOOL,
+    TRIAGE_REPORT_TOOL,
     ToolTrace,
     bounded_args,
     bounded_tool_trace,
@@ -23,6 +28,11 @@ from qdash.api.services.triage_tool_trace import (
 from qdash.datamodel.execution_triage import (
     ExecutionTriageEvaluationSummary,
     ExecutionTriageToolStep,
+)
+from qdash.datamodel.triage_report import (
+    MAX_TRIAGE_REPORT_BYTES,
+    TriageCause,
+    TriageFindingStatus,
 )
 
 
@@ -426,3 +436,143 @@ def test_a_replay_with_durable_calls_reads_each_record_by_its_call():
     _evaluate(trace, "c", {"task_id": "task-c"})
 
     assert _task_ids(trace) == ["task-a", "task-b", "task-c"]
+
+
+def _report(subject_id: str = "46", **finding: Any) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "findings": [
+            {
+                "subject": {"kind": "qubit", "id": subject_id},
+                "cause": "device",
+                "status": "no_action_needed",
+                "confidence": "high",
+                "summary": "Bare resonator without punch-out.",
+                "evidence": "Vertical bare line; no mapping response.",
+                "next_step": "Exclude the qubit.",
+                **finding,
+            }
+        ],
+    }
+
+
+def test_the_last_accepted_triage_report_is_kept():
+    trace = ToolTrace(_Clock())
+    _end(trace, TRIAGE_REPORT_TOOL, "1", is_error=True, triage_report=_report("1"))
+    assert trace.triage_report is None
+    _end(trace, TRIAGE_REPORT_TOOL, "2", triage_report=_report("46"))
+    _end(trace, TRIAGE_REPORT_TOOL, "3", triage_report=_report("47"))
+    # A later refused submission, or another tool's report, never replaces an accepted one.
+    _end(trace, TRIAGE_REPORT_TOOL, "4", triage_report=_report("48", cause="telegraph_noise"))
+    _end(trace, TRIAGE_REPORT_TOOL, "5", triage_report=[_report("49")])
+    _end(trace, TRIAGE_REPORT_TOOL, "6", triage_report=_report("50", status="action_proposed"))
+    _end(trace, "qdash_query", "7", triage_report=_report("51"))
+
+    assert trace.triage_report is not None
+    [finding] = trace.triage_report.findings
+    assert finding.subject.id == "47"
+    assert (finding.cause, finding.status) == (TriageCause.DEVICE, "no_action_needed")
+
+
+def test_a_restart_forgets_the_triage_report():
+    trace = ToolTrace(_Clock())
+    _end(trace, TRIAGE_REPORT_TOOL, "1", triage_report=_report())
+    trace.apply("restart", {})
+    assert trace.triage_report is None
+
+
+def test_an_oversized_report_is_refused_by_its_compact_utf8_size():
+    trace = ToolTrace(_Clock())
+    _end(trace, TRIAGE_REPORT_TOOL, "1", triage_report=_report("46"))
+    oversized = _report("47")
+    # Extra fields are ignored by the schema but still count toward the byte bound.
+    oversized["padding"] = "あ" * (MAX_TRIAGE_REPORT_BYTES // 3 + 1)
+    _end(trace, TRIAGE_REPORT_TOOL, "2", triage_report=oversized)
+
+    assert trace.triage_report is not None
+    assert trace.triage_report.findings[0].subject.id == "46"
+
+
+def test_credentials_in_a_triage_report_are_redacted():
+    trace = ToolTrace(_Clock(), secrets=("live-token",))
+    report = _report(
+        status="action_proposed",
+        cause="parameter",
+        evidence="Authorization: Bearer abc.def seen with live-token",
+        proposed_action={
+            "kind": "run_task",
+            "task_name": "CheckResonatorQubitMapping",
+            "parameters": {"api_token": "t-1", "readout_power_db": -5},
+            "rationale": "Telegraph noise at the current readout power.",
+        },
+    )
+    _end(trace, TRIAGE_REPORT_TOOL, "1", triage_report=report)
+
+    assert trace.triage_report is not None
+    [finding] = trace.triage_report.findings
+    assert "abc.def" not in finding.evidence
+    assert "live-token" not in finding.evidence
+    assert finding.proposed_action is not None
+    assert finding.proposed_action.parameters == {"api_token": REDACTED, "readout_power_db": -5}
+
+
+def test_a_read_only_turn_keeps_its_valid_report_over_a_later_retry_claim(caplog):
+    trace = ToolTrace(_Clock())
+    _end(trace, TRIAGE_REPORT_TOOL, "1", triage_report=_report("46"))
+    # The Agent passed mode auto_recover to the tool, so the tool accepted the claim; the turn
+    # ran no retry, so the trace refuses it, by the same rule the services apply.
+    retried = _report("46", status="resolved_by_retry", cause="parameter")
+    with caplog.at_level(logging.WARNING, logger="uvicorn.app"):
+        _end(trace, TRIAGE_REPORT_TOOL, "2", triage_report=retried)
+
+    assert trace.triage_report is not None
+    [finding] = trace.triage_report.findings
+    assert finding.status == TriageFindingStatus.NO_ACTION_NEEDED
+    assert "Triage turn: refused a submitted triage report" in caplog.text
+    assert "resolved_by_retry, but this triage runs no retry" in caplog.text
+
+
+def test_a_turn_that_may_retry_keeps_a_report_resolved_by_retry():
+    trace = ToolTrace(_Clock(), allow_retry_resolution=True)
+    _end(trace, TRIAGE_REPORT_TOOL, "1", triage_report=_report("46"))
+    retried = _report("46", status="resolved_by_retry", cause="parameter")
+    _end(trace, TRIAGE_REPORT_TOOL, "2", triage_report=retried)
+
+    assert trace.triage_report is not None
+    assert trace.triage_report.findings[0].status == TriageFindingStatus.RESOLVED_BY_RETRY
+
+
+_SHARED_CASES = (
+    Path(__file__).resolve().parents[4]
+    / "packages"
+    / "pi-qdash"
+    / "tests"
+    / "fixtures"
+    / "credential-redaction-cases.json"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), json.loads(_SHARED_CASES.read_text(encoding="utf-8"))["cases"]
+)
+def test_credentials_in_text_are_redacted_as_pi_qdash_redacts_them(text, expected):
+    assert sanitize({"evidence": text}) == {"evidence": expected}
+
+
+def test_integers_mongodb_cannot_store_are_kept_as_text_in_args_and_context():
+    big = 10**20
+    args = bounded_args({"n": big, "ok": 5, "flag": True, "l": [-(2**63) - 1, -(2**63)]})
+    context = bounded_triage_context({"qubits": [{"value": 2**64, "edge": 2**63 - 1}]})
+
+    assert args == {
+        "n": "100000000000000000000",
+        "ok": 5,
+        "flag": True,
+        "l": ["-9223372036854775809", -(2**63)],
+    }
+    assert context == {"qubits": [{"value": "18446744073709551616", "edge": 2**63 - 1}]}
+    trace = ToolTrace(_Clock())
+    _start(trace, "qdash_query", "1", args={"limit": big})
+    assert trace.steps[0].args == {"limit": "100000000000000000000"}
+    [kept] = bounded_tool_trace(trace.steps)
+    assert kept.args == {"limit": "100000000000000000000"}

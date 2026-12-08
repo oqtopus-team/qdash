@@ -4,7 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
-from .execution_triage_response import ExecutionTriageResponse
+from .execution_triage_list_item_response import ExecutionTriageListItemResponse
 
 
 class ListExecutionTriagesResponse(UniversalBaseModel):
@@ -12,7 +12,11 @@ class ListExecutionTriagesResponse(UniversalBaseModel):
     One page of execution diagnoses of the project, newest first.
     """
 
-    evaluations: typing.List[ExecutionTriageResponse]
+    evaluations: typing.List[ExecutionTriageListItemResponse] = pydantic.Field()
+    """
+    The diagnoses of this page, without their structured reports; read one diagnosis or its bundle for its report
+    """
+
     skip: int = pydantic.Field()
     """
     Newer diagnoses skipped before this page

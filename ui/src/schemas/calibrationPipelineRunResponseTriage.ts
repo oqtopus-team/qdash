@@ -5,9 +5,9 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { RunTriageState } from './runTriageState';
+import type { RunTriageListItem } from './runTriageListItem';
 
 /**
- * The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+ * The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it
  */
-export type CalibrationPipelineRunResponseTriage = RunTriageState | null;
+export type CalibrationPipelineRunResponseTriage = RunTriageListItem | null;

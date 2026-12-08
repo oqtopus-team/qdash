@@ -56,6 +56,7 @@ saved-workflow tools do not report such responses as successfully started.
 | `qdash_summarize_task_results` | SDK-backed counts by stored status, task, and day, with completeness diagnostics. |
 | `qdash_get_task_result_evidence` | One result with execution, current target values, and optional named cooldown checks; accepts `taskId` and optional `cooldownId`. Deferred, read-only, and available in scripts. |
 | `qdash_build_execution_triage_context` | For each flagged qubit of one execution (a failed task, or a completed task with warnings): upstream tasks, MUX siblings with unclaimed resonator candidates, downstream skipped or failed tasks, chip-scoped provenance history and lineage, the input lineage of each flagged task, cooldown wiring, and figure handles. Accepts `executionId` and optional `qid`, `historyParameters`, `historyLimit`, `maxQids`, and `includeProvenance` (default `true`; `false` skips the provenance history, lineage, and input lineage reads and reports each qubit's provenance as `not_applicable`, for a diagnosis from the execution alone). Read-only and available in scripts. |
+| `qdash_submit_triage_report` | Validates a triage's structured report, one finding per flagged qubit or coupling: `subject` (`kind` `qubit` or `coupling`, and `id`), `cause`, `status`, `confidence`, cited task IDs, summary, evidence, next step, `evidence_gaps`, and a `proposed_action` (`run_task` or `reanalyze_result`) exactly when the status is `action_proposed`. Accepts `findings` and optional `mode` (`triage_only` by default, which refuses `resolved_by_retry`), `expected_subject_ids` (warns about any ID without a finding), `schema_version` (`1`), and `overall_summary`. Refuses unknown values, a subject given twice, and a report over 200,000 bytes of compact JSON. Calls no QDash API and changes nothing; offered in read-only turns. |
 | `qdash_list_flows`, `qdash_get_flow` | Saved flows. |
 | `qdash_list_executions`, `qdash_get_execution`, `qdash_wait_execution`, `qdash_compare_executions` | Execution history, status, and comparison. |
 | `qdash_get_provenance_stats` | Provenance statistics. |
@@ -87,6 +88,18 @@ parts available. Target values are current and may come from a later result. The
 expose the result's cooldown association: without `cooldownId`, cooldown is `not_associated`.
 A supplied cooldown is checked for chip membership and time compatibility, not proven provenance.
 The same reads are available through the [SDK](/reference/clients/typescript/#read-a-result-with-context).
+
+`qdash_submit_triage_report` reads its vocabularies, their one-line definitions, and its bounds
+from `extensions/tools/triage-report-contract.json`, which `task generate` writes from
+`src/qdash/datamodel/triage_report.py`; the tool's description lists every value with its
+definition, so an Agent shares them without loading a skill. The vocabularies only grow: an issued
+value is never renamed, removed, or given another meaning. The tool redacts credentials written
+into the report, such as an `Authorization` header in a finding's evidence, and puts the report
+in its result details as `triage_report`. The agent runtime redacts it again and forwards it on
+the call's `tool_end` when it is at most 200,000 bytes of compact JSON. QDash checks it with the
+same rules and keeps the last report it accepts. It refuses `resolved_by_retry` from a read-only
+turn, one without an open recovery session; it does not check that a retry ran or recovered the
+target.
 
 `qdash_build_execution_triage_context` reads provenance only for the execution's chip, and drops
 any version of another chip that a server without the `chip_id` filter returns. Its provenance

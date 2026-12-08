@@ -14,6 +14,7 @@ from datetime import datetime  # noqa: TC003 - Pydantic field type
 from pydantic import BaseModel, Field, JsonValue
 
 from qdash.datamodel.run_triage import RunTriageMode, RunTriageStatus
+from qdash.datamodel.triage_report import TriageReport  # noqa: TC001 - Pydantic field
 
 # A diagnosis in one of these states holds its scope: another of the same scope is refused.
 ACTIVE_EXECUTION_TRIAGE_STATUSES = frozenset(
@@ -90,8 +91,8 @@ class ExecutionTriageToolStep(BaseModel):
     )
 
 
-class ExecutionTriageModel(BaseModel):
-    """One diagnosis of an execution, as stored and as the API returns it."""
+class ExecutionTriageListItemModel(BaseModel):
+    """One diagnosis of an execution as lists show it: everything but its structured report."""
 
     evaluation_id: str = Field(description="Diagnosis identifier (etr_<hex>)")
     project_id: str
@@ -114,7 +115,10 @@ class ExecutionTriageModel(BaseModel):
     )
     evidence_tasks: list[ExecutionTriageEvidenceTask] = Field(
         default_factory=list,
-        description="Task results the report cites, then the flagged ones, with their figures",
+        description=(
+            "Task results the structured report's findings cite, then those the summary cites, "
+            "then the flagged ones, with their figures"
+        ),
     )
     chat_session_id: str | None = Field(
         default=None, description="The Agent chat session of triggered_by the diagnosis ran in"
@@ -159,10 +163,24 @@ class ExecutionTriageModel(BaseModel):
     completed_at: datetime | None = None
 
 
+class ExecutionTriageModel(ExecutionTriageListItemModel):
+    """One diagnosis of an execution, as stored and as the API returns it."""
+
+    report: TriageReport | None = Field(
+        default=None,
+        description=(
+            "The structured report the Agent submitted with qdash_submit_triage_report: one "
+            "finding per flagged qubit or coupling. Unset when it submitted none; the summary "
+            "then holds the whole report"
+        ),
+    )
+
+
 __all__ = [
     "ACTIVE_EXECUTION_TRIAGE_STATUSES",
     "ExecutionTriageEvaluationSummary",
     "ExecutionTriageEvidenceTask",
+    "ExecutionTriageListItemModel",
     "ExecutionTriageModel",
     "ExecutionTriageToolStep",
     "ExecutionTriageUsage",

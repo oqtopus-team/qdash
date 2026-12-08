@@ -84,6 +84,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
+from qdash.datamodel.run_triage import RunTriageListItem
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.calibration_session import (
     CalibrationPipelineRunDocument,
@@ -291,6 +292,7 @@ class CalibrationSessionService:
         observation = observe_run_flow(run)
         listed = self._run_response(run).model_dump()
         listed["flow_end_state"] = observation.end_state
+        listed["triage"] = run.triage
         return CalibrationRunStateResponse(
             **listed,
             flow_status=observation.status,
@@ -738,7 +740,12 @@ class CalibrationSessionService:
             updated_at=run.updated_at,
             pipeline=pipeline,
             executions=[execution_summary(execution) for execution in executions],
-            triage=run.triage,
+            # A list of runs leaves the structured report out; get_run adds it back.
+            triage=(
+                RunTriageListItem.model_validate(run.triage.model_dump(exclude={"report"}))
+                if run.triage is not None
+                else None
+            ),
         )
 
     @staticmethod

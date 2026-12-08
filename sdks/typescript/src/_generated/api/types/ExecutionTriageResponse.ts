@@ -25,7 +25,7 @@ export interface ExecutionTriageResponse {
     flagged_task_ids?: string[] | undefined;
     /** The Agent's report: the Triage Summary table and its Detailed Findings */
     summary?: (string | null) | undefined;
-    /** Task results the report cites, then the flagged ones, with their figures */
+    /** Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures */
     evidence_tasks?: QDashApi.ExecutionTriageEvidenceTask[] | undefined;
     /** The Agent chat session of triggered_by the diagnosis ran in */
     chat_session_id?: (string | null) | undefined;
@@ -51,4 +51,6 @@ export interface ExecutionTriageResponse {
     requested_at: string;
     started_at?: (string | null) | undefined;
     completed_at?: (string | null) | undefined;
+    /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report */
+    report?: (QDashApi.TriageReport | null) | undefined;
 }

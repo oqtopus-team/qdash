@@ -55,6 +55,10 @@ class TriageChatResult:
     tool_trace: list[ExecutionTriageToolStep] = field(default_factory=list)
     # What qdash_build_execution_triage_context returned, when it ran and the runtime sent it.
     triage_context: dict[str, Any] | None = None
+    # The last report of qdash_submit_triage_report the turn accepted, as submitted (JSON);
+    # unset when the Agent submitted none. The services validate it again, whatever runner
+    # produced it.
+    triage_report: dict[str, Any] | None = None
     # Every tool call the turn started, also those past the steps tool_trace keeps; unset
     # means len(tool_trace).
     tool_call_count: int | None = None
@@ -110,6 +114,7 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
     from qdash.api.services import chat_turn_runs, pi_chat
     from qdash.api.services.chat_transcript import transcript_digest
     from qdash.api.services.triage_tool_trace import ToolTrace
+    from qdash.datamodel.triage_report import submitted_triage_report
     from qdash.dbmodel.agent_chat_session import AgentChatMessage
 
     config = load_agent_config()
@@ -139,7 +144,8 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
     )
     auth = pi_chat.QDashAuth(access_token=chat.access_token, project_id=chat.project_id)
     # Also the turn's evaluation recorder, to read each qcal_evaluate verdict; it stores none.
-    trace = ToolTrace(secrets=(chat.access_token,))
+    # Only a turn that may retry (one with a recovery session) can resolve a qubit by a retry.
+    trace = ToolTrace(secrets=(chat.access_token,), allow_retry_resolution=not chat.read_only)
 
     def source(current: ChatRequest) -> Any:
         return pi_chat.stream(
@@ -180,6 +186,13 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
         usage=usage,
         tool_trace=trace.steps,
         triage_context=trace.triage_context,
+        # As submitted, not with the read model's defaults filled in, so the services check
+        # the same bytes the trace accepted.
+        triage_report=(
+            submitted_triage_report(trace.triage_report)
+            if trace.triage_report is not None
+            else None
+        ),
         tool_call_count=trace.call_count,
     )
 

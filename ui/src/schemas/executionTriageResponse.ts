@@ -14,6 +14,7 @@ import type { ExecutionTriageResponseEvaluationModel } from './executionTriageRe
 import type { ExecutionTriageResponseIncludeProvenance } from './executionTriageResponseIncludeProvenance';
 import type { ExecutionTriageResponseModel } from './executionTriageResponseModel';
 import type { ExecutionTriageResponseQid } from './executionTriageResponseQid';
+import type { ExecutionTriageResponseReport } from './executionTriageResponseReport';
 import type { ExecutionTriageResponseStartedAt } from './executionTriageResponseStartedAt';
 import type { ExecutionTriageResponseSummary } from './executionTriageResponseSummary';
 import type { ExecutionTriageResponseTaskId } from './executionTriageResponseTaskId';
@@ -46,7 +47,7 @@ export interface ExecutionTriageResponse {
   flagged_task_ids?: string[];
   /** The Agent's report: the Triage Summary table and its Detailed Findings */
   summary?: ExecutionTriageResponseSummary;
-  /** Task results the report cites, then the flagged ones, with their figures */
+  /** Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures */
   evidence_tasks?: ExecutionTriageEvidenceTask[];
   /** The Agent chat session of triggered_by the diagnosis ran in */
   chat_session_id?: ExecutionTriageResponseChatSessionId;
@@ -72,4 +73,6 @@ export interface ExecutionTriageResponse {
   requested_at: string;
   started_at?: ExecutionTriageResponseStartedAt;
   completed_at?: ExecutionTriageResponseCompletedAt;
+  /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report */
+  report?: ExecutionTriageResponseReport;
 }

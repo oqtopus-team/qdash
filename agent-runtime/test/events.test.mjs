@@ -1,4 +1,4 @@
-import { MAX_TOOL_OUTPUT_CHARS, MAX_TRIAGE_CONTEXT_BYTES } from "../src/presentation/events.ts";
+import { MAX_TOOL_OUTPUT_CHARS, MAX_TRIAGE_CONTEXT_BYTES, MAX_TRIAGE_REPORT_BYTES } from "../src/presentation/events.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -373,6 +373,94 @@ test("a successful qdash_build_execution_triage_context result carries its conte
   assert.equal("triageContext" in end({ result: { details: { ...details, data: [context] } } }), false);
   const other = toNdjsonEvents({ type: "tool_execution_end", toolName: "qdash_query", result: { details } });
   assert.equal("triageContext" in other[0], false);
+});
+
+test("a successful qdash_submit_triage_report result carries its report for the triage to keep", () => {
+  // The details pi-qdash's submit tool writes (packages/pi-qdash/tests/submit-triage-report-tool.test.mjs).
+  const report = {
+    schema_version: 1,
+    findings: [
+      { subject: { kind: "qubit", id: "46" }, cause: "device", status: "no_action_needed", confidence: "high", summary: "s", evidence: "e", next_step: "n" },
+    ],
+  };
+  const details = { tool: "qdash_submit_triage_report", triage_report: report, data: { triage_report: report, warnings: [] } };
+  const end = (event) =>
+    toNdjsonEvents({ type: "tool_execution_end", toolName: "qdash_submit_triage_report", ...event }).find(
+      (line) => line.type === "tool_end",
+    );
+  assert.deepEqual(end({ result: { details } }).triageReport, report);
+  assert.deepEqual(end({ entry: { model: [{ role: "toolResult", details }] }, entryId: "e1" }).triageReport, report);
+  // A refused call, details from another tool, or a report that is not an object carry nothing.
+  assert.equal("triageReport" in end({ isError: true, result: { details } }), false);
+  assert.equal("triageReport" in end({ result: { details: { ...details, tool: "qdash_query" } } }), false);
+  assert.equal("triageReport" in end({ result: { details: { ...details, triage_report: [report] } } }), false);
+  const other = toNdjsonEvents({ type: "tool_execution_end", toolName: "qdash_query", result: { details } });
+  assert.equal("triageReport" in other[0], false);
+  // Neither field leaks into the other's slot.
+  assert.equal("triageContext" in end({ result: { details } }), false);
+});
+
+test("credentials written into a forwarded triage report are redacted before the stream", () => {
+  // As a tool that did not redact its own report (a trusted replacement) would hand it over.
+  const report = {
+    schema_version: 1,
+    findings: [
+      {
+        subject: { kind: "qubit", id: "46" },
+        cause: "parameter",
+        status: "action_proposed",
+        confidence: "medium",
+        summary: "Login failed with token=t-42 at start.",
+        evidence: "Log shows Authorization: Bearer abc.def-ghi",
+        next_step: "n",
+        proposed_action: { kind: "run_task", task_name: "CheckRabi", rationale: "r", parameters: { api_key: "k-1", note: "x-api-key: k-2", shots: 1024 } },
+      },
+    ],
+  };
+  const [line] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "qdash_submit_triage_report",
+    result: { details: { tool: "qdash_submit_triage_report", triage_report: report } },
+  });
+  const [finding] = line.triageReport.findings;
+  assert.equal(finding.summary, "Login failed with token=[redacted] at start.");
+  assert.equal(finding.evidence, "Log shows Authorization: [redacted]");
+  assert.deepEqual(finding.proposed_action.parameters, { api_key: "[redacted]", note: "x-api-key: [redacted]", shots: 1024 });
+  for (const secret of ["t-42", "abc.def-ghi", "k-1", "k-2"]) assert.equal(JSON.stringify(line).includes(secret), false, secret);
+  // The tool's own details are left as they were.
+  assert.equal(report.findings[0].evidence, "Log shows Authorization: Bearer abc.def-ghi");
+});
+
+test("the forwarding bound is the shared contract's, counted as compact JSON in UTF-8", () => {
+  assert.equal(MAX_TRIAGE_REPORT_BYTES, 200_000);
+  const forward = (report) =>
+    toNdjsonEvents({
+      type: "tool_execution_end",
+      toolName: "qdash_submit_triage_report",
+      result: { details: { tool: "qdash_submit_triage_report", triage_report: report } },
+    })[0];
+  const sized = (bytes) => {
+    const report = { schema_version: 1, findings: [], overall_summary: "" };
+    const overhead = Buffer.byteLength(JSON.stringify(report), "utf8");
+    // Each "あ" is three bytes in UTF-8; the rest is padded with ASCII.
+    const wide = Math.floor((bytes - overhead) / 3);
+    report.overall_summary = "あ".repeat(wide) + "x".repeat(bytes - overhead - wide * 3);
+    assert.equal(Buffer.byteLength(JSON.stringify(report), "utf8"), bytes);
+    return report;
+  };
+  assert.ok("triageReport" in forward(sized(MAX_TRIAGE_REPORT_BYTES)));
+  assert.equal("triageReport" in forward(sized(MAX_TRIAGE_REPORT_BYTES + 1)), false);
+});
+
+test("a triage report larger than the bound is left out of the stream", () => {
+  const huge = { schema_version: 1, findings: [], overall_summary: "x".repeat(MAX_TRIAGE_REPORT_BYTES) };
+  const [line] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "qdash_submit_triage_report",
+    result: { details: { tool: "qdash_submit_triage_report", triage_report: huge } },
+  });
+  assert.equal(line.type, "tool_end");
+  assert.equal("triageReport" in line, false);
 });
 
 test("a triage context larger than the bound is left out of the stream", () => {

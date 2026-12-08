@@ -36,7 +36,10 @@ from qdash.datamodel.run import (  # noqa: TC001 - pydantic fields
     RunFlowEndState,
     RunFlowStatus,
 )
-from qdash.datamodel.run_triage import RunTriageState  # noqa: TC001 - pydantic field
+from qdash.datamodel.run_triage import (  # noqa: TC001 - pydantic fields
+    RunTriageListItem,
+    RunTriageState,
+)
 
 
 class CreateCalibrationSessionRequest(BaseModel):
@@ -130,8 +133,9 @@ class ListCalibrationSessionsResponse(BaseModel):
     )
 
 
-class CalibrationPipelineRunResponse(BaseModel):
-    """One run requested in a calibration session, with its step executions."""
+class CalibrationPipelineRunFields(BaseModel):
+    """What every read of a run of a calibration session carries; ``triage`` is added by each
+    read, with or without its structured report."""
 
     run_id: str
     calibration_session_id: str
@@ -216,22 +220,34 @@ class CalibrationPipelineRunResponse(BaseModel):
             "stamped with the run, or, for older runs, those of its flow run"
         ),
     )
-    triage: RunTriageState | None = Field(
+
+
+class CalibrationPipelineRunResponse(CalibrationPipelineRunFields):
+    """One run requested in a calibration session, with its step executions."""
+
+    triage: RunTriageListItem | None = Field(
         default=None,
         description=(
             "The run's post-run Agent triage: its configuration, status, flagged tasks, "
-            "Agent chat, and summary; null for a run without one"
+            "Agent chat, and summary; null for a run without one. Its structured report is "
+            "left out here; read the run for it"
         ),
     )
 
 
-class CalibrationRunStateResponse(CalibrationPipelineRunResponse):
+class CalibrationRunStateResponse(CalibrationPipelineRunFields):
     """One run of a calibration session, with its whole flow run's state read now.
 
     ``flow_end_state`` is the terminal state Prefect reports in this read, and null otherwise,
     whatever an earlier read recorded.
     """
 
+    triage: RunTriageState | None = Field(
+        default=None,
+        description=(
+            "The run's post-run Agent triage with its structured report; null for a run without one"
+        ),
+    )
     flow_status: RunFlowStatus = Field(
         description=(
             "The whole flow run's state in this read: dispatching, not_launched, running "
