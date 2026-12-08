@@ -124,7 +124,7 @@ class FlowSourceStore:
         return path.exists()
 
     def to_deployment_path(self, path: Path) -> Path:
-        """Map an API-local flow path to the deployment-service container path."""
+        """Map an API-local flow path to the path the workflow worker container sees."""
         return to_container_user_flow_path(path, runtime_user_flows_dir=self._base_dir)
 
 

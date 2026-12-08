@@ -242,10 +242,7 @@ def _handler_names(handler: ast.ExceptHandler) -> set[str]:
 def test_api_services_do_not_swallow_http_exception() -> None:
     """A broad handler does not catch an HTTPException or AppError raised in its try body."""
     services = REPO_ROOT / "src/qdash/api/services"
-    paths = [
-        *sorted(services.rglob("*.py")),
-        REPO_ROOT / "src/qdash/workflow/deployment_service.py",
-    ]
+    paths = sorted(services.rglob("*.py"))
     violations = []
     for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

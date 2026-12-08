@@ -30,6 +30,9 @@ COPY agent-runtime/exec ./exec
 # The render_ui catalog and validation, shared with the chat UI (src/tools/ui-tool.ts).
 # Its imports resolve from /app/node_modules, installed from the root manifest.
 COPY ui/src/lib/agentUiSpec.ts /app/ui/src/lib/agentUiSpec.ts
+# Default agent language, model, and classifier settings (CONFIG_ROOT in src/runtime.ts).
+# The runtime reads nothing else under /app/config; compose.yaml mounts ./config over it.
+COPY config/agent /app/config/agent
 # The agent dir and workspace are written at runtime (models.json, agent files),
 # so hand /app to the unprivileged user the base image ships before dropping root.
 RUN mkdir -p $PI_CODING_AGENT_DIR $AGENT_WORK_DIR $AGENT_STATE_DIR && chown -R bun:bun /app

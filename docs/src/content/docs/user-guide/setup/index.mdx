@@ -102,12 +102,14 @@ Follow [AI Setup](/user-guide/setup/ai/) for chat, evaluations, classifiers, and
 
 ### Set the Default Color Theme
 
-Set `NEXT_PUBLIC_DEFAULT_THEME` to a supported theme, such as `light` or `dark`, then rebuild:
+Set `DEFAULT_THEME` in `.env` to a supported theme, such as `light` or `dark`, then restart the UI:
 
 ```bash
-docker compose build ui
 docker compose up -d ui
 ```
+
+The UI reads it when it serves a page, so no rebuild is needed. An existing
+`NEXT_PUBLIC_DEFAULT_THEME` setting still applies when `DEFAULT_THEME` is unset.
 
 A browser's saved theme takes priority; an invalid value falls back to `light`.
 

@@ -64,8 +64,16 @@ COPY --from=builder /app/.venv /app/.venv
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Compose bind-mounts ./src/qdash at /app/qdash and the SDK's qdash/calibration at
-# /app/sdk/qdash/calibration, where the qdash namespace package picks it up. The
-# deployment service and the worker both start from the workflow directory.
+# The image carries the source, the SDK's qdash/calibration (picked up by the qdash
+# namespace package from /app/sdk) and the default config, so it runs without the
+# repository. The development compose.yaml bind-mounts the same paths over these copies.
+COPY src/qdash /app/qdash
+COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
+COPY config /app/config
+RUN mkdir -p /app/logs
+
+# The worker starts from the workflow directory.
 WORKDIR /app/qdash/workflow
 ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel
+
+CMD ["python", "start_worker.py"]

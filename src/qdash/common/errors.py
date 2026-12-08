@@ -2,8 +2,7 @@
 
 Services raise an :class:`AppError` subclass instead of ``fastapi.HTTPException``, so they do
 not depend on the web framework. Each subclass names an expected failure and carries the HTTP
-status and the body that an HTTP boundary returns: :mod:`qdash.api.app.error_handlers` in the
-API and the handler on :data:`qdash.workflow.deployment_service.app` in the workflow container.
+status and the body that an HTTP boundary, :mod:`qdash.api.app.error_handlers`, returns.
 :mod:`qdash.api.lib.errors` re-exports these classes for API code.
 
 A service raises :class:`OperationFailedError` from the underlying exception when an

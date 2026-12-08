@@ -208,17 +208,7 @@ async def test_resolve_cron_schedule_skips_flow_without_deployment() -> None:
 @pytest.mark.asyncio
 async def test_update_schedule_updates_cron_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
     """Updating cron patches the matched schedule; nothing is deleted or recreated."""
-    import sys
-
-    # conftest stubs this module in sys.modules; ``import ... as`` would walk
-    # attributes from the (unrelated) mocked `prefect` root instead of hitting
-    # the cached module, so patch the cached module object directly.
-    prefect_schedules_module = sys.modules["prefect.client.schemas.schedules"]
-    monkeypatch.setattr(
-        prefect_schedules_module,
-        "CronSchedule",
-        lambda cron, timezone: SimpleNamespace(cron=cron, timezone=timezone),
-    )
+    _use_plain_prefect_schemas(monkeypatch)
 
     schedule_id = uuid.uuid4()
     deployment_id = uuid.uuid4()
@@ -500,35 +490,187 @@ async def test_upcoming_runs_are_filtered_before_prefect_limit(
 # --- _schedule_cron ---
 
 
+def _use_plain_prefect_schemas(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Swap the Prefect schema classes (stubbed by conftest) for plain records."""
+    monkeypatch.setattr(
+        flow_schedule_service,
+        "CronSchedule",
+        lambda cron, timezone: SimpleNamespace(cron=cron, timezone=timezone),
+    )
+    monkeypatch.setattr(
+        flow_schedule_service,
+        "DeploymentUpdate",
+        lambda parameters: SimpleNamespace(parameters=parameters),
+    )
+    monkeypatch.setattr(
+        flow_schedule_service,
+        "Scheduled",
+        lambda scheduled_time: SimpleNamespace(type="SCHEDULED", scheduled_time=scheduled_time),
+    )
+
+
+def _scheduling_client(
+    *, existing: list[object] | None = None, created_id: uuid.UUID | None = None
+) -> SimpleNamespace:
+    """A Prefect client stand-in for creating cron and one-time schedules."""
+    created_id = created_id or uuid.uuid4()
+    return SimpleNamespace(
+        read_deployment=AsyncMock(),
+        read_deployment_schedules=AsyncMock(return_value=existing or []),
+        create_deployment_schedules=AsyncMock(return_value=[SimpleNamespace(id=created_id)]),
+        update_deployment=AsyncMock(),
+        create_flow_run_from_deployment=AsyncMock(return_value=SimpleNamespace(id=created_id)),
+        delete_deployment_schedule=AsyncMock(),
+        delete_flow_run=AsyncMock(),
+    )
+
+
 @pytest.mark.asyncio
-async def test_schedule_cron_posts_to_deployment_service(
+async def test_schedule_cron_creates_the_schedule_and_stores_parameters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cron scheduling posts to the deployment service and surfaces its schedule_id."""
-    service = _service([])
-    schedule_id = str(uuid.uuid4())
-    post = AsyncMock(return_value={"schedule_id": schedule_id})
-    monkeypatch.setattr(service, "_http_post_with_retry", post)
-    request = ScheduleFlowRequest(cron="0 2 * * *", timezone="Asia/Tokyo", active=True)
+    """Cron scheduling adds a Prefect schedule and stores the run parameters on the deployment."""
+    deployment_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    client = _scheduling_client(created_id=schedule_id)
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+    _use_plain_prefect_schemas(monkeypatch)
+    request = ScheduleFlowRequest(cron="0 2 * * *", timezone="Asia/Tokyo", active=False)
 
-    response = await service._schedule_cron("myflow", request, "dep-1", {"param": 1})
+    response = await _service([])._schedule_cron(
+        "myflow", request, str(deployment_id), {"param": 1}
+    )
 
-    post.assert_awaited_once()
-    await_args = post.await_args
-    assert await_args is not None
-    url, payload = await_args.args
-    assert url.endswith("/set-schedule")
-    assert payload == {
-        "deployment_id": "dep-1",
-        "cron": "0 2 * * *",
-        "timezone": "Asia/Tokyo",
-        "active": True,
-        "parameters": {"param": 1},
-    }
-    assert response.schedule_id == schedule_id
+    client.create_deployment_schedules.assert_awaited_once()
+    create_args = client.create_deployment_schedules.await_args
+    assert create_args is not None
+    assert create_args.args[0] == deployment_id
+    [(schedule, active)] = create_args.args[1]
+    assert (schedule.cron, schedule.timezone, active) == ("0 2 * * *", "Asia/Tokyo", False)
+    update_args = client.update_deployment.await_args
+    assert update_args is not None
+    assert update_args.args[0] == deployment_id
+    assert update_args.args[1].parameters == {"param": 1}
+    assert response.schedule_id == str(schedule_id)
     assert response.schedule_type == "cron"
     assert response.cron == "0 2 * * *"
+    assert response.active is False
     assert response.next_run is not None
+
+
+@pytest.mark.asyncio
+async def test_schedule_cron_rejects_a_duplicate_cron_and_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cron already on the deployment with the same timezone is refused with 409."""
+    client = _scheduling_client(existing=[_fake_schedule(uuid.uuid4(), cron="0 2 * * *")])
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(ConflictError) as exc_info:
+        await _service([])._schedule_cron(
+            "myflow", ScheduleFlowRequest(cron="0 2 * * *"), str(uuid.uuid4()), {}
+        )
+
+    assert exc_info.value.status_code == 409
+    client.create_deployment_schedules.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_schedule_cron_allows_the_same_cron_in_another_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only an identical (cron, timezone) pair counts as a duplicate."""
+    client = _scheduling_client(existing=[_fake_schedule(uuid.uuid4(), timezone="UTC")])
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    await _service([])._schedule_cron(
+        "myflow", ScheduleFlowRequest(cron="0 2 * * *"), str(uuid.uuid4()), {}
+    )
+
+    client.create_deployment_schedules.assert_awaited_once()
+    client.update_deployment.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_schedule_cron_reports_a_prefect_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unexpected Prefect error becomes a 500 that does not echo its text."""
+    client = _scheduling_client()
+    client.create_deployment_schedules.side_effect = RuntimeError("prefect at /srv/secret")
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(OperationFailedError) as exc_info:
+        await _service([])._schedule_cron(
+            "myflow", ScheduleFlowRequest(cron="0 2 * * *"), str(uuid.uuid4()), {}
+        )
+
+    raised = exc_info.value
+    assert raised.status_code == 500
+    assert raised.code == "schedule_create_failed"
+    assert raised.detail == "Failed to set cron schedule"
+    assert isinstance(raised.__cause__, RuntimeError)
+
+
+@pytest.mark.asyncio
+async def test_schedule_one_time_creates_a_scheduled_flow_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A one-time schedule is a flow run in the Scheduled state at the requested time."""
+    deployment_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    client = _scheduling_client(created_id=run_id)
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+    _use_plain_prefect_schemas(monkeypatch)
+    later = (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=0)
+
+    response = await _service([])._schedule_one_time(
+        "myflow",
+        ScheduleFlowRequest(scheduled_time=later.isoformat()),
+        str(deployment_id),
+        {"param": 1},
+    )
+
+    call = client.create_flow_run_from_deployment.await_args
+    assert call is not None
+    assert call.kwargs["deployment_id"] == deployment_id
+    assert call.kwargs["parameters"] == {"param": 1}
+    state = call.kwargs["state"]
+    assert state.type == "SCHEDULED"
+    assert state.scheduled_time == later
+    assert response.schedule_id == str(run_id)
+    assert response.schedule_type == "one-time"
+    assert response.next_run == later
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scheduled_time", ["not-a-time", "2000-01-01T00:00:00+00:00"])
+async def test_schedule_one_time_rejects_an_invalid_or_past_time(
+    monkeypatch: pytest.MonkeyPatch, scheduled_time: str
+) -> None:
+    """A malformed or past scheduled_time is a 400 and never reaches Prefect."""
+    client = _scheduling_client()
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
+
+    with pytest.raises(ValidationError) as exc_info:
+        await _service([])._schedule_one_time(
+            "myflow", ScheduleFlowRequest(scheduled_time=scheduled_time), str(uuid.uuid4()), {}
+        )
+
+    assert exc_info.value.status_code == 400
+    client.create_flow_run_from_deployment.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_schedule_one_time_rejects_a_deployment_id_that_is_not_a_uuid() -> None:
+    """A stored deployment ID that is not a UUID asks for a re-save."""
+    later = datetime.now(UTC) + timedelta(hours=1)
+
+    with pytest.raises(ValidationError) as exc_info:
+        await _service([])._schedule_one_time(
+            "myflow", ScheduleFlowRequest(scheduled_time=later.isoformat()), "dep-1", {}
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "Please re-save the flow" in exc_info.value.detail
 
 
 # --- archived flows ---
@@ -613,21 +755,18 @@ async def test_schedule_flow_removes_a_schedule_created_after_a_concurrent_archi
     deployment_id = uuid.uuid4()
     created_id = uuid.uuid4()
     flow = _schedulable_flow(deployment_id)
-    client = SimpleNamespace(
-        read_deployment=AsyncMock(),
-        delete_deployment_schedule=AsyncMock(),
-        delete_flow_run=AsyncMock(),
-    )
+    client = _scheduling_client(created_id=created_id)
+
+    def archive(*_args: object, **_kwargs: object) -> None:
+        flow.is_archived = True
+
+    client.update_deployment.side_effect = archive
+    client.create_flow_run_from_deployment.side_effect = lambda **_kwargs: (
+        archive(),
+        SimpleNamespace(id=created_id),
+    )[1]
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
     service = _service([flow])
-
-    async def post_and_archive(url: str, _payload: object) -> dict[str, str]:
-        flow.is_archived = True
-        if url.endswith("/set-schedule"):
-            return {"schedule_id": str(created_id)}
-        return {"flow_run_id": str(created_id)}
-
-    monkeypatch.setattr(service, "_http_post_with_retry", post_and_archive)
     if kind == "cron":
         request = ScheduleFlowRequest(cron="0 2 * * *")
     else:
@@ -653,18 +792,15 @@ async def test_schedule_flow_reports_a_schedule_it_could_not_remove_after_an_arc
 ) -> None:
     """A failed removal is surfaced as 503 instead of a silent stray schedule."""
     flow = _schedulable_flow(uuid.uuid4())
-    client = SimpleNamespace(
-        read_deployment=AsyncMock(),
-        delete_deployment_schedule=AsyncMock(side_effect=RuntimeError("timeout")),
-    )
+    client = _scheduling_client()
+    client.delete_deployment_schedule.side_effect = RuntimeError("timeout")
+
+    def archive(*_args: object, **_kwargs: object) -> None:
+        flow.is_archived = True
+
+    client.update_deployment.side_effect = archive
     monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
     service = _service([flow])
-
-    async def post_and_archive(_url: str, _payload: object) -> dict[str, str]:
-        flow.is_archived = True
-        return {"schedule_id": str(uuid.uuid4())}
-
-    monkeypatch.setattr(service, "_http_post_with_retry", post_and_archive)
 
     with pytest.raises(ExternalDependencyError) as exc_info:
         await service.schedule_flow("myflow", ScheduleFlowRequest(cron="0 2 * * *"), "u", "proj-1")
@@ -786,7 +922,7 @@ async def test_schedule_flow_hides_the_prefect_error_of_a_missing_deployment(
 def _status_error(
     status: int, *, json: object | None = None, text: str = ""
 ) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "http://deployment-service/set-schedule")
+    request = httpx.Request("POST", "http://prefect-server/api/deployments/schedules")
     if json is not None:
         response = httpx.Response(status, json=json, request=request)
     else:
@@ -804,16 +940,19 @@ def _status_error(
         (422, ValidationError),
     ],
 )
-async def test_schedule_cron_maps_a_deployment_service_client_error(
+async def test_schedule_cron_maps_a_prefect_client_error(
     monkeypatch: pytest.MonkeyPatch, status: int, error_type: type[Exception]
 ) -> None:
     """A 4xx answer keeps its status and passes on only the upstream ``detail`` string."""
-    service = _service([])
     error = _status_error(status, json={"detail": "A schedule already exists"})
-    monkeypatch.setattr(service, "_http_post_with_retry", AsyncMock(side_effect=error))
+    client = _scheduling_client()
+    client.create_deployment_schedules.side_effect = error
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
 
     with pytest.raises(error_type) as exc_info:
-        await service._schedule_cron("myflow", ScheduleFlowRequest(cron="0 2 * * *"), "dep-1", {})
+        await _service([])._schedule_cron(
+            "myflow", ScheduleFlowRequest(cron="0 2 * * *"), str(uuid.uuid4()), {}
+        )
 
     raised = exc_info.value
     assert isinstance(raised, ValidationError | ConflictError | NotFoundError)
@@ -823,18 +962,19 @@ async def test_schedule_cron_maps_a_deployment_service_client_error(
 
 
 @pytest.mark.asyncio
-async def test_schedule_one_time_hides_a_deployment_service_server_error(
+async def test_schedule_one_time_hides_a_prefect_server_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 5xx answer becomes an OperationFailedError that does not echo the upstream body."""
-    service = _service([])
     error = _status_error(500, text="Traceback: /srv/secret/flow.py")
-    monkeypatch.setattr(service, "_http_post_with_retry", AsyncMock(side_effect=error))
+    client = _scheduling_client()
+    client.create_flow_run_from_deployment.side_effect = error
+    monkeypatch.setattr(flow_schedule_service, "get_client", lambda: _ClientCtx(client))
     later = datetime.now(UTC) + timedelta(hours=1)
 
     with pytest.raises(OperationFailedError) as exc_info:
-        await service._schedule_one_time(
-            "myflow", ScheduleFlowRequest(scheduled_time=later.isoformat()), "dep-1", {}
+        await _service([])._schedule_one_time(
+            "myflow", ScheduleFlowRequest(scheduled_time=later.isoformat()), str(uuid.uuid4()), {}
         )
 
     raised = exc_info.value
@@ -842,32 +982,3 @@ async def test_schedule_one_time_hides_a_deployment_service_server_error(
     assert raised.detail == "Failed to create one-time schedule"
     assert "/srv/secret" not in raised.detail
     assert raised.__cause__ is error
-
-
-@pytest.mark.asyncio
-async def test_http_post_with_retry_reports_exhaustion_without_the_last_error_text(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Exhausted retries raise an OperationFailedError chained to the last connect error."""
-    monkeypatch.setattr(flow_schedule_service.asyncio, "sleep", AsyncMock())
-
-    def refuse(_request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connect to 10.0.0.5 refused")
-
-    transport = httpx.MockTransport(refuse)
-    real_client = httpx.AsyncClient
-    monkeypatch.setattr(
-        flow_schedule_service.httpx,
-        "AsyncClient",
-        lambda **kwargs: real_client(transport=transport, **kwargs),
-    )
-
-    with pytest.raises(OperationFailedError) as exc_info:
-        await FlowScheduleService._http_post_with_retry(
-            "http://deployment-service/set-schedule", {}, max_retries=2
-        )
-
-    raised = exc_info.value
-    assert raised.code == "deployment_service_request_failed"
-    assert "10.0.0.5" not in raised.detail
-    assert isinstance(raised.__cause__, httpx.ConnectError)

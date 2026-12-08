@@ -26,7 +26,7 @@ Use your configured host and port if different.
 docker compose logs -f api
 ```
 
-Replace `api` with `caddy`, `ui`, `deployment-service`, `user-flow-worker`, `prefect-server`, or
+Replace `api` with `caddy`, `ui`, `user-flow-worker`, `prefect-server`, or
 `agent-runtime`. Ctrl+C stops following the log, not the service.
 
 ## Restart a Service
@@ -114,10 +114,10 @@ Check the active project, chip, time range, and filters. If requests fail, inspe
 <Collapsible title="A Workflow Run Reports a Missing Work Pool">
 
 ```bash
-docker compose restart deployment-service user-flow-worker
+docker compose restart user-flow-worker
 ```
 
-Both services create the missing work pool.
+The worker creates the missing work pool at startup, and the API creates it on the next flow save.
 
 </Collapsible>
 

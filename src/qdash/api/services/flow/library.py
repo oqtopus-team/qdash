@@ -38,7 +38,7 @@ from qdash.api.services.flow.validation import (
 )
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.deployment import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.api.services.flow.source_store import FlowSourceStore
     from qdash.dbmodel.flow import FlowDocument
@@ -60,7 +60,7 @@ class FlowLibrary:
         self,
         flow_repository: MongoFlowRepository,
         sources: FlowSourceStore,
-        deployment: DeploymentServiceClient,
+        deployment: PrefectDeploymentClient,
         coordinator: ExecutionCoordinator,
     ) -> None:
         self._flow_repo = flow_repository
@@ -136,6 +136,7 @@ class FlowLibrary:
         deployment_name = f"{project_id}-{request.name}"
         try:
             deployment_id = await self._deployment.register(
+                source_path=file_path,
                 file_path=str(self._sources.to_deployment_path(file_path)),
                 flow_function_name=flow_function_name,
                 deployment_name=deployment_name,

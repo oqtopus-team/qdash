@@ -56,7 +56,7 @@ Generated folders and files are in bold; never edit them by hand.
 | --- | --- | --- |
 | UI | `ui/` | Next.js, React, TypeScript, DaisyUI, TanStack Query |
 | API | `src/qdash/api/` | FastAPI routers, services, schemas, middleware |
-| Workflow | `src/qdash/workflow/` | Prefect flows, deployment service, user flow worker, scheduler, task execution |
+| Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker, system flow registration, scheduler, task execution |
 | Shared model/repository code | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, document models, repositories |
 | Python client | `clients/python/` | `qdash-client`: typed client package and service wrappers |
 | Python SDK | `sdks/python/` | `qdash-sdk`: self-contained Fern API client with calibration, workflow, and dashboard helpers |
@@ -94,7 +94,7 @@ Important mounted paths:
   `qdash` namespace package without a mount point inside `src/qdash`
 - `CALIB_DATA_PATH` ↔ `/app/calib_data`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
-- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the API, deployment service, and
+- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the API and the
   worker; Compose still accepts the earlier `CALIBTASKS_PATH`
 
 QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,

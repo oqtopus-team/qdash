@@ -11,10 +11,7 @@ import httpx
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow.deployment_client import (
-    DeploymentRegistrationError,
-    DeploymentServiceClient,
-)
+from qdash.api.services.flow.deployment import DeploymentRegistrationError, PrefectDeploymentClient
 from qdash.api.services.flow.prefect_gateway import SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -778,8 +775,8 @@ class TestFlowTemplates:
         assert "CheckT1Average" not in fine_tune_tasks_block
 
 
-class _RecordingDeploymentClient(DeploymentServiceClient):
-    """Deployment client stub that records registrations instead of calling the service."""
+class _RecordingDeploymentClient(PrefectDeploymentClient):
+    """Deployment client stub that records registrations instead of calling Prefect."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -789,6 +786,7 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
     async def register(
         self,
         *,
+        source_path: Path,
         file_path: str,
         flow_function_name: str,
         deployment_name: str,
@@ -1185,12 +1183,20 @@ class TestFlowSourceFailures:
         from qdash.api.services.flow.service import FlowService
         from qdash.api.services.flow.source_store import FlowSourceStore
 
-        def refuse(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(500, text="worker at http://prefect-internal:4200 is down")
-
-        client = DeploymentServiceClient(
-            "http://deployment.test", transport=httpx.MockTransport(refuse)
+        request = httpx.Request("POST", "http://prefect-server/api/deployments/")
+        refused = httpx.HTTPStatusError(
+            "refused",
+            request=request,
+            response=httpx.Response(
+                500, text="worker at http://prefect-internal:4200 is down", request=request
+            ),
         )
+        prefect = SimpleNamespace(
+            read_work_pool=AsyncMock(),
+            create_flow_from_name=AsyncMock(return_value=uuid.uuid4()),
+            create_deployment=AsyncMock(side_effect=refused),
+        )
+        client = PrefectDeploymentClient(lambda: _PrefectClientCtx(prefect), workflow_dir=tmp_path)
         previous = app.dependency_overrides.copy()
         app.dependency_overrides[get_flow_service] = lambda: FlowService(
             flow_repository=get_flow_repository(),
@@ -1353,7 +1359,6 @@ class TestFlowArchive:
 
 
 SCHEDULE_GET_CLIENT = "qdash.api.services.flow_schedule_service.get_client"
-SCHEDULE_POST = "qdash.api.services.flow_schedule_service.FlowScheduleService._http_post_with_retry"
 
 
 class _PrefectClientCtx:
@@ -1388,18 +1393,21 @@ class TestFlowScheduleErrors:
         assert response.status_code == 400
         assert response.json() == {"detail": "Either 'cron' or 'scheduled_time' must be provided"}
 
-    def test_schedule_passes_on_a_deployment_service_conflict(
+    def test_schedule_passes_on_a_prefect_conflict(
         self, test_client, test_project, auth_headers, sample_flow
     ):
-        request = httpx.Request("POST", "http://deployment-service/set-schedule")
+        sample_flow.deployment_id = str(uuid.uuid4())
+        sample_flow.save()
+        request = httpx.Request("POST", "http://prefect-server/api/deployments/schedules")
         upstream = httpx.Response(409, json={"detail": "Duplicate schedule"}, request=request)
         conflict = httpx.HTTPStatusError("conflict", request=request, response=upstream)
-        client = SimpleNamespace(read_deployment=AsyncMock())
+        client = SimpleNamespace(
+            read_deployment=AsyncMock(),
+            read_deployment_schedules=AsyncMock(return_value=[]),
+            create_deployment_schedules=AsyncMock(side_effect=conflict),
+        )
 
-        with (
-            patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)),
-            patch(SCHEDULE_POST, new=AsyncMock(side_effect=conflict)),
-        ):
+        with patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)):
             response = test_client.post(
                 "/flows/test_flow/schedule", headers=auth_headers, json={"cron": "0 2 * * *"}
             )

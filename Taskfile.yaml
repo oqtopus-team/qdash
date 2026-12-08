@@ -176,7 +176,7 @@ tasks:
     cmds:
       # compose.dev-local.yaml points Caddy on UI_PORT at the API and UI of
       # dev-api-local and dev-ui-local and publishes the loopback ports they use.
-      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server deployment-service user-flow-worker agent-runtime caddy
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server user-flow-worker agent-runtime caddy
 
   dev-local-down:
     desc: Stop host API/UI processes and Docker Compose services started for development
@@ -264,10 +264,10 @@ tasks:
         export METRIC_RUNNER_MODE="${METRIC_RUNNER_MODE:-local}"
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ]; then
           bind="${QDASH_DEV_BIND:-0.0.0.0}"
-          export MONGO_HOST=mongo PREFECT_API_URL=http://prefect-server:4200/api DEPLOYMENT_SERVICE_URL=http://deployment-service:8001 PI_AGENT_RUNTIME_URL="http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}"
+          export MONGO_HOST=mongo PREFECT_API_URL=http://prefect-server:4200/api PI_AGENT_RUNTIME_URL="http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}"
         else
           if [ "$(uname -s)" = Darwin ]; then bind="${QDASH_DEV_BIND:-127.0.0.1}"; else bind="${QDASH_DEV_BIND:-0.0.0.0}"; fi
-          export MONGO_HOST="${MONGO_HOST:-localhost}" PREFECT_API_URL="http://127.0.0.1:${PREFECT_PORT:-4200}/api" DEPLOYMENT_SERVICE_URL="http://127.0.0.1:${DEPLOYMENT_SERVICE_PORT:-4006}" PI_AGENT_RUNTIME_URL="http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}"
+          export MONGO_HOST="${MONGO_HOST:-localhost}" PREFECT_API_URL="http://127.0.0.1:${PREFECT_PORT:-4200}/api" PI_AGENT_RUNTIME_URL="http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}"
         fi
         if [ -z "${AGENT_RUNTIME_TOKEN:-}" ]; then
           AGENT_RUNTIME_TOKEN="$(docker compose -f compose.yaml -f compose.dev-local.yaml exec -T agent-runtime cat /run/agent-runtime-auth/token 2>/dev/null)" \
@@ -842,7 +842,7 @@ tasks:
   build-workflow:
     cmds:
       - task check-lock-workflow
-      - docker compose build --no-cache user-flow-worker deployment-service
+      - docker compose build --no-cache user-flow-worker
 
   deploy-local:
     cmds:

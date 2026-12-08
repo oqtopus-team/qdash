@@ -38,7 +38,6 @@ POSTGRES_PORT=5432
 PREFECT_PORT=4200
 API_PORT=5715
 UI_PORT=5714
-DEPLOYMENT_SERVICE_PORT=4006
 CLIENT_URL=http://localhost:${UI_PORT}
 NEXT_PUBLIC_API_URL=/api
 NEXT_PUBLIC_DEFAULT_THEME=light
@@ -169,20 +168,18 @@ def test_dev_overlay_publishes_only_host_development_dependencies(tmp_path: Path
         "caddy": {("", "5714", 80)},
         "mongo": {("127.0.0.1", "27017", 27017)},
         "prefect-server": {("127.0.0.1", "4200", 4200)},
-        "deployment-service": {("127.0.0.1", "4006", 8001)},
         "agent-runtime": {("127.0.0.1", "8002", 8002)},
     }
 
     custom = (
-        LEGACY_ENV.replace("MONGO_PORT=27017", "MONGO_PORT=27018")
-        .replace("PREFECT_PORT=4200", "PREFECT_PORT=4201")
-        .replace("DEPLOYMENT_SERVICE_PORT=4006", "DEPLOYMENT_SERVICE_PORT=4007")
+        LEGACY_ENV.replace("MONGO_PORT=27017", "MONGO_PORT=27018").replace(
+            "PREFECT_PORT=4200", "PREFECT_PORT=4201"
+        )
         + "AGENT_RUNTIME_PORT=8003\n"
     )
     ports = published(render(tmp_path, custom, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY)))
     assert ports["mongo"] == {("127.0.0.1", "27018", 27017)}
     assert ports["prefect-server"] == {("127.0.0.1", "4201", 4200)}
-    assert ports["deployment-service"] == {("127.0.0.1", "4007", 8001)}
     assert ports["agent-runtime"] == {("127.0.0.1", "8003", 8003)}
 
 
@@ -272,7 +269,7 @@ def test_prefect_ui_moves_under_prefect_while_services_keep_its_api(tmp_path: Pa
     assert prefect["PREFECT_SERVER_UI_SERVE_BASE"] == "/prefect"
     assert prefect["PREFECT_SERVER_UI_API_URL"] == "/prefect/api"
     assert prefect["PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED"] == "true"
-    for name in ("api", "deployment-service", "user-flow-worker"):
+    for name in ("api", "user-flow-worker"):
         assert environment(services[name])["PREFECT_API_URL"] == "http://prefect-server:4200/api"
 
 
@@ -309,7 +306,6 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
 
 CALIBTASKS_TARGETS = {
     "api": ("/app/qdash/workflow/calibtasks", "/app/source/qdash/workflow/calibtasks"),
-    "deployment-service": ("/app/qdash/workflow/calibtasks",),
     "user-flow-worker": ("/app/qdash/workflow/calibtasks",),
 }
 
@@ -329,7 +325,7 @@ def test_services_mount_calibtasks_from_calib_tasks_path(
 ) -> None:
     """CALIB_TASKS_PATH, the name the Python services read, sets every task mount.
 
-    The API, deployment service, and worker see the same tasks. The earlier
+    The API and the worker see the same tasks. The earlier
     Compose-only name CALIBTASKS_PATH still works when the new one is unset.
     """
     env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
@@ -342,7 +338,7 @@ def test_services_mount_calibtasks_from_calib_tasks_path(
         ), name
 
 
-SDK_SERVICES = ("api", "deployment-service", "user-flow-worker")
+SDK_SERVICES = ("api", "user-flow-worker")
 
 
 def test_sdk_calibration_mounts_outside_the_source_tree(tmp_path: Path) -> None:
@@ -369,19 +365,21 @@ def test_sdk_calibration_mounts_outside_the_source_tree(tmp_path: Path) -> None:
 
 
 def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> None:
-    """prefect.yaml opens the worker log file, so the deployment service must not load it."""
+    """prefect.yaml opens the worker log file, so only the worker loads it."""
     services = render(tmp_path)["services"]
 
     assert (
         environment(services["user-flow-worker"])["PREFECT_LOGGING_SETTINGS_PATH"]
         == "/app/config/app/logging/prefect.yaml"
     )
-    assert "PREFECT_LOGGING_SETTINGS_PATH" not in environment(services["deployment-service"])
+    for name, service in services.items():
+        if name != "user-flow-worker":
+            assert "PREFECT_LOGGING_SETTINGS_PATH" not in environment(service), name
     dockerfile = (REPO_ROOT / "src/qdash/workflow/Dockerfile").read_text()
     assert "PREFECT_LOGGING_SETTINGS_PATH" not in dockerfile
 
 
-MONGO_CLIENTS = ("calibration-migration", "deployment-service", "user-flow-worker", "api")
+MONGO_CLIENTS = ("calibration-migration", "user-flow-worker", "api")
 
 
 @pytest.mark.parametrize(

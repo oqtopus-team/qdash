@@ -11,7 +11,7 @@ Workflow services save project flows, register Prefect deployments, and connect 
 | --- | --- |
 | API `FlowService` | Flow files, metadata, and dispatch admission |
 | API `FlowScheduleService` | Project-scoped schedules |
-| Deployment service | Source import and Prefect registration |
+| API `PrefectDeploymentClient` | Source inspection and Prefect registration of saved flows |
 | Prefect server and worker | Queuing and running entrypoints |
 | `CalibrationSession` | Checked author context and grouped calibration execution |
 | `ExecutionRuntime` | Runtime lifecycle and reservations |
@@ -66,8 +66,10 @@ use that context.
 
 ## Save and Register a Flow
 
-The API formats and validates source, writes the shared project file, asks the deployment service
-to import/register it, then stores metadata. A create-only save returns 409 if the name exists;
+The API formats and validates source, writes the shared project file, registers it with the
+Prefect REST API, then stores metadata. The API reads the flow name and parameter schema from
+the source with `ast` and never imports it; the worker registers the built-in system flows
+itself at startup (`register_system_flows.py`). A create-only save returns 409 if the name exists;
 per-flow file locking and unique metadata prevent concurrent overwrite.
 Replacement preserves schedules and default parameters, but Prefect replacement is not
 transactional. Send deployment changes through QDash to avoid racing direct Prefect edits.
@@ -114,7 +116,8 @@ See [Cancellation](/developer-guide/workflow/engine-architecture/#cancellation).
 
 - `src/qdash/api/services/flow/`: files, dispatch, source inspection
 - `src/qdash/api/services/flow_schedule_service.py`: schedules
-- `src/qdash/workflow/deployment_service.py`: registration
+- `src/qdash/api/services/flow/deployment.py` and `inspection.py`: registration
+- `src/qdash/workflow/register_system_flows.py`: system flow registration
 - `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract
 - `src/qdash/workflow/service/_internal/`: runtime policy
 

@@ -8,7 +8,7 @@
 # QDASH_DEV_HOST. Prefect and the Pi Agent Runtime stay in Compose.
 #
 # It also publishes, on loopback only, the ports the host API uses to reach
-# MongoDB, Prefect, the deployment service and the Pi Agent Runtime.
+# MongoDB, Prefect and the Pi Agent Runtime.
 services:
   caddy:
     environment:
@@ -27,9 +27,6 @@ services:
   prefect-server:
     ports:
       - "127.0.0.1:${PREFECT_PORT:-4200}:4200"
-  deployment-service:
-    ports:
-      - "127.0.0.1:${DEPLOYMENT_SERVICE_PORT:-4006}:8001"
   agent-runtime:
     environment:
       # The runtime calls the development API back with the user's token.

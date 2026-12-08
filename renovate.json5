@@ -5,10 +5,11 @@
   enabledManagers: ["pep621", "bun", "github-actions", "custom.regex"],
   customManagers: [
     {
-      // Only the Prefect server image is tracked in compose.yaml. It must move together
-      // with the prefect and prefect-client pins (tests/infra/test_prefect_version_alignment.py).
+      // Only the Prefect server image is tracked in compose.yaml and deploy/compose.yaml. It
+      // must move together with the prefect and prefect-client pins
+      // (tests/infra/test_prefect_version_alignment.py).
       customType: "regex",
-      managerFilePatterns: ["/^compose\\.yaml$/"],
+      managerFilePatterns: ["/^(deploy/)?compose\\.yaml$/"],
       matchStrings: [
         "image:\\s*prefecthq/prefect:(?<currentValue>\\d+\\.\\d+\\.\\d+)-python3\\.11",
       ],
