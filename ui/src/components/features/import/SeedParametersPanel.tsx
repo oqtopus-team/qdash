@@ -160,7 +160,7 @@ export function SeedParametersPanel() {
         )}
 
         {viewIsError && selectedChip && (
-          <div className="alert alert-error mb-4" role="alert">
+          <div className="alert alert-error alert-soft mb-4" role="alert">
             <AlertCircle className="h-5 w-5" />
             <span className="flex-1">Failed to load calibration values for {selectedChip}.</span>
             <button

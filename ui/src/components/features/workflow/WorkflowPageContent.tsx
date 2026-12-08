@@ -363,7 +363,10 @@ export function WorkflowPageContent() {
             )}
 
             {failures.length > 0 && (
-              <div role="alert" className="alert alert-error alert-vertical sm:alert-horizontal">
+              <div
+                role="alert"
+                className="alert alert-error alert-soft alert-vertical sm:alert-horizontal"
+              >
                 <div className="min-w-0">
                   <p className="text-sm font-medium">
                     Could not delete {workflowCount(failures.length)}

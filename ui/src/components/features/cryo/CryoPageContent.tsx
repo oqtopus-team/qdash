@@ -102,7 +102,7 @@ export function CryoPageContent() {
         {isLoading ? (
           <CryoLoadingSkeleton />
         ) : isError ? (
-          <div className="alert alert-error" role="alert">
+          <div className="alert alert-error alert-soft" role="alert">
             <AlertCircle className="h-5 w-5" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <div className="font-medium">Failed to load cryogenic operations</div>

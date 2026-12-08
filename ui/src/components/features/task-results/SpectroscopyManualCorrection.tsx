@@ -111,7 +111,7 @@ export function SpectroscopyManualCorrection({
     return (
       <div className="rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-4 shadow-sm">
         {createdTaskId && (
-          <div className="alert alert-success mb-4 text-sm">
+          <div className="alert alert-success alert-soft mb-4 text-sm">
             <span>Manual correction saved.</span>
             <a className="btn btn-sm btn-ghost" href={`/task-results/${createdTaskId}`}>
               View correction result
