@@ -1,27 +1,23 @@
-"""Framework-independent application errors and the handlers that turn them into responses.
+"""Framework-independent application errors.
 
 Services raise an :class:`AppError` subclass instead of ``fastapi.HTTPException``, so they do
 not depend on the web framework. Each subclass names an expected failure and carries the HTTP
-status the handler returns with ``{"detail": ...}``.
+status and the body that :mod:`qdash.api.app.error_handlers` returns.
 
 A service raises :class:`OperationFailedError` from the underlying exception when an
 operation fails for a reason the client cannot fix. The exception handler logs the
 traceback once, under an opaque error ID, and returns only the operation's public message,
 its code and that ID, so the response never carries raw exception text.
+
+This module does not import FastAPI or Starlette; keep web-framework code out of it.
 """
 
 from __future__ import annotations
 
-import logging
 import uuid
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
-from fastapi.responses import JSONResponse
-
-if TYPE_CHECKING:
-    from fastapi import FastAPI, Request
-
-logger = logging.getLogger(__name__)
+from typing_extensions import override
 
 
 class AppError(Exception):
@@ -56,6 +52,10 @@ class AppError(Exception):
         self.detail = detail
         self.status_code = self.default_status_code if status_code is None else status_code
         self.headers = headers
+
+    def to_response_body(self) -> dict[str, str]:
+        """Return the public JSON body of the error response."""
+        return {"detail": self.detail}
 
 
 class ValidationError(AppError):
@@ -124,38 +124,7 @@ class OperationFailedError(AppError):
         self.message = message
         self.error_id = uuid.uuid4().hex
 
-
-async def _handle_operation_failed(request: Request, exc: Exception) -> JSONResponse:
-    """Log the failure with its traceback and return the public error body."""
-    if not isinstance(exc, OperationFailedError):  # pragma: no cover - registered for the type
-        raise exc
-    logger.error(
-        "Operation failed: %s %s code=%s error_id=%s",
-        request.method,
-        request.url.path,
-        exc.code,
-        exc.error_id,
-        exc_info=exc,
-        extra={"error_id": exc.error_id, "error_code": exc.code},
-    )
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": exc.message, "code": exc.code, "error_id": exc.error_id},
-    )
-
-
-async def _handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
-    """Return the public ``detail`` of an expected error without logging a traceback."""
-    if not isinstance(exc, AppError):  # pragma: no cover - registered for the type
-        raise exc
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": exc.detail},
-        headers=exc.headers,
-    )
-
-
-def register_error_handlers(app: FastAPI) -> None:
-    """Install the handlers that report :class:`AppError` responses."""
-    app.add_exception_handler(OperationFailedError, _handle_operation_failed)
-    app.add_exception_handler(AppError, _handle_app_error)
+    @override
+    def to_response_body(self) -> dict[str, str]:
+        """Return the public message, the operation code, and the logged error ID."""
+        return {"detail": self.message, "code": self.code, "error_id": self.error_id}

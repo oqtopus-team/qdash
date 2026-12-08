@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     import httpx2
     import pytest
 
-ERRORS_LOGGER = "qdash.api.lib.errors"
+ERRORS_LOGGER = "qdash.api.app.error_handlers"
 
 
 def assert_operation_failure(

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
+import sys
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from qdash.api.app.error_handlers import register_error_handlers
+from qdash.api.lib import errors
 from qdash.api.lib.errors import (
     AppError,
     AuthenticationError,
@@ -18,7 +22,6 @@ from qdash.api.lib.errors import (
     PayloadTooLargeError,
     PermissionDeniedError,
     ValidationError,
-    register_error_handlers,
 )
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
@@ -108,3 +111,36 @@ def test_operation_failure_is_an_app_error_not_an_http_exception() -> None:
     assert not isinstance(error, HTTPException)
     assert error.detail == error.message == "Failed to do the thing"
     assert error.status_code == 500
+
+
+def test_response_bodies_carry_only_public_fields() -> None:
+    expected = NotFoundError("Missing thing")
+    failure = OperationFailedError(code="thing_failed", message="Failed to do the thing")
+
+    assert expected.to_response_body() == {"detail": "Missing thing"}
+    assert failure.to_response_body() == {
+        "detail": "Failed to do the thing",
+        "code": "thing_failed",
+        "error_id": failure.error_id,
+    }
+    assert failure.headers is None
+
+
+def test_errors_module_does_not_import_the_web_framework(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A None entry in sys.modules makes any import of that module raise ImportError.
+    for name in list(sys.modules):
+        if name.split(".")[0] in {"fastapi", "starlette"}:
+            monkeypatch.setitem(sys.modules, name, None)
+    for name in ("fastapi", "starlette"):
+        monkeypatch.setitem(sys.modules, name, None)
+    # Execute the source under a private name so the shared qdash.api.lib.errors stays intact.
+    spec = importlib.util.spec_from_file_location("_isolated_app_errors", errors.__file__)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+
+    spec.loader.exec_module(module)
+
+    assert module.OperationFailedError(code="c", message="m").to_response_body()["code"] == "c"

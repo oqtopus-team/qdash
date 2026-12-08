@@ -55,8 +55,10 @@ Declare public errors in route metadata and test their status and payload.
 ### Raise Application Errors from Services
 
 A service raises an `AppError` subclass from `qdash.api.lib.errors` instead of FastAPI's
-`HTTPException`, so it does not depend on the web framework. The handlers that
-`register_error_handlers` installs in the app factory turn each error into a response.
+`HTTPException`, so it does not depend on the web framework. That module does not import
+FastAPI or Starlette, and each error builds its own body with `to_response_body()`. The
+handler that `register_error_handlers` in `qdash.api.app.error_handlers` installs in the app
+factory turns each error into a response.
 
 | Class | Default status |
 | --- | --- |

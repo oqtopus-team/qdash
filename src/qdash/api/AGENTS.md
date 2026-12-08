@@ -12,7 +12,8 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
 - Inject services and repositories with `Depends` providers from `dependencies/`; do not
   construct them in a route.
 - In a service, raise an `AppError` subclass from `lib/errors.py`, not `HTTPException`, and
-  report unexpected failures with `OperationFailedError`; see
+  report unexpected failures with `OperationFailedError`. Keep `lib/errors.py` free of FastAPI
+  imports; the response handler lives in `app/error_handlers.py`. See
   [API contracts](../../../docs/src/content/docs/developer-guide/api/contracts.mdx#raise-application-errors-from-services).
 - Put `except AppError: raise` (or `except HTTPException: raise` in a service not yet migrated)
   before any broad `except Exception`. `tests/infra/test_code_quality_guardrails.py` fails on a

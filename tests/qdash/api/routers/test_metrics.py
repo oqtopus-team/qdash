@@ -14,8 +14,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from qdash.api.app.error_handlers import register_error_handlers
 from qdash.api.dependencies import get_metrics_service
-from qdash.api.lib.errors import register_error_handlers
 from qdash.api.lib.project import get_project_context
 from qdash.api.routers import metrics
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
