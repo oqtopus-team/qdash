@@ -73,7 +73,8 @@ services:
       - api
 
   api:
-    # The image's default command runs gunicorn with API_WORKERS workers on API_PORT.
+    # The image's default command applies pending database migrations, then runs
+    # gunicorn with API_WORKERS workers on API_PORT.
     <<: *qdash-service
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     environment:
@@ -87,13 +88,11 @@ services:
       - api-logs:/app/logs
       # Saved flows: the API writes and registers them, the worker runs them.
       - user-flows:/app/qdash/workflow/user_flows
-      # Written by agent-runtime on its first start under --profile agent; empty
-      # otherwise, and the API calls the runtime only when a user opens the Agent.
+      # Written by agent-runtime under --profile agent; empty otherwise.
       - agent-runtime-auth:/run/agent-runtime-auth:ro
       # Metric scripts run in metric-runner, not in the API.
       - metric-runner-socket:/run/metric-runner:ro
-      # Custom calibration tasks (also mount them in user-flow-worker); the
-      # second mount lets the Agent search them:
+      # Custom calibration tasks (also in user-flow-worker); the second lets the Agent search them:
       # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
       # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
       # QDash config overrides, one file or directory at a time:
@@ -103,24 +102,15 @@ services:
         condition: service_healthy
       prefect-server:
         condition: service_started
-      calibration-migration:
-        condition: service_completed_successfully
       metric-runner:
         condition: service_started
-
-  calibration-migration:
-    <<: *qdash-service
-    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
-    restart: "no"
-    command: ["python", "-m", "qdash.dbmodel.migration", "run", "--execute"]
-    environment:
-      <<: *mongo-credentials
-      CALIB_DATA_PATH: /app/calib_data
-    volumes:
-      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-    depends_on:
-      mongo:
-        condition: service_healthy
+    # Healthy once gunicorn listens, i.e. after migrations; start_period allows a long one.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', ${API_PORT:-5715}), 5).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 300s
 
   user-flow-worker:
     # The image's default command starts the Prefect worker that runs calibrations.
@@ -140,8 +130,9 @@ services:
     depends_on:
       prefect-server:
         condition: service_started
-      calibration-migration:
-        condition: service_completed_successfully
+      # The API applies database migrations before it reports healthy.
+      api:
+        condition: service_healthy
 
   metric-runner:
     # Runs the API's metric scripts with no network and no QDash credentials.
@@ -171,7 +162,6 @@ services:
     image: mongo:${MONGO_VERSION:?Set MONGO_VERSION in .env to the running MongoDB release}
     environment:
       <<: *mongo-credentials
-      MONGO_INIT_DATABASE: qubex
     volumes:
       - ${MONGO_DATA_PATH:-./mongo_data/data/db}:/data/db
     healthcheck:
@@ -241,8 +231,7 @@ services:
       QDASH_BASE_URL: http://api:${API_PORT:-5715}
       # Links in Agent answers point at the browser-facing address.
       QDASH_WEB_URL: ${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
-      # Pi hides models whose provider has no credential; keyless local endpoints
-      # keep a placeholder.
+      # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
       OPENAI_COMPATIBLE_API_KEY_CHAT: ${OPENAI_COMPATIBLE_API_KEY_CHAT:-openai-compatible}
       OPENAI_COMPATIBLE_API_KEY_EVALUATION: ${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}
     depends_on:

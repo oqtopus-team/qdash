@@ -174,6 +174,12 @@ tasks:
   dev-services:
     desc: Start Caddy and the services behind the development API and UI
     cmds:
+      # Pending database migrations run first, in a one-off container of the api
+      # image, as the API container does at startup. Not on the host: they rewrite
+      # stored artifact paths under CALIB_DATA_PATH, which must stay the container
+      # path (/app/calib_data) the worker reads. The api service itself never starts.
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --wait mongo
+      - docker compose -f compose.yaml -f compose.dev-local.yaml run --rm --no-deps api python -m qdash.dbmodel.migration run --execute
       # compose.dev-local.yaml points Caddy on UI_PORT at the API and UI of
       # dev-api-local and dev-ui-local and publishes the loopback ports they use.
       - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server user-flow-worker agent-runtime caddy

@@ -27,6 +27,14 @@ services:
   prefect-server:
     ports:
       - "127.0.0.1:${PREFECT_PORT:-4200}:4200"
+  user-flow-worker:
+    # Replace the api dependency of compose.yaml: the development API runs
+    # outside Compose, and `task dev-services` applies the migrations itself.
+    depends_on: !override
+      prefect-server:
+        condition: service_started
+      mongo:
+        condition: service_healthy
   agent-runtime:
     environment:
       # The runtime calls the development API back with the user's token.
