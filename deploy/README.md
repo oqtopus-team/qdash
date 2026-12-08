@@ -3,6 +3,11 @@
 This directory runs QDash from published container images, without a repository checkout or
 a local build. The repository-root `compose.yaml` remains the development stack.
 
+> [!WARNING]
+> **Under construction.** This bundle is not ready for production or general use yet: the
+> prebuilt `ghcr.io/oqtopus-team/qdash-*` container images are not published yet. Continue
+> to use the repository-root `compose.yaml` until image publishing is enabled.
+
 ## Start QDash
 
 Copy `compose.yaml` and `.env.example` to a directory on the host, then create `.env`:
