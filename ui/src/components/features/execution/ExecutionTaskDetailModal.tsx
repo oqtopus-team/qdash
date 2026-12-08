@@ -9,7 +9,7 @@ import type { Task } from "@/schemas";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { DiagnoseTaskWithAi } from "@/components/features/execution/DiagnoseTaskWithAi";
 import { ExecutionTaskProgress } from "@/components/features/execution/ExecutionTaskProgress";
-import { distinctCallId } from "@/components/features/execution/executionTopologyTasks";
+import { taskRunLabels } from "@/components/features/execution/executionTopologyTasks";
 import {
   ExecutionHistoryModalContent,
   type ExecutionHistoryMobileTab,
@@ -68,6 +68,8 @@ export function ExecutionTaskDetailModal({
   const { openMiniChat } = useChatDock();
 
   const selectedTask = tasks[selectedTaskIndex] ?? null;
+
+  const runLabels = useMemo(() => taskRunLabels(tasks), [tasks]);
 
   const figures = selectedTask
     ? Array.isArray(selectedTask.figure_path)
@@ -158,6 +160,7 @@ export function ExecutionTaskDetailModal({
           <div className="flex flex-col gap-2">
             {tasks.map((task, idx) => {
               const isSelected = idx === selectedTaskIndex;
+              const runLabel = runLabels.get(task);
               return (
                 <button
                   key={`${task.task_id ?? task.name}-${idx}`}
@@ -171,10 +174,8 @@ export function ExecutionTaskDetailModal({
                   <div className="flex justify-between items-start">
                     <div className="min-w-0 flex-1">
                       <div className="font-medium text-sm truncate">{task.name || "Unnamed"}</div>
-                      {distinctCallId(task) && (
-                        <div className="text-xs font-mono opacity-70 truncate">
-                          {distinctCallId(task)}
-                        </div>
+                      {runLabel && (
+                        <div className="text-xs font-mono opacity-70 truncate">{runLabel}</div>
                       )}
                       <div className="text-xs opacity-70 mt-1">
                         {task.start_at ? formatDateTimeCompact(String(task.start_at)) : ""}

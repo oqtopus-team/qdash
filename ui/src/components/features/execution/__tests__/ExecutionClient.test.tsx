@@ -3,6 +3,8 @@ import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { ExecutionDetailClient } from "../ExecutionClient";
 
 const investigate = vi.fn();
@@ -36,7 +38,9 @@ vi.mock("../ExecutionParameterChanges", () => ({
   ExecutionParameterChanges: () => <div>parameter changes body</div>,
 }));
 vi.mock("@/components/features/execution/ExecutionTopologyView", () => ({
-  ExecutionTopologyView: () => null,
+  ExecutionTopologyView: ({ occurrenceKey }: { occurrenceKey: string }) => (
+    <output data-testid="topology-occurrence">{occurrenceKey}</output>
+  ),
 }));
 
 afterEach(() => {
@@ -363,5 +367,78 @@ describe("ExecutionDetailClient duration", () => {
       trigger.focus();
     });
     expect(screen.getByRole("tooltip")).toHaveTextContent("5 minutes");
+  });
+});
+
+describe("ExecutionDetailClient task topology filter", () => {
+  const run = (taskId: string, name: string, qid: string, invocation?: object) => ({
+    task_id: taskId,
+    name,
+    qid,
+    status: "completed",
+    invocation,
+  });
+
+  function openTaskOptions() {
+    fireEvent.click(screen.getByRole("button", { name: "Show options" }));
+    return screen.getAllByRole("option").map((option) => option.textContent);
+  }
+
+  it("lists a repeated task once per occurrence and shows only the selected one", async () => {
+    execution = {
+      name: "Daily run",
+      status: "completed",
+      chip_id: "64Q",
+      task: [
+        run("t1-q0", "CheckT1", "0"),
+        run("t1-q1", "CheckT1", "1"),
+        run("rabi-q0", "CheckRabi", "0"),
+        run("t1-q0-again", "CheckT1", "0"),
+        run("cr", "CheckCrossResonance", "0-1"),
+      ],
+    };
+    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckT1 (#1)");
+    await expectNoA11yViolations();
+    expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("2 one-qubit tasks");
+    expect(screen.getByTestId("topology-occurrence").textContent).toBe(
+      JSON.stringify(["CheckT1", null, null, 1]),
+    );
+
+    expect(openTaskOptions()).toEqual(["CheckT1 (#1)", "CheckRabi", "CheckT1 (#2)"]);
+    fireEvent.click(screen.getByRole("option", { name: "CheckT1 (#2)" }));
+
+    expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("1 one-qubit tasks");
+    expect(screen.getByTestId("topology-occurrence").textContent).toBe(
+      JSON.stringify(["CheckT1", null, null, 2]),
+    );
+  });
+
+  it("names planned calls and resets to the first coupling occurrence on switching", () => {
+    execution = {
+      name: "Daily run",
+      status: "completed",
+      chip_id: "64Q",
+      task: [
+        run("pre", "CheckT1", "0", { step_id: "pre_check", call_id: "CheckT1" }),
+        run("post", "CheckT1", "0", { step_id: "post_check", call_id: "CheckT1" }),
+        run("cr-01", "CheckCrossResonance", "0-1"),
+        run("cr-10", "CheckCrossResonance", "1-0"),
+      ],
+    };
+    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    expect(openTaskOptions()).toEqual(["CheckT1 (pre_check)", "CheckT1 (post_check)"]);
+    fireEvent.click(screen.getByRole("option", { name: "CheckT1 (post_check)" }));
+    expect(screen.getByTestId("topology-occurrence").textContent).toBe(
+      JSON.stringify(["CheckT1", "post_check", "CheckT1", 1]),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Coupling" }));
+
+    expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckCrossResonance");
+    // Both directions of the coupling ran in the same pass, so they are one occurrence.
+    expect(screen.getByText(/coupling tasks shown/).textContent).toContain("2 coupling tasks");
   });
 });

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Task } from "@/schemas";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { ExecutionTaskDetailModal } from "../ExecutionTaskDetailModal";
 
 const investigate = vi.fn();
@@ -132,6 +134,95 @@ describe("ExecutionTaskDetailModal task calls", () => {
     // The selected run names its planned call as step.call.
     expect(screen.getByText("ramsey.ramsey_coarse")).not.toBeNull();
     expect(screen.queryByText("ramsey.ramsey_fine")).toBeNull();
+  });
+});
+
+describe("ExecutionTaskDetailModal repeated runs", () => {
+  /** The qualifier under each task in the list, in list order. */
+  function listQualifiers(): (string | null)[] {
+    return screen
+      .getAllByRole("button", { name: /#\d+$/ })
+      .map((row) => row.querySelector(".font-mono")?.textContent ?? null);
+  }
+
+  it("names repeated runs of one call by their step in the task list", async () => {
+    renderModal([
+      {
+        name: "CheckT1",
+        status: "completed",
+        task_id: "t1",
+        invocation: { step_id: "pre_check", call_id: "CheckT1" },
+      },
+      {
+        name: "CheckRabi",
+        status: "completed",
+        task_id: "t2",
+        invocation: { step_id: "calibrate", call_id: "CheckRabi" },
+      },
+      {
+        name: "CheckT1",
+        status: "completed",
+        task_id: "t3",
+        invocation: { step_id: "post_check", call_id: "CheckT1" },
+      },
+    ]);
+
+    // A task that runs once needs no step to tell it apart.
+    expect(listQualifiers()).toEqual(["pre_check", null, "post_check"]);
+    await expectNoA11yViolations();
+  });
+
+  it("keeps the step of a call id shared across steps", () => {
+    renderModal([
+      {
+        name: "CheckRamsey",
+        status: "completed",
+        task_id: "t1",
+        invocation: { step_id: "step1", call_id: "ramsey_fine" },
+      },
+      {
+        name: "CheckRamsey",
+        status: "completed",
+        task_id: "t2",
+        invocation: { step_id: "step2", call_id: "ramsey_fine" },
+      },
+    ]);
+
+    expect(listQualifiers()).toEqual(["step1.ramsey_fine", "step2.ramsey_fine"]);
+  });
+
+  it("numbers the same planned call run twice", () => {
+    renderModal([
+      {
+        name: "CheckT1",
+        status: "completed",
+        task_id: "t1",
+        invocation: { step_id: "pre_check", call_id: "CheckT1" },
+      },
+      {
+        name: "CheckT1",
+        status: "completed",
+        task_id: "t2",
+        invocation: { step_id: "pre_check", call_id: "CheckT1" },
+      },
+      {
+        name: "CheckT1",
+        status: "completed",
+        task_id: "t3",
+        invocation: { step_id: "post_check", call_id: "CheckT1" },
+      },
+    ]);
+
+    expect(listQualifiers()).toEqual(["pre_check #1", "pre_check #2", "post_check"]);
+  });
+
+  it("numbers repeated runs recorded without a planned call", () => {
+    renderModal([
+      { name: "CheckT1", status: "completed", task_id: "t1", qid: "3" },
+      { name: "CheckT1", status: "completed", task_id: "t2", qid: "3" },
+    ]);
+
+    expect(listQualifiers()).toEqual(["#1", "#2"]);
   });
 });
 
