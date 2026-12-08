@@ -104,26 +104,14 @@ def test_the_opening_starts_from_the_execution_triage_context():
     assert "upstream MUX task" in steps
 
 
-def test_a_missing_response_is_separated_in_order_before_dead():
+def test_a_missing_response_defers_to_the_bringup_skill():
     steps = _opening(_q46_mapping())
 
-    order = [
-        "Resonator punch-out",
-        "Mapping crosstalk or control line",
-        "Chip-scoped provenance history",
-        "Multiplexed or single pair",
-        "`DEAD` needs no punch-out",
-    ]
-    positions = [steps.index(marker) for marker in order]
-    assert positions == sorted(positions)
-    assert "Never use another chip's history of the same qid" in steps
-    assert "dead or uncoupled qubit" in steps
-    assert "even when that resonator stays an unclaimed candidate" in steps
-    assert "provenance is disabled" in steps
-    assert "a resonator candidate that punched out left unclaimed" in steps
-    assert steps.index("`NEEDS_HUMAN` takes precedence over `DEAD`") < steps.index(
-        "`DEAD` needs no punch-out"
-    )
+    assert "`qdash-chip-bringup` skill with `read_skill`" in steps
+    assert '"Qubit without a response"' in steps
+    # The skill owns the punch-out physics; the prompt must not restate it.
+    for rule in ("punch-out", "punches out", "bare resonator", "single-pair", "unclaimed"):
+        assert rule not in steps
     for classification in ("RECOVERED", "REANALYZED", "CODE_BUG", "NEEDS_HUMAN"):
         assert f"`{classification}`" in steps
 
