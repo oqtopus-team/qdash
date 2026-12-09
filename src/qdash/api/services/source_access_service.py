@@ -21,6 +21,8 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -39,7 +41,6 @@ QDASH_EXCLUDED_PREFIXES = ("workflow/user_flows",)
 # Directories an installed package lives in; the segment after one names the package.
 INSTALL_DIRS = frozenset({"site-packages", "dist-packages"})
 
-DEFAULT_DEPENDENCIES = ("qubex", "qubecalib")
 MAX_FILE_BYTES = 1_000_000
 MAX_READ_LINES = 400
 MAX_SEARCH_RESULTS = 200
@@ -195,9 +196,10 @@ def _dependency_root(module: str) -> SourceRoot | None:
 
 
 def _configured_dependencies() -> tuple[str, ...]:
+    """Dependencies to expose: ``QDASH_SOURCE_DEPENDENCIES``, else the backend's own."""
     raw = os.getenv("QDASH_SOURCE_DEPENDENCIES")
     if raw is None:
-        return DEFAULT_DEPENDENCIES
+        return get_backend_capabilities().source_dependencies
     return tuple(name.strip() for name in raw.split(",") if name.strip().isidentifier())
 
 

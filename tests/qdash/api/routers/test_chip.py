@@ -474,6 +474,26 @@ class TestChipRouter:
         assert response.json()["presets"] == []
         assert response.json()["deployment_backend"] == "qubex"
 
+    def test_create_chip_on_database_only_backend_writes_no_files(
+        self, test_client, test_project, auth_headers, monkeypatch, config_tree
+    ):
+        """A backend without a configuration tree gets a database-only chip."""
+        monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+
+        sources = test_client.get("/chips/config-sources", headers=auth_headers)
+        response = test_client.post(
+            "/chips", headers=auth_headers, json={"chip_id": "lab_chip", "size": 64}
+        )
+
+        assert sources.status_code == 200
+        assert sources.json()["available"] is False
+        assert sources.json()["sources"] == []
+        assert response.status_code == 200
+        assert response.json()["config"]["status"] == "skipped"
+        assert "my_backend" in response.json()["config"]["message"]
+        assert not (config_tree / "lab_chip").exists()
+        assert ChipDocument.find_one({"chip_id": "lab_chip"}).run() is not None
+
     def test_list_chip_config_sources_offers_fake_preset_on_fake_backend(
         self, test_client, test_project, auth_headers, monkeypatch
     ):
