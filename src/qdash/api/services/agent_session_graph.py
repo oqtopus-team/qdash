@@ -33,6 +33,11 @@ from qdash.api.services.agent_execution_links import (
     resolve_chip_links,
     utc,
 )
+from qdash.api.services.agent_session_gate import (
+    evidence_repo,
+    intervention_repo,
+    session_repo,
+)
 from qdash.api.services.agent_session_group_summary import (
     EPOCH,
     MAX_MISSING,
@@ -46,19 +51,19 @@ from qdash.api.services.agent_session_group_summary import (
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentDecisionDocument,
-    AgentInterventionDocument,
-    AgentSessionDocument,
-)
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.agent_intervention import AgentInterventionRecord
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from qdash.repository.agent_session import (
+        AgentActionRecord,
+        AgentDecisionRecord,
+        AgentSessionRecord,
+    )
+    from qdash.repository.evaluation import TaskEvaluationRecord
+    from qdash.repository.execution_history import ExecutionHistoryRecord
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 # Nodes one graph response carries; the latest are kept and the audit holds the rest.
 MAX_SESSION_GRAPH_NODES = 1000
@@ -101,42 +106,39 @@ class SessionGraphRecords:
     or ambiguous reference.
     """
 
-    session: AgentSessionDocument
-    actions: list[AgentActionDocument]
-    decisions: list[AgentDecisionDocument]
-    interventions: list[AgentInterventionDocument]
+    session: AgentSessionRecord
+    actions: list[AgentActionRecord]
+    decisions: list[AgentDecisionRecord]
+    interventions: list[AgentInterventionRecord]
     links: list[ExecutionLink]
     unlinked: dict[str, UnlinkedAction]
-    executions: dict[str, ExecutionHistoryDocument] = field(default_factory=dict)
-    task_results: dict[str, TaskResultHistoryDocument] = field(default_factory=dict)
-    evaluations: list[EvaluationDocument] = field(default_factory=list)
+    executions: dict[str, ExecutionHistoryRecord] = field(default_factory=dict)
+    task_results: dict[str, TaskResultHistoryRecord] = field(default_factory=dict)
+    evaluations: list[TaskEvaluationRecord] = field(default_factory=list)
     wrong_chip: set[str] = field(default_factory=set)
     pending_action_ids: set[str] = field(default_factory=set)
 
     @classmethod
     def read(cls, project_id: str, session_id: str) -> SessionGraphRecords:
-        session = AgentSessionDocument.find_one(
-            {"project_id": project_id, "session_id": session_id}
-        ).run()
+        session = session_repo.find(project_id, session_id)
         if session is None:
             raise HTTPException(
                 status_code=404,
                 detail=f"Agent session '{session_id}' not found",
             )
-        scope = {"project_id": project_id, "session_id": session_id}
-        stored = AgentActionDocument.find(scope).run()
+        stored = session_repo.list_actions(project_id, [session_id])
         actions = sorted(with_pending(session, stored), key=action_key)
         stored_ids = {a.action_id for a in stored}
-        interventions = AgentInterventionDocument.find(scope).run()
+        interventions = intervention_repo.list_for_session(
+            project_id, session_id, newest_first=False
+        )
         pending_intervention = (session.pending_intervention or {}).get("intervention")
         if pending_intervention and pending_intervention.get("intervention_id") not in {
             i.intervention_id for i in interventions
         }:
             with suppress(ValueError):
-                interventions.append(AgentInterventionDocument.model_validate(pending_intervention))
-        decisions = AgentDecisionDocument.find(
-            scope, sort=[("recorded_at", SortDirection.ASCENDING)]
-        ).run()
+                interventions.append(AgentInterventionRecord.model_validate(pending_intervention))
+        decisions = session_repo.list_decisions(project_id, session_id)
 
         chip_links = resolve_chip_links(project_id, session.chip_id)
         own = {a.action_id for a in actions}
@@ -152,13 +154,9 @@ class SessionGraphRecords:
 
         held = {link.action_id: link.execution_id for link in records.links}
         if held:
-            docs = ExecutionHistoryDocument.find(
-                {
-                    "project_id": project_id,
-                    "chip_id": session.chip_id,
-                    "execution_id": {"$in": sorted(set(held.values()))},
-                }
-            ).run()
+            docs = evidence_repo.list_executions_on_chip(
+                project_id, session.chip_id, sorted(set(held.values()))
+            )
             by_id = {doc.execution_id: doc for doc in docs}
             records.executions = {
                 action_id: by_id[execution_id]
@@ -194,20 +192,12 @@ class SessionGraphRecords:
 
         by_action = {a.action_id: a for a in actions}
         if records.executions:
-            results = TaskResultHistoryDocument.find(
-                {
-                    "project_id": project_id,
-                    "chip_id": session.chip_id,
-                    "execution_id": {
-                        "$in": sorted({e.execution_id for e in records.executions.values()})
-                    },
-                },
-                sort=[
-                    ("end_at", SortDirection.ASCENDING),
-                    ("task_id", SortDirection.ASCENDING),
-                ],
-            ).run()
-            by_key: dict[tuple[str, str, str], TaskResultHistoryDocument] = {}
+            results = evidence_repo.list_task_results_on_chip(
+                project_id,
+                session.chip_id,
+                sorted({e.execution_id for e in records.executions.values()}),
+            )
+            by_key: dict[tuple[str, str, str], TaskResultHistoryRecord] = {}
             for result in results:
                 # Ascending end_at, so the latest result of a task on a qubit wins, as the
                 # session audit picks it.
@@ -222,10 +212,7 @@ class SessionGraphRecords:
 
         task_ids = sorted({result.task_id for result in records.task_results.values()})
         if task_ids:
-            records.evaluations = EvaluationDocument.find(
-                {"project_id": project_id, "task_id": {"$in": task_ids}},
-                sort=[("requested_at", SortDirection.ASCENDING)],
-            ).run()
+            records.evaluations = evidence_repo.list_evaluations_of_tasks(project_id, task_ids)
         return records
 
 
@@ -249,7 +236,7 @@ def build_session_graph(*, project_id: str, session_id: str) -> AgentSessionGrap
     executions = records.executions
     links = records.links
 
-    latest_evaluation: dict[str, EvaluationDocument] = {
+    latest_evaluation: dict[str, TaskEvaluationRecord] = {
         evaluation.task_id: evaluation for evaluation in records.evaluations
     }
     task_of_evaluation = {e.evaluation_id: e.task_id for e in records.evaluations}

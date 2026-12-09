@@ -16,7 +16,7 @@ from qdash.api.services.agent_parameter_update.authority import (
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from qdash.dbmodel.evaluation import EvaluationDocument
+    from qdash.repository.evaluation import TaskEvaluationRecord
 
 EvaluationProblemKind = Literal["wait", "unusable", "insufficient"]
 
@@ -40,7 +40,7 @@ def _answer(section: object, key: str) -> object:
     return section.get(key) if isinstance(section, dict) else None
 
 
-def evaluation_facts(evaluation: EvaluationDocument) -> EvaluationFacts:
+def evaluation_facts(evaluation: TaskEvaluationRecord) -> EvaluationFacts:
     output = evaluation.output
     diagnosis = output.diagnosis if output is not None else None
     usable = diagnosis if isinstance(diagnosis, dict) and diagnosis else None
@@ -113,7 +113,7 @@ def evaluation_problem(facts: EvaluationFacts) -> EvaluationProblem | None:
     return None
 
 
-def evaluation_recorded_at(evaluation: EvaluationDocument) -> datetime | None:
+def evaluation_recorded_at(evaluation: TaskEvaluationRecord) -> datetime | None:
     """The latest time anything about ``evaluation`` changed, or None when unprovable.
 
     A settled evaluation records ``completed_at`` when its status and diagnosis are written,

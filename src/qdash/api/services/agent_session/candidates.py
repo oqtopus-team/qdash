@@ -21,19 +21,18 @@ from qdash.api.services.agent_session.records import (
     get_action_document,
     refresh_action_execution,
 )
-from qdash.api.services.agent_session_gate import load_agent_session, operation_refusal
+from qdash.api.services.agent_session_gate import (
+    commit_repo,
+    evidence_repo,
+    load_agent_session,
+    operation_refusal,
+)
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
     AgentActionType,
     AgentCandidateAcceptanceBasis,
     AgentCandidateRejection,
 )
-from qdash.dbmodel.agent_session import (
-    AgentCandidateCommitDocument,
-    AgentCandidateSetCommitDocument,
-)
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,7 +42,8 @@ if TYPE_CHECKING:
         AgentCandidateSetCommitResponse,
         EvaluateCandidateGateRequest,
     )
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentSessionRecord
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 CandidateParameter = tuple[str, float, float, str, str]
 """``(parameter_name, value, error, unit, value_type)`` of one numeric task output."""
@@ -106,9 +106,9 @@ def candidate_parameter(source_name: str, raw: object) -> CandidateParameter | N
 
 
 def gate_task_result(
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     action_id: str,
-    task_result: TaskResultHistoryDocument,
+    task_result: TaskResultHistoryRecord,
 ) -> list[AgentCandidateResponse]:
     """Gate each numeric output of a task result against the session's immutable policy.
 
@@ -241,6 +241,7 @@ def list_action_candidates(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Candidates are only available for run_task actions",
         )
+    task_name = action.task_name
     if action.operation_id is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -258,15 +259,9 @@ def list_action_candidates(
             status_code=status.HTTP_409_CONFLICT,
             detail="QDash execution for the agent operation is not available yet",
         )
-    task_result = TaskResultHistoryDocument.find_one(
-        {
-            "project_id": project_id,
-            "execution_id": action.execution_id,
-            "name": action.task_name,
-            "qid": action.qids[0],
-        },
-        sort=[("end_at", SortDirection.DESCENDING)],
-    ).run()
+    task_result = evidence_repo.latest_task_result(
+        project_id, action.execution_id, task_name, action.qids[0]
+    )
     if task_result is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -307,9 +302,7 @@ def get_candidate_set_commit(
 ) -> AgentCandidateSetCommitResponse:
     """Return one audited candidate-set commit."""
     load_agent_session(project_id, session_id)
-    commit = AgentCandidateSetCommitDocument.find_one(
-        {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
-    ).run()
+    commit = commit_repo.find_set_commit(project_id, session_id, commit_id)
     if commit is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -323,9 +316,7 @@ def get_candidate_commit(
 ) -> AgentCandidateCommitResponse:
     """Return one candidate commit and its worker-side apply state."""
     load_agent_session(project_id, session_id)
-    commit = AgentCandidateCommitDocument.find_one(
-        {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
-    ).run()
+    commit = commit_repo.find_commit(project_id, session_id, commit_id)
     if commit is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
