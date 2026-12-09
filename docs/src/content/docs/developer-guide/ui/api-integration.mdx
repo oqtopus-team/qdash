@@ -65,6 +65,33 @@ export function useProjectActivity() {
 }
 ```
 
+## Prefetch a Page from Its Route
+
+A high-traffic page can start its first queries from its route `loader`, so the requests run
+while its code loads, or on link hover through the router's `defaultPreload: "intent"`, instead
+of after the page mounts. Write the prefetch next to the feature, for example
+`ui/src/features/home/homeQueries.ts`, and wire it in the route with the helpers in
+`ui/src/lib/router/prefetch.ts`:
+
+```typescript
+export const Route = createFileRoute("/_auth/home")({
+  loaderDeps: prefetchLoaderDeps,
+  loader: ({ context, deps }) => startPagePrefetch(context.queryClient, deps, prefetchHomePage),
+  component: HomePage,
+});
+```
+
+`startPagePrefetch` skips the prefetch without a session, before a project is selected, and when
+the URL names a project other than the stored one. It does not wait for the requests or rethrow
+their failures; the page's own queries retry and report errors as usual.
+
+Build each prefetch from the generated `get*QueryOptions` helpers with the same parameters, key,
+and `staleTime` as the hook on the page, and share those values with the page through exported
+constants or builders. A different key or stale time makes the page fetch again. Leave out
+queries whose inputs the page computes after it mounts, such as a time range that starts from
+the clock. `ui/src/lib/router/__tests__/pageRouteLoaders.test.tsx` checks the cached keys of
+each prefetching route against the app's route tree.
+
 ## Add Feature Composition
 
 Put multi-query composition in a focused hook under `ui/src/hooks/`. Keep transport and schema

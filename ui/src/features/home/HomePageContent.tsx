@@ -28,7 +28,8 @@ import { formatDateTime, formatRelativeFutureTime, formatRelativeTime } from "@/
 import { selectUpcomingRuns } from "@/lib/utils/flowSchedules";
 import { QubitTile } from "@/components/ui/QubitTile";
 
-import { HOME_ACTIVITY_DAYS, HomeExecutionActivity } from "./HomeExecutionActivity";
+import { HomeExecutionActivity } from "./HomeExecutionActivity";
+import { HOME_ACTIVITY_DAYS, HOME_FAILED_RESULTS_PARAMS, HOME_STALE_TIME_MS } from "./homeQueries";
 
 interface SectionHeadingProps {
   id?: string;
@@ -174,7 +175,7 @@ function UpcomingRunRow({ run, canEdit }: { run: FlowScheduleSummary; canEdit: b
 
 function UpcomingRuns({ canEdit }: UpcomingRunsProps) {
   const { data, isLoading, error } = useListAllFlowSchedules(undefined, {
-    query: { staleTime: 30_000, refetchInterval: 60_000 },
+    query: { staleTime: HOME_STALE_TIME_MS.schedules, refetchInterval: 60_000 },
   });
   const upcomingRuns = useMemo(
     () => selectUpcomingRuns(data?.data.schedules ?? [], UPCOMING_RUN_LIMIT),
@@ -224,15 +225,14 @@ export function HomePageContent() {
     data: chipsResponse,
     isLoading: chipsLoading,
     error: chipsError,
-  } = useListChips({ query: { staleTime: 30_000 } });
+  } = useListChips({ query: { staleTime: HOME_STALE_TIME_MS.chips } });
   const {
     data: failedResponse,
     isLoading: failedLoading,
     error: failedError,
-  } = useListTaskResults(
-    { status: "failed", limit: 5 },
-    { query: { staleTime: 15_000, refetchInterval: 60_000 } },
-  );
+  } = useListTaskResults(HOME_FAILED_RESULTS_PARAMS, {
+    query: { staleTime: HOME_STALE_TIME_MS.failedResults, refetchInterval: 60_000 },
+  });
 
   const failedResults = failedResponse?.data.items ?? [];
   const chips = chipsResponse?.data.chips ?? [];
