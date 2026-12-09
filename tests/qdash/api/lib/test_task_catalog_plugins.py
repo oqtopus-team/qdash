@@ -213,3 +213,61 @@ def test_malformed_entry_point_is_skipped_without_failing_discovery(
     assert backends == {"lab"}
     assert sources == []
     assert f"Skipping backend 'bad' {ENTRY_POINT_GROUP} entry point {value!r}" in caplog.text
+
+
+def test_tasks_declared_with_the_plugin_sdk_are_read_statically(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(
+        f"{PREFIX}/params.py",
+        """
+        from qdash.plugin_sdk import ParameterDef, Unit
+
+        qubit_frequency = ParameterDef(
+            name="qubit_frequency", unit=Unit.GHz, description="Qubit bare frequency"
+        )
+        t1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
+        """,
+    )
+    plugin_env.write(f"{PREFIX}/tasks/__init__.py")
+    plugin_env.write(
+        f"{PREFIX}/tasks/check_t1.py",
+        f"""
+        from typing import ClassVar
+
+        from qdash.plugin_sdk import (
+            BaseTask,
+            RunParameterSpec,
+            TaskDocumentation,
+            Unit,
+            inputs,
+            outputs,
+        )
+        from {PREFIX} import params
+
+
+        class CheckT1(BaseTask):
+            name = "CheckT1"
+            backend = "lab"
+            task_type = "qubit"
+            documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+                description="Measure T1."
+            )
+            input_spec = inputs(params.qubit_frequency)
+            output_spec = outputs(params.t1)
+            run_spec = {{
+                "shots": RunParameterSpec(unit=Unit.none, value_type="int", default=1024),
+            }}
+        """,
+    )
+
+    [(directory, _)] = resolve_module_source(f"{PREFIX}.tasks")
+    [task] = discover_tasks(directory, directory).tasks
+
+    assert task.name == "CheckT1"
+    assert task.task_type == "qubit"
+    assert task.description == "Measure T1."
+    assert task.input_parameters["qubit_frequency"]["unit"] == "GHz"
+    assert task.input_parameters["qubit_frequency"]["resolution"] == "database_required"
+    assert task.output_parameters == ["t1"]
+    assert task.run_parameters["shots"]["value"] == 1024
+    assert not [name for name in sys.modules if name.startswith(PREFIX)]

@@ -1,0 +1,57 @@
+[project]
+name = "qdash-plugin-sdk"
+description = "Contracts for QDash backend and calibration task plugins"
+authors = [
+    {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
+]
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dynamic = ["version"]
+# Plugins import this package without the QDash server, so it depends on nothing the
+# server's workflow engine needs (Prefect, PyMongo, Pendulum, Qubex, Plotly, Pint, NumPy).
+dependencies = [
+    "pydantic>=2.7.0",
+    "typing-extensions>=4.6.0",
+]
+
+[dependency-groups]
+dev = [
+    "ty==1.0.0",
+    "pytest==9.0.3",
+    "ruff==0.15.14",
+]
+
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+# Keep the version source identical to the other Python packages so one build carries
+# one version.
+[tool.hatch.version]
+source = "vcs"
+tag-pattern = "^v(?P<version>\\d+\\.\\d+\\.\\d+)$"
+fallback-version = "0.0.0"
+
+[tool.hatch.version.raw-options]
+root = "../.."
+version_scheme = "no-guess-dev"
+local_scheme = "no-local-version"
+
+[tool.hatch.version.raw-options.scm.git]
+describe_command = "git describe --dirty --tags --long --match v[0-9]*"
+
+[tool.hatch.build]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+]
+
+# qdash is a namespace package shared with qdash-sdk and qdash-client; this wheel owns only
+# qdash/plugin_sdk.
+[tool.hatch.build.targets.wheel]
+only-include = ["src/qdash/plugin_sdk"]
+sources = ["src"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/qdash/plugin_sdk", "README.md", "pyproject.toml"]

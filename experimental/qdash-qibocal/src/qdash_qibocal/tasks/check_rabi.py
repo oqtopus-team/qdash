@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
+    BaseBackend,
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
 from qdash_qibocal.fits import match_sign, principal_component, rabi_amplitude_curve
@@ -23,9 +26,6 @@ from qdash_qibocal.tasks.base import (
     qubit_entry,
     signal_figure,
 )
-
-if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
 
 
 class CheckRabi(QibocalTask):

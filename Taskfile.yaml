@@ -317,7 +317,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ {{.PYTEST_XDIST}} -v
 
   test-fast:
     desc: Run tests, stop on first failure
@@ -325,7 +325,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
 
   test-api:
     desc: Run API router tests
@@ -341,6 +341,11 @@ tasks:
     desc: Run Python SDK tests
     cmds:
       - uv run --package qdash-sdk pytest sdks/python/tests/ -v
+
+  test-plugin-sdk:
+    desc: Run Python plugin SDK tests
+    cmds:
+      - uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests/ -v
 
   build-client-ts:
     desc: Build the local TypeScript client and SDK for pi packages and the runtime
@@ -435,12 +440,12 @@ tasks:
   test-coverage:
     desc: Run tests with coverage report
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=term --cov-report=html
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov-report=term --cov-report=html
 
   test-parallel:
     desc: Run tests in parallel on every core
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto --dist loadgroup
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ -v -n auto --dist loadgroup
 
   test-watch:
     desc: Run tests in watch mode (requires pytest-watch)
@@ -708,7 +713,7 @@ tasks:
       # grouped log to the failures instead of a line per test. No test uses the coverage or
       # typeguard plugins; not loading them saves each xdist worker about 0.6 s.
       - >-
-        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}}
+        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ {{.PYTEST_XDIST}}
         -q --tb=short -p no:cov -p no:typeguard
 
   check-lane-typescript:
@@ -754,7 +759,7 @@ tasks:
   ci-typecheck:
     desc: Run ty type checking
     cmds:
-      - uv run ty check src/qdash/common src/qdash/backends src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration clients/python/tests sdks/python/tests tests
+      - uv run ty check src/qdash/common src/qdash/backends src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration sdks/plugin-python/src/qdash/plugin_sdk clients/python/tests sdks/python/tests sdks/plugin-python/tests tests
 
   ci-test:
     desc: Run all tests with coverage
@@ -762,7 +767,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov-report=xml --cov-report=term
 
   knip:
     desc: Check for unused exports, dependencies, and files in UI

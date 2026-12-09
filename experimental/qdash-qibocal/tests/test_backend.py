@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import math
+from pathlib import Path
 
 import pytest
-from isolation import imported_modules
+from isolation import imported_modules, loaded_modules
 
 from qdash.workflow.backends.registry import validate_backend_name, validate_backend_target
 from qdash_qibocal import units
@@ -182,8 +184,50 @@ def test_run_protocol_fills_session_defaults(make_backend, sessions):
     assert sessions[0].runs[1][2]["nshots"] == 64
 
 
-def test_calibration_data_without_project_reads_nothing():
-    assert QibocalBackend({"chip_id": "emu"}).calibration_data("0") == {}
+def test_calibration_data_without_a_bound_reader_reads_nothing():
+    assert QibocalBackend({"chip_id": "emu", "project_id": "p"}).calibration_data("0") == {}
+
+
+def test_calibration_data_reads_the_bound_reader(store):
+    store.data["0"] = {"t1": {"value": 40.0, "unit": "μs"}}
+    backend = QibocalBackend({"chip_id": "emu"})
+    backend.bind_calibration_data_provider(store)
+
+    assert backend.calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
+    assert backend.calibration_data("1") == {}
+
+
+def _qdash_imports(path: Path) -> list[str]:
+    modules = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
+            modules.append(node.module)
+            modules.extend(f"{node.module}.{alias.name}" for alias in node.names)
+    return [module for module in modules if module == "qdash" or module.startswith("qdash.")]
+
+
+def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
+    src = Path(__file__).resolve().parents[1] / "src"
+    violations = [
+        f"{path.relative_to(src)}: {module}"
+        for path in sorted(src.rglob("*.py"))
+        for module in _qdash_imports(path)
+        if module != "qdash.plugin_sdk" and not module.startswith("qdash.plugin_sdk.")
+    ]
+    assert not violations
+
+    loaded = loaded_modules(
+        """
+        import qdash_qibocal.backend
+        import qdash_qibocal.params
+        import qdash_qibocal.tasks
+        """
+    )
+    qdash_modules = {name for name in loaded if name.startswith("qdash.")}
+    assert "qdash.plugin_sdk" in qdash_modules
+    assert {name.split(".")[1] for name in qdash_modules} == {"plugin_sdk"}
 
 
 def test_unit_helpers_round_trip():

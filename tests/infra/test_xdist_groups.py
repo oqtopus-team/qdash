@@ -27,7 +27,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-TEST_ROOTS = (ROOT / "tests", ROOT / "clients/python/tests", ROOT / "sdks/python/tests")
+TEST_ROOTS = (
+    ROOT / "tests",
+    ROOT / "clients/python/tests",
+    ROOT / "sdks/python/tests",
+    ROOT / "sdks/plugin-python/tests",
+)
 # A session fixture is built once per worker under any distribution mode.
 SHARED_SCOPES = {"module", "class", "package"}
 FIXTURE_MODULES = {"pytest", "pytest_asyncio"}

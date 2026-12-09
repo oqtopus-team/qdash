@@ -6,7 +6,9 @@
 emulator. It adds the
 `qibocal` backend and four tasks that take a new qubit from no stored calibration to a T1
 measurement. It is a standalone package: QDash itself does not depend on `qibo`, `qibolab`, or
-`qibocal`, and this package is not part of the QDash `uv` workspace or `uv.lock`.
+`qibocal`, and this package is not part of the QDash `uv` workspace or `uv.lock`. It is written
+against [`qdash-plugin-sdk`](../../sdks/plugin-python/README.md) and imports nothing else from
+QDash.
 
 | Task | Qibocal protocol | Reads | Writes |
 | --- | --- | --- | --- |
@@ -20,12 +22,16 @@ Qibolab units (Hz, ns) only when it applies them to the platform, in `qdash_qibo
 
 ## Install
 
-Install the package into the environment of the QDash workflow worker, where `qdash` is already
-installed. It was tested with qibocal 0.2.7, qibolab 0.2.18, and qibo 0.3.7.
+Install the package into the environment of the QDash workflow worker, together with
+`qdash-plugin-sdk` from the same checkout. It was tested with qibocal 0.2.7, qibolab 0.2.18, and
+qibo 0.3.7.
 
 ```bash
-uv pip install -e experimental/qdash-qibocal
+uv pip install -e sdks/plugin-python -e experimental/qdash-qibocal
 ```
+
+In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
+member.
 
 The package also depends on `kaleido>=1.0.0`: qibocal 0.2.7 brings `plotly` 7, whose static image
 export (`fig.write_image`, used when QDash saves a task's figure as PNG) needs kaleido 1, which in
@@ -66,8 +72,9 @@ backends:
         - CheckT1
 ```
 
-The backend reads `options` from its own entry, and a run's `CalibConfig.backend_options`
-override them key by key. The supported keys are:
+QDash passes the backend's `options` to it as `backend_options` in the session config, with a
+run's `CalibConfig.backend_options` overriding them key by key; the backend reads only that
+merged mapping. The supported keys are:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -118,7 +125,9 @@ It builds on Qibolab's internal `Controller` base class, so a Qibolab release ma
 The backend is database-only: chips live in MongoDB with no `qubex-config` tree, wiring file, or
 configuration repository sync. Each task resolves its inputs from the qubit's stored calibration,
 applies them to the platform just before it runs, and runs with Qibocal's platform update
-disabled, so only the values QDash stores change the platform.
+disabled, so only the values QDash stores change the platform. The backend reads the stored
+calibration through `BaseBackend.get_qubit_calibration_data`, which QDash binds to the database
+for each execution.
 
 ## Run a calibration
 
@@ -170,7 +179,8 @@ nix develop -c sh -c 'cd experimental/qdash-qibocal && uv run --project ../.. --
 ```
 
 `qdash_qibocal/runtime.py` and `qdash_qibocal/emulator.py` are the only modules that import
-`qibocal` or `qibolab`. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
+`qibocal` or `qibolab`, and `tests/test_backend.py` checks that the plugin imports only
+`qdash.plugin_sdk` from QDash. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
 the built-in emulator and checks the fitted values against its hidden parameters; it is skipped
 without Qibocal. Run it in a throwaway environment that adds Qibocal to QDash's dependencies,
 with QDash's `plotly` pin dropped:
@@ -178,7 +188,7 @@ with QDash's `plotly` pin dropped:
 ```bash
 nix develop -c sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
   | grep -v -e "^plotly==" -e "^kaleido==" -e "^-e " > /tmp/qdash-reqs.txt'
-PYTHONPATH=src:sdks/python/src:clients/python/src:experimental/qdash-qibocal/src \
+PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:experimental/qdash-qibocal/src \
   uv run --python 3.12 --no-project --with-requirements /tmp/qdash-reqs.txt \
   --with qibocal --with qibolab --with "kaleido>=1.0.0" --with pytest \
   pytest experimental/qdash-qibocal/tests -q

@@ -6,6 +6,7 @@ from qdash.common.config.backend import get_backend_options
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.task import RunParameterModel, TaskTypes
 from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
+from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.registry import build_backend
 
 if TYPE_CHECKING:
@@ -19,6 +20,10 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
     The backend's ``prepare_for_execution`` hook runs before the caller
     connects; Qubex uses it to validate the MUX layout and save the calibration
     note, because connecting loads parameter overrides from that note.
+
+    When the execution names a project and a chip, the backend reads their stored
+    calibration through ``get_qubit_calibration_data`` and
+    ``get_coupling_calibration_data`` from ``prepare_for_execution`` on.
     """
     session_config = build_session_config(config, task_manager_id)
     backend = create_backend(
@@ -27,6 +32,11 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         mux_mapping=config.mux_mapping,
     )
 
+    project_id = config.project_id
+    if project_id is not None and project_id and config.chip_id:
+        backend.bind_calibration_data_provider(
+            MongoCalibrationDataProvider(project_id=project_id, chip_id=config.chip_id)
+        )
     backend.prepare_for_execution(config, task_manager_id)
     return backend
 

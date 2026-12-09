@@ -9,8 +9,7 @@ stay a module-level ``name = ParameterDef(...)`` call with literal arguments.
 
 from __future__ import annotations
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import ParameterDef
+from qdash.plugin_sdk import ParameterDef, Unit
 
 readout_frequency = ParameterDef(
     name="readout_frequency", unit=Unit.GHz, description="Readout frequency"

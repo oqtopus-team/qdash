@@ -1,28 +1,28 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
+    BaseBackend,
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
 from qdash_qibocal.fits import decay_curve
 from qdash_qibocal.tasks.base import QibocalTask, fitted_entry, qubit_entry, signal_figure
 from qdash_qibocal.units import ns_to_us
-
-if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
 
 
 def _value_and_error(entry: Any) -> tuple[float | None, float | None]:

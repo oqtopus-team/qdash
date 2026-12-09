@@ -11,7 +11,8 @@ from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.lib.task_catalog import plugins
 from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.backends.registry import available_backends, backend_class, build_backend
+from qdash.workflow.backends.factory import create_backend
+from qdash.workflow.backends.registry import available_backends, backend_class
 from qdash.workflow.calibtasks import loader
 from qdash.workflow.calibtasks.base import BaseTask
 from qdash_qibocal.backend import QibocalBackend
@@ -58,8 +59,9 @@ def qibocal_deployment(tmp_path, monkeypatch):
 def test_the_adapter_builds_the_backend():
     assert "qibocal" in available_backends()
     assert backend_class("qibocal") is QibocalBackend
-    backend = build_backend("qibocal", {"chip_id": "emu"})
+    backend = create_backend("qibocal", {"chip_id": "emu"})
     assert isinstance(backend, QibocalBackend)
+    # QDash merges the deployment's options into backend_options; the plugin reads only those.
     assert backend.options.platform == "dummy"
     assert backend.options.nshots == 256
     assert not backend.is_connected
@@ -67,7 +69,7 @@ def test_the_adapter_builds_the_backend():
 
 @pytest.mark.usefixtures("qibocal_deployment")
 def test_run_backend_options_override_the_deployment_options():
-    backend = build_backend("qibocal", {"chip_id": "emu", "backend_options": {"nshots": 64}})
+    backend = create_backend("qibocal", {"chip_id": "emu", "backend_options": {"nshots": 64}})
     assert isinstance(backend, QibocalBackend)
     assert backend.options.platform == "dummy"
     assert backend.options.nshots == 64
