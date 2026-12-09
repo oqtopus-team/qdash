@@ -18,6 +18,9 @@ class BackendDefinition(BaseModel):
     # "<module>:<attribute>" of a BaseBackend subclass or factory; the workflow
     # backend registry validates and imports it. Built-in backends omit it.
     adapter: str | None = None
+    # Dotted module paths imported to register this backend's calibration tasks; the
+    # workflow task loader validates and imports them when the backend first runs.
+    task_modules: list[str] = Field(default_factory=list)
 
 
 class BackendConfig(BaseModel):
