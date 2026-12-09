@@ -1,8 +1,7 @@
-"""Tests for registering flow files as Prefect deployments with the Prefect client."""
+"""Tests for registering saved flows as Prefect deployments with the Prefect client."""
 
 import logging
 import uuid
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -14,8 +13,6 @@ from qdash.api.adapters.prefect import deployment as deployment_module
 from qdash.api.adapters.prefect.deployment import WORK_POOL_NAME, PrefectDeploymentClient
 from qdash.api.services.orchestration import DeploymentRegistrationError
 
-WORKFLOW_DIR = Path("/app/qdash/workflow")
-CONTAINER_FILE = "/app/qdash/workflow/user_flows/project-1/my_flow.py"
 FLOW_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 NEW_DEPLOYMENT_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
 OLD_DEPLOYMENT_ID = "33333333-3333-3333-3333-333333333333"
@@ -95,23 +92,27 @@ def _then_return(record: Any, mock: AsyncMock) -> Any:
     return side_effect
 
 
+def _status_error(status: int, text: str) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "http://prefect.test/api/deployments/")
+    response = httpx.Response(status, text=text, request=request)
+    return httpx.HTTPStatusError("failed", request=request, response=response)
+
+
 def _deployments(client: object) -> PrefectDeploymentClient:
-    return PrefectDeploymentClient(lambda: _ClientCtx(client), workflow_dir=WORKFLOW_DIR)
-
-
-@pytest.fixture
-def flow_file(tmp_path: Path) -> Path:
-    path = tmp_path / "my_flow.py"
-    path.write_text(FLOW_SOURCE, encoding="utf-8")
-    return path
+    return PrefectDeploymentClient(lambda: _ClientCtx(client))
 
 
 async def _register(
-    client: object, source_path: Path, *, old_deployment_id: str | None = None
+    client: object,
+    code: str = FLOW_SOURCE,
+    *,
+    flow_name: str = "my_flow",
+    old_deployment_id: str | None = None,
 ) -> str:
     return await _deployments(client).register(
-        source_path=source_path,
-        file_path=CONTAINER_FILE,
+        project_id="project-1",
+        flow_name=flow_name,
+        code=code,
         flow_function_name="my_flow",
         deployment_name="project-1-my_flow",
         old_deployment_id=old_deployment_id,
@@ -119,11 +120,11 @@ async def _register(
 
 
 @pytest.mark.asyncio
-async def test_register_creates_the_flow_and_deployment(flow_file: Path) -> None:
-    """A new flow is registered with its entrypoint, work pool and parameter schema."""
+async def test_register_creates_the_flow_and_deployment() -> None:
+    """A new flow is registered with its pull step, entrypoint, work pool and schema."""
     client = _fake_client()
 
-    deployment_id = await _register(client, flow_file)
+    deployment_id = await _register(client)
 
     assert deployment_id == str(NEW_DEPLOYMENT_ID)
     assert client.calls == ["read_work_pool", "create_flow_from_name", "create_deployment"]
@@ -132,8 +133,16 @@ async def test_register_creates_the_flow_and_deployment(flow_file: Path) -> None
         "flow_id": FLOW_ID,
         "name": "project-1-my_flow",
         "work_pool_name": WORK_POOL_NAME,
-        "entrypoint": "user_flows/project-1/my_flow.py:my_flow",
-        "path": "/app/qdash/workflow",
+        "entrypoint": "my_flow.py:my_flow",
+        "path": None,
+        "pull_steps": [
+            {
+                "qdash.workflow.user_flow_storage.pull_user_flow": {
+                    "project_id": "project-1",
+                    "name": "my_flow",
+                }
+            }
+        ],
         "schedules": None,
         "parameters": {},
         "parameter_openapi_schema": {
@@ -157,28 +166,24 @@ async def test_register_creates_the_flow_and_deployment(flow_file: Path) -> None
 
 
 @pytest.mark.asyncio
-async def test_register_keeps_a_file_outside_the_workflow_dir_absolute(flow_file: Path) -> None:
-    """An entrypoint the worker cannot resolve relatively keeps the absolute path."""
+@pytest.mark.parametrize("flow_name", ["../my_flow", "sub/my_flow", "my flow", ""])
+async def test_register_rejects_a_flow_name_that_is_not_a_file_name(flow_name: str) -> None:
+    """The worker writes the source to ``<name>.py``, so a path-like name never registers."""
     client = _fake_client()
 
-    await _deployments(client).register(
-        source_path=flow_file,
-        file_path="/srv/flows/my_flow.py",
-        flow_function_name="my_flow",
-        deployment_name="project-1-my_flow",
-    )
+    with pytest.raises(DeploymentRegistrationError, match="Invalid flow name"):
+        await _register(client, flow_name=flow_name, old_deployment_id=OLD_DEPLOYMENT_ID)
 
-    entrypoint = client.create_deployment.await_args.kwargs["entrypoint"]
-    assert entrypoint == "/srv/flows/my_flow.py:my_flow"
+    assert client.calls == []
 
 
 @pytest.mark.asyncio
-async def test_register_creates_a_missing_work_pool(flow_file: Path) -> None:
+async def test_register_creates_a_missing_work_pool() -> None:
     """A missing work pool is created as a process pool before the deployment."""
     client = _fake_client()
     client.read_work_pool.side_effect = _ObjectNotFoundError()
 
-    await _register(client, flow_file)
+    await _register(client)
 
     client.create_work_pool.assert_awaited_once_with(
         {
@@ -191,19 +196,17 @@ async def test_register_creates_a_missing_work_pool(flow_file: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_register_tolerates_a_work_pool_created_concurrently(flow_file: Path) -> None:
+async def test_register_tolerates_a_work_pool_created_concurrently() -> None:
     """A work pool another process created meanwhile does not stop registration."""
     client = _fake_client()
     client.read_work_pool.side_effect = _ObjectNotFoundError()
     client.create_work_pool.side_effect = _ObjectAlreadyExistsError()
 
-    assert await _register(client, flow_file) == str(NEW_DEPLOYMENT_ID)
+    assert await _register(client) == str(NEW_DEPLOYMENT_ID)
 
 
 @pytest.mark.asyncio
-async def test_register_carries_over_schedules_and_parameters_of_the_old_deployment(
-    flow_file: Path,
-) -> None:
+async def test_register_carries_over_schedules_and_parameters_of_the_old_deployment() -> None:
     """A re-deploy keeps the old deployment's schedules and parameters, then deletes it."""
     cron = SimpleNamespace(cron="0 2 * * *", timezone="Asia/Tokyo")
     old = SimpleNamespace(
@@ -220,7 +223,7 @@ async def test_register_carries_over_schedules_and_parameters_of_the_old_deploym
     )
     client = _fake_client(old_deployment=old)
 
-    await _register(client, flow_file, old_deployment_id=OLD_DEPLOYMENT_ID)
+    await _register(client, old_deployment_id=OLD_DEPLOYMENT_ID)
 
     assert client.calls[:2] == ["read_deployment", "delete_deployment"]
     client.read_deployment.assert_awaited_once_with(uuid.UUID(OLD_DEPLOYMENT_ID))
@@ -240,7 +243,7 @@ async def test_register_carries_over_schedules_and_parameters_of_the_old_deploym
 
 @pytest.mark.asyncio
 async def test_register_goes_on_when_the_old_deployment_cannot_be_read_or_deleted(
-    flow_file: Path, caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Reading and deleting the old deployment are best effort."""
     client = _fake_client()
@@ -248,7 +251,7 @@ async def test_register_goes_on_when_the_old_deployment_cannot_be_read_or_delete
     client.delete_deployment.side_effect = _ObjectNotFoundError()
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.app"):
-        await _register(client, flow_file, old_deployment_id=OLD_DEPLOYMENT_ID)
+        await _register(client, old_deployment_id=OLD_DEPLOYMENT_ID)
 
     kwargs = client.create_deployment.await_args.kwargs
     assert kwargs["schedules"] is None
@@ -259,23 +262,12 @@ async def test_register_goes_on_when_the_old_deployment_cannot_be_read_or_delete
 
 
 @pytest.mark.asyncio
-async def test_register_rejects_an_old_deployment_id_that_is_not_a_uuid(flow_file: Path) -> None:
+async def test_register_rejects_an_old_deployment_id_that_is_not_a_uuid() -> None:
     """A malformed old deployment ID fails before anything is sent to Prefect."""
     client = _fake_client()
 
     with pytest.raises(DeploymentRegistrationError, match="Invalid old deployment ID"):
-        await _register(client, flow_file, old_deployment_id="deployment-1")
-
-    assert client.calls == []
-
-
-@pytest.mark.asyncio
-async def test_register_reports_a_missing_flow_file(tmp_path: Path) -> None:
-    """A source file that is not on disk is reported without calling Prefect."""
-    client = _fake_client()
-
-    with pytest.raises(DeploymentRegistrationError, match="Flow file not found"):
-        await _register(client, tmp_path / "missing.py", old_deployment_id=OLD_DEPLOYMENT_ID)
+        await _register(client, old_deployment_id="deployment-1")
 
     assert client.calls == []
 
@@ -290,21 +282,19 @@ async def test_register_reports_a_missing_flow_file(tmp_path: Path) -> None:
     ids=["missing-function", "syntax-error"],
 )
 async def test_register_keeps_the_old_deployment_when_the_source_is_unusable(
-    tmp_path: Path, source: str, message: str
+    source: str, message: str
 ) -> None:
     """A source that cannot be inspected fails before the old deployment is touched."""
-    path = tmp_path / "my_flow.py"
-    path.write_text(source, encoding="utf-8")
     client = _fake_client()
 
     with pytest.raises(DeploymentRegistrationError, match=message):
-        await _register(client, path, old_deployment_id=OLD_DEPLOYMENT_ID)
+        await _register(client, source, old_deployment_id=OLD_DEPLOYMENT_ID)
 
     assert client.calls == []
 
 
 @pytest.mark.asyncio
-async def test_register_reports_the_prefect_status(flow_file: Path) -> None:
+async def test_register_reports_the_prefect_status() -> None:
     """A rejected deployment carries Prefect's status code and response body."""
     request = httpx.Request("POST", "http://prefect.test/api/deployments/")
     response = httpx.Response(422, text="bad schema", request=request)
@@ -314,18 +304,58 @@ async def test_register_reports_the_prefect_status(flow_file: Path) -> None:
     )
 
     with pytest.raises(DeploymentRegistrationError) as exc_info:
-        await _register(client, flow_file)
+        await _register(client)
 
     assert str(exc_info.value) == "422: bad schema"
+    assert exc_info.value.outcome_unknown is False
 
 
 @pytest.mark.asyncio
-async def test_register_reports_a_transport_failure(flow_file: Path) -> None:
+async def test_register_reports_a_transport_failure() -> None:
     """A connection failure is reported with the underlying message."""
     client = _fake_client()
     client.read_work_pool.side_effect = httpx.ConnectError("connection refused")
 
     with pytest.raises(DeploymentRegistrationError) as exc_info:
-        await _register(client, flow_file)
+        await _register(client)
 
     assert str(exc_info.value) == "connection refused"
+    # The work pool lookup failed, so the creating request was never sent.
+    assert exc_info.value.outcome_unknown is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "outcome_unknown"),
+    [
+        (httpx.ReadTimeout("read timed out"), True),
+        (httpx.RemoteProtocolError("server disconnected"), True),
+        (_status_error(503, "unavailable"), True),
+        (_status_error(409, "conflict"), False),
+    ],
+    ids=["timeout", "dropped-connection", "server-error", "rejected"],
+)
+async def test_a_failed_creating_request_reports_whether_its_outcome_is_known(
+    failure: Exception, outcome_unknown: bool
+) -> None:
+    """Only a definite rejection of the creating request says no deployment was created."""
+    client = _fake_client()
+    client.create_deployment.side_effect = failure
+
+    with pytest.raises(DeploymentRegistrationError) as exc_info:
+        await _register(client)
+
+    assert exc_info.value.outcome_unknown is outcome_unknown
+
+
+@pytest.mark.asyncio
+async def test_a_failure_before_the_creating_request_creates_nothing() -> None:
+    """A flow that Prefect refused to create leaves no deployment behind."""
+    client = _fake_client()
+    client.create_flow_from_name.side_effect = _status_error(503, "unavailable")
+
+    with pytest.raises(DeploymentRegistrationError) as exc_info:
+        await _register(client)
+
+    assert exc_info.value.outcome_unknown is False
+    assert "create_deployment" not in client.calls

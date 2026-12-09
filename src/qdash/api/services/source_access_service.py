@@ -32,8 +32,9 @@ SOURCE_SUFFIXES = frozenset(
 )
 # Directory names never entered.
 SKIPPED_DIRS = frozenset({"__pycache__", "node_modules", ".venv", "venv", "site-packages"})
-# Paths inside the QDash root that hold per-project content; served through the
-# project-scoped flow API instead.
+# Paths inside the QDash root that may hold per-project content. Saved flows now live in
+# MongoDB and are served through the project-scoped flow API, but a checkout or container
+# upgraded from a release that stored them as files can still have them here.
 QDASH_EXCLUDED_PREFIXES = ("workflow/user_flows",)
 # Directories an installed package lives in; the segment after one names the package.
 INSTALL_DIRS = frozenset({"site-packages", "dist-packages"})

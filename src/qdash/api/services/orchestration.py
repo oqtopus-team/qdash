@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from contextlib import AbstractAsyncContextManager
     from datetime import datetime
-    from pathlib import Path
     from uuid import UUID
 
 
@@ -38,7 +37,16 @@ class SystemDeploymentUnavailable(LookupError):
 
 
 class DeploymentRegistrationError(RuntimeError):
-    """Raised when a flow could not be registered as a deployment."""
+    """Raised when a flow could not be registered as a deployment.
+
+    ``outcome_unknown`` is set when the request that creates the deployment was sent but its
+    outcome is not known (a timeout, a dropped connection or a server error): the deployment
+    may exist. When it is not set, no deployment was created.
+    """
+
+    def __init__(self, message: str, *, outcome_unknown: bool = False) -> None:
+        super().__init__(message)
+        self.outcome_unknown = outcome_unknown
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,19 +152,21 @@ class FlowDispatcher(Protocol):
 
 
 class DeploymentRegistrar(Protocol):
-    """Register saved flow files as deployments."""
+    """Register saved flows as deployments that pull their source from storage."""
 
     async def register(
         self,
         *,
-        source_path: Path,
-        file_path: str,
+        project_id: str,
+        flow_name: str,
+        code: str,
         flow_function_name: str,
         deployment_name: str,
         old_deployment_id: str | None = None,
     ) -> str:
-        """Register one flow file and return its deployment ID.
+        """Register one saved flow and return its deployment ID.
 
+        ``code`` is the source being saved; it is inspected, not stored by the registrar.
         Raises ``DeploymentRegistrationError`` when the flow cannot be registered.
         """
         ...

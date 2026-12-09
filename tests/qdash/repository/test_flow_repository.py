@@ -83,3 +83,15 @@ def test_set_archived_keeps_first_archived_at_and_restore_clears_it(init_db) -> 
     assert raw["is_archived"] is False
     assert raw["archived_at"] is None
     assert flow.archived_at is None
+
+
+def test_the_stored_source_round_trips(init_db) -> None:
+    repo = MongoFlowRepository()
+    flow = _create(repo)
+    assert repo.get_flow_code("project-1", "my_flow") == ""
+
+    repo.update_flow(flow, code="print('v2')\n")
+
+    assert _raw(flow)["code"] == "print('v2')\n"
+    assert repo.get_flow_code("project-1", "my_flow") == "print('v2')\n"
+    assert repo.get_flow_code("project-1", "missing") is None

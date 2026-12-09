@@ -212,7 +212,8 @@ mongo_data/data/db/*
 !mongo_data/data/db/.gitkeep
 calib_data/*
 !calib_data/.gitkeep
-src/qdash/workflow/user_flows/*/
+# Saved-flow files of releases before flow sources moved to MongoDB.
+src/qdash/workflow/user_flows/
 *.env
 docker_node_modules/
 .venv/src/

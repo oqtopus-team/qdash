@@ -70,7 +70,7 @@ test("a calibration_flow needs its import from qdash.workflow, not prefect", () 
 test("a save sends QDash's request shape and reports the registered flow", async () => {
   const { tool, calls } = registeredTools(async (request) => ({
     name: request.name,
-    file_path: `/app/qdash/workflow/user_flows/p1/${request.name}.py`,
+    file_path: `p1/${request.name}.py`,
     message: `Flow '${request.name}' created successfully`,
   }));
   const result = await tool.execute("t", { name: "my_check", code: CODE, description: "T1 sweep", tags: ["check"] }, undefined, undefined, uiContext(true));

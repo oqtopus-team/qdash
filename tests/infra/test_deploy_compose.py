@@ -1,7 +1,7 @@
 """Check the rendered deploy/compose.yaml, the image-only stack operators run.
 
-It must build nothing, publish only Caddy, share saved user flows between the services
-that write and run them, and start its core services without the optional profiles.
+It must build nothing, publish only Caddy, keep saved flows out of the filesystem (they live in
+MongoDB), and start its core services without the optional profiles.
 These tests need the Docker Compose CLI and skip without it.
 """
 
@@ -16,7 +16,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
-USER_FLOWS_DIR = "/app/qdash/workflow/user_flows"
+LEGACY_USER_FLOWS_DIR = "/app/qdash/workflow/user_flows"
 
 
 def render(*profiles: str) -> dict[str, Any]:
@@ -93,19 +93,16 @@ def test_caddy_serves_the_ui_from_the_ui_image(deploy_compose: dict[str, Any]) -
     assert set(caddy["depends_on"]) == {"api", "prefect-server"}
 
 
-def test_saved_user_flows_share_one_volume(deploy_compose: dict[str, Any]) -> None:
-    services = deploy_compose["services"]
-    sources = {
-        name: {
-            (volume["type"], volume["source"])
-            for volume in services[name].get("volumes", [])
-            if volume["target"] == USER_FLOWS_DIR
-        }
-        for name in ("api", "user-flow-worker")
+def test_no_service_mounts_saved_flow_files(deploy_compose: dict[str, Any]) -> None:
+    """Flow sources live in MongoDB, so no volume holds them."""
+    mounted = {
+        name: volume
+        for name, service in deploy_compose["services"].items()
+        for volume in service.get("volumes", [])
+        if volume["target"].startswith(LEGACY_USER_FLOWS_DIR)
     }
-    (shared,) = sources["api"]
-    assert shared[0] == "volume", "a named volume keeps saved flows across container recreation"
-    assert all(mounts == {shared} for mounts in sources.values()), sources
+    assert mounted == {}
+    assert "user-flows" not in deploy_compose.get("volumes", {})
 
 
 def test_services_run_only_the_built_in_tasks_by_default(

@@ -151,7 +151,6 @@ exclude = [
     "src/tools",
     "scripts",
     "docs",
-    "src/qdash/workflow/user_flows",
     "src/qdash/api/metric_runtime/templates",
     "src/qdash/workflow/engine/backend/fake/fake_qubex",
 ]

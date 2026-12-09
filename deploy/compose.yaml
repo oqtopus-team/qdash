@@ -82,8 +82,6 @@ services:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
       - api-logs:/app/logs
-      # Saved flows: the API writes and registers them, the worker runs them.
-      - user-flows:/app/qdash/workflow/user_flows
       # Written by agent-runtime under --profile agent; empty otherwise.
       - agent-runtime-auth:/run/agent-runtime-auth:ro
       # Metric scripts run in metric-runner, not in the API.
@@ -123,7 +121,6 @@ services:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
       - worker-logs:/app/logs
-      - user-flows:/app/qdash/workflow/user_flows
       # Custom calibration tasks added to the built-in ones (also in api):
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
       # Legacy: a full copy of the task package that replaces the built-in tasks:
@@ -279,8 +276,6 @@ networks:
   custom_net:
 
 volumes:
-  # Saved user flows; shared by api and user-flow-worker.
-  user-flows:
   worker-logs:
   api-logs:
   agent-runtime-state:

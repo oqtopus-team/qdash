@@ -150,7 +150,7 @@ def _execute(
     flow = FlowDocument.find_one({"name": FLOW_NAME}).run()
     assert flow is not None
     return _run_dispatched_flow(
-        flow.file_path, flow.flow_function_name, coordinator.runs[-1], monkeypatch
+        flow.project_id, flow.flow_function_name, coordinator.runs[-1], monkeypatch
     )
 
 
@@ -269,5 +269,5 @@ def test_target_overrides_are_rejected_by_the_api_and_the_runtime(
         "context": {"qdash_target_override": {"qids": ["0", "1"]}},
     }
     with pytest.raises(ValueError, match="Target overrides are not accepted"):
-        _run_dispatched_flow(flow.file_path, flow.flow_function_name, run, monkeypatch)
+        _run_dispatched_flow(flow.project_id, flow.flow_function_name, run, monkeypatch)
     assert workers.calls == []

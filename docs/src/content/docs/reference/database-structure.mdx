@@ -50,6 +50,21 @@ For HTTP schemas, use [OpenAPI](/api/).
 | `evaluation_asset` | `EvaluationAssetDocument` | `evaluation_asset.py` |
 | `execution_triage` | `ExecutionTriageDocument` | `execution_triage.py` |
 
+### Saved Flows
+
+A `flows` document holds a saved flow's metadata and, in `code`, its Python source. The worker
+reads `code` through the deployment's pull step before each run; no other copy of the source
+exists. `file_path` is a display path, `<project_id>/<name>.py`, and names no file on disk.
+
+Documents written before sources moved to MongoDB have no `code` and a `file_path` to the old
+shared file. The `import-user-flows-to-mongodb-v1` migration, which the API applies at startup,
+reads each such file from `/app/qdash/workflow/user_flows/` (or from the checkout's
+`src/qdash/workflow/user_flows/` when the API runs on the host), stores its text in `code`, and
+rewrites `file_path` to the display path. It reads only regular files inside those directories,
+never replaces a stored `code`, and leaves a flow whose file it cannot find unchanged. The API
+log reports `migrated`, `already_migrated`, and `files_missing`. To import files made readable
+later, run `python -m qdash.dbmodel.migration import-user-flows --execute`.
+
 ### Step Execution Metadata
 
 New step executions add optional fields to `execution_history.note`. Existing documents, IDs,
