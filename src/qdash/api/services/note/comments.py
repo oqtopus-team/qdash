@@ -17,7 +17,7 @@ from qdash.api.services.note.targets import ensure_target_document, find_target_
 from qdash.common.utils.datetime import now
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.target_note import TargetNoteDocument
+from qdash.repository.note import MongoNoteRepository, TargetNoteRecord
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -26,13 +26,14 @@ if TYPE_CHECKING:
 
 
 def _get_or_create_target_note(
+    notes: MongoNoteRepository,
     *,
     project_id: str,
     chip_id: str,
     target_type: str,
     target_id: str,
     scope: MetricNoteScope,
-) -> TargetNoteDocument:
+) -> TargetNoteRecord:
     target_note = find_target_note(
         project_id=project_id,
         chip_id=chip_id,
@@ -43,7 +44,7 @@ def _get_or_create_target_note(
     if target_note is not None:
         return target_note
 
-    target_note = TargetNoteDocument(
+    target_note = TargetNoteRecord(
         project_id=project_id,
         chip_id=chip_id,
         target_type=target_type,
@@ -52,7 +53,7 @@ def _get_or_create_target_note(
         comments=[],
         **scope_fields(scope),
     )
-    target_note.insert()
+    notes.insert_note(target_note)
     return target_note
 
 
@@ -63,7 +64,7 @@ def _find_commented_target_note(
     target_type: str,
     target_id: str,
     scope: MetricNoteScope,
-) -> TargetNoteDocument:
+) -> TargetNoteRecord:
     target_note = find_target_note(
         project_id=project_id,
         chip_id=chip_id,
@@ -76,7 +77,7 @@ def _find_commented_target_note(
     return target_note
 
 
-def _comment_index(target_note: TargetNoteDocument, comment_id: str) -> int:
+def _comment_index(target_note: TargetNoteRecord, comment_id: str) -> int:
     for index, comment in enumerate(target_note.comments):
         if comment.comment_id == comment_id:
             return index
@@ -100,8 +101,9 @@ def _ensure_can_modify_comment(
 class TargetNoteComments:
     """Create, edit and delete comments on a scoped target note, logging each change."""
 
-    def __init__(self, events: NoteEventLog) -> None:
+    def __init__(self, events: NoteEventLog, notes: MongoNoteRepository) -> None:
         self._events = events
+        self._notes = notes
 
     def create(
         self,
@@ -127,6 +129,7 @@ class TargetNoteComments:
             end_at=end_at,
         )
         target_note = _get_or_create_target_note(
+            self._notes,
             project_id=project_id,
             chip_id=chip_id,
             target_type=target_type,
@@ -140,7 +143,7 @@ class TargetNoteComments:
         )
         target_note.comments.append(comment)
         target_note.system_info.update_time()
-        target_note.save()
+        self._notes.save_note(target_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,
@@ -199,7 +202,7 @@ class TargetNoteComments:
         )
         target_note.comments[index] = updated
         target_note.system_info.update_time()
-        target_note.save()
+        self._notes.save_note(target_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,
@@ -249,7 +252,7 @@ class TargetNoteComments:
         )
         del target_note.comments[index]
         target_note.system_info.update_time()
-        target_note.save()
+        self._notes.save_note(target_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,

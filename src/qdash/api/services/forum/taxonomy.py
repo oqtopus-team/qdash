@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import contextlib
 import re
 import secrets
-from typing import Any
+from typing import TYPE_CHECKING
 
-from pymongo.errors import DuplicateKeyError
 from starlette.exceptions import HTTPException
 
 from qdash.api.schemas.forum import (
@@ -18,10 +16,49 @@ from qdash.api.schemas.forum import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.forum.normalization import dedupe_forum_label_keys
-from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument, ForumPostDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.forum import MongoForumPostRepository
+from qdash.repository.forum_taxonomy import (
+    LIVE_LABEL_FILTER,
+    ForumCategoryRecord,
+    ForumLabelRecord,
+    MongoForumCategoryRepository,
+    MongoForumLabelRepository,
+)
+
+if TYPE_CHECKING:
+    from qdash.repository.forum import ForumPostRecord
+
+__all__ = [
+    "CATEGORY_KEY_RE",
+    "DEFAULT_FORUM_CATEGORIES",
+    "DEFAULT_FORUM_LABELS",
+    "DEFAULT_FORUM_LABEL_KEYS",
+    "LABEL_KEY_RE",
+    "LIVE_LABEL_FILTER",
+    "category_to_response",
+    "create_category",
+    "create_label",
+    "defined_label_keys",
+    "delete_category",
+    "delete_label",
+    "ensure_active_category",
+    "ensure_default_categories",
+    "ensure_default_labels",
+    "label_to_response",
+    "list_categories",
+    "list_labels",
+    "make_category_key",
+    "make_label_key",
+    "normalize_forum_labels",
+    "restore_deleted_label",
+    "update_category",
+    "update_label",
+]
+
+_categories = MongoForumCategoryRepository()
+_labels = MongoForumLabelRepository()
+_posts = MongoForumPostRepository()
 
 DEFAULT_FORUM_CATEGORIES = [
     {
@@ -67,7 +104,7 @@ DEFAULT_FORUM_CATEGORIES = [
 ]
 
 # Created once per project. They are ordinary labels afterwards: users can edit or
-# delete them, and a deleted default is never recreated (see ForumLabelDocument.is_deleted).
+# delete them, and a deleted default is never recreated (see MongoForumLabelRepository).
 DEFAULT_FORUM_LABELS = [
     {
         "key": "agent",
@@ -103,14 +140,11 @@ DEFAULT_FORUM_LABELS = [
 
 DEFAULT_FORUM_LABEL_KEYS = frozenset(item["key"] for item in DEFAULT_FORUM_LABELS)
 
-# Matches labels that are not deleted; rows created before ``is_deleted`` lack the field.
-LIVE_LABEL_FILTER: dict[str, Any] = {"is_deleted": {"$ne": True}}
-
 CATEGORY_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 LABEL_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
-def category_to_response(doc: ForumCategoryDocument) -> ForumCategoryResponse:
+def category_to_response(doc: ForumCategoryRecord) -> ForumCategoryResponse:
     """Convert a category document to an API response."""
     return ForumCategoryResponse(
         id=str(doc.id),
@@ -136,24 +170,19 @@ def make_category_key(name: str) -> str:
 
 def ensure_default_categories(project_id: str) -> None:
     """Create the default categories for a project when none exist."""
-    if ForumCategoryDocument.find({"project_id": project_id}).count() > 0:
+    if _categories.has_any(project_id):
         return
 
     for item in DEFAULT_FORUM_CATEGORIES:
-        try:
-            if ForumCategoryDocument.find_one({"project_id": project_id, "key": item["key"]}).run():
-                continue
-            ForumCategoryDocument(project_id=project_id, **item).insert()
-        except DuplicateKeyError:
+        if _categories.find(project_id, str(item["key"])):
             continue
+        _categories.insert_if_absent(ForumCategoryRecord(project_id=project_id, **item))
 
 
 def ensure_active_category(project_id: str, category: str) -> None:
     """Raise HTTP 422 unless *category* exists and is active for the project."""
     ensure_default_categories(project_id)
-    doc = ForumCategoryDocument.find_one(
-        {"project_id": project_id, "key": category, "is_archived": False}
-    ).run()
+    doc = _categories.find(project_id, category, active_only=True)
     if doc is None:
         raise HTTPException(status_code=422, detail="Forum category is not active")
 
@@ -161,20 +190,7 @@ def ensure_active_category(project_id: str, category: str) -> None:
 def list_categories(*, project_id: str, include_archived: bool) -> ListForumCategoriesResponse:
     """List forum categories for a project."""
     ensure_default_categories(project_id)
-    query: dict[str, object] = {"project_id": project_id}
-    if not include_archived:
-        query["is_archived"] = False
-
-    docs = (
-        ForumCategoryDocument.find(query)
-        .sort(
-            [
-                ("sort_order", SortDirection.ASCENDING),
-                ("system_info.created_at", SortDirection.ASCENDING),
-            ]
-        )
-        .to_list()
-    )
+    docs = _categories.list_ordered(project_id, include_archived=include_archived)
     return ListForumCategoriesResponse(categories=[category_to_response(doc) for doc in docs])
 
 
@@ -195,15 +211,10 @@ def create_category(
         raise HTTPException(status_code=422, detail="Invalid category key")
 
     if sort_order is None:
-        max_docs = (
-            ForumCategoryDocument.find({"project_id": project_id})
-            .sort("-sort_order")
-            .limit(1)
-            .to_list()
-        )
-        sort_order = (max_docs[0].sort_order + 10) if max_docs else 10
+        max_sort_order = _categories.max_sort_order(project_id)
+        sort_order = (max_sort_order + 10) if max_sort_order is not None else 10
 
-    doc = ForumCategoryDocument(
+    doc = ForumCategoryRecord(
         project_id=project_id,
         key=category_key,
         name=name,
@@ -212,10 +223,8 @@ def create_category(
         icon=icon,
         sort_order=sort_order,
     )
-    try:
-        doc.insert()
-    except DuplicateKeyError as e:
-        raise HTTPException(status_code=409, detail="Forum category already exists") from e
+    if not _categories.insert_if_absent(doc):
+        raise HTTPException(status_code=409, detail="Forum category already exists")
     return category_to_response(doc)
 
 
@@ -232,7 +241,7 @@ def update_category(
 ) -> ForumCategoryResponse:
     """Update a forum category."""
     ensure_default_categories(project_id)
-    doc = ForumCategoryDocument.find_one({"project_id": project_id, "key": key}).run()
+    doc = _categories.find(project_id, key)
     if doc is None:
         raise HTTPException(status_code=404, detail="Forum category not found")
 
@@ -249,31 +258,29 @@ def update_category(
     if is_archived is not None:
         doc.is_archived = is_archived
     doc.system_info.update_time()
-    doc.save()
+    _categories.save(doc)
     return category_to_response(doc)
 
 
 def delete_category(*, project_id: str, key: str) -> SuccessResponse:
     """Archive a forum category without breaking existing posts."""
     ensure_default_categories(project_id)
-    doc = ForumCategoryDocument.find_one({"project_id": project_id, "key": key}).run()
+    doc = _categories.find(project_id, key)
     if doc is None:
         raise HTTPException(status_code=404, detail="Forum category not found")
     if not doc.is_archived:
-        active_count = ForumCategoryDocument.find(
-            {"project_id": project_id, "is_archived": False}
-        ).count()
+        active_count = _categories.count_active(project_id)
         if active_count <= 1:
             raise HTTPException(
                 status_code=409, detail="Cannot archive the last active forum category"
             )
     doc.is_archived = True
     doc.system_info.update_time()
-    doc.save()
+    _categories.save(doc)
     return SuccessResponse(message="Forum category archived")
 
 
-def label_to_response(doc: ForumLabelDocument) -> ForumLabelResponse:
+def label_to_response(doc: ForumLabelRecord) -> ForumLabelResponse:
     """Convert a label document to an API response."""
     return ForumLabelResponse(
         key=doc.key,
@@ -317,8 +324,7 @@ def ensure_default_labels(project_id: str) -> None:
 
     Each default key gets at most one row per project, enforced by the unique
     project/key index, and this function only ever inserts. A row with the key, live
-    or deleted, therefore makes the insert fail with ``DuplicateKeyError`` and keeps
-    that row unchanged. Because ``delete_label`` keeps a deleted default as a row
+    or deleted, therefore makes the insert a no-op and keeps that row unchanged. Because ``delete_label`` keeps a deleted default as a row
     with ``is_deleted`` set, no seeder, however delayed, can recreate it.
 
     A default whose name (ignoring case) is already used by a label with another
@@ -326,26 +332,22 @@ def ensure_default_labels(project_id: str) -> None:
     a deleted default. A request that fails part way leaves the remaining defaults
     to a later request.
     """
-    rows = ForumLabelDocument.get_collection().find(
-        {"project_id": project_id}, {"key": 1, "name": 1, "is_deleted": 1}
-    )
     present_keys: set[str] = set()
     live_names: set[str] = set()
-    for row in rows:
-        present_keys.add(row["key"])
-        if not row.get("is_deleted"):
-            live_names.add(str(row.get("name", "")).strip().lower())
+    for row in _labels.list_presence(project_id):
+        present_keys.add(row.key)
+        if not row.is_deleted:
+            live_names.add(row.name.strip().lower())
 
     for item in DEFAULT_FORUM_LABELS:
         if item["key"] in present_keys:
             continue
-        doc = ForumLabelDocument(
+        doc = ForumLabelRecord(
             project_id=project_id,
             is_deleted=item["name"].lower() in live_names,
             **item,
         )
-        with contextlib.suppress(DuplicateKeyError):
-            doc.insert()
+        _labels.insert_if_absent(doc)
 
 
 def normalize_forum_labels(project_id: str, labels: list[str] | None) -> list[str]:
@@ -355,41 +357,25 @@ def normalize_forum_labels(project_id: str, labels: list[str] | None) -> list[st
         return []
 
     ensure_default_labels(project_id)
-    docs = ForumLabelDocument.find(
-        {"project_id": project_id, "key": {"$in": normalized}, **LIVE_LABEL_FILTER}
-    ).to_list()
+    docs = _labels.list_live_by_keys(project_id, normalized)
     existing_keys = {doc.key for doc in docs}
     if any(value not in existing_keys for value in normalized):
         raise HTTPException(status_code=422, detail="Unknown forum label")
     return normalized
 
 
-def defined_label_keys(project_id: str, docs: list[ForumPostDocument]) -> set[str]:
+def defined_label_keys(project_id: str, docs: list[ForumPostRecord]) -> set[str]:
     """Return the stored label keys across docs that have a definition in the project."""
     keys = {key for doc in docs for key in doc.labels}
     if not keys:
         return set()
-    return {
-        label.key
-        for label in ForumLabelDocument.find(
-            {"project_id": project_id, "key": {"$in": list(keys)}, **LIVE_LABEL_FILTER}
-        ).to_list()
-    }
+    return {label.key for label in _labels.list_live_by_keys(project_id, list(keys))}
 
 
 def list_labels(*, project_id: str) -> ListForumLabelsResponse:
     """List forum labels for a project."""
     ensure_default_labels(project_id)
-    docs = (
-        ForumLabelDocument.find({"project_id": project_id, **LIVE_LABEL_FILTER})
-        .sort(
-            [
-                ("system_info.created_at", SortDirection.ASCENDING),
-                ("_id", SortDirection.ASCENDING),
-            ]
-        )
-        .to_list()
-    )
+    docs = _labels.list_live(project_id)
     return ListForumLabelsResponse(labels=[label_to_response(doc) for doc in docs])
 
 
@@ -402,12 +388,12 @@ def create_label(
 ) -> ForumLabelResponse:
     """Create a forum label; the key is always generated from the name, never from a client."""
     ensure_default_labels(project_id)
-    existing = ForumLabelDocument.find({"project_id": project_id}).to_list()
+    existing = _labels.list_all(project_id)
     normalized_name = name.strip().lower()
     if any(not doc.is_deleted and doc.name.strip().lower() == normalized_name for doc in existing):
         raise HTTPException(status_code=409, detail="Forum label already exists")
 
-    doc = ForumLabelDocument(
+    doc = ForumLabelRecord(
         project_id=project_id,
         key="",
         name=name,
@@ -422,14 +408,12 @@ def create_label(
 
     # Deleted rows keep their key taken, so a new row needs a key no row has.
     doc.key = make_label_key(name, live_keys | deleted_keys)
-    try:
-        doc.insert()
-    except DuplicateKeyError as e:
-        raise HTTPException(status_code=409, detail="Forum label already exists") from e
+    if not _labels.insert_if_absent(doc):
+        raise HTTPException(status_code=409, detail="Forum label already exists")
     return label_to_response(doc)
 
 
-def restore_deleted_label(doc: ForumLabelDocument, key: str) -> bool:
+def restore_deleted_label(doc: ForumLabelRecord, key: str) -> bool:
     """Turn the deleted row with ``key`` into the label described by ``doc``.
 
     A user recreating a deleted default by name gets its key back. The single
@@ -439,22 +423,14 @@ def restore_deleted_label(doc: ForumLabelDocument, key: str) -> bool:
     """
     doc.key = key
     doc.system_info = SystemInfoModel()
-    result = ForumLabelDocument.get_collection().update_one(
-        {"project_id": doc.project_id, "key": key, "is_deleted": True},
-        {
-            "$set": {
-                "name": doc.name,
-                "description": doc.description,
-                "color": doc.color,
-                "is_deleted": False,
-                "system_info": {
-                    "created_at": doc.system_info.created_at,
-                    "updated_at": doc.system_info.updated_at,
-                },
-            }
-        },
+    return _labels.restore_deleted(
+        project_id=doc.project_id,
+        key=key,
+        name=doc.name,
+        description=doc.description,
+        color=doc.color,
+        system_info=doc.system_info,
     )
-    return result.modified_count == 1
 
 
 def update_label(
@@ -467,15 +443,13 @@ def update_label(
 ) -> ForumLabelResponse:
     """Update a forum label. The label key is immutable."""
     ensure_default_labels(project_id)
-    doc = ForumLabelDocument.find_one(
-        {"project_id": project_id, "key": key, **LIVE_LABEL_FILTER}
-    ).run()
+    doc = _labels.find_live(project_id, key)
     if doc is None:
         raise HTTPException(status_code=404, detail="Forum label not found")
 
     if name is not None:
         normalized_name = name.strip().lower()
-        others = ForumLabelDocument.find({"project_id": project_id, **LIVE_LABEL_FILTER}).to_list()
+        others = _labels.list_live_unordered(project_id)
         if any(
             other.key != key and other.name.strip().lower() == normalized_name for other in others
         ):
@@ -486,20 +460,9 @@ def update_label(
     if color is not None:
         doc.color = color.lower()
     doc.system_info.update_time()
-    # A conditional $set instead of save(): replacing the whole row could undo a
+    # A conditional update instead of save(): replacing the whole row could undo a
     # delete that ran after the read above.
-    result = ForumLabelDocument.get_collection().update_one(
-        {"_id": doc.id, **LIVE_LABEL_FILTER},
-        {
-            "$set": {
-                "name": doc.name,
-                "description": doc.description,
-                "color": doc.color,
-                "system_info.updated_at": doc.system_info.updated_at,
-            }
-        },
-    )
-    if result.matched_count == 0:
+    if not _labels.update_live_fields(doc):
         raise HTTPException(status_code=404, detail="Forum label not found")
     return label_to_response(doc)
 
@@ -507,22 +470,13 @@ def update_label(
 def delete_label(*, project_id: str, key: str) -> SuccessResponse:
     """Delete a forum label and remove it from every thread that used it."""
     ensure_default_labels(project_id)
-    labels = ForumLabelDocument.get_collection()
-    label_filter = {"project_id": project_id, "key": key, **LIVE_LABEL_FILTER}
     if key in DEFAULT_FORUM_LABEL_KEYS:
         # Keep the row so its key stays taken and seeding cannot recreate the default.
-        result = labels.update_one(
-            label_filter,
-            {"$set": {"is_deleted": True, "system_info.updated_at": now()}},
-        )
-        found = result.matched_count == 1
+        found = _labels.mark_deleted(project_id, key)
     else:
-        found = labels.delete_one(label_filter).deleted_count == 1
+        found = _labels.remove(project_id, key)
     if not found:
         raise HTTPException(status_code=404, detail="Forum label not found")
 
-    ForumPostDocument.get_collection().update_many(
-        {"project_id": project_id, "labels": key},
-        {"$pull": {"labels": key}},
-    )
+    _posts.pull_label(project_id, key)
     return SuccessResponse(message="Forum label deleted")

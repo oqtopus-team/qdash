@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 from slack_sdk import WebClient
 
 from qdash.config import Settings, get_settings
-from qdash.dbmodel.slack_forum_thread import SlackForumThreadDocument
+from qdash.repository.slack_forum_thread import MongoSlackForumThreadRepository
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.forum import ForumPostDocument
+    from qdash.repository.forum import ForumPostRecord
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,14 @@ def _format_field(label: str, value: str | None) -> dict[str, Any]:
 class SlackNotificationService:
     """Send Slack chat.postMessage notifications for selected API events."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        thread_repo: MongoSlackForumThreadRepository | None = None,
+    ) -> None:
         """Initialize with application settings."""
         self._settings = settings or get_settings()
+        self._threads = thread_repo or MongoSlackForumThreadRepository()
 
     def _client(self) -> WebClient:
         """Return a configured Slack WebClient."""
@@ -65,7 +70,7 @@ class SlackNotificationService:
             and self._settings.slack_forum_channel_id
         )
 
-    def notify_forum_post(self, *, post: ForumPostDocument, actor_username: str) -> None:
+    def notify_forum_post(self, *, post: ForumPostRecord, actor_username: str) -> None:
         """Send a Slack notification for a newly created root forum thread."""
         if post.parent_id is not None or post.is_ai_reply:
             return
@@ -103,7 +108,7 @@ class SlackNotificationService:
                 text=text,
                 attachments=[{"color": color, "blocks": blocks}],
             )
-            SlackForumThreadDocument.record(
+            self._threads.record(
                 post_id=str(post.id),
                 project_id=post.project_id,
                 channel_id=response["channel"],
@@ -115,7 +120,7 @@ class SlackNotificationService:
     def notify_forum_reply(
         self,
         *,
-        reply_post: ForumPostDocument,
+        reply_post: ForumPostRecord,
         root_post_id: str,
         actor_username: str,
     ) -> None:
@@ -123,7 +128,7 @@ class SlackNotificationService:
         if not self.is_enabled():
             return
 
-        thread_record = SlackForumThreadDocument.find_by_post_id(root_post_id)
+        thread_record = self._threads.find_by_post_id(root_post_id)
         if thread_record is None:
             logger.info(
                 "No Slack thread record found for root post %s; skipping reply notification",
@@ -157,7 +162,7 @@ class SlackNotificationService:
     def notify_forum_status_change(
         self,
         *,
-        post: ForumPostDocument,
+        post: ForumPostRecord,
         actor_username: str,
         status: str,
     ) -> None:
@@ -171,7 +176,7 @@ class SlackNotificationService:
         if not self.is_enabled():
             return
 
-        thread_record = SlackForumThreadDocument.find_by_post_id(str(post.id))
+        thread_record = self._threads.find_by_post_id(str(post.id))
         if thread_record is None:
             logger.info(
                 "No Slack thread record found for root post %s; skipping status notification",
@@ -213,7 +218,7 @@ class SlackNotificationService:
         except Exception:
             logger.exception("Failed to send Slack status-change notification for post %s", post.id)
 
-    def _forum_post_url(self, post: ForumPostDocument) -> str:
+    def _forum_post_url(self, post: ForumPostRecord) -> str:
         """Return the QDash UI URL for the post, or an empty string if unavailable."""
         base = self._settings.client_url.rstrip("/")
         if not base or post.id is None:
@@ -221,7 +226,7 @@ class SlackNotificationService:
         return f"{base}/forum/{post.id}"
 
     @staticmethod
-    def _target_label(post: ForumPostDocument) -> str | None:
+    def _target_label(post: ForumPostRecord) -> str | None:
         """Return a "type:id" label for the post target, or None if unset."""
         if (
             post.target_type is None

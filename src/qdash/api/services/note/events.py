@@ -8,8 +8,7 @@ from qdash.api.schemas.note import ListNoteEventsResponse, NoteEventResponse
 
 if TYPE_CHECKING:
     from qdash.api.services.notification_service import NotificationService
-    from qdash.dbmodel.note_event import NoteEventDocument
-    from qdash.repository.note_event import MongoNoteEventRepository
+    from qdash.repository.note_event import MongoNoteEventRepository, NoteEventRecord
 
 
 def _note_target_url(*, scope: str, chip_id: str, target_id: str) -> str:
@@ -18,7 +17,7 @@ def _note_target_url(*, scope: str, chip_id: str, target_id: str) -> str:
     return f"/chip?chip_id={chip_id}"
 
 
-def _event_to_response(doc: NoteEventDocument) -> NoteEventResponse:
+def _event_to_response(doc: NoteEventRecord) -> NoteEventResponse:
     return NoteEventResponse(
         project_id=doc.project_id,
         chip_id=doc.chip_id,
@@ -57,7 +56,7 @@ class NoteEventLog:
         actor: str,
         content: str,
         extra: dict[str, str] | None = None,
-    ) -> NoteEventDocument:
+    ) -> NoteEventRecord:
         event = self._repo.append(
             project_id=project_id,
             chip_id=chip_id,

@@ -1212,8 +1212,6 @@ def test_coupling_note_comment_lifecycle_records_scope(test_client, init_db):
 def test_notes_summary_reads_only_task_results_with_a_dated_user_note(
     test_client, init_db, monkeypatch
 ):
-    from qdash.api.services.note import summary
-
     headers = _create_project_user()
     _create_chip(cooldown_id=None)
     _create_task_result(task_id="task-unnoted")
@@ -1242,7 +1240,7 @@ def test_notes_summary_reads_only_task_results_with_a_dated_user_note(
         def to_list(self) -> list[Any]:
             return self._finder.to_list()
 
-    monkeypatch.setattr(summary.TaskResultHistoryDocument, "find", _SpyFinder)
+    monkeypatch.setattr(TaskResultHistoryDocument, "find", _SpyFinder)
 
     response = test_client.get("/chips/chip-1/notes-summary", headers=headers)
 

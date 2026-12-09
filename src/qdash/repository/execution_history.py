@@ -5,6 +5,7 @@ history persistence operations.
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, ClassVar, TypeAlias
 
@@ -245,3 +246,38 @@ class MongoExecutionHistoryRepository:
             for execution in executions
             if execution.project_id is not None and execution.project_id != ""
         }
+
+    def list_with_status(
+        self,
+        *,
+        project_id: str,
+        statuses: Sequence[str],
+        execution_id: str | None = None,
+    ) -> list[ExecutionHistoryDocument]:
+        """List a project's executions in one of ``statuses``, optionally only one ID."""
+        query: dict[str, Any] = {"project_id": project_id, "status": {"$in": list(statuses)}}
+        if execution_id is not None:
+            query["execution_id"] = execution_id
+        return ExecutionHistoryDocument.find(query).run()
+
+    def list_with_status_in_projects(
+        self,
+        *,
+        project_ids: Sequence[str],
+        statuses: Sequence[str],
+    ) -> list[ExecutionHistoryDocument]:
+        """List the executions in one of ``statuses`` across several projects at once."""
+        return ExecutionHistoryDocument.find(
+            {"project_id": {"$in": list(project_ids)}, "status": {"$in": list(statuses)}}
+        ).run()
+
+    def list_by_ids(
+        self,
+        *,
+        project_id: str,
+        execution_ids: Sequence[str],
+    ) -> list[ExecutionHistoryDocument]:
+        """List a project's executions with the given IDs, in one query."""
+        return ExecutionHistoryDocument.find(
+            {"project_id": project_id, "execution_id": {"$in": list(execution_ids)}}
+        ).run()
