@@ -49,8 +49,8 @@ if TYPE_CHECKING:
     from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
     from qdash.datamodel.agent_session import AgentSessionStatus
-    from qdash.dbmodel.agent_session import AgentSessionDocument
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.repository.agent_session import AgentSessionRecord
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 
 class AgentSessionService:
@@ -173,9 +173,9 @@ class AgentSessionService:
     @classmethod
     def gate_task_result(
         cls,
-        session: AgentSessionDocument,
+        session: AgentSessionRecord,
         action_id: str,
-        task_result: TaskResultHistoryDocument,
+        task_result: TaskResultHistoryRecord,
     ) -> list[AgentCandidateResponse]:
         """Gate each numeric output of a task result against the session's immutable policy."""
         return candidates.gate_task_result(session, action_id, task_result)

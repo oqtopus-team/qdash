@@ -83,6 +83,12 @@ class MongoChipRepository:
             return None
         return self._to_model(doc)
 
+    def exists(self, project_id: str, chip_id: str) -> bool:
+        """Whether the project has a chip with this ID."""
+        return (
+            ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run() is not None
+        )
+
     def create(self, chip: ChipModel) -> ChipModel:
         """Create a new chip.
 

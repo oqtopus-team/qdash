@@ -13,26 +13,25 @@ from typing import TYPE_CHECKING, Any, Required, TypedDict, cast
 
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
 from qdash.api.services.agent_session.service import AgentSessionService
-from qdash.api.services.agent_session_gate import given
+from qdash.api.services.agent_session_gate import (
+    action_repo,
+    commit_repo,
+    evidence_repo,
+    given,
+    intervention_repo,
+    session_repo,
+)
 from qdash.api.services.audit_timeline import MAX_PARAMETERS, bounded_text, scalar
 from qdash.api.services.audit_timeline import scalar_parameters as parameters
 from qdash.api.services.audit_timeline import utc as audit_utc
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentCandidateCommitDocument,
-    AgentCandidateSetCommitDocument,
-    AgentDecisionDocument,
-    AgentInterventionDocument,
-)
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
+    from qdash.repository.evaluation import TaskEvaluationRecord
+    from qdash.repository.execution_history import ExecutionHistoryRecord
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 JsonScalar = bool | int | float | str | None
 """A finite JSON scalar, as ``audit_timeline.scalar`` keeps it."""
@@ -129,42 +128,31 @@ def snapshot_value(snapshot: Mapping[str, object] | None) -> JsonScalar:
 class SessionAuditRecords:
     """Every record of one session the timeline reads, loaded once with batched queries."""
 
-    def __init__(self, session: AgentSessionDocument) -> None:
+    def __init__(self, session: AgentSessionRecord) -> None:
         project_id = session.project_id
         session_id = session.session_id
-        scope = {"project_id": project_id, "session_id": session_id}
         self.session = session
         self.execution_links = resolve_chip_links(project_id, session.chip_id)
-        self.actions = AgentActionDocument.find(
-            scope, sort=[("created_at", SortDirection.ASCENDING)]
-        ).run()
-        self.commits = AgentCandidateCommitDocument.find(scope).run()
-        self.set_commits = AgentCandidateSetCommitDocument.find(scope).run()
-        self.interventions = AgentInterventionDocument.find(scope).run()
-        self.decisions = AgentDecisionDocument.find(
-            scope, sort=[("recorded_at", SortDirection.ASCENDING)]
-        ).run()
+        self.actions = action_repo.list_for_session(project_id, session_id)
+        self.commits = commit_repo.list_commits(project_id, session_id)
+        self.set_commits = commit_repo.list_set_commits(project_id, session_id)
+        self.interventions = intervention_repo.list_for_session(
+            project_id, session_id, newest_first=False
+        )
+        self.decisions = session_repo.list_decisions(project_id, session_id)
         self.executions = self._load_executions(project_id)
         self.task_results = self._load_task_results(project_id)
         self.evaluations = self._load_evaluations(project_id)
 
-    def _load_executions(self, project_id: str) -> dict[str, ExecutionHistoryDocument]:
+    def _load_executions(self, project_id: str) -> dict[str, ExecutionHistoryRecord]:
         # operation_id is the Prefect flow run id; older actions stored the QDash execution
         # id there or in execution_id.
         operation_ids = sorted({a.operation_id for a in self.actions if given(a.operation_id)})
         execution_ids = sorted({a.execution_id for a in self.actions if given(a.execution_id)})
-        executions: dict[str, ExecutionHistoryDocument] = {}
+        executions: dict[str, ExecutionHistoryRecord] = {}
         if not operation_ids and not execution_ids:
             return executions
-        found = ExecutionHistoryDocument.find(
-            {
-                "project_id": project_id,
-                "$or": [
-                    {"note.flow_run_id": {"$in": operation_ids}},
-                    {"execution_id": {"$in": operation_ids + execution_ids}},
-                ],
-            }
-        ).run()
+        found = evidence_repo.list_executions_of_actions(project_id, operation_ids, execution_ids)
         # The order the Execution grouping resolves in (``agent_execution_links``): a flow
         # run id several executions carry names the earliest, never the database's order.
         found.sort(
@@ -178,7 +166,7 @@ class SessionAuditRecords:
                 executions.setdefault(flow_run_id, execution)
         return executions
 
-    def _load_task_results(self, project_id: str) -> dict[str, TaskResultHistoryDocument]:
+    def _load_task_results(self, project_id: str) -> dict[str, TaskResultHistoryRecord]:
         """The task result of each single-qubit task action, keyed by action id."""
         result_execution_ids = sorted(
             {
@@ -187,17 +175,16 @@ class SessionAuditRecords:
                 if given(execution_id)
             }
         )
-        by_key: dict[tuple[str, str, str], TaskResultHistoryDocument] = {}
+        by_key: dict[tuple[str, str, str], TaskResultHistoryRecord] = {}
         if result_execution_ids:
-            results = TaskResultHistoryDocument.find(
-                {"project_id": project_id, "execution_id": {"$in": result_execution_ids}},
-                sort=[("end_at", SortDirection.ASCENDING)],
-            ).run()
+            results = evidence_repo.list_task_results_of_executions(
+                project_id, result_execution_ids
+            )
             for result in results:
                 # Ascending end_at, so the latest result of a task on a qubit wins, as the
                 # candidate reader picks it.
                 by_key[(result.execution_id, result.name, result.qid)] = result
-        task_results: dict[str, TaskResultHistoryDocument] = {}
+        task_results: dict[str, TaskResultHistoryRecord] = {}
         for action in self.actions:
             execution_id = self.execution_id_of(action)
             if execution_id is None or not given(action.task_name) or len(action.qids) != 1:
@@ -207,27 +194,24 @@ class SessionAuditRecords:
                 task_results[action.action_id] = matched
         return task_results
 
-    def _load_evaluations(self, project_id: str) -> list[EvaluationDocument]:
+    def _load_evaluations(self, project_id: str) -> list[TaskEvaluationRecord]:
         task_ids = sorted({result.task_id for result in self.task_results.values()})
         if not task_ids:
             return []
-        return EvaluationDocument.find(
-            {"project_id": project_id, "task_id": {"$in": task_ids}},
-            sort=[("requested_at", SortDirection.ASCENDING)],
-        ).run()
+        return evidence_repo.list_evaluations_of_tasks(project_id, task_ids)
 
-    def execution_of(self, action: AgentActionDocument) -> ExecutionHistoryDocument | None:
+    def execution_of(self, action: AgentActionRecord) -> ExecutionHistoryRecord | None:
         link = self.execution_links.by_action.get(action.action_id)
         return self.executions.get(link.execution_id) if link is not None else None
 
-    def execution_id_of(self, action: AgentActionDocument) -> str | None:
+    def execution_id_of(self, action: AgentActionRecord) -> str | None:
         """The execution attributed to this action by the shared ownership resolver."""
         link = self.execution_links.by_action.get(action.action_id)
         return link.execution_id if link is not None else None
 
 
 def gate_rows(
-    session: AgentSessionDocument, action_id: str, result: TaskResultHistoryDocument
+    session: AgentSessionRecord, action_id: str, result: TaskResultHistoryRecord
 ) -> list[GateRowFacts]:
     """The session's quality gate verdict on each output of a completed task result."""
     if result.status != "completed":
@@ -253,7 +237,7 @@ def gate_rows(
 
 
 def measurement_facts(
-    records: SessionAuditRecords, action: AgentActionDocument
+    records: SessionAuditRecords, action: AgentActionRecord
 ) -> tuple[MeasurementFacts, list[str]]:
     """What QDash's records say about one action's measurement, and what they do not hold."""
     missing: list[str] = []
@@ -313,7 +297,7 @@ def measurement_facts(
     return facts, missing
 
 
-def evaluation_facts(evaluation: EvaluationDocument) -> EvaluationFacts:
+def evaluation_facts(evaluation: TaskEvaluationRecord) -> EvaluationFacts:
     """An evaluation's status, model, scalar diagnosis, and reviewer verdicts."""
     diagnosis: dict[str, JsonScalar] = {}
     output = evaluation.output

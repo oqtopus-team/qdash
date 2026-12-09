@@ -3,7 +3,7 @@
 The timeline is read, not stored: every event comes from an authoritative record that already
 exists (the session, its actions, executions, task results, evaluations, candidate commits,
 backend applies, and interventions). The only records this module writes are agent decisions
-(``AgentDecisionDocument``): the agent's concise reading of a result and the step it chose,
+(``AgentDecisionRecord``): the agent's concise reading of a result and the step it chose,
 with a frozen snapshot of what QDash's records said about the cited evidence at that moment.
 Decisions are append-only; a correction is a new decision that supersedes an earlier one.
 """
@@ -29,7 +29,7 @@ from qdash.api.services.agent_session.audit_records import (
     measurement_facts,
 )
 from qdash.api.services.agent_session_audit_notes import AUDIT_NOTES
-from qdash.api.services.agent_session_gate import given, load_agent_session
+from qdash.api.services.agent_session_gate import given, load_agent_session, session_repo
 from qdash.api.services.audit_timeline import (
     DEFAULT_PAGE_SIZE,
     AuditSnapshot,
@@ -44,13 +44,12 @@ from qdash.api.services.audit_timeline import (
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import model_label
-from qdash.dbmodel.agent_session import AgentDecisionDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.agent_session import AgentDecisionRecord
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentSessionRecord
 
 # Decisions one session may record; far above any real loop, it bounds a runaway client.
 MAX_DECISIONS_PER_SESSION = 2000
@@ -58,7 +57,7 @@ MAX_DECISIONS_PER_SESSION = 2000
 SessionAuditSnapshot = AuditSnapshot[AgentAuditSessionHeader]
 
 
-def _forbidden_unless_creator(session: AgentSessionDocument, username: str) -> None:
+def _forbidden_unless_creator(session: AgentSessionRecord, username: str) -> None:
     if username != session.created_by:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -133,7 +132,7 @@ def _evidence_snapshot(
     )
 
 
-def session_header(session: AgentSessionDocument) -> AgentAuditSessionHeader:
+def session_header(session: AgentSessionRecord) -> AgentAuditSessionHeader:
     """The session's identity, policy, and the client-reported facts it lacks."""
     missing = [
         name
@@ -164,7 +163,7 @@ class AgentSessionAuditService:
     """Record agent decisions and read a session's chronological experiment audit."""
 
     @staticmethod
-    def _decision_response(doc: AgentDecisionDocument) -> AgentDecisionResponse:
+    def _decision_response(doc: AgentDecisionRecord) -> AgentDecisionResponse:
         return AgentDecisionResponse.model_validate(doc.model_dump())
 
     def record_decision(
@@ -228,15 +227,12 @@ class AgentSessionAuditService:
     def list_decisions(self, *, project_id: str, session_id: str) -> ListAgentDecisionsResponse:
         """A session's decisions, oldest first."""
         load_agent_session(project_id, session_id)
-        docs = AgentDecisionDocument.find(
-            {"project_id": project_id, "session_id": session_id},
-            sort=[("recorded_at", SortDirection.ASCENDING)],
-        ).run()
+        docs = session_repo.list_decisions(project_id, session_id)
         return ListAgentDecisionsResponse(
             items=[self._decision_response(doc) for doc in docs], total=len(docs)
         )
 
-    def timeline(self, session: AgentSessionDocument) -> list[AgentAuditEvent]:
+    def timeline(self, session: AgentSessionRecord) -> list[AgentAuditEvent]:
         """Every event of the session, in stable chronological order."""
         return build_session_timeline(SessionAuditRecords(session))
 
@@ -301,8 +297,8 @@ class AgentSessionAuditService:
 
 
 # Decisions of agent sessions; the quota read goes through the service so it stays observable.
-DECISION_LEDGER: DecisionLedger[AgentDecisionDocument] = DecisionLedger(
-    AgentDecisionDocument,
+DECISION_LEDGER: DecisionLedger[AgentDecisionRecord] = DecisionLedger(
+    AgentDecisionRecord,
     limit=MAX_DECISIONS_PER_SESSION,
     noun="session",
     slots=lambda scope: AgentSessionAuditService._used_slots(dict(scope)),

@@ -7,34 +7,33 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
-from qdash.api.services.agent_session_gate import autonomous_session_refusal
+from qdash.api.services.agent_session_gate import autonomous_session_refusal, session_repo
 from qdash.datamodel.agent_session import (
     AgentDecisionAssessment,
     AgentDecisionNextAction,
     AgentInterventionStatus,
     AgentParameterUpdatePolicy,
 )
-from qdash.dbmodel.agent_parameter_state import (
+from qdash.repository.agent_parameter_state import (
     StoredParameter,
     parameter_matches,
     read_parameter,
 )
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentCandidateCommitDocument,
-    AgentDecisionDocument,
-    AgentSessionDocument,
-)
-from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from qdash.api.schemas.agent_session import AgentCandidateResponse
-    from qdash.dbmodel.evaluation import EvaluationDocument
+    from qdash.repository.agent_candidate_commit import CandidateCommitRecord
+    from qdash.repository.agent_session import (
+        AgentActionRecord,
+        AgentDecisionRecord,
+        AgentSessionRecord,
+    )
+    from qdash.repository.evaluation import TaskEvaluationRecord
 
     CandidatesOf = Callable[[str], Sequence[AgentCandidateResponse]]
-    EvaluationsOf = Callable[[AgentActionDocument], Sequence[EvaluationDocument]]
+    EvaluationsOf = Callable[[AgentActionRecord], Sequence[TaskEvaluationRecord]]
 
 EVIDENCE_SCHEMA = "qdash.agent-update-evidence.v3"
 # Where an autonomous run_task of a granted task records the stored values it measured from.
@@ -91,12 +90,12 @@ def iso(value: object) -> str | None:
     return parsed.isoformat() if parsed is not None else None
 
 
-def action_label(action: AgentActionDocument) -> str:
+def action_label(action: AgentActionRecord) -> str:
     qid = action.qids[0] if action.qids else "?"
     return f"{action.task_name} on {qid} (action {action.action_id})"
 
 
-def update_authority(session: AgentSessionDocument, username: str) -> AgentParameterUpdatePolicy:
+def update_authority(session: AgentSessionRecord, username: str) -> AgentParameterUpdatePolicy:
     """The session's update authority for ``username``, or a refusal.
 
     ``username`` is the request's authenticated user, never a value the agent supplies.
@@ -112,15 +111,12 @@ def update_authority(session: AgentSessionDocument, username: str) -> AgentParam
     return updates
 
 
-def session_decisions(project_id: str, session_id: str) -> list[AgentDecisionDocument]:
-    return AgentDecisionDocument.find(
-        {"project_id": project_id, "session_id": session_id},
-        sort=[("recorded_at", SortDirection.ASCENDING)],
-    ).run()
+def session_decisions(project_id: str, session_id: str) -> list[AgentDecisionRecord]:
+    return session_repo.list_decisions(project_id, session_id)
 
 
 def record_baseline(
-    session: AgentSessionDocument, task_name: str | None, qid: str | None
+    session: AgentSessionRecord, task_name: str | None, qid: str | None
 ) -> dict[str, dict[str, object]] | None:
     """The stored granted values a granted task measures from, for the action's metadata."""
     updates = session.policy.parameter_updates
@@ -142,7 +138,7 @@ def record_baseline(
     return baseline
 
 
-def committed_value_is_stored(commit: AgentCandidateCommitDocument) -> bool:
+def committed_value_is_stored(commit: CandidateCommitRecord) -> bool:
     """Whether the qubit still stores exactly the value ``commit`` wrote."""
     if commit.after_snapshot is None:
         return False

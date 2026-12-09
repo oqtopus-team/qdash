@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
 
 from qdash.api.services.agent_apply_reconciliation import settle_failed_apply_dispatch
 from qdash.api.services.agent_parameter_update import check_apply, update_authority
@@ -20,17 +19,17 @@ from qdash.api.services.agent_session.mappers import (
     candidate_commit_response,
 )
 from qdash.api.services.agent_session_gate import (
+    commit_repo,
     load_agent_session,
     operation_refusal,
     pass_execution_gate,
     release_abandoned_reservations,
 )
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_parameter_state import (
+from qdash.repository.agent_parameter_state import (
     acquire_backend_apply_lock,
     release_backend_apply_lock,
 )
-from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import (
@@ -39,6 +38,7 @@ if TYPE_CHECKING:
     )
     from qdash.api.services.agent_parameter_update import CandidatesOf
     from qdash.api.services.flow import FlowService
+    from qdash.repository.agent_candidate_commit import CandidateCommitRecord
 
 # Restored from the reservation's previous state when an unconfirmed apply is released.
 _RESTORED_FIELDS = (
@@ -54,12 +54,8 @@ _RESTORED_FIELDS = (
 )
 
 
-def _commit_document(
-    project_id: str, session_id: str, commit_id: str
-) -> AgentCandidateCommitDocument:
-    commit = AgentCandidateCommitDocument.find_one(
-        {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
-    ).run()
+def _commit_document(project_id: str, session_id: str, commit_id: str) -> CandidateCommitRecord:
+    commit = commit_repo.find_commit(project_id, session_id, commit_id)
     if commit is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -121,38 +117,28 @@ async def apply_candidate_to_backend(
 
     timestamp = now()
     token = str(uuid4())
-    previous = AgentCandidateCommitDocument.get_collection().find_one_and_update(
-        {
-            "project_id": project_id,
-            "session_id": session_id,
-            "commit_id": commit_id,
-            "status": "committed",
-            # An autonomous apply never retries a failed one; that needs a person.
-            "backend_status": {
-                "$in": ["not_started"] if body.autonomous else ["not_started", "failed"]
-            },
+    previous = commit_repo.reserve_backend_apply(
+        project_id,
+        session_id,
+        commit_id,
+        # An autonomous apply never retries a failed one; that needs a person.
+        from_statuses=["not_started"] if body.autonomous else ["not_started", "failed"],
+        fields={
+            "backend_status": "dispatching",
+            "backend_apply_idempotency_key": body.idempotency_key,
+            "backend_apply_request_hash": request_hash,
+            "backend_push_to_github": body.push_to_github,
+            "backend_requested_at": timestamp,
+            "backend_operation_id": None,
+            "backend_error": "",
+            "backend_dispatch_token": token,
+            "backend_dispatch_confirmed": False,
+            "backend_authority": "session_policy" if body.autonomous else "reviewed",
+            "backend_requested_by": username or None,
         },
-        {
-            "$set": {
-                "backend_status": "dispatching",
-                "backend_apply_idempotency_key": body.idempotency_key,
-                "backend_apply_request_hash": request_hash,
-                "backend_push_to_github": body.push_to_github,
-                "backend_requested_at": timestamp,
-                "backend_operation_id": None,
-                "backend_error": "",
-                "backend_dispatch_token": token,
-                "backend_dispatch_confirmed": False,
-                "backend_authority": "session_policy" if body.autonomous else "reviewed",
-                "backend_requested_by": username or None,
-            }
-        },
-        return_document=ReturnDocument.BEFORE,
     )
     if previous is None:
-        latest = AgentCandidateCommitDocument.find_one(
-            {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
-        ).run()
+        latest = commit_repo.find_commit(project_id, session_id, commit_id)
         if latest is None:
             raise HTTPException(status_code=404, detail="Agent candidate commit not found")
         if (
@@ -166,23 +152,14 @@ async def apply_candidate_to_backend(
         )
 
     apply_chip = commit.chip_id or session.chip_id
-    reservation = {"commit_id": commit_id, "backend_dispatch_token": token}
-    commits = AgentCandidateCommitDocument.get_collection()
-
     restored = {field: previous.get(field) for field in _RESTORED_FIELDS}
 
     def restore() -> None:
         """Return an unconfirmed reservation to the previous apply state."""
-        commits.update_one(
-            {**reservation, "backend_dispatch_confirmed": False},
-            {
-                "$set": restored
-                | {"backend_dispatch_token": None, "backend_dispatch_confirmed": None},
-            },
-        )
+        commit_repo.restore_backend_apply(commit_id, token, restored)
 
     # One agent apply writes a chip's parameter files at a time, from this reservation
-    # until the worker settles it (see qdash.dbmodel.agent_parameter_state).
+    # until the worker settles it (see qdash.repository.agent_parameter_state).
     holder = acquire_backend_apply_lock(
         project_id=project_id,
         chip_id=apply_chip,
@@ -208,12 +185,7 @@ async def apply_candidate_to_backend(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Agent session is not active: {current.status.value}",
         )
-    confirmed = commits.find_one_and_update(
-        {**reservation, "backend_status": "dispatching", "backend_dispatch_confirmed": False},
-        {"$set": {"backend_dispatch_confirmed": True}},
-        return_document=ReturnDocument.AFTER,
-    )
-    if confirmed is None:
+    if not commit_repo.confirm_backend_dispatch(commit_id, token):
         release_backend_apply_lock(apply_chip, commit_id, token)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -232,18 +204,11 @@ async def apply_candidate_to_backend(
         settle_failed_apply_dispatch(project_id, commit_id, token, apply_chip, exc)
         raise
 
-    commits.update_one(
-        # The worker records its own run when it starts; that record is never overwritten.
-        {**reservation, "project_id": project_id, "backend_operation_id": None},
-        {"$set": {"backend_operation_id": operation.execution_id}},
+    # The worker records its own run when it starts; that record is never overwritten.
+    commit_repo.mark_backend_queued(
+        project_id, commit_id, token, operation_id=operation.execution_id
     )
-    commits.update_one(
-        {**reservation, "project_id": project_id, "backend_status": "dispatching"},
-        {"$set": {"backend_status": "queued"}},
-    )
-    queued = AgentCandidateCommitDocument.find_one(
-        {"project_id": project_id, "session_id": session_id, "commit_id": commit_id}
-    ).run()
+    queued = commit_repo.find_commit(project_id, session_id, commit_id)
     if queued is None:
         raise HTTPException(status_code=500, detail="Candidate apply audit record disappeared")
     return candidate_commit_response(queued)
