@@ -87,7 +87,9 @@ class RuntimeTopology:
             MuxMappingError: A target is not defined in the chip topology.
         """
         from qdash.workflow.calibtasks.base import BaseTask
+        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
+        ensure_backend_tasks_loaded(backend_name)
         task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
         if getattr(task_class, "task_type", None) in ("system", "global"):
             return

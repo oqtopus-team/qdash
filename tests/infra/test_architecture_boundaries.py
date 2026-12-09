@@ -180,6 +180,36 @@ def test_workflow_backends_do_not_import_calibtasks() -> None:
     )
 
 
+def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
+    """The task contract imports neither `qubex` nor the built-in backend task packages.
+
+    `qdash.workflow.calibtasks` must import without `qubex` so a custom backend can run.
+    Only `loader.py` names the built-in `qubex` and `fake` task packages, and only when a
+    process asks for one of those backends.
+    """
+    calibtasks = REPO_ROOT / "src/qdash/workflow/calibtasks"
+    counts = {
+        rel: count
+        for rel, count in _import_counts(
+            ["src/qdash/workflow/calibtasks"],
+            [
+                "qubex",
+                "qxcore",
+                "qdash.workflow.calibtasks.qubex",
+                "qdash.workflow.calibtasks.fake",
+            ],
+        ).items()
+        if (REPO_ROOT / rel).parent == calibtasks
+    }
+    violations = _ratchet_violations(counts, {"src/qdash/workflow/calibtasks/loader.py": 1})
+
+    assert not violations, (
+        "Top-level `qdash.workflow.calibtasks` modules must stay importable without qubex. "
+        "Move Qubex-specific code into `calibtasks/qubex/` and load it through "
+        "`ensure_backend_tasks_loaded`:\n" + "\n".join(violations)
+    )
+
+
 # Concrete backends the engine may name. Lower an entry when you remove an import and
 # delete it at zero; never raise one.
 _ENGINE_CONCRETE_BACKEND_IMPORTS = (

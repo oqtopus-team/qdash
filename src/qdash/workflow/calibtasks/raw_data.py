@@ -1,81 +1,180 @@
 """Serializable raw-data artifacts produced by calibration tasks.
 
-The artifacts are Qubex ``DataModel`` subclasses, so the worker that runs
-Qubex owns them. The repository saver only needs ``save_netcdf``; plain arrays
-are wrapped here before they reach it.
+``NetCDFDataModel`` is a QDash-owned Pydantic base that writes one model as one NetCDF4
+file without importing Qubex. It writes the layout of Qubex ``DataModel`` (format
+``qxdata`` version 1), so files stay readable by Qubex and by the API artifact preview:
+
+- every NumPy array field becomes a variable named after its field path joined with ``_``,
+  such as ``data`` or ``axes_sweep_range``;
+- complex arrays use the NetCDF4 compound type with ``r`` and ``i`` members, and other
+  arrays are widened as Qubex stores them: floats to float64, integers to int64, bools to
+  int8, so a round trip keeps values and shape but not every narrower dtype;
+- every other value goes, as JSON, into the ``payload_json`` global attribute, where array
+  fields are replaced by a ``{"__variable__": ...}`` reference.
+
+The repository saver only needs ``save_netcdf``; plain arrays are wrapped in
+``ArrayRawData`` before they reach it.
 """
 
 from __future__ import annotations
 
-import pickle
-from typing import TYPE_CHECKING, Any
+import json
+import re
+from enum import Enum
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
 
 import numpy as np
 import numpy.typing as npt
-from pydantic import Field
-from qubex.core import DataModel
+from netCDF4 import Dataset
+from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from qdash.repository.protocols import NetCDFArtifact
 
+_VARIABLE_REF_KEY: Final = "__variable__"
+_META_KEY: Final = "__meta__"
+_TYPE_KEY: Final = "__type__"
+_COMPLEX_TYPE: Final = "python.complex"
+_NDARRAY_TYPE: Final = "numpy.ndarray"
+_ATTR_FORMAT: Final = "format"
+_ATTR_FORMAT_VERSION: Final = "format_version"
+_ATTR_MODEL_CLASS: Final = "model_class"
+_ATTR_PAYLOAD_JSON: Final = "payload_json"
+_INVALID_NAME_CHARS: Final = re.compile(r"[^0-9A-Za-z_]")
 
-class ArrayRawData(DataModel):
-    """Lossless NetCDF wrapper for an unlabelled raw NumPy array."""
+
+class NetCDFDataModel(BaseModel):
+    """Immutable model whose array fields are stored as NetCDF variables."""
+
+    format_name: ClassVar[str] = "qxdata"
+    format_version: ClassVar[int] = 1
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    def save_netcdf(self, path: str | Path) -> Path:
+        """Write this model to ``path`` as a NetCDF4 file and return the path."""
+        path_obj = Path(path)
+        arrays: list[tuple[str, np.ndarray]] = []
+        payload = {
+            name: _encode(getattr(self, name), arrays, (name,)) for name in type(self).model_fields
+        }
+        payload[_META_KEY] = {"format": self.format_name, "version": self.format_version}
+        with Dataset(path_obj, mode="w", format="NETCDF4", auto_complex=True) as dataset:
+            dataset.setncattr(_ATTR_FORMAT, self.format_name)
+            dataset.setncattr(_ATTR_FORMAT_VERSION, self.format_version)
+            dataset.setncattr(_ATTR_MODEL_CLASS, f"{type(self).__module__}.{type(self).__name__}")
+            dataset.setncattr(_ATTR_PAYLOAD_JSON, json.dumps(payload, ensure_ascii=False))
+            for name, values in arrays:
+                _write_array(dataset, name, values)
+        return path_obj
+
+    @classmethod
+    def load_netcdf(cls, path: str | Path) -> Self:
+        """Restore a model written by ``save_netcdf`` or by a Qubex ``DataModel``."""
+        with Dataset(Path(path), mode="r", auto_complex=True) as dataset:
+            attributes = dataset.ncattrs()
+            if _ATTR_FORMAT in attributes:
+                format_name = str(dataset.getncattr(_ATTR_FORMAT))
+                if format_name and format_name != cls.format_name:
+                    raise ValueError(f"Unsupported NetCDF format {format_name!r}")
+            if (
+                _ATTR_FORMAT_VERSION in attributes
+                and int(dataset.getncattr(_ATTR_FORMAT_VERSION)) > cls.format_version
+            ):
+                raise ValueError("Unsupported NetCDF format version")
+            payload = json.loads(str(dataset.getncattr(_ATTR_PAYLOAD_JSON)))
+            if not isinstance(payload, dict):
+                raise TypeError("NetCDF payload_json is not a mapping")
+            payload.pop(_META_KEY, None)
+            data = _decode(payload, dataset)
+        return cls.model_validate(data)
+
+
+def _encode(value: Any, arrays: list[tuple[str, np.ndarray]], path: tuple[str, ...]) -> Any:
+    """Return a JSON-compatible payload, queueing arrays as NetCDF variables."""
+    if isinstance(value, np.ndarray):
+        name = "_".join(_INVALID_NAME_CHARS.sub("_", part) or "field" for part in path)
+        arrays.append((name, value))
+        return {
+            _VARIABLE_REF_KEY: {
+                "name": name,
+                "type": _NDARRAY_TYPE,
+                "shape": list(value.shape),
+                "units": [],
+            }
+        }
+    if isinstance(value, BaseModel):
+        return _encode(
+            {name: getattr(value, name) for name in type(value).model_fields}, arrays, path
+        )
+    if isinstance(value, dict):
+        return {str(key): _encode(item, arrays, (*path, str(key))) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_encode(item, arrays, (*path, f"i{index}")) for index, item in enumerate(value)]
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, complex):
+        return {"real": value.real, "imag": value.imag, _TYPE_KEY: _COMPLEX_TYPE}
+    if isinstance(value, Enum):
+        return value.value
+    return value
+
+
+def _decode(value: Any, dataset: Dataset) -> Any:
+    """Invert ``_encode``, reading referenced arrays from ``dataset``."""
+    if isinstance(value, dict):
+        ref = value.get(_VARIABLE_REF_KEY)
+        if isinstance(ref, dict):
+            array = np.asarray(dataset.variables[str(ref["name"])][:]).copy()
+            shape = tuple(int(size) for size in ref["shape"])
+            return array if array.shape == shape else array.reshape(shape)
+        if value.get(_TYPE_KEY) == _COMPLEX_TYPE:
+            return complex(float(value["real"]), float(value["imag"]))
+        return {key: _decode(item, dataset) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_decode(item, dataset) for item in value]
+    return value
+
+
+def _write_array(dataset: Dataset, name: str, values: np.ndarray) -> None:
+    """Write one array with the dtype mapping of the Qubex NetCDF serializer."""
+    dimensions = tuple(f"{name}_d{axis}" for axis in range(values.ndim))
+    for dimension, size in zip(dimensions, values.shape, strict=True):
+        dataset.createDimension(dimension, size)
+    dtype = np.dtype(values.dtype)
+    if np.iscomplexobj(values):
+        typecode: Any = "c8" if dtype == np.dtype(np.complex64) else "c16"
+    elif np.issubdtype(dtype, np.floating):
+        typecode = np.float64
+    elif np.issubdtype(dtype, np.integer):
+        typecode = np.int64
+    elif np.issubdtype(dtype, np.bool_):
+        typecode, values = np.int8, values.astype(np.int8)
+    else:
+        typecode, values = np.float64, values.astype(np.float64)
+    dataset.createVariable(name, typecode, dimensions)[:] = values
+
+
+class ArrayRawData(NetCDFDataModel):
+    """NetCDF wrapper for an unlabelled raw NumPy array.
+
+    Values and shape are kept; the dtype is widened as Qubex stores it (floats to float64,
+    integers to int64, bools to int8; complex64 and complex128 are kept).
+    """
 
     data: npt.NDArray[Any]
 
 
-class PreFitRawData(DataModel):
+class PreFitRawData(NetCDFDataModel):
     """Pre-fit values and coordinate axes exported from an experiment result."""
 
     target: str
     data: npt.NDArray[Any]
     axes: dict[str, npt.NDArray[Any]] = Field(default_factory=dict)
     source_type: str
-
-
-class StateClassifierRawData(DataModel):
-    """Snapshot of a trained Qubex state classifier stored as a NetCDF artifact.
-
-    ``data`` holds the phase-aligned training shots per prepared state, shaped
-    ``(n_states, n_shots)``. ``classifier_pickle`` is the exact byte stream written by
-    Qubex ``StateClassifier.save`` (the format Qubex reads back from its classifier
-    directory), packed into little-endian int64 words so NetCDF stores it compactly.
-    Call :meth:`load_classifier` or write :meth:`classifier_bytes` to a ``.pkl`` file to
-    reuse the classifier. The bytes are a pickle: only load artifacts from a trusted QDash
-    deployment, with a scikit-learn version compatible with the one that trained them.
-    """
-
-    target: str
-    source_type: str
-    n_states: int
-    data: npt.NDArray[Any]
-    axes: dict[str, npt.NDArray[Any]] = Field(default_factory=dict)
-    label_map: dict[str, int]
-    confusion_matrix: npt.NDArray[Any]
-    centers: npt.NDArray[Any]
-    phase: float
-    scale: float
-    created_at: str
-    classifier_pickle: npt.NDArray[Any]
-    classifier_pickle_size: int
-
-    @staticmethod
-    def pack_bytes(payload: bytes) -> npt.NDArray[np.int64]:
-        """Pack bytes into int64 words; the original length is stored separately."""
-        padded = payload + b"\x00" * (-len(payload) % 8)
-        return np.frombuffer(padded, dtype="<i8").astype(np.int64)
-
-    def classifier_bytes(self) -> bytes:
-        """Return the Qubex ``StateClassifier.save`` byte stream."""
-        words = np.asarray(self.classifier_pickle, dtype="<i8")
-        return words.tobytes()[: self.classifier_pickle_size]
-
-    def load_classifier(self) -> Any:
-        """Restore the Qubex ``StateClassifier`` exactly as ``StateClassifier.load`` does."""
-        return pickle.loads(self.classifier_bytes())  # noqa: S301
 
 
 def to_netcdf_artifacts(raw_data: Iterable[Any]) -> list[NetCDFArtifact]:

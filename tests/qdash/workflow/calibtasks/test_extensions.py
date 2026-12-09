@@ -14,7 +14,7 @@ import pytest
 
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.backend import get_tasks
-from qdash.workflow.calibtasks import extensions
+from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions
 from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.calibtasks.extensions import (
     EXTENSION_PACKAGE_PREFIX,
@@ -62,6 +62,7 @@ def write(path: Path, content: str) -> Path:
 @pytest.fixture(autouse=True)
 def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Restore the task registry and drop extension modules a test imported."""
+    ensure_backend_tasks_loaded("fake")
     snapshot = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     monkeypatch.setattr(extensions, "_failed_modules", set())
     monkeypatch.delenv("CALIB_TASKS_EXTRA_PATHS", raising=False)
@@ -125,6 +126,17 @@ def test_missing_and_empty_roots_load_nothing(
     assert load.modules == []
     assert BaseTask.registry == before
     assert "does not exist" in caplog.text
+
+
+def test_backends_limit_loading_to_their_directories(tmp_path: Path) -> None:
+    write(tmp_path / "qubex" / "scoped.py", task_source("ScopedQubex", "ScopedQubex"))
+    write(tmp_path / "fake" / "scoped.py", task_source("ScopedFake", "ScopedFake", base="FakeTask"))
+
+    fake_only = load_custom_tasks([tmp_path], backends={"fake"})
+    rest = load_custom_tasks([tmp_path])
+
+    assert [item.name for item in fake_only.registrations] == ["ScopedFake"]
+    assert [item.name for item in rest.registrations] == ["ScopedQubex"]
 
 
 def test_loading_twice_imports_each_module_once(tmp_path: Path) -> None:
@@ -337,11 +349,12 @@ def test_task_under_another_backend_directory_is_reported(
     assert "registers for backend 'qubex'" in caplog.text
 
 
-def test_importing_the_task_package_loads_extra_paths(tmp_path: Path) -> None:
-    """Workers see custom tasks from the environment without calling the loader."""
+def test_ensuring_a_backend_loads_its_extra_paths(tmp_path: Path) -> None:
+    """Workers see custom tasks from the environment once they ask for the backend."""
     write(tmp_path / "qubex" / "auto.py", task_source("AutoLoaded", "AutoLoaded"))
     script = (
-        "from qdash.workflow.calibtasks import BaseTask\n"
+        "from qdash.workflow.calibtasks import BaseTask, ensure_backend_tasks_loaded\n"
+        "ensure_backend_tasks_loaded('qubex')\n"
         "print(BaseTask.registry['qubex']['AutoLoaded'].__module__)\n"
     )
     env = {**os.environ, "CALIB_TASKS_EXTRA_PATHS": str(tmp_path)}

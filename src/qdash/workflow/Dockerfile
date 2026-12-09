@@ -37,8 +37,11 @@ COPY clients/python/README.md clients/python/README.md
 COPY sdks/python/pyproject.toml sdks/python/pyproject.toml
 COPY sdks/python/README.md sdks/python/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
+# Extras of qdash-workflow to install. Build with --build-arg WORKFLOW_UV_EXTRAS="" for a
+# worker that runs only custom backends and must not install Qubex.
+ARG WORKFLOW_UV_EXTRAS="--extra qubex"
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --package qdash-workflow --no-dev
+    uv sync --locked --package qdash-workflow --no-dev ${WORKFLOW_UV_EXTRAS}
 
 FROM python:3.11-slim-bookworm
 

@@ -20,7 +20,7 @@ sudo chown -R "$(id -u):$(id -g)" \
 
 cd /workspace/qdash
 
-uv sync --locked --all-groups --all-packages
+uv sync --locked --all-groups --all-packages --all-extras
 
 # The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
 bun install --frozen-lockfile

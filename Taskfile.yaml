@@ -244,7 +244,7 @@ tasks:
     desc: Install dependencies and tools needed by local development
     cmds:
       - .devcontainer/install-lychee.sh
-      - uv sync --locked --all-groups --all-packages
+      - uv sync --locked --all-groups --all-packages --all-extras
       - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
       # The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
       - bun install --frozen-lockfile
@@ -252,7 +252,7 @@ tasks:
   upgrade-uv-lock:
     desc: Upgrade qubex and related qx packages in uv.lock
     cmds:
-      - uv sync --all-groups --all-packages --no-cache --upgrade
+      - uv sync --all-groups --all-packages --all-extras --no-cache --upgrade
 
   dev-api-local:
     desc: Start the API with hot reload behind the development Caddy

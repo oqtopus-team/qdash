@@ -111,9 +111,13 @@ mirrors the built-in layout, `<backend>/**/<module>.py`, and needs no `__init__.
     lab/check_lab_rabi.py   # class CheckLabRabi(QubexTask): name = "CheckLabRabi"
 ```
 
-Importing `qdash.workflow.calibtasks` registers the built-in tasks, then calls `load_custom_tasks`
-in `calibtasks/extensions.py`, then routes the fake backend's borrowed tasks to the current qubex
-classes. The loader follows these rules:
+Importing `qdash.workflow.calibtasks` registers no task. Before the engine reads the task registry
+of a backend, it calls `ensure_backend_tasks_loaded(backend)` in `calibtasks/loader.py` once per
+process. For `qubex`, that imports the built-in Qubex tasks and then calls `load_custom_tasks` in
+`calibtasks/extensions.py` for the `qubex` directories. For `fake`, it also imports the built-in fake
+tasks, loads the `qubex` and `fake` directories, and then routes the fake backend's borrowed tasks
+to the current qubex classes. Any other backend loads only its own directories, so a process that
+runs a custom backend never imports `qubex`. The loader follows these rules:
 
 - Directories load in the listed order, and the modules of a backend directory in relative path
   order. A task with the backend and name of a registered task replaces it, built-in or custom,
