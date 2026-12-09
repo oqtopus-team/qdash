@@ -122,7 +122,7 @@ regardless of change size, including documentation-only changes.
 - Use named exports for components, hooks, utilities, and contexts; route files export `Route`.
 - Link with TanStack Router's `Link` for a fixed route, or `AppLink` (`@/components/ui/AppLink`) for an href built at run time. Navigate with `useNavigate()`, read the query string with `useSearchParams` from `@/hooks/url-state/useSearchParams`, and render tests that need a router with `renderWithRouter` from `@/test/router`.
 - Use imports from established aliases and locations, especially `@/contexts/*`, `@/hooks/url-state`, and `@/lib/utils/*`.
-- Keep reusable primitives in `ui/src/components/ui/`, feature UI in `ui/src/components/features/`, charts in `ui/src/components/charts/`, and layout in `ui/src/components/layout/`.
+- Keep feature UI in `ui/src/features/<feature>/`. Keep `ui/src/components/` for shared cross-app UI: reusable primitives in `ui/src/components/ui/`, charts in `ui/src/components/charts/`, selectors in `ui/src/components/selectors/`, and layout in `ui/src/components/layout/`.
 - Keep DaisyUI as the visual and theme foundation. Use the established Radix-based primitives in `ui/src/components/ui/` for interactions that need robust focus management, keyboard navigation, portals, dismissal, or collision-aware positioning.
 - Do not treat Radix as a wholesale DaisyUI replacement. Prefer DaisyUI for buttons, cards, inputs, badges, tables, and semantic colors; add a headless primitive only when the interaction behavior requires it.
 - Use TanStack Query for server state and `nuqs` for URL query state when matching existing patterns.

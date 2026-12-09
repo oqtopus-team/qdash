@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { HomePageContent } from "@/components/features/home/HomePageContent";
+import { HomePageContent } from "@/features/home/HomePageContent";
 
 export const Route = createFileRoute("/_auth/home")({
   component: HomePage,

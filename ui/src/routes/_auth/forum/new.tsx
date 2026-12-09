@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 
-import { ForumNewPage } from "@/components/features/forum/ForumNewPage";
+import { ForumNewPage } from "@/features/forum/ForumNewPage";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { ForumNewPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 

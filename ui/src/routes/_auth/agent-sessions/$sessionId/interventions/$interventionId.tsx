@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AgentInterventionPageContent } from "@/components/features/agent-session/AgentInterventionPageContent";
+import { AgentInterventionPageContent } from "@/features/agent-session/AgentInterventionPageContent";
 
 export const Route = createFileRoute(
   "/_auth/agent-sessions/$sessionId/interventions/$interventionId",

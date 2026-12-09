@@ -7,15 +7,11 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import { CHAT_PAGE_PATH, sessionToFollow } from "@/lib/followStreamingChat";
-import {
-  RecentChatsMenu,
-  SurfaceButton,
-  SurfaceTitle,
-} from "@/components/features/chat/ChatSurfaceControls";
+import { RecentChatsMenu, SurfaceButton, SurfaceTitle } from "@/features/chat/ChatSurfaceControls";
 
 // The thread (markdown, charts, the composer) loads the first time the window opens.
 const ChatThread = lazyComponent(
-  async () => ({ default: (await import("@/components/features/chat/ChatThread")).ChatThread }),
+  async () => ({ default: (await import("@/features/chat/ChatThread")).ChatThread }),
   <div className="flex flex-1 items-center justify-center">
     <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
   </div>,

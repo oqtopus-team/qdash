@@ -576,13 +576,12 @@ def test_typescript_packages_do_not_grow_cross_package_imports() -> None:
 
 
 _UI_LOW_LEVEL_ROOTS = ("ui/src/components/ui", "ui/src/components/charts")
-# `@/features/` is where feature UI moves when `components/features/` is promoted (#2237).
+# Feature UI lives in `features/` (#2237). The legacy `components/features/` prefix still
+# counts so a reintroduced directory cannot bypass this ratchet.
 _UI_FEATURE_PREFIXES = ("@/components/features/", "@/features/")
 # Current counts of feature imports in primitives and charts. Lower an entry when you move
 # the dependency out and delete it at zero; never raise one.
-_UI_FEATURE_IMPORT_BASELINE: dict[str, int] = {
-    "ui/src/components/ui/MarkdownContent.tsx": 2,
-}
+_UI_FEATURE_IMPORT_BASELINE: dict[str, int] = {}
 
 
 def test_ui_primitives_and_charts_do_not_grow_feature_imports() -> None:
@@ -699,7 +698,7 @@ def test_typescript_package_escape_resolves_relative_to_the_importer() -> None:
     ],
 )
 def test_ui_feature_import_prefixes(source: str, count: int) -> None:
-    """Both the current and the promoted feature directories count as feature imports."""
+    """Both the promoted and the legacy feature directories count as feature imports."""
     specifiers = _ts_import_specifiers(source)
 
     assert sum(specifier.startswith(_UI_FEATURE_PREFIXES) for specifier in specifiers) == count

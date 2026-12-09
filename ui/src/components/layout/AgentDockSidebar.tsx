@@ -19,7 +19,7 @@ import {
 // The chat UI (markdown, charts, the composer) loads the first time the sidebar opens.
 const DockedChatPanel = lazyComponent(
   async () => ({
-    default: (await import("@/components/features/chat/DockedChatPanel")).DockedChatPanel,
+    default: (await import("@/features/chat/DockedChatPanel")).DockedChatPanel,
   }),
   <ChatPanelLoading />,
 );

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 
-import { DashboardListPageContent } from "@/components/features/dashboards/DashboardListPageContent";
+import { DashboardListPageContent } from "@/features/dashboards/DashboardListPageContent";
 import { MetricsPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export const Route = createFileRoute("/_auth/dashboards/")({

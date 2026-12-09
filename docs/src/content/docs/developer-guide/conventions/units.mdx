@@ -55,7 +55,7 @@ registry entry.
 | Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |
 | Chip heatmaps and averages | `repository/chip.py`, `api/services/chip/service.py` | `metric_value_in_unit()` drops values that do not convert |
 | UI metric views | `TimeSeriesView/displayPoint.ts`, `hooks/useMetricsConfig.ts` | Multiply by `scale` and flag incompatible points |
-| UI raw task tables | `components/features/metrics/ParametersTable.tsx` | Show the recorded value and unit |
+| UI raw task tables | `features/metrics/ParametersTable.tsx` | Show the recorded value and unit |
 
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/#shared-parameter-definitions)
 covers how tasks declare registry units and how

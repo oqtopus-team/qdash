@@ -38,7 +38,7 @@ REASON_LABELS: dict[str, str] = {
 }
 
 # Status labels and colours, matching the intervention status badges in the UI
-# (ui/src/components/features/agent-session/interventionLabels.ts).
+# (ui/src/features/agent-session/interventionLabels.ts).
 STATUS_STYLES: dict[str, tuple[str, str]] = {
     "open": ("Waiting for an expert", "#d97706"),
     "responding": ("Waiting for an expert", "#d97706"),
@@ -51,7 +51,7 @@ STATUS_STYLES: dict[str, tuple[str, str]] = {
 
 # Session lifecycle titles and colours. The colours follow the execution status palette the
 # session badges use (sessionStatusBadgeClass in
-# ui/src/components/features/execution/agentSessionDisplay.ts).
+# ui/src/features/execution/agentSessionDisplay.ts).
 SESSION_EVENT_STYLES: dict[str, tuple[str, str]] = {
     "started": ("Agent session started", "#3a5ccc"),
     "completed": ("Agent session completed", "#18794e"),

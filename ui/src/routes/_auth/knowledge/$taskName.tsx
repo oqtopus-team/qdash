@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { PageContainer } from "@/components/ui/PageContainer";
-import { TaskKnowledgeDetailPage } from "@/components/features/knowledge/TaskKnowledgeDetailPage";
+import { TaskKnowledgeDetailPage } from "@/features/knowledge/TaskKnowledgeDetailPage";
 import { KnowledgeDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export const Route = createFileRoute("/_auth/knowledge/$taskName")({

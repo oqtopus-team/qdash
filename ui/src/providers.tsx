@@ -5,7 +5,7 @@ import { NuqsAdapter } from "nuqs/adapters/tanstack-router";
 import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
-import { LinkHoverCardProvider } from "@/components/features/link-preview/LinkHoverCardProvider";
+import { LinkHoverCardProvider } from "@/features/link-preview/LinkHoverCardProvider";
 import { ToastContainer } from "@/components/ui/Toast";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";

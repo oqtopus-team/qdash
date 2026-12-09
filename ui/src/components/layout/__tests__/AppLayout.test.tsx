@@ -43,17 +43,17 @@ vi.mock("@/components/layout/AgentDockSidebar", () => ({
   useAgentTabShown: () => mockAgentTabShown(),
 }));
 vi.mock("@/components/layout/MiniChatWindow", () => ({ MiniChatWindow: () => null }));
-vi.mock("@/components/features/chat/ChatNotifier", () => ({ ChatNotifier: () => null }));
+vi.mock("@/features/chat/ChatNotifier", () => ({ ChatNotifier: () => null }));
 vi.mock("@/components/layout/GlobalCommandPalette", () => ({ GlobalCommandPalette: () => null }));
 vi.mock("@/components/layout/GlobalExecutionIndicator", () => ({
   GlobalExecutionIndicator: () => null,
 }));
 vi.mock("@/components/layout/NotificationsMenu", () => ({ NotificationsMenu: () => null }));
 vi.mock("@/components/ui/EnvironmentBadge", () => ({ EnvironmentBadge: () => null }));
-vi.mock("@/components/features/first-calibration/FirstCalibrationBanner", () => ({
+vi.mock("@/features/first-calibration/FirstCalibrationBanner", () => ({
   FirstCalibrationBanner: () => null,
 }));
-vi.mock("@/components/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
+vi.mock("@/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
   LazyFirstCalibrationCoachmarks: () => null,
 }));
 
