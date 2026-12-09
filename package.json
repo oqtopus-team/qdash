@@ -9,10 +9,6 @@
     "sdks/typescript",
     "ui"
   ],
-  "dependencies": {
-    "@json-render/core": "0.22.0",
-    "zod": "^4.4.3"
-  },
   "overrides": {
     "@babel/runtime": "^7.26.10",
     "dompurify": "^3.4.13",

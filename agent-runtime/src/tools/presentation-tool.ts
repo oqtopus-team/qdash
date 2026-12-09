@@ -6,14 +6,13 @@ import { Type, type Static } from "typebox";
 import { isNestedReadTool } from "./allowed-tools.ts";
 import { classifierLabel, selectClassifierModel, type ClassifierModels, type Log } from "../config/classifier-models.ts";
 import { classifyWithin } from "./classify-tool.ts";
-// See ui-tool.ts for why this path resolves in the image too.
 import {
   UI_BLOCK_VERSION,
   UI_SPEC_LIMITS,
   uiSpecToText,
   validateUiSpec,
   type UiBlockPayload,
-} from "../../../ui/src/lib/agentUiSpec.ts";
+} from "@oqtopus-team/agent-ui-spec";
 
 type JsonObject = ClassifierContext["state"];
 

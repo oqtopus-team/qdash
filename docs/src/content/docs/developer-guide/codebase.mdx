@@ -64,9 +64,11 @@ Generated folders and files are in bold; never edit them by hand.
 | TypeScript SDK | `sdks/typescript/` | `@oqtopus-team/qdash-sdk`: self-contained Fern API client with calibration, workflow, dashboard, and result helpers; used by pi-qdash |
 | Agent runtime | `agent-runtime/` | Agent sessions and host integration for pi tools |
 | Pi extensions | `packages/pi-qdash/`, `packages/pi-qcaleval/` | Independently published tools and skills |
+| Agent UI spec | `packages/agent-ui-spec/` | Private `render_ui` catalog and validation shared by the runtime and the chat UI |
 
-The UI, runtime, TypeScript client and SDK, and pi extensions share the root Bun workspace and
-`bun.lock`. The docs site keeps a separate install. See [Pi Packages](/developer-guide/agent/packages/)
+The UI, runtime, TypeScript client and SDK, pi extensions, and agent UI spec share the root Bun
+workspace and `bun.lock`, and import each other by package name. The docs site keeps a separate
+install. See [Pi Packages](/developer-guide/agent/packages/)
 for setup and [Pi Extension Design](/developer-guide/agent/extensions/) for extension boundaries.
 
 ## Generated Files

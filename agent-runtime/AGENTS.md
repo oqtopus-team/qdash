@@ -42,7 +42,8 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
 ## Development
 
 - Install dependencies from the repository root; the runtime shares a Bun workspace with the
-  pi packages, `clients/typescript/`, and `sdks/typescript/`.
+  pi packages, `packages/agent-ui-spec/`, `clients/typescript/`, and `sdks/typescript/`. Import
+  them by package name, never by a relative path outside `agent-runtime/`.
 - Run `task build-client-ts` before running the runtime or its tests directly. Rebuild the
   runtime after changing a pi extension or skill so it bundles the new version.
 - Run `task ci-agent-runtime` for tests and typecheck, and `task ci-pi-packages` when a change

@@ -13,7 +13,7 @@
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 
-import { isReviewedWriteTool } from "../../../packages/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { isReviewedWriteTool } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 import { GUARD_MESSAGES } from "./guard-extension.ts";
 
 export interface DialogRequest {

@@ -17,7 +17,7 @@ import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
 import { hasGateApproval } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
 
-import { startFakeAgentQDash } from "../../packages/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
+import { startFakeAgentQDash } from "@oqtopus-team/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
 
 let fake;
 let workDir;

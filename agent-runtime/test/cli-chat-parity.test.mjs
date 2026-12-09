@@ -1378,7 +1378,7 @@ test("in the pi CLI, a persisted session hands the selection to the new session 
 
 
 test("an unrelated in-memory runtime keeps disabled defaults despite an abandoned handoff", async () => {
-  const { leaveHandoff, clearHandoffs } = await import("../../packages/pi-qdash/extensions/lib/policy/tool-selection.ts");
+  const { leaveHandoff, clearHandoffs } = await import("@oqtopus-team/pi-qdash/extensions/lib/policy/tool-selection.ts");
   clearHandoffs();
   leaveHandoff({ selection: { codemode: true, tool_search: true }, reason: "new", targetSessionFile: undefined, sessionManager: {} });
   const cli = await openRuntime({ settings: { defaultTools: ["-codemode", "-tool_search"] } });

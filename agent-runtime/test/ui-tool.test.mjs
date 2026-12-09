@@ -10,7 +10,7 @@ import { stream as responses } from "@earendil-works/pi-ai/api/openai-responses"
 import { normalizeContext, toToolDeclaration } from "@earendil-works/pi-ai/utils/transcript";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
-import { UI_COMPONENT_TYPES } from "../../ui/src/lib/agentUiSpec.ts";
+import { UI_COMPONENT_TYPES } from "@oqtopus-team/agent-ui-spec";
 import { toNdjsonEvents } from "../src/presentation/events.ts";
 import { buildModelsConfig } from "../src/config/models-config.ts";
 import { UI_INPUT_GROUPS } from "../src/tools/ui-tool-input.ts";
@@ -579,22 +579,22 @@ test("tool details with an unknown version or invalid spec stream no ui line", (
   assert.deepEqual(events, [{ type: "tool_end", name: "render_ui", isError: false }]);
 });
 
-// ui/src/lib/agentUiSpec.ts belongs to the ui workspace, but its bare imports resolve
-// by walking up from ui/src/lib: to ui/node_modules in the UI build, and to the root
-// node_modules in the runtime image, which installs without the UI manifest. The root
-// manifest must declare each of them, with the UI's range, so both ends validate with
-// the same libraries.
-test("the shared render_ui catalog's dependencies are declared by the root workspace", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const source = read("../../ui/src/lib/agentUiSpec.ts");
+// The runtime and the chat UI both import @oqtopus-team/agent-ui-spec through the root
+// workspace. Its library ranges must match the UI's so the lockfile resolves one copy of
+// each and both ends validate specs with the same versions.
+test("the shared render_ui catalog declares its libraries with the UI's ranges", () => {
+  const source = new URL(import.meta.resolve("@oqtopus-team/agent-ui-spec"));
   const imports = new Set(
-    [...source.matchAll(/^import\s[^;]*?\sfrom\s+"([^"./][^"]*)"/gms)].map(([, name]) => name),
+    [...readFileSync(source, "utf8").matchAll(/^import\s[^;]*?\sfrom\s+"([^"]+)"/gms)].map(
+      ([, name]) => name,
+    ),
   );
   assert.deepEqual([...imports].sort(), ["@json-render/core", "zod"]);
-  const root = JSON.parse(read("../../package.json")).dependencies ?? {};
-  const ui = JSON.parse(read("../../ui/package.json")).dependencies ?? {};
+  const read = (url) => JSON.parse(readFileSync(url, "utf8")).dependencies ?? {};
+  const spec = read(new URL("../package.json", source));
+  const ui = read(new URL("../../ui/package.json", import.meta.url));
+  assert.deepEqual(Object.keys(spec).sort(), [...imports].sort());
   for (const name of imports) {
-    assert.ok(root[name], `${name} is missing from the root package.json dependencies`);
-    assert.equal(root[name], ui[name], `${name} range differs between root and ui package.json`);
+    assert.equal(spec[name], ui[name], `${name} range differs between agent-ui-spec and ui package.json`);
   }
 });

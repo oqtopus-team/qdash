@@ -8,8 +8,8 @@
  * result is not evidence of it.
  */
 
-import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/connection/server-time.ts";
-import { isReviewedWriteTool } from "../../../packages/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { parseServerTimestamp } from "@oqtopus-team/pi-qdash/extensions/lib/connection/server-time.ts";
+import { isReviewedWriteTool } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 import { REVIEW_DIGEST_PATTERN } from "./approval.ts";
 import type { Json, SessionEvidence } from "./qdash-api.ts";
 import type { RunTranscript } from "./rpc-driver.ts";

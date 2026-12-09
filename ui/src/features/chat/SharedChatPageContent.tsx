@@ -24,7 +24,7 @@ import { VisibilityLabel } from "@/components/ui/VisibilityLabel";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime, formatRelativeTime } from "@/lib/utils/datetime";
 import { sharedChatUrl } from "@/lib/utils/sharedChat";
-import type { UiBlockPayload } from "@/lib/agentUiSpec";
+import type { UiBlockPayload } from "@oqtopus-team/agent-ui-spec";
 
 const noop = () => {};
 

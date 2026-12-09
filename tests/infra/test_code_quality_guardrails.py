@@ -34,6 +34,7 @@ _LIGHT_ONLY_BG_50 = re.compile(
 )
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
 _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
+    "packages/agent-ui-spec/src/index.ts": 1,
     "packages/pi-qdash/extensions/lib/qcal/qcal-hydration-hook.ts": 1,
     "packages/pi-qdash/extensions/lib/connection/qdash-connection-core.ts": 2,
     "packages/pi-qdash/extensions/lib/policy/tool-selection.ts": 1,
@@ -51,7 +52,6 @@ _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
     "ui/src/features/metric-scripts/MetricScriptEditorPageContent.tsx": 2,
     "ui/src/features/metric-scripts/render/SeriesChart.tsx": 1,
     "ui/src/hooks/useMetricsConfig.ts": 1,
-    "ui/src/lib/agentUiSpec.ts": 1,
     "ui/src/lib/blocknote/codeBlockLanguage.ts": 1,
     "ui/src/lib/fileWorkspace.ts": 1,
     "ui/src/lib/forum/exportThreadZip.ts": 2,

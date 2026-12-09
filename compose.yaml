@@ -181,7 +181,6 @@ services:
     volumes:
       - ./agent-runtime/src:/app/agent-runtime/src
       - ./agent-runtime/exec:/app/agent-runtime/exec # Hello protocol shared with agent-exec
-      - ./ui/src/lib/agentUiSpec.ts:/app/ui/src/lib/agentUiSpec.ts:ro # render_ui catalog shared with the chat
       - ./config:/app/config # Read for agent language and model settings only
       - agent-runtime-state:/app/state
       - agent-runtime-auth:/run/agent-runtime-auth # Writable: the runtime creates the credential

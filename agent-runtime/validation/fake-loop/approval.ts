@@ -8,8 +8,8 @@
  * failure by itself: the evaluator judges the records QDash kept.
  */
 
-import { formatPlanApprovalPreview, type PipelinePlanApprovalPreview } from "../../../packages/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
-import { parseServerTimestamp } from "../../../packages/pi-qdash/extensions/lib/connection/server-time.ts";
+import { formatPlanApprovalPreview, type PipelinePlanApprovalPreview } from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { parseServerTimestamp } from "@oqtopus-team/pi-qdash/extensions/lib/connection/server-time.ts";
 import type { ApprovalPlan, PipelineRunPlan, ScenarioTarget } from "./scenarios.ts";
 
 export interface ApprovalRequest {

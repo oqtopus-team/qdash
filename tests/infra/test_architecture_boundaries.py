@@ -515,24 +515,15 @@ def _ts_import_specifiers(source: str) -> list[str]:
 # Each independently published or deployed TypeScript package resolves imports inside itself.
 _TS_PACKAGE_ROOTS = (
     "agent-runtime",
+    "packages/agent-ui-spec",
     "packages/pi-qdash",
     "packages/pi-qcaleval",
     "clients/typescript",
     "sdks/typescript",
 )
-# Current counts of relative imports that leave their package root. Lower an entry when you
-# replace one with a package dependency and delete it at zero; never raise one.
-_TS_CROSS_PACKAGE_IMPORT_BASELINE: dict[str, int] = {
-    "agent-runtime/src/tools/presentation-tool.ts": 1,
-    "agent-runtime/src/tools/ui-tool-input.ts": 1,
-    "agent-runtime/src/tools/ui-tool.ts": 2,
-    "agent-runtime/src/tools/ui-topology.ts": 1,
-    "agent-runtime/validation/fake-loop/approval.ts": 2,
-    "agent-runtime/validation/fake-loop/evaluate.ts": 2,
-    "agent-runtime/validation/fake-loop/qdash-api.ts": 1,
-    "agent-runtime/validation/fake-loop/rpc-driver.ts": 1,
-    "clients/typescript/src/models.ts": 1,
-}
+# Current counts of relative imports that leave their package root. None remain; import another
+# workspace package by name instead of adding an entry.
+_TS_CROSS_PACKAGE_IMPORT_BASELINE: dict[str, int] = {}
 
 
 def _leaves_package(specifier: str, importer_dir: Path, package_root: Path) -> bool:
@@ -676,7 +667,7 @@ def test_typescript_package_escape_resolves_relative_to_the_importer() -> None:
     root = REPO_ROOT / "agent-runtime"
     importer_dir = root / "src/tools"
 
-    assert _leaves_package("../../../ui/src/lib/agentUiSpec.ts", importer_dir, root)
+    assert _leaves_package("../../../packages/pi-qdash/extensions/qdash.ts", importer_dir, root)
     assert not _leaves_package("../../package.json", importer_dir, root)
     assert not _leaves_package("@oqtopus-team/qdash-client", importer_dir, root)
 

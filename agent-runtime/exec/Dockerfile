@@ -10,6 +10,7 @@ FROM oven/bun:1.4.0 AS daemon
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY agent-runtime/package.json ./agent-runtime/package.json
+COPY packages/agent-ui-spec/package.json ./packages/agent-ui-spec/package.json
 COPY packages/pi-qdash/package.json ./packages/pi-qdash/package.json
 COPY packages/pi-qcaleval/package.json ./packages/pi-qcaleval/package.json
 COPY clients/typescript/package.json ./clients/typescript/package.json

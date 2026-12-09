@@ -373,7 +373,7 @@ import type {
   ValidateFileRequest,
   ValidatePipelineRequest,
   ValidatePipelineResponse
-} from '../../../../ui/src/schemas';
+} from './schemas';
 
 import { qdashRequest } from '../orval-request';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
