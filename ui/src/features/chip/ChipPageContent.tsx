@@ -15,7 +15,7 @@ import { CreateChipModal } from "./modals/CreateChipModal";
 import type { Task, MuxDetailResponse, MuxDetailResponseDetail, TaskInfo } from "@/schemas";
 
 import { useListChipMuxes, useGetChip, useListChips } from "@/client/chip/chip";
-import { useListTaskInfo, useGetTaskFileSettings } from "@/client/task-file/task-file";
+import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { TaskDetailModal } from "@/features/chip/modals/TaskDetailModal";
 import { useChipPageJourney } from "@/features/first-calibration/useChipPageJourney";
@@ -193,12 +193,7 @@ export function ChipPageContent() {
     journey.onCreateChipClosed();
   };
 
-  // Get task file settings to determine default backend
-  const { data: taskFileSettings } = useGetTaskFileSettings();
-  const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
-
-  // Get task list from task-files API
-  const { data: taskInfoData } = useListTaskInfo({ backend: defaultBackend });
+  const { taskInfoData } = useDefaultBackendTaskInfo();
 
   // Use custom hook for date navigation
   const {

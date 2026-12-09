@@ -94,9 +94,13 @@ function ignorePrefetchFailure(_error: unknown): void {
   // The page's own query reports the failure when it runs; a prefetch has no UI of its own.
 }
 
-/** The task-file settings, then the task list of their default backend, as task pickers read them. */
+/**
+ * The task-file settings, then the task list of their default backend, as task pickers read them.
+ * Without a configured default backend there is no task list to warm.
+ */
 export async function prefetchDefaultBackendTasks(queryClient: QueryClient): Promise<void> {
   const settings = await queryClient.fetchQuery(getGetTaskFileSettingsQueryOptions());
-  const backend = settings.data.default_backend || "qubex";
+  const backend = settings.data.default_backend;
+  if (!backend) return;
   await queryClient.prefetchQuery(getListTaskInfoQueryOptions({ backend }));
 }

@@ -1,7 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
+import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { getListTaskInfoQueryKey } from "@/client/task-file/task-file";
+import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import {
+  prefetchDefaultBackendTasks,
   prefetchLoaderDeps,
   prefetchLoaderDepsOn,
   prefetchProjectId,
@@ -114,5 +118,51 @@ describe("startPagePrefetch", () => {
     await Promise.resolve();
     expect(throwing).toHaveBeenCalledOnce();
     expect(rejecting).toHaveBeenCalledOnce();
+  });
+});
+
+describe("prefetchDefaultBackendTasks", () => {
+  const originalAdapter = AXIOS_INSTANCE.defaults.adapter;
+
+  afterEach(() => {
+    AXIOS_INSTANCE.defaults.adapter = originalAdapter;
+  });
+
+  function serveSettings(defaultBackend: string | null) {
+    const urls: { url: string; params: unknown }[] = [];
+    const adapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
+      const url = config.url ?? "";
+      urls.push({ url, params: config.params });
+      const data =
+        url === "/task-files/settings"
+          ? { default_backend: defaultBackend }
+          : { backend: defaultBackend, tasks: [] };
+      return { data, status: 200, statusText: "OK", headers: {}, config };
+    };
+    AXIOS_INSTANCE.defaults.adapter = adapter;
+    return urls;
+  }
+
+  it("warms the configured backend's task list", async () => {
+    const requests = serveSettings("custom_sim");
+    const queryClient = new QueryClient();
+
+    await prefetchDefaultBackendTasks(queryClient);
+
+    expect(requests).toEqual([
+      { url: "/task-files/settings", params: undefined },
+      { url: "/task-files/tasks", params: { backend: "custom_sim" } },
+    ]);
+    expect(
+      queryClient.getQueryData(getListTaskInfoQueryKey({ backend: "custom_sim" })),
+    ).toBeDefined();
+  });
+
+  it.each([null, ""])("skips the task list when the default backend is %j", async (backend) => {
+    const requests = serveSettings(backend);
+
+    await prefetchDefaultBackendTasks(new QueryClient());
+
+    expect(requests.map((request) => request.url)).toEqual(["/task-files/settings"]);
   });
 });

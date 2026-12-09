@@ -1,7 +1,7 @@
 import { AppLink } from "@/components/ui/AppLink";
 import { ExternalLink, X, XCircle } from "lucide-react";
 
-import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
+import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { useGetTaskResult } from "@/client/task/task";
 import { FigureStrip } from "@/components/charts/FigureStrip";
 import { TaskFigure } from "@/components/charts/TaskFigure";
@@ -161,12 +161,7 @@ export function TaskResultPreviewSidebar({
   });
   const taskResult = response?.data;
   useRecordJourneyResultView(isOpen ? taskResult : null);
-  const { data: taskFileSettings } = useGetTaskFileSettings({ query: { enabled: isOpen } });
-  const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
-  const { data: taskInfoData } = useListTaskInfo(
-    { backend: defaultBackend },
-    { query: { enabled: isOpen } },
-  );
+  const { taskInfoData } = useDefaultBackendTaskInfo({ enabled: isOpen });
   const taskDefinition = taskInfoData?.data?.tasks.find(
     (task) => task.name === taskResult?.task_name,
   );

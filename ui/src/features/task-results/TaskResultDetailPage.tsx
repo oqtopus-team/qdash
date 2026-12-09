@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, RefreshCw, ExternalLink, CheckCircle, UserRound, Pencil } from "lucide-react";
 import { useGetTaskResult } from "@/client/task/task";
-import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
+import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { TaskLineageSection } from "@/features/provenance/TaskLineageSection";
 import { FigureStrip } from "@/components/charts/FigureStrip";
 import { TaskFigure } from "@/components/charts/TaskFigure";
@@ -70,9 +70,7 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
   });
   const taskResult = taskResultResponse?.data;
   useRecordJourneyResultView(taskResult);
-  const { data: taskFileSettings } = useGetTaskFileSettings();
-  const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
-  const { data: taskInfoData } = useListTaskInfo({ backend: defaultBackend });
+  const { taskInfoData } = useDefaultBackendTaskInfo();
   const inputParameterDefinitions = useMemo(
     () =>
       taskInfoData?.data?.tasks.find((task) => task.name === taskResult?.task_name)
