@@ -81,7 +81,19 @@ class FakeRunner:
         return [call.raw for call in self.calls]
 
 
-def make_runtime(runner: FakeRunner) -> RuntimeContext:
+@dataclass
+class FakeWeb:
+    """Serves ``documents`` by URL, records each request, and is offline for other URLs."""
+
+    documents: dict[str, object] = field(default_factory=dict)
+    requests: list[str] = field(default_factory=list)
+
+    def __call__(self, url: str) -> object | None:
+        self.requests.append(url)
+        return self.documents.get(url)
+
+
+def make_runtime(runner: FakeRunner, cache_dir: Path, web: FakeWeb | None = None) -> RuntimeContext:
     return RuntimeContext(
         runner=runner,
         port_in_use=lambda _port: False,
@@ -89,6 +101,9 @@ def make_runtime(runner: FakeRunner) -> RuntimeContext:
         sleep=lambda _seconds: None,
         now=lambda: FIXED_NOW,
         environ={},
+        # Never the network: an unknown URL is offline.
+        fetch_json=web or FakeWeb(),
+        cache_dir=cache_dir,
     )
 
 
@@ -100,6 +115,8 @@ class Harness:
     runner: FakeRunner
     is_tty: bool = False
     input: str = ""
+    # 0.0.0 turns the automatic update check off; tests of the check set a release.
+    version: str = "0.0.0"
     stdout_parts: list[str] = field(default_factory=list)
     stderr_parts: list[str] = field(default_factory=list)
 
@@ -112,7 +129,7 @@ class Harness:
             # so CI runners (where Rich enables ANSI colors under GITHUB_ACTIONS) match local runs.
             env={"COLUMNS": "400", "NO_COLOR": "1", "FORCE_COLOR": "", "TERM": "dumb"},
             catch_exceptions=False,
-            obj=AppState(runtime=self.runtime, is_tty=self.is_tty),
+            obj=AppState(runtime=self.runtime, is_tty=self.is_tty, version=self.version),
             prog_name="qdash",
         )
         self.stdout_parts.append(result.stdout)
@@ -147,8 +164,13 @@ def runner() -> FakeRunner:
 
 
 @pytest.fixture
-def runtime(runner: FakeRunner) -> RuntimeContext:
-    return make_runtime(runner)
+def web() -> FakeWeb:
+    return FakeWeb()
+
+
+@pytest.fixture
+def runtime(runner: FakeRunner, web: FakeWeb, tmp_path: Path) -> RuntimeContext:
+    return make_runtime(runner, tmp_path / "cache", web)
 
 
 @pytest.fixture

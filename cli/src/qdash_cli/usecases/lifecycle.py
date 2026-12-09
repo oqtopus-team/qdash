@@ -7,8 +7,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash_cli.domain.models import LifecycleResult, UpResult
-from qdash_cli.infra.docker import report_startup_failure, running_health_url, wait_for_health
+from qdash_cli.domain.errors import CliError
+from qdash_cli.domain.models import LifecycleResult, StatusResult, UpResult
+from qdash_cli.infra.docker import (
+    parse_compose_ps,
+    report_startup_failure,
+    running_health_url,
+    wait_for_health,
+)
 from qdash_cli.infra.project import Project
 
 if TYPE_CHECKING:
@@ -57,6 +63,23 @@ def run_status(options: StatusOptions, runtime: RuntimeContext) -> LifecycleResu
     project.require_files()
     code = runtime.runner.run_interactive(project.compose("ps"), cwd=project.root)
     return LifecycleResult(exit_code=code)
+
+
+def service_status(options: StatusOptions, runtime: RuntimeContext) -> StatusResult:
+    """Return the containers of the stack, for ``status --json``."""
+    project = Project.at(options.directory)
+    project.require_files()
+    name = project.project_name()
+    result = runtime.runner.run(
+        project.compose("ps", "--all", "--format", "json", project_name=name), cwd=project.root
+    )
+    if not result.ok:
+        detail = result.stderr.strip() or f"exit status {result.returncode}"
+        raise CliError(f"docker compose ps failed: {detail}")
+    services = parse_compose_ps(result.stdout)
+    if services is None:
+        raise CliError("docker compose ps printed output that is not JSON")
+    return StatusResult(directory=project.root, project=name, services=tuple(services))
 
 
 def run_logs(options: LogsOptions, runtime: RuntimeContext) -> LifecycleResult:

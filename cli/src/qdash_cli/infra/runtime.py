@@ -11,10 +11,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from qdash_cli.infra.http import default_cache_dir, fetch_json
 from qdash_cli.infra.runner import CommandRunner, SubprocessRunner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from pathlib import Path
 
 
 def http_ok(url: str, timeout: float = 3.0) -> bool:
@@ -54,3 +56,6 @@ class RuntimeContext:
     now: Callable[[], datetime] = local_now
     # Compose lets the shell environment override .env, so use cases check for conflicts.
     environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    # Returns None on any failure, so a lookup never breaks a command.
+    fetch_json: Callable[[str], object | None] = fetch_json
+    cache_dir: Path = field(default_factory=default_cache_dir)

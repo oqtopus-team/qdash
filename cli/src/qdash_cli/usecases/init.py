@@ -16,10 +16,12 @@ from qdash_cli.domain.env import (
 )
 from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import (
+    DEFAULT_CLIENT_URL,
     DEFAULT_ENV_NAME,
     DEFAULT_UI_PORT,
     EnvConfig,
     InitOptions,
+    InitPlan,
     InitResult,
     sanitize_env_name,
     validate_env_name,
@@ -196,42 +198,73 @@ def preserved_settings(project: Project, admin_username: str) -> Preserved:
     )
 
 
-def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
-    """Create the installation files."""
+@dataclass(frozen=True)
+class _Prepared:
+    plan: InitPlan
+    project: Project
+    preserved: Preserved
+
+
+def _prepare(options: InitOptions, runtime: RuntimeContext) -> _Prepared:
+    """Validate ``options`` and decide every setting, without writing anything."""
     project = ensure_writable(options.directory, force=options.force)
     env_name = _env_name(options)
     backend = options.backend or (Backend.FAKE if options.local else Backend.QUBEX)
     warnings: list[str] = []
     port, busy_default_port = _port(options, runtime, warnings)
     _check_name_is_free(runtime, project, env_name)
-
-    profiles = tuple(sorted(set(options.profiles)))
-    admin_password = generate_secret()
-    updates: dict[str, str] = {
-        EnvKey.QDASH_VERSION: options.qdash_version,
-        EnvKey.ENV: env_name,
-        EnvKey.DEFAULT_BACKEND: backend,
-        EnvKey.UI_PORT: str(port),
-        EnvKey.QDASH_ADMIN_USERNAME: options.admin_username,
-        EnvKey.QDASH_ADMIN_PASSWORD: admin_password,
-        EnvKey.MONGO_INITDB_ROOT_PASSWORD: generate_secret(),
-        EnvKey.POSTGRES_PASSWORD: generate_secret(),
-    }
-    if options.client_url is not None:
-        updates[EnvKey.CLIENT_URL] = options.client_url
-    if profiles:
-        updates[EnvKey.COMPOSE_PROFILES] = ",".join(profiles)
     preserved = (
         preserved_settings(project, options.admin_username) if options.force else Preserved()
     )
-    updates.update(preserved.values)
-    admin_password = updates[EnvKey.QDASH_ADMIN_PASSWORD]
     if preserved.values:
         where = " and ".join(str(path) for path in preserved.data_paths)
         warnings.append(
             f"kept {', '.join(preserved.values)} from the existing .env, because {where} "
             "already holds data written with them"
         )
+    plan = InitPlan(
+        directory=project.root,
+        env_name=env_name,
+        backend=backend,
+        ui_port=port,
+        port_was_auto_selected=options.port is None,
+        busy_default_port=busy_default_port,
+        client_url=options.client_url or DEFAULT_CLIENT_URL,
+        qdash_version=options.qdash_version,
+        profiles=tuple(sorted(set(options.profiles))),
+        admin_username=options.admin_username,
+        files_to_write=(project.compose_path, project.env_path),
+        directories_to_create=tuple(project.root / name for name in DATA_DIRS),
+        preserved_keys=tuple(preserved.values),
+        warnings=tuple(warnings),
+    )
+    return _Prepared(plan=plan, project=project, preserved=preserved)
+
+
+def plan_init(options: InitOptions, runtime: RuntimeContext) -> InitPlan:
+    """Return what ``run_init`` would write; it holds no secret and changes nothing."""
+    return _prepare(options, runtime).plan
+
+
+def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
+    """Create the installation files."""
+    prepared = _prepare(options, runtime)
+    plan, project, preserved = prepared.plan, prepared.project, prepared.preserved
+    updates: dict[str, str] = {
+        EnvKey.QDASH_VERSION: plan.qdash_version,
+        EnvKey.ENV: plan.env_name,
+        EnvKey.DEFAULT_BACKEND: plan.backend,
+        EnvKey.UI_PORT: str(plan.ui_port),
+        EnvKey.QDASH_ADMIN_USERNAME: plan.admin_username,
+        EnvKey.QDASH_ADMIN_PASSWORD: generate_secret(),
+        EnvKey.MONGO_INITDB_ROOT_PASSWORD: generate_secret(),
+        EnvKey.POSTGRES_PASSWORD: generate_secret(),
+    }
+    if options.client_url is not None:
+        updates[EnvKey.CLIENT_URL] = options.client_url
+    if plan.profiles:
+        updates[EnvKey.COMPOSE_PROFILES] = ",".join(plan.profiles)
+    updates.update(preserved.values)
 
     project.root.mkdir(parents=True, exist_ok=True)
     project.compose_path.write_text(compose_template(), encoding="utf-8")
@@ -240,22 +273,23 @@ def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
     project.env_path.chmod(0o600)
     env_text = update_env_text(env_template(), updates, preserved.quotes)
     project.env_path.write_text(env_text, encoding="utf-8")
-    for name in DATA_DIRS:
-        (project.root / name).mkdir(parents=True, exist_ok=True)
+    for directory in plan.directories_to_create:
+        directory.mkdir(parents=True, exist_ok=True)
 
     return InitResult(
         directory=project.root,
         compose_path=project.compose_path,
         env_path=project.env_path,
         data_dirs=DATA_DIRS,
-        env_name=env_name,
-        backend=backend,
-        ui_port=port,
-        qdash_version=options.qdash_version,
-        profiles=profiles,
-        admin_username=options.admin_username,
-        admin_password=admin_password,
-        busy_default_port=busy_default_port,
-        preserved_keys=tuple(preserved.values),
-        warnings=tuple(warnings),
+        env_name=plan.env_name,
+        backend=plan.backend,
+        ui_port=plan.ui_port,
+        qdash_version=plan.qdash_version,
+        profiles=plan.profiles,
+        admin_username=plan.admin_username,
+        admin_password=updates[EnvKey.QDASH_ADMIN_PASSWORD],
+        admin_password_stored_in=project.env_path,
+        busy_default_port=plan.busy_default_port,
+        preserved_keys=plan.preserved_keys,
+        warnings=plan.warnings,
     )
