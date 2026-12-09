@@ -42,10 +42,8 @@ class Mismatch:
         return f"{self.workspace}: {self.package} (installed {installed}, lockfile {self.expected})"
 
 
-SCOPES = (
-    Scope("root workspace", "bun.lock", "bun install --frozen-lockfile"),
-    Scope("UI workspace", "ui/bun.lock", "bun install --cwd ui --frozen-lockfile"),
-)
+# The UI, runtime, pi packages, TypeScript client, and SDK are all members of this workspace.
+SCOPES = (Scope("root workspace", "bun.lock", "bun install --frozen-lockfile"),)
 
 
 def _block_comment_end(text: str, start: int) -> int:
